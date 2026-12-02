@@ -22,6 +22,7 @@ except AttributeError:
 ida_idaapi.require("pyclassinformer")
 ida_idaapi.require("pyclassinformer.pci_utils")
 ida_idaapi.require("pyclassinformer.pci_config")
+ida_idaapi.require("pyclassinformer.msvc_rtti")
 if tree_categorize:
     ida_idaapi.require("pyclassinformer.mc_tree")
     ida_idaapi.require("pyclassinformer.dirtree_utils")
@@ -29,6 +30,31 @@ if tree_categorize:
     import pyclassinformer.dirtree_utils as dirtree_utils
 import pyclassinformer.pci_utils as pci_utils
 import pyclassinformer.pci_config as pci_config
+import pyclassinformer.msvc_rtti as msvc_rtti
+
+
+def done_message(renamed_vfuncs=0, renamed_ctors=0, moved=0):
+    """What a run did, in one line: only the parts that happened.
+
+    ``renamed 5 virtual methods and 3 possible constructors or destructors;
+    moved 8 entries in Functions/Names`` — a run that renamed nothing does not
+    say so, and every count is spelled out (the same plural rule as the rest of
+    the plugin).
+    """
+    renamed = []
+    if renamed_vfuncs:
+        renamed.append(msvc_rtti.plural(renamed_vfuncs, "virtual method"))
+    if renamed_ctors:
+        renamed.append("{} possible {} or {}".format(
+            renamed_ctors, msvc_rtti.plural_word(renamed_ctors, "constructor"),
+            msvc_rtti.plural_word(renamed_ctors, "destructor")))
+    parts = []
+    if renamed:
+        parts.append("renamed " + " and ".join(renamed))
+    if moved:
+        parts.append("moved {} in Functions/Names".format(
+            msvc_rtti.plural(moved, "entry", "entries")))
+    return "; ".join(parts)
 
 
 def get_ref_funcs(data, vftable_ea):
@@ -279,23 +305,9 @@ def method_classifier(data, config=None, icon=-1,
         print("[PyClassInformer] Warning: Your IDA does not have ida_dirtree or find_entry in dirtree_t. "
               "Skip creating dirs for classes and moving functions into them.")
 
-    # what was done, and only that: a run that renamed nothing does not say so
-    renamed = []
-    vfuncs = counters.get("vfuncs", 0)
-    ctors = counters.get("ctors", 0)
-    if vfuncs:
-        renamed.append("{} virtual method{}".format(vfuncs, "" if vfuncs == 1 else "s"))
-    if ctors:
-        renamed.append("{} possible constructor{} or destructor{}".format(
-            ctors, "" if ctors == 1 else "s", "" if ctors == 1 else "s"))
-    done = []
-    if renamed:
-        done.append("renamed " + " and ".join(renamed))
-    moved = moved_vfuncs + moved_ctors
-    if moved:
-        done.append("moved {} entr{} in Functions/Names".format(
-            moved, "y" if moved == 1 else "ies"))
-    if done:
-        print("[PyClassInformer] " + "; ".join(done) + ".")
+    message = done_message(counters.get("vfuncs", 0), counters.get("ctors", 0),
+                           moved_vfuncs + moved_ctors)
+    if message:
+        print("[PyClassInformer] " + message + ".")
 
     return tree

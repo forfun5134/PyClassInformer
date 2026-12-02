@@ -45,10 +45,14 @@ class TestChooser(unittest.TestCase):
         chooser = [c for c in ida_kernwin.CHOSERS if c.title.startswith("[PyClassInformer]")][0]
         row = chooser.OnGetLine(0)
         self.assertEqual(row[0], hex(pci_report.sorted_vftables(chooser.data)[0]))
-        self.assertEqual(row[1], "2")                       # methods
-        self.assertEqual(row[3], "Animal")                  # type
-        self.assertEqual(row[5], "0x0")                     # offset
-        self.assertEqual(row[10], "user")                   # lib/user
+        # the columns in order: Vftable, Symbol, Methods, Flags, Type, Hierarchy,
+        # Offset, Hierarchy Order, Entries, Pure, Ctors, Lib, COL, TD, CHD
+        self.assertEqual(len(row), len(pci_report.COLUMNS))
+        self.assertEqual(row[1], "off_1400030E0")           # symbol
+        self.assertEqual(row[2], "2")                       # methods
+        self.assertEqual(row[4], "Animal")                  # type
+        self.assertEqual(row[6], "0x0")                     # offset
+        self.assertEqual(row[11], "user")                   # lib/user
         titles = [c["title"] for c in pci_report.COLUMNS]
         # "Entries" is the size of the base class array (the class itself too),
         # so Dog (Dog: Animal) has 2 entries and Animal only 1
@@ -350,13 +354,15 @@ class TestMethodTree(unittest.TestCase):
         rows = [r for r in self._rows() if r[1].startswith("vtable__")]
         self.assertEqual(len(rows), len(self.result))
         for row in rows:
+            import pyclassinformer.pci_report as pci_report
+            idx = {c["key"]: j for j, c in enumerate(pci_report.COLUMNS)}
             vftable, _name, offset, cd_offset, flags, entries, pure, ctors = row[:8]
             reference = listed[vftable]
-            self.assertEqual(offset, reference[5], vftable)      # Offset
-            self.assertEqual(flags, reference[2], vftable)       # Flags
-            self.assertEqual(entries, reference[7], vftable)     # Entries
-            self.assertEqual(pure or "0", reference[8], vftable)  # Pure
-            self.assertEqual(ctors or "0", reference[9], vftable)  # Ctors
+            self.assertEqual(offset, reference[idx["offset"]], vftable)
+            self.assertEqual(flags, reference[idx["flags"]], vftable)
+            self.assertEqual(entries, reference[idx["bases"]], vftable)
+            self.assertEqual(pure or "0", reference[idx["pure"]], vftable)
+            self.assertEqual(ctors or "0", reference[idx["refs"]], vftable)
 
     def test_every_slot_of_the_result_is_in_the_folder_of_its_vftable(self):
         """The tree and the parser show the same virtual methods."""

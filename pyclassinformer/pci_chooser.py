@@ -7,6 +7,7 @@ ida_idaapi.require("pyclassinformer.pci_utils")
 ida_idaapi.require("pyclassinformer.pci_report")
 import pyclassinformer.pci_utils as pci_utils
 import pyclassinformer.pci_report as pci_report
+import pyclassinformer.msvc_rtti as msvc_rtti
 
 #: the chooser that is currently displayed (used by the export actions)
 CURRENT = {"chooser": None}
@@ -160,7 +161,7 @@ class pci_chooser_t(ida_kernwin.Choose):
 
 
 def show_pci_chooser_t(data, icon=-1, modal=False, libcolor=0xffffffe9, defcolor=0xffffffff):
-    title = "[PyClassInformer] {} vftable{}".format(len(data), "" if len(data) == 1 else "s")
+    title = "[PyClassInformer] " + msvc_rtti.plural(len(data), "vftable")
     c = pci_chooser_t(title, data, icon, libcolor, defcolor)
     c.Show(modal=modal)
     # keep a reference: IDA may garbage collect the chooser otherwise

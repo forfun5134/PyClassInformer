@@ -87,10 +87,11 @@ Every column of the list, in order:
 | Column | What it holds |
 | --- | --- |
 | `Vftable` | address of the vftable (the row jumps here) |
+| `Symbol` | the name IDA has for the vftable (the same string as the JSON's `symbol`) |
 | `Methods` | number of slots in the vftable |
 | `Flags` | the class hierarchy flags of the CHD, one letter each: `M` MULTINH, `V` VIRTINH, `A` AMBIGUOUS |
 | `Type` | the class name of the COL (the complete object) |
-| `Hierarchy` | the class that owns the vftable and its bases, `Derived: Base1, Base2` |
+| `Hierarchy` | the classes that share this vftable, the owning class first (`Dog: Animal`); a vftable of a base subobject names that base class (`Base2`) |
 | `Offset` | offset of the vftable in the object layout |
 | `Hierarchy Order` | the hierarchy paths to the owner, with the `(mdisp, pdisp, vdisp)` of every entry |
 | `Entries` | entries of the base class array, the class itself included |
@@ -168,13 +169,13 @@ turned off with the "Add comments ..." option):
 | base class descriptor | `[PyClassInformer] base class Base2 of Derived (mdisp 8, pdisp -1, vdisp 0)` - the PMD values say where the subobject is; the entry of the class itself carries `2 contained`, and an attribute beyond the usual `HASPCHD` is named | disassembly, the "hierarchy" folder of the Method Classifier (every node has a jumpable `BCD at 0x...` item) |
 | `RTTITypeDescriptor`, `RTTIClassHierarchyDescriptor`, `RTTIBaseClassDescriptor`, `RTTIBaseClassArray`, `RTTICompleteObjectLocator` | description of every field | Local Types view (type comment) |
 
-**The inheritance is part of the comments**, not only of the list and the tree:
-`Dog: Animal` is the same text as the "Hierarchy" column of the result list, and
-for multiple inheritance every base class is listed in the order of the base
-class array (`Derived: Base1, Base2`). (The column groups the classes that
-share one vftable - so for the vftable of a base subobject it names the owning
-base class, while the comment always describes the whole class and adds the
-subobject.) A vftable that belongs to a base class subobject says so as well:
+**The inheritance is part of the comments**, not only of the list and the tree.
+For a class with one base the comment repeats the `Hierarchy` column word for
+word (`Dog: Animal`); in general the comment always names the *whole* class
+hierarchy in the order of the base class array (`Derived: Base1, Base2`), while
+the column names only the classes that share the vftable of that row - so for
+the vftable of a base subobject the column says `Base2` and the comment still
+describes the whole class, and it adds the subobject:
 
 ```
 [PyClassInformer] virtual method of Derived (Derived: Base1, Base2; subobject: Base2 at +0x8)
@@ -183,6 +184,11 @@ subobject.) A vftable that belongs to a base class subobject says so as well:
 so a method seen in the pseudocode of the *primary* vftable of `Derived` and a
 method seen through the `Base2` subobject can be told apart at a glance. The
 CHD flags (`MULTINH`, `VIRTINH`, `AMBIG`) are added to the locator comment.
+
+The wording of a field is defined once (`msvc_rtti.pmd_text()`, `contained_text()`,
+`attributes_text()`, `signature_text()`, `cd_offset_text()`, `self_text()`,
+`mangled_note()`), and both the textual dump and the comments call it, so the two
+surfaces cannot drift apart again.
 
 Two details keep the comments useful instead of noisy:
 
@@ -326,13 +332,14 @@ and every hierarchy path of the class:
 ```json
 {
   "tool": "PyClassInformer",
-  "format_version": 1,
+  "format_version": 2,
   "generated": "2026-11-08T10:30:00",
   "input_file": "C:/samples/sample.exe",
   "imagebase": 5368709120,
   "plugin_version": "1.1",
   "ida_version": "9.5",
   "architecture": "x64",
+  "scanned_ranges": [[5368721408, 5368750080]],
   "summary": {"vftables": 812, "classes": 640, "vfuncs": 4210, "...": "..."},
   "vftables": [
     {
@@ -357,7 +364,7 @@ and every hierarchy path of the class:
       "abstract": false,
       "pure_virtual_methods": 0,
       "methods": [{"ea": 5368713264, "name": "Dog::speak", "pure": false}],
-      "referers": [{"ea": 5368713296, "name": "Dog::Dog"}],
+      "referrers": [{"ea": 5368713296, "name": "Dog::Dog"}],
       "refaddrs": [5368713300],
       "hierarchy": [[{"class": "Dog", "ea": 5368721512, "index": 0,
                       "type_descriptor": 5368721392, "chd": 5368721472,
@@ -370,10 +377,12 @@ and every hierarchy path of the class:
 ```
 
 `summary` contains the counters of the run (class counters are per class name,
-not per vftable): `vftables`, `classes`,
-`class_names`, `vfuncs`, `unique_vfuncs`, `pure_virtual`, `abstract_classes`,
-`ref_funcs`, `multiple_inheritance`, `virtual_inheritance`,
-`ambiguous_inheritance`, `library_classes`, `user_classes` and `no_hierarchy`.
+not per vftable): `vftables`, `classes`, `vfuncs`, `unique_vfuncs`,
+`pure_virtual`, `abstract_classes`, `ref_funcs`, `multiple_inheritance`,
+`virtual_inheritance`, `ambiguous_inheritance`, `library_classes`,
+`user_classes` and `no_hierarchy`. `scanned_ranges` is the list of the address
+ranges the parser looked at (the same list the text summary prints), so a report
+that says "no class found" still shows what was covered.
 `hierarchy` holds the paths of this vftable (the BCDs with their `index` in the
 base class array, their `type_descriptor`, their `chd`, the number of
 `contained` base classes and their `mdisp`, `pdisp` and `vdisp`),
@@ -385,9 +394,18 @@ for the vftable, `refaddrs` every instruction or pointer that loads the vftable
 `architecture` is `x86`, `x64`, `arm` or `arm64` (it is derived from the
 processor name, not only from the bitness).
 
+`format_version` is `2`, and four things changed from version 1: the
+`summary.class_names` counter is gone (it was always equal to `summary.classes`,
+two names for one number), `scanned_ranges` is new, the misspelled key
+`referers` is now `referrers`, and the `Symbol` column was inserted after
+`Vftable` in the list and therefore in the CSV. They are listed here because a
+reader of an older report may look for them.
+
 The CSV export contains the same rows as the result list (identical column
 order, UTF-8 with BOM so that spreadsheet applications show the class names
-correctly). The text export is the labelled RTTI dump of the Output window plus
+correctly). The list and the CSV show the vftable address together with the
+symbol IDA has for it (`Symbol`, the same string as the JSON's `symbol`), so a
+row can be found in the disassembly by name as well as by address. The text export is the labelled RTTI dump of the Output window plus
 the summary.
 
 ## IDA 9.5 compatibility notes
@@ -525,7 +543,7 @@ images (`tests/fakepe.py`), so the parser, the report writers and the UI
 classes can be exercised on any machine:
 
 ```bash
-python3 tests/run_tests.py        # 211 tests, no IDA required
+python3 tests/run_tests.py        # 235 tests, no IDA required
 python3 tests/run_tests.py -v
 ```
 
