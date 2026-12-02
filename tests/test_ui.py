@@ -860,6 +860,60 @@ class TestMoveInto(unittest.TestCase):
         self.assertIn("the tree shows it at nowhere", output)
 
 
+class TestFolderNames(unittest.TestCase):
+    """A folder name is short and unique, so the tree stays searchable."""
+
+    def test_a_short_name_is_kept(self):
+        import pyclassinformer.mc_tree as mc_tree
+        self.assertEqual(mc_tree.sanitize_name("Animal"), "Animal")
+        self.assertEqual(mc_tree.sanitize_name("std::vector<int>"), "std::vector<int>")
+
+    def test_a_separator_cannot_start_a_new_folder(self):
+        import pyclassinformer.mc_tree as mc_tree
+        self.assertEqual(mc_tree.sanitize_name("NS/A::b"), "NS_A::b")
+        self.assertEqual(mc_tree.sanitize_name("NS\\A"), "NS_A")
+
+    def test_an_empty_name_gets_a_placeholder(self):
+        import pyclassinformer.mc_tree as mc_tree
+        self.assertEqual(mc_tree.sanitize_name(""), "unknown")
+        self.assertEqual(mc_tree.sanitize_name(None), "unknown")
+
+    def test_a_long_name_is_shortened_but_stays_unique(self):
+        import pyclassinformer.mc_tree as mc_tree
+        first = "std::map<" + "A" * 300 + ">::iterator"
+        second = "std::map<" + "A" * 300 + ">::const_iterator"
+        one, two = mc_tree.sanitize_name(first), mc_tree.sanitize_name(second)
+        self.assertNotEqual(one, two)
+        self.assertTrue(len(one) <= 255, len(one))
+        self.assertTrue(one.startswith("std::map<" + "A" * 100), one[:40])
+        # the same name always gives the same folder
+        self.assertEqual(one, mc_tree.sanitize_name(first))
+
+    def test_two_long_names_do_not_share_a_folder(self):
+        import pyclassinformer.method_classifier as mc
+        prefix = "Long" + "X" * 300
+        classes = [
+            {"name": prefix + "One", "bases": [], "vftables": [
+                {"offset": 0, "methods": ["One::a"]}]},
+            {"name": prefix + "Two", "bases": [], "vftables": [
+                {"offset": 0, "methods": ["Two::a"]}]},
+        ]
+        img, expected = harness.build(classes, x64=True)
+        result = harness.quiet(harness.parse, img)
+        tree = harness.quiet(mc.method_classifier, result)
+        # the folders of the two classes are the top level of the tree
+        folders = {path.strip("/").split("/")[0]
+                   for path, name in tree.dirspec.inodes if path.strip("/")}
+        self.assertEqual(len(folders), 2, sorted(folders))
+        for folder in folders:
+            self.assertTrue(folder.startswith(prefix[:240]), folder[:30])
+            # the shortened name is the first 240 characters, a "+" and a hash
+            self.assertEqual(len(folder), 240 + 1 + 8, len(folder))
+        # ... and each of them carries its own vftable item
+        names = [tree.OnGetLine(i)[1] for i in range(tree.OnGetSize())]
+        self.assertEqual(len([n for n in names if n.startswith("vtable__")]), 2)
+
+
 class TestDirtreeMoves(unittest.TestCase):
     """Moving the functions into class folders (mvvm/mvcd, IDA 7.7 or later)."""
 

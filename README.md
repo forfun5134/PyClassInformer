@@ -87,6 +87,12 @@ analysis settings (see "IDA 9.5 compatibility notes" below). In short:
   skipped (first: 0x...)`) instead of one line per entry.
 - **Faster**: type descriptors are parsed once, structures that were already
   applied are not re-applied, and strings are read in one call.
+- **No silent cut-offs**: there are three places where PyClassInformer stops
+  reading, and each of them says so instead of dropping information quietly:
+  a class name string longer than the 8 KB it reads, a vftable with more than
+  8192 slots, and a class name longer than a folder name may be (it is shortened
+  and tagged with a short hash of the full name, so two long names cannot land
+  in the same Method Classifier folder).
 - **Closer to the code**: the vftables, the constructors/destructors and the
   virtual methods are commented, so the RTTI information (including the class
   hierarchy and the base class subobject offsets) shows up in the disassembly
@@ -618,7 +624,7 @@ images (`tests/fakepe.py`), so the parser, the report writers and the UI
 classes can be exercised on any machine:
 
 ```bash
-python3 tests/run_tests.py        # 323 tests, no IDA required
+python3 tests/run_tests.py        # 333 tests, no IDA required
 python3 tests/run_tests.py -v
 ```
 

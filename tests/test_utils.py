@@ -165,6 +165,49 @@ class TestPCIUtils(unittest.TestCase):
         self.assertEqual(self.u.get_strlen(td_ea), len(b".?AVAnimal@@"))
         self.assertIsNone(self.u.get_strlit(0))
 
+    def test_a_string_longer_than_the_limit_is_reported(self):
+        """A class name the plugin could not read must not vanish silently."""
+        info = list(self.expected["vftables"].values())[0]
+        td_ea = info["td"] + 16
+        value, output = harness.capture_stdout(self.u.get_strlit, td_ea, 4)
+        self.assertIsNone(value)
+        self.assertIn("the string at {:#x} is 12 bytes long".format(td_ea), output)
+        self.assertIn("more than the 4 bytes", output)
+
+    def test_the_byte_wise_fallback_reports_it_too(self):
+        import ida_bytes
+        info = list(self.expected["vftables"].values())[0]
+        td_ea = info["td"] + 16
+        original = ida_bytes.get_strlit_contents
+        ida_bytes.get_strlit_contents = lambda *args, **kwargs: None
+        try:
+            value, output = harness.capture_stdout(self.u.get_strlit, td_ea, 4)
+        finally:
+            ida_bytes.get_strlit_contents = original
+        self.assertIsNone(value)
+        self.assertIn("longer than the 4 bytes", output)
+
+    def test_a_string_that_fits_is_read_whole(self):
+        info = list(self.expected["vftables"].values())[0]
+        td_ea = info["td"] + 16
+        self.assertEqual(self.u.get_strlit(td_ea, 12), b".?AVAnimal@@")
+
+    def test_a_vftable_longer_than_the_cap_is_reported(self):
+        ea = [ea for ea, info in self.expected["vftables"].items()
+              if len(info["methods"]) >= 2][0]
+        methods, output = harness.capture_stdout(
+            lambda: list(self.pci_utils.get_vtbl_methods(ea, u=self.u, max_entries=1)))
+        self.assertEqual(len(methods), 1)
+        self.assertIn("the vftable at {:#x} has more than 1 slots".format(ea), output)
+
+    def test_a_vftable_that_ends_at_the_cap_is_not_reported(self):
+        ea = [ea for ea, info in self.expected["vftables"].items()
+              if len(info["methods"]) == 2][0]
+        methods, output = harness.capture_stdout(
+            lambda: list(self.pci_utils.get_vtbl_methods(ea, u=self.u, max_entries=2)))
+        self.assertEqual(len(methods), 2)
+        self.assertNotIn("has more than", output)
+
     def test_utils_instance_is_cached_per_database(self):
         self.assertIs(self.pci_utils.utils.get(), self.u)
         other, _ = harness.build(harness.SI_CLASSES, x64=False)

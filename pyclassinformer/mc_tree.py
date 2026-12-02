@@ -1,3 +1,5 @@
+import hashlib
+
 import idc
 import ida_kernwin
 import ida_idaapi
@@ -47,13 +49,22 @@ def item_name(ea):
     return "sub_{:X}".format(ea)
 
 
+#: a folder name may not be longer than this.  A deeper name is shortened and
+#: tagged with a short hash of the full name, so that two long class names cannot
+#: share a folder (the tree is searched by folder name)
+MAX_FOLDER_NAME = 240
+
+
 def sanitize_name(name):
     """Make a class name usable as a directory entry name."""
     if not name:
         return "unknown"
     for c in ("/", "\\", "\0"):
         name = name.replace(c, "_")
-    return name[:255]
+    if len(name) > MAX_FOLDER_NAME:
+        digest = hashlib.sha1(name.encode("utf-8", "replace")).hexdigest()[:8]
+        name = "{}+{}".format(name[:MAX_FOLDER_NAME], digest)
+    return name
 
 
 # dirspec for the dirtree
