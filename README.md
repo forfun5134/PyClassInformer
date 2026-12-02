@@ -82,17 +82,38 @@ Another one named "Hierarchy Order" shows class hierarchy information related to
 These are useful for grasping class layouts and class hierarchies. Double-clicking a line navigates to its vftable address as well.
 
 ### RTTI parsed results
-If you check the Output window, you will also see parsed RTTI information such as Complete Object Locator as COL, Class Hierarchy Descriptor as CHD and Base Class Descriptor as BCD with their addresses. They are useful for checking more details and debugging. Every field is labelled, so the dump can be pasted into a bug report as it is (the screenshot below still shows the older, unlabelled format):  
+If you check the Output window, you will also see parsed RTTI information such as Complete Object Locator as COL, Class Hierarchy Descriptor as CHD and Base Class Descriptor as BCD with their addresses. They are useful for checking more details and debugging. Every structure is labelled, so the dump can be pasted into a bug report as it is:  
   
+
 ```
-vftable 0x1400031c8 (Derived)
-  COL 0x1400031a8: signature 0x1, offset 0x8, cdOffset 0x0, TD 0x140003038, CHD 0x1400030b8, self 0x1400031a8
+vftable 0x1400031c8 (Derived +0x8, vftable of Base2): RVA 0x31c8, 1 slot, 1 ctor
+  COL 0x1400031a8: offset 0x8, TD 0x140003038, CHD 0x1400030b8
     TD 0x140003038: Derived (.?AVDerived@@)
-    CHD 0x1400030b8: signature 0x0, attributes 0x1 (MULTINH), entries 3, BCA 0x1400030c8
-    BCD 0x1400030d4: Derived, mdisp 0, pdisp -1, vdisp 0, TD 0x140003038, contained 2, attributes 64 (HASPCHD), CHD 0x1400030b8
-      BCD 0x1400030f0: Base1, mdisp 0, pdisp -1, vdisp 0, TD 0x140003000, contained 0, attributes 64 (HASPCHD), CHD 0x1400030b8
-      BCD 0x14000310c: Base2, mdisp 8, pdisp -1, vdisp 0, TD 0x14000301c, contained 0, attributes 64 (HASPCHD), CHD 0x1400030b8
+    CHD 0x1400030b8: MULTINH, 3 entries, BCA 0x1400030c8
+    BCD 0x1400030d4: Derived, mdisp 0, pdisp -1, vdisp 0, TD 0x140003038, 2 contained
+      BCD 0x1400030f0: Base1, mdisp 0, pdisp -1, vdisp 0, TD 0x140003000
+      BCD 0x14000310c: Base2, mdisp 8, pdisp -1, vdisp 0, TD 0x14000301c
+    hierarchy: Derived (0,-1,0) -> Base2 (8,-1,0)
 ```
+
+The first line is the row of the result list in words: the class, the offset of
+the vftable, the class that owns it when the vftable belongs to a base
+subobject, the RVA of the vftable (so that it can be matched against a PDB,
+dumpbin or another disassembler without arithmetic), the library tag, and the
+number of slots, of pure virtual slots and of functions that refer to the
+vftable (the "ctors" column of the list).
+
+A field whose value MSVC always writes is printed only when it deviates, which
+keeps the dump short and makes the unusual classes stand out: the COL signature
+(1 on x64, 0 on x86), `cdOffset`, a self pointer that does not point at the
+locator itself, the CHD signature, the `HASPCHD` attribute that every base class
+descriptor carries, and the CHD pointer of a descriptor that is not the CHD of
+its class. `attributes` prints the flag names (`MULTINH`) instead of the raw
+value and adds the value only for the bits it has no name for (`0x80`).
+`hierarchy` shows how the vftable sits in the class hierarchy and is left out
+when the class has no base class. Like the list, the dump carries the numbers of
+every vftable, so the two can be read side by side - a test compares them row by
+row.
 
 ![Class Hierarchy](/images/class_hierarchy.png)  
 
@@ -163,14 +184,35 @@ Two rules make the annotations safe to use:
 - **A comment written by you is never overwritten.** A comment is only replaced
   when it already starts with `[PyClassInformer]`.
 - **The operation is idempotent.** Running the plugin twice does not duplicate
-  anything: the second run reports `added 0 comments` and leaves the database
-  untouched.
+  anything: the second run adds no comment, prints nothing about comments and
+  leaves the database untouched.
 
 The type comments are written with `tinfo_t.set_type_cmt()` +
 `set_named_type(..., NTF_REPLACE)`, the function comments with
 `ida_funcs.set_func_cmt()` and the item comments with `ida_bytes.set_cmt()`.
 Every call is wrapped so that an unexpected failure only prints a warning
 instead of aborting the run.
+
+### Messages
+Everything the plugin *says* starts with `[PyClassInformer]`, so one search term
+in the Output window finds the status lines and the warnings and nothing else.
+The RTTI dump that runs between them is data and stays unprefixed, so that it can
+be pasted into a bug report as it is:
+
+```
+[PyClassInformer] Starting
+vftable 0x1400031c8 (Derived +0x8, vftable of Base2): RVA 0x31c8, 1 slot, 1 ctor
+  COL 0x1400031a8: offset 0x8, TD 0x140003038, CHD 0x1400030b8
+  ...
+[PyClassInformer] added 19 data comments, 6 function comments, 5 type comments.
+[PyClassInformer] Done
+```
+
+A warning says so in the second word (`[PyClassInformer] Warning: ...`) and the
+exception that caused it on the next line. `format_counters()` only names what it
+did: a run that wrote no type comments does not mention type comments, and a run
+that skipped nothing does not mention skipped comments. A test walks the syntax
+tree of every module and fails if a printed line does not start with the prefix.
 
 ### Virtual method classification (<= IDA 7.7)
 The detected methods are moved to each class folder in Functions and Names subviews.  
@@ -246,7 +288,10 @@ pci_report.export(result, "report.json")   # .json / .csv / .txt
 ```
 
 The JSON report is versioned (`format_version`) and contains, for every
-vftable: the class name, the addresses of the COL/TD/CHD/BCA, the RTTI
+vftable: the class name, the RVA of the vftable, the class that owns it (for a
+vftable of a base subobject of a class with several vftables, `owner` is the
+base class, `class` the complete object), the addresses of the COL/TD/CHD/BCA,
+the RTTI
 signature, the class offset, the multiple inheritance flags, the size of the
 base class array (`num_base_classes`, the class itself included), whether the
 class is a library class and/or abstract, the virtual
@@ -268,7 +313,9 @@ and every hierarchy path of the class:
   "vftables": [
     {
       "vftable": 5368721600,
+      "rva": 12480,
       "class": "Dog",
+      "owner": "Dog",
       "col": 5368721408,
       "signature": 1,
       "offset": 0,
@@ -446,7 +493,7 @@ images (`tests/fakepe.py`), so the parser, the report writers and the UI
 classes can be exercised on any machine:
 
 ```bash
-python3 tests/run_tests.py        # 163 tests, no IDA required
+python3 tests/run_tests.py        # 185 tests, no IDA required
 python3 tests/run_tests.py -v
 ```
 

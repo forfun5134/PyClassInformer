@@ -396,11 +396,25 @@ def annotate(result, funcs=True, code=True, slots=True, types=True):
 
 
 def format_counters(counters):
-    """Human readable one line summary of an :func:`annotate` result."""
+    """Human readable one line summary of an :func:`annotate` result.
+
+    What is zero is left out: a run that skipped nothing does not mention
+    skipping, and a run that only wrote function comments does not say that it
+    wrote no data comments.
+    """
     if not counters:
         return ""
-    return ("added {} comments ({} functions, {} types); {} existing comments "
-            "left untouched".format(counters.get("comments", 0),
-                                    counters.get("func_comments", 0),
-                                    counters.get("type_comments", 0),
-                                    counters.get("skipped", 0)))
+    parts = []
+    for key, label in (("comments", "data comments"),
+                       ("func_comments", "function comments"),
+                       ("type_comments", "type comments")):
+        if counters.get(key):
+            parts.append("{} {}".format(counters[key], label))
+    if not parts:
+        return ""
+    text = "added " + ", ".join(parts)
+    skipped = counters.get("skipped", 0)
+    if skipped:
+        text += "; {} existing comment{} left untouched".format(
+            skipped, "" if skipped == 1 else "s")
+    return text

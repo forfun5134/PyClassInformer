@@ -49,7 +49,7 @@ def run_pci(config=None, icon=-1, export=None):
     ``pyclassinformer.pci_report.LAST_RESULT["result"]``.
     """
     start = time.time()
-    print("Starting PyClassInformer")
+    print("[PyClassInformer] Starting")
     if config is None:
         config = pci_config.pci_config()
 
@@ -65,8 +65,9 @@ def run_pci(config=None, icon=-1, export=None):
     if not result:
         # do not let the export actions report the data of a previous run
         pci_report.remember(None)
-        print("Nothing found. RTTI might be disabled or it is not a Windows C++ program.")
-        print("Done")
+        print("[PyClassInformer] Nothing found. RTTI might be disabled or it is not a "
+              "Windows C++ program.")
+        print("[PyClassInformer] Done")
         return tree
 
     pci_report.remember(result)
@@ -131,7 +132,7 @@ def run_pci(config=None, icon=-1, export=None):
             counters = pci_annotate.annotate(result)
             text = pci_annotate.format_counters(counters)
             if text:
-                print("PyClassInformer: " + text + ".")
+                print("[PyClassInformer] " + text + ".")
         except Exception as e:
             _warn("adding the RTTI comments failed.", e)
 
@@ -147,7 +148,7 @@ def run_pci(config=None, icon=-1, export=None):
         except Exception as e:
             _warn("exporting the report failed.", e)
 
-    print("Done")
+    print("[PyClassInformer] Done")
     return tree
 
 

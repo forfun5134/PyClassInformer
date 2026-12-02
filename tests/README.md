@@ -19,7 +19,7 @@ Requires nothing but Python 3.8+ (the standard library only).
 | `fakepe.py` | Builds synthetic MSVC RTTI data (TD, CHD, BCA, BCD, COL, vftables) for x86 and x64, with correct MSVC layouts and RVAs, and returns the expected result |
 | `harness.py` | Helpers: build an image, reset the global state between tests, run the parser quietly |
 | `test_rtti.py` | Parser: single/multiple inheritance, x86/x64, hierarchy paths, flags, pure virtual methods, broken RTTI, long and undemanglable names, both structure backends, database switching |
-| `test_report.py` | JSON/CSV/text reports: schema, column order, chooser row parity, file writing, error handling |
+| `test_report.py` | JSON/CSV/text reports: schema, column order, chooser row parity, file writing, error handling, and the layout rules of the text dump (constant fields are printed only when they deviate) |
 | `test_ui.py` | Result chooser (rows, colors, navigation, export actions), Method Classifier (renaming, FUNC_LIB, tree items) and `run_pci` end-to-end |
 | `test_utils.py` | `ida_compat` (versions, layouts, structure creation), `pci_utils` (vftable detection, method walking, ARM Thumb normalization), `qtutils` without Qt, library class rules, plugin entry point |
 | `test_annotation.py` | Comments and type comments: exact text of every comment kind, idempotence, "a user comment is never overwritten", the per-kind switches, and `run_pci` with the option on/off |
@@ -37,8 +37,15 @@ Requires nothing but Python 3.8+ (the standard library only).
 - that invalid candidates leave the database untouched
 - JSON/CSV/text exports, including the "nothing to export" paths
 - renaming of virtual methods/ctors and the `FUNC_LIB` flag for library classes
-- the textual dump of the Output window (every field is labelled), the summary
-  counters and the JSON/CSV/text reports
+- the textual dump of the Output window: every structure is labelled, the
+  vftable line carries the same numbers as the chooser row, the RVA, the owning
+  class of a base subobject, and the fields that MSVC always writes (COL/CHD
+  signature, `cdOffset`, the self pointer, `HASPCHD`, a shared CHD) appear only
+  when they deviate from the usual value
+- that every vftable of the dump has exactly one line, with the same slot, pure
+  and ctor counts as the row of the result list
+- the summary counters (touching scanned ranges are merged) and the JSON/CSV/text
+  reports
 - the plugin entry point: creating, reloading and deleting it (term() twice, or
   without a successful init(), must not raise)
 - the Method Classifier's tree contract: OnGetDirTree() returns the
@@ -58,6 +65,9 @@ Requires nothing but Python 3.8+ (the standard library only).
   dirtrees, and the dirtree helpers (`get_full_paths`, `get_abs_path_by_inode`,
   `get_parent_dir_by_inode`)
 - that every IDAPython name the plugin references exists in the 9.5 model
+- that every line the plugin prints starts with `[PyClassInformer]`, that `_warn`
+  labels an exception as a warning, and that `format_counters()` names only the
+  comments it wrote
 - the plugin entry point (`PLUGIN_ENTRY().init()` registers the action, the
   menu entry and the options form)
 

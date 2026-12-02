@@ -192,6 +192,35 @@ class TestMultipleInheritance(AnnotationBase):
         self.assertEqual(subobjects, {"", "Base2 at +0x8"})
 
 
+class TestCounters(AnnotationBase):
+    """The one line the run prints: what was written, and nothing else."""
+
+    def test_a_first_run_names_the_comments_it_wrote(self):
+        counters = self.ann.annotate(self.result)
+        text = self.ann.format_counters(counters)
+        self.assertTrue(text.startswith("added "), text)
+        for key, label in (("comments", "data comments"),
+                           ("func_comments", "function comments"),
+                           ("type_comments", "type comments")):
+            self.assertIn("{} {}".format(counters[key], label), text)
+        self.assertNotIn("left untouched", text)   # nothing was skipped
+
+    def test_a_second_run_says_nothing(self):
+        self.ann.annotate(self.result)
+        self.assertEqual(self.ann.format_counters(self.ann.annotate(self.result)), "")
+
+    def test_the_comments_left_alone_are_counted(self):
+        """A run that skipped an existing comment says so, in the singular."""
+        text = self.ann.format_counters({"comments": 3, "skipped": 1})
+        self.assertEqual(text, "added 3 data comments; 1 existing comment left untouched")
+        text = self.ann.format_counters({"comments": 3, "skipped": 2})
+        self.assertEqual(text, "added 3 data comments; 2 existing comments left untouched")
+
+    def test_a_zero_part_is_not_named(self):
+        text = self.ann.format_counters({"comments": 0, "func_comments": 4})
+        self.assertEqual(text, "added 4 function comments")
+
+
 class TestIdempotence(AnnotationBase):
 
     def test_running_twice_does_not_duplicate(self):

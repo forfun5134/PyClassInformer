@@ -147,7 +147,17 @@ class TestRunPCI(unittest.TestCase):
         import pyclassinformer.pyclassinformer as pci
         result, output = harness.capture_stdout(pci.run_pci)
         self.assertIsNone(result)
-        self.assertIn("Nothing found", output)
+        self.assertIn("[PyClassInformer] Nothing found", output)
+
+    def test_the_run_is_framed_by_prefixed_lines(self):
+        """The first and the last line of a run carry the prefix, so the
+        Output window shows where the plugin started and where it stopped."""
+        img, expected = harness.build(harness.SI_CLASSES, x64=True)
+        import pyclassinformer.pyclassinformer as pci
+        _, output = harness.capture_stdout(pci.run_pci)
+        lines = [line for line in output.splitlines() if line.startswith("[PyClassInformer]")]
+        self.assertEqual(lines[0], "[PyClassInformer] Starting")
+        self.assertEqual(lines[-1], "[PyClassInformer] Done")
 
     def test_run_returns_tree(self):
         img, expected = harness.build(harness.SI_CLASSES, x64=True)
@@ -380,12 +390,19 @@ class TestDirtreeMoves(unittest.TestCase):
         self.assertIn("moved 4 entries", output)
 
     def test_moves_are_idempotent(self):
-        """A second run must not move the same function again."""
+        """A second run must not move the same function again, and says nothing."""
         img, expected = harness.build(harness.MI_CLASSES, x64=True)
         import pyclassinformer.pyclassinformer as pci
         harness.capture_stdout(pci.run_pci)
         _, output = harness.capture_stdout(pci.run_pci)
-        self.assertIn("moved 0 entries", output)
+        self.assertNotIn("moved", output)
+        self.assertNotIn("renamed", output)
+
+    def test_the_message_names_only_what_moved(self):
+        """Only the ctors moved, so the message only mentions the ctors."""
+        img, result, output = self._run(mvvm=False, mvcd=True, exana=False)
+        line = [x for x in output.splitlines() if x.startswith("[PyClassInformer] moved")]
+        self.assertEqual(line, ["[PyClassInformer] moved 4 entries in Functions/Names."])
 
     def test_nothing_is_moved_without_the_option(self):
         img, result, output = self._run(mvvm=False, mvcd=False, exana=False)

@@ -30,7 +30,7 @@ COLUMNS = [
     ("Flags",       6 | chcol("PLAIN")),
     ("Entries",     7 | chcol("DEC")),  # entries of the base class array
     ("Pure",        4 | chcol("DEC")),
-    ("Refs",        4 | chcol("DEC")),
+    ("Ctors",       4 | chcol("DEC")),   # same word as the column of the result list
 ]
 
 

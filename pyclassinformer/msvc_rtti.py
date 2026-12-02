@@ -133,13 +133,111 @@ def flags_to_names(attributes, table):
     return "|".join(name for bit, _, name in table if attributes & bit)
 
 
-def _flag_suffix(names):
-    """``" (MULTINH)"`` for a flag name string or list (empty when no flag)."""
-    if not names:
-        return ""
-    if isinstance(names, str):
-        return " (%s)" % names
-    return " ({})".format("|".join(names))
+def flags_to_text(attributes, table):
+    """Flag names of a field, the raw value only for the bits without a name.
+
+    ``0x1`` and ``MULTINH`` say the same thing; printing both makes a dump
+    longer without telling more.  Bits the table does not name are printed as
+    a hex value so that nothing is silently dropped: ``0x8|MULTINH``.
+    """
+    named = 0
+    for bit, _, _ in table:
+        named |= bit
+    names = flags_to_names(attributes, table)
+    if attributes & ~named:
+        return "{:#x}|{}".format(attributes, names) if names else "{:#x}".format(attributes)
+    return names
+
+
+def rva(ea):
+    """``ea`` relative to the image base, None when the file has no image base.
+
+    The RVA is what a PDB, dumpbin or a disassembler shows, so a dump that
+    carries it can be matched against another tool without arithmetic.
+    """
+    try:
+        base = ida_nalt.get_imagebase()
+    except Exception:
+        return None
+    if not base or ea < base:
+        return None
+    return ea - base
+
+
+def _vftable_label(col, vftables=None):
+    """``Derived``, ``Derived +0x8, vftable of Base2`` — whose vftable it is."""
+    label = col.name
+    if col.offset:
+        label += " +{:#x}".format(col.offset)
+    owner = col.get_owner_name(vftables)
+    if owner != col.name:
+        label += ", vftable of {}".format(owner)
+    return label
+
+
+def _vftable_facts(col, vtable):
+    """``RVA 0x3148, lib, 2 slots, 1 pure, 3 ctors`` — the numbers of a row.
+
+    The words are the ones of the chooser columns, so that a textual dump and
+    the list can be read side by side.  A zero is not printed: it is the
+    normal case and the reader can tell it from the absence of the word.
+    """
+    facts = []
+    offset = rva(vtable)
+    if offset is not None:
+        facts.append("RVA {:#x}".format(offset))
+    if col.libflag == col.LIBLIB:
+        facts.append("lib")
+    facts.append("{} slot{}".format(len(col.vfeas), "" if len(col.vfeas) == 1 else "s"))
+    if col.pure_virtual_count:
+        facts.append("{} pure".format(col.pure_virtual_count))
+    if col.refeas:
+        facts.append("{} ctor{}".format(len(col.refeas), "" if len(col.refeas) == 1 else "s"))
+    return ", ".join(facts)
+
+
+def merge_ranges(ranges):
+    """Sort ranges and merge the ones that touch: ``.rdata``+``.data`` is one."""
+    merged = []
+    for start, end in sorted(ranges):
+        if merged and start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    return [(start, end) for start, end in merged]
+
+
+def _chd_facts(chd):
+    """``MULTINH, 3 entries, BCA 0x1400030c8`` — the fields of a CHD."""
+    parts = []
+    if chd.sig:
+        parts.append("signature {:#x}".format(chd.sig))
+    text = flags_to_text(chd.attribute, CHD_FLAGS)
+    if text:
+        parts.append(text)
+    parts.append("{} entr{}".format(chd.nb_classes, "y" if chd.nb_classes == 1 else "ies"))
+    parts.append("BCA {:#x}".format(chd.bcaea))
+    return ", ".join(parts)
+
+
+def _bcd_facts(bcd, col=None):
+    """``mdisp 8, pdisp -1, vdisp 0, TD 0x...`` — the fields of a BCD.
+
+    ``HASPCHD`` is set on every entry MSVC writes, and the CHD of an entry is
+    the CHD of the class that owns it, so both are only printed when they say
+    something new.
+    """
+    parts = ["mdisp {}".format(bcd.mdisp),
+             "pdisp {}".format(bcd.pdisp),
+             "vdisp {}".format(bcd.vdisp),
+             "TD {:#x}".format(bcd.tdea)]
+    if bcd.nb_cbs:
+        parts.append("{} contained".format(bcd.nb_cbs))
+    if bcd.attributes & ~BCD_HASPCHD:
+        parts.append("attributes " + flags_to_text(bcd.attributes, BCD_FLAGS))
+    if col is not None and bcd.chdea != ida_idaapi.BADADDR and bcd.chdea != col.chdea:
+        parts.append("CHD {:#x}".format(bcd.chdea))
+    return ", ".join(parts)
 
 
 def strip(name):
@@ -805,6 +903,23 @@ class RTTICompleteObjectLocator(RTTIStruc):
     def is_abstract(self):
         return self.pure_virtual_count > 0
 
+    def get_owner_name(self, vftables=None):
+        """Name of the class that owns this vftable.
+
+        The vftable of a base subobject belongs to that base class, the
+        vftable of the object itself to the class.  ``vftables`` is the parse
+        result: the offsets of all the COLs of the class are needed to tell a
+        primary vftable from the one of a subobject.
+        """
+        if vftables is not None:
+            try:
+                bases = u.get_col_bases(self, vftables)
+            except Exception:
+                bases = []
+            if bases:
+                return bases[0].name
+        return self.name
+
     def get_hierarchy_order(self):
         """``A -> B -> C`` style description of this vftable's class paths."""
         result = []
@@ -1117,20 +1232,36 @@ class rtti_parser(object):
     def render(result, verbose=False):
         """Return the textual RTTI report (what :meth:`show` prints).
 
-        Every field is labelled: the raw order of the structures is easy to
-        print but hard to read, and the same dump is meant to be pasted into a
-        bug report.
+        Every structure is labelled and every field that was read is shown,
+        but only where it tells something: the COL signature when it is not
+        the one MSVC writes, an offset when it is not zero, attributes when
+        they carry a bit beyond the usual ones, a self pointer when it does
+        not point at the locator itself.  A plain class is a handful of lines,
+        and an unusual one keeps the field that makes it unusual.
+
+        The numbers of a vftable are the ones of the chooser columns, so that
+        the dump and the list can be read side by side.
         """
         out = []
         add = out.append
         for vtable in result:
             col = result[vtable]
-            add("vftable {:#x} ({})".format(vtable, col.name))
-            add("  COL {:#x}: signature {:#x}, offset {:#x}, cdOffset {:#x}, "
-                "TD {:#x}, CHD {:#x}{}".format(
-                    col.ea, col.sig, col.offset, col.cdOffset, col.tdea, col.chdea,
-                    ", self {:#x}".format(col.selfea)
-                    if col.selfea != ida_idaapi.BADADDR else ""))
+            add("vftable {:#x} ({}): {}".format(
+                vtable, _vftable_label(col, result), _vftable_facts(col, vtable)))
+
+            parts = []
+            if col.sig != (1 if u.x64 else 0):
+                parts.append("signature {:#x}".format(col.sig))
+            if col.offset:
+                parts.append("offset {:#x}".format(col.offset))
+            if col.cdOffset:
+                parts.append("cdOffset {:#x}".format(col.cdOffset))
+            parts.append("TD {:#x}".format(col.tdea))
+            if col.chdea != ida_idaapi.BADADDR:
+                parts.append("CHD {:#x}".format(col.chdea))
+            if col.selfea != ida_idaapi.BADADDR and col.selfea != col.ea:
+                parts.append("self {:#x}".format(col.selfea))
+            add("  COL {:#x}: {}".format(col.ea, ", ".join(parts)))
 
             if col.td is not None:
                 add("    TD {:#x}: {}{}".format(
@@ -1138,21 +1269,17 @@ class rtti_parser(object):
                     " ({})".format(col.td.mangled) if col.td.mangled else ""))
 
             if col.chd is not None:
-                add("    CHD {:#x}: signature {:#x}, attributes {:#x}{}, "
-                    "entries {}, BCA {:#x}".format(
-                        col.chd.ea, col.chd.sig, col.chd.attribute,
-                        _flag_suffix(col.chd.flag_names), col.chd.nb_classes,
-                        col.chd.bcaea))
+                add("    CHD {:#x}: {}".format(col.chd.ea, _chd_facts(col.chd)))
 
-                # get BCDs
+                # the base class descriptors: one line per entry, indented by depth
                 for bcd in col.bases:
-                    add("    {}BCD {:#x}: {}, mdisp {}, pdisp {}, vdisp {}, "
-                        "TD {:#x}, contained {}, attributes {}{}{}".format(
-                            " " * bcd.depth * 2, bcd.ea, bcd.name, bcd.mdisp,
-                            bcd.pdisp, bcd.vdisp, bcd.tdea, bcd.nb_cbs,
-                            bcd.attributes, _flag_suffix(bcd.flag_names),
-                            ", CHD {:#x}".format(bcd.chdea)
-                            if bcd.chdea != ida_idaapi.BADADDR else ""))
+                    add("    {}BCD {:#x}: {}, {}".format(
+                        " " * bcd.depth * 2, bcd.ea, bcd.name, _bcd_facts(bcd, col)))
+
+                # how this vftable sits in the hierarchy (only worth a line
+                # when the path has a base class in it)
+                if any(len(path) > 1 for path in col.get_paths_by_offset()):
+                    add("    hierarchy: " + col.get_hierarchy_order())
 
             if not verbose:
                 continue
@@ -1196,7 +1323,7 @@ class rtti_parser(object):
             "  {:<42} {}".format("architecture", "x64" if u.x64 else "x86"),
             "  {:<42} {}".format("image base", hex(ida_nalt.get_imagebase())),
             "  {:<42} {}".format("scanned ranges", ", ".join(
-                "{:#x}-{:#x}".format(s, e) for s, e in u.valid_ranges) or "-"),
+                "{:#x}-{:#x}".format(s, e) for s, e in merge_ranges(u.valid_ranges)) or "-"),
             rtti_parser.format_summary(summary),
         ]
         if elapsed is not None:

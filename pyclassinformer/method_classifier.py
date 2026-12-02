@@ -277,10 +277,23 @@ def method_classifier(data, config=None, icon=-1):
         print("[PyClassInformer] Warning: Your IDA does not have ida_dirtree or find_entry in dirtree_t. "
               "Skip creating dirs for classes and moving functions into them.")
 
-    if counters or moved_vfuncs or moved_ctors:
-        print("PyClassInformer: renamed {} virtual methods and {} possible constructors or "
-              "destructors; moved {} entries in Functions/Names.".format(
-                  counters.get("vfuncs", 0), counters.get("ctors", 0),
-                  moved_vfuncs + moved_ctors))
+    # what was done, and only that: a run that renamed nothing does not say so
+    renamed = []
+    vfuncs = counters.get("vfuncs", 0)
+    ctors = counters.get("ctors", 0)
+    if vfuncs:
+        renamed.append("{} virtual method{}".format(vfuncs, "" if vfuncs == 1 else "s"))
+    if ctors:
+        renamed.append("{} possible constructor{} or destructor{}".format(
+            ctors, "" if ctors == 1 else "s", "" if ctors == 1 else "s"))
+    done = []
+    if renamed:
+        done.append("renamed " + " and ".join(renamed))
+    moved = moved_vfuncs + moved_ctors
+    if moved:
+        done.append("moved {} entr{} in Functions/Names".format(
+            moved, "y" if moved == 1 else "ies"))
+    if done:
+        print("[PyClassInformer] " + "; ".join(done) + ".")
 
     return tree

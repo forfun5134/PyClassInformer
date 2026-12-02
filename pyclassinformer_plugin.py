@@ -196,7 +196,7 @@ class pci_plugmod_t(g_obj):
         if config is not None:
             pci_core.run_pci(config=config, icon=icon)
         else:
-            print("PyClassInformer: Canceled")
+            print("[PyClassInformer] Canceled")
 
 
 def PLUGIN_ENTRY():

@@ -62,6 +62,12 @@ def get_utils():
     return pci_utils.utils.get()
 
 
+def _flag_names(attributes, table):
+    """Flag names of a field as a list (the JSON form of ``MULTINH|VIRTINH``)."""
+    text = msvc_rtti.flags_to_names(attributes, table)
+    return text.split("|") if text else []
+
+
 def sorted_vftables(result):
     """Deterministic iteration order: by class name, then by vftable address."""
     return [ea for ea, _ in sorted(result.items(), key=lambda kv: (kv[1].name or "", kv[0]))]
@@ -93,16 +99,16 @@ def hierarchy_summary(col, data, u=None):
 
 
 def hierarchy_order(col):
-    """``A (0,-1,0) -> B (0,0,0)`` style description of the hierarchy paths."""
-    result = []
+    """``A (0,-1,0) -> B (0,0,0)`` style description of the hierarchy paths.
+
+    The chooser column, the text report and the annotation all show the paths
+    the parser built, so the description is taken from the COL itself instead
+    of being formatted a second time here.
+    """
     try:
-        paths = col.get_paths_by_offset()
+        return col.get_hierarchy_order()
     except Exception:
-        paths = []
-    for path in paths:
-        result.append(" -> ".join([x.name + " ({},{},{})".format(x.mdisp, x.pdisp, x.vdisp)
-                                   for x in path]))
-    return ", ".join(result)
+        return ""
 
 
 def row_values(col, data, u=None, vftable=None):
@@ -137,7 +143,11 @@ def vftable_to_dict(col, vtable, data, u=None):
 
     d = {
         "vftable": vtable,
+        "rva": msvc_rtti.rva(vtable),
         "class": col.name,
+        # the class that owns the vftable: the class itself, or the base class
+        # of a subobject (the "class" of the COL is the complete object)
+        "owner": col.get_owner_name(data),
         "col": col.ea,
         "signature": col.sig,
         "offset": col.offset,
@@ -150,8 +160,8 @@ def vftable_to_dict(col, vtable, data, u=None):
         },
         "class_hierarchy_descriptor": None,
         "flags": col.flags,
-        "flag_names": [name for bit, _, name in msvc_rtti.CHD_FLAGS
-                       if col.chd and col.chd.attribute & bit],
+        "flag_names": _flag_names(col.chd.attribute if col.chd else 0,
+                                  msvc_rtti.CHD_FLAGS),
         "attributes": col.chd.attribute if col.chd else 0,
         "num_base_classes": col.nb_bases,
         "library": col.libflag == col.LIBLIB,
@@ -181,8 +191,7 @@ def vftable_to_dict(col, vtable, data, u=None):
             "pdisp": bcd.pdisp,
             "vdisp": bcd.vdisp,
             "attributes": bcd.attributes,
-            "flag_names": [name for bit, _, name in msvc_rtti.BCD_FLAGS
-                           if bcd.attributes & bit],
+            "flag_names": _flag_names(bcd.attributes, msvc_rtti.BCD_FLAGS),
         } for bcd in path])
 
     # every hierarchy path of the class (may contain other vftables' paths)
