@@ -19,7 +19,7 @@ Requires nothing but Python 3.8+ (the standard library only).
 | `fakepe.py` | Builds synthetic MSVC RTTI data (TD, CHD, BCA, BCD, COL, vftables) for x86 and x64, with correct MSVC layouts and RVAs, and returns the expected result |
 | `harness.py` | Helpers: build an image, reset the global state between tests, run the parser quietly |
 | `test_rtti.py` | Parser: single/multiple inheritance, x86/x64, hierarchy paths, flags, pure virtual methods, broken RTTI, long and undemanglable names, both structure backends, database switching |
-| `test_report.py` | JSON/CSV/text reports: schema, column order, chooser row parity, file writing, error handling, and the layout rules of the text dump (constant fields are printed only when they deviate) |
+| `test_report.py` | JSON/CSV/text reports: the exact schema (keys of the document, of a vftable and of a hierarchy entry), column order, chooser row parity, file writing, error handling, and the layout rules of the text dump (constant fields are printed only when they deviate) |
 | `test_ui.py` | Result chooser (rows, colors, navigation, export actions), Method Classifier (renaming, FUNC_LIB, tree items) and `run_pci` end-to-end |
 | `test_utils.py` | `ida_compat` (versions, layouts, structure creation), `pci_utils` (vftable detection, method walking, ARM Thumb normalization), `qtutils` without Qt, library class rules, plugin entry point |
 | `test_annotation.py` | Comments and type comments: exact text of every comment kind (mangled name of the type descriptor, BCA address, `contained`/attribute of a base class descriptor, a deviating locator field, the `[pure]` slot marker, a data reference versus a constructor), idempotence, "a user comment is never overwritten", "a reference never replaces the description of a structure", the per-kind switches, and `run_pci` with the option on/off |
@@ -55,6 +55,11 @@ Requires nothing but Python 3.8+ (the standard library only).
   not, and no reference comment can replace the description of a structure
 - the summary counters (touching scanned ranges are merged) and the JSON/CSV/text
   reports
+- the JSON schema itself: the exact set of top level keys, summary counters and
+  vftable/hierarchy entry fields, so a typo (`referers`) or a silently dropped
+  field is a test failure
+- that `scanned_ranges` in the JSON is the list the text summary prints, and that
+  the vftable `Symbol` column of the list and the CSV is the JSON's `symbol`
 - that the three exports agree row by row (vftable, class, offset, slots, pure,
   ctors, COL/TD/CHD addresses) and that no summary counter contradicts the
   entries it counts

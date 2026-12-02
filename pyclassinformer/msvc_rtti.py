@@ -1210,11 +1210,14 @@ class rtti_parser(object):
     # ------------------------------------------------------------------
     @staticmethod
     def summarize(result):
-        """Return a dictionary of statistics about the parsed RTTI data."""
+        """Return a dictionary of statistics about the parsed RTTI data.
+
+        The class counters count class *names*, not vftables, so a class with
+        two vftables (one per base subobject) is counted once.
+        """
         summary = {
             "vftables": 0,
             "classes": 0,
-            "class_names": 0,
             "vfuncs": 0,
             "unique_vfuncs": 0,
             "pure_virtual": 0,
@@ -1270,7 +1273,6 @@ class rtti_parser(object):
         summary["abstract_classes"] = len(abstract)
         summary["no_hierarchy"] = len(no_hierarchy)
         summary["classes"] = len(names)
-        summary["class_names"] = len(names)
         summary["unique_vfuncs"] = len(vfuncs)
         summary["ref_funcs"] = len(refs)
         return summary

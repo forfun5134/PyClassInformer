@@ -28,7 +28,10 @@ import pyclassinformer.ida_compat as ida_compat
 import pyclassinformer.msvc_rtti as msvc_rtti
 
 #: bumped whenever the JSON/CSV layout changes incompatibly
-FORMAT_VERSION = 1
+#: 2: ``summary.class_names`` was removed (it always equalled ``classes``),
+#:    ``scanned_ranges`` was added (the ranges the text summary prints) and the
+#:    misspelled key ``referers`` became ``referrers``
+FORMAT_VERSION = 2
 
 #: version of the plugin, reported in the JSON export
 PLUGIN_VERSION = "1.1"
@@ -40,6 +43,7 @@ LAST_RESULT = {"result": None, "time": None}
 #: suffix used by the chooser; the same order is used for the CSV export.
 COLUMNS = (
     {"key": "vftable", "title": "Vftable", "width": 10, "chcol": "EA"},
+    {"key": "symbol", "title": "Symbol", "width": 24, "chcol": "PLAIN"},
     {"key": "methods", "title": "Methods", "width": 4, "chcol": "DEC"},
     {"key": "flags", "title": "Flags", "width": 4, "chcol": "PLAIN"},
     {"key": "type", "title": "Type", "width": 30, "chcol": "PLAIN"},
@@ -118,6 +122,9 @@ def row_values(col, data, u=None, vftable=None):
         u = get_utils()
     values = {
         "vftable": hex(vftable) if vftable is not None else "",
+        # the name IDA shows for the vftable: the same string as the JSON's
+        # "symbol", so a spreadsheet row can be found in the disassembly
+        "symbol": (ida_name.get_name(vftable) or "") if vftable is not None else "",
         "methods": "{}".format(len(col.vfeas)),
         "flags": col.flags,
         "type": col.name,
@@ -175,7 +182,8 @@ def vftable_to_dict(col, vtable, data, u=None):
         "pure_virtual_methods": col.pure_virtual_count,
         "methods": [{"ea": ea, "name": msvc_rtti.func_name(ea) or "",
                      "pure": msvc_rtti.is_pure_virtual(ea)} for ea in col.vfeas],
-        "referers": [{"ea": ea, "name": msvc_rtti.func_name(ea) or ""} for ea in col.refeas],
+        # functions that load the vftable: the possible ctors/dtors
+        "referrers": [{"ea": ea, "name": msvc_rtti.func_name(ea) or ""} for ea in col.refeas],
         # every instruction/pointer that loads the vftable (what the comments
         # of the ctors/dtors are written on)
         "refaddrs": list(col.refaddrs),
@@ -233,6 +241,10 @@ def build_json(result):
         "input_file": _get_input_file_name(),
         "imagebase": _imagebase(),
         "architecture": _architecture(),
+        # the ranges the parser looked at, merged (the text summary prints the
+        # same list): a report that says "no class found" is useless without it
+        "scanned_ranges": [[start, end] for start, end in
+                           msvc_rtti.merge_ranges(getattr(u, "valid_ranges", []))],
         "summary": summary,
         "vftables": [vftable_to_dict(result[ea], ea, result, u)
                      for ea in sorted_vftables(result)],

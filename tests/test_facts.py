@@ -163,6 +163,49 @@ class TestTheSummaryLine(unittest.TestCase):
         self.assertEqual(self.done(2), "renamed 2 virtual methods")
 
 
+class TestTheHierarchyColumnAndComment(unittest.TestCase):
+    """Documented: the column names the classes that share the vftable, the
+    comment names the whole class hierarchy.  The two must not be "unified"."""
+
+    def setUp(self):
+        self.img, self.expected = harness.build(harness.MI_CLASSES, x64=True)
+        self.result = harness.quiet(harness.parse, self.img)
+        import pyclassinformer.pci_annotate as pci_annotate
+        import pyclassinformer.pci_report as pci_report
+        self.ann = pci_annotate
+        self.report = pci_report
+
+    def test_the_column_is_never_empty_and_the_comment_can_be(self):
+        for vtable, col in self.result.items():
+            column = self.report.hierarchy_summary(col, self.result)
+            self.assertTrue(column, vtable)
+            comment = self.ann.hierarchy_text(col)
+            if not comment:
+                # no base class: the column still names the owning class
+                self.assertEqual(column, col.name)
+            else:
+                # the comment always starts at the complete object
+                self.assertTrue(comment.startswith(col.name + ": "), comment)
+
+    def test_a_subobject_vftable_names_its_base_in_the_column(self):
+        for vtable, col in self.result.items():
+            if not col.offset:
+                continue
+            column = self.report.hierarchy_summary(col, self.result)
+            owner = self.ann.subobject_name(col).split(" at ")[0]
+            self.assertEqual(column.split(":")[0], owner, vtable)
+            # ...while the comment describes the whole class, so it lists a base
+            # the column does not (the primary path of the class)
+            self.assertIn(": ", self.ann.hierarchy_text(col))
+
+    def test_the_primary_vftable_names_the_complete_object(self):
+        for vtable, col in self.result.items():
+            if col.offset:
+                continue
+            column = self.report.hierarchy_summary(col, self.result)
+            self.assertEqual(column.split(":")[0], col.name, vtable)
+
+
 class TestOneCopyOfTheWording(unittest.TestCase):
     """No surface may grow its own copy of a shared fact again."""
 

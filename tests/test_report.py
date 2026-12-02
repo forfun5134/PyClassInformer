@@ -155,7 +155,11 @@ class TestReport(unittest.TestCase):
         chooser = pci_chooser.pci_chooser_t("[t]", self.result)
         for i in range(chooser.OnGetSize()):
             row = chooser.OnGetLine(i)
-            vftable, methods, offset, pure, ctors = row[0], row[1], row[5], row[8], row[9]
+            import pyclassinformer.pci_report as pci_report
+            idx = {c["key"]: j for j, c in enumerate(pci_report.COLUMNS)}
+            vftable, methods = row[idx["vftable"]], row[idx["methods"]]
+            pure, ctors = row[idx["pure"]], row[idx["refs"]]
+            offset = row[idx["offset"]]
             lines = [line for line in text.splitlines()
                      if line.startswith("vftable {} ".format(vftable))]
             self.assertEqual(len(lines), 1, vftable)
@@ -294,18 +298,24 @@ class TestTheFormatsAgree(unittest.TestCase):
         text = self.report.build_text(self.result)
         self.assertEqual(len(doc["vftables"]), len(self.result))
         self.assertEqual(len(rows), len(self.result))
+        # the column order is a contract too: name the index once
+        import pyclassinformer.pci_report as pci_report
+        idx = {c["key"]: i for i, c in enumerate(pci_report.COLUMNS)}
+        self.assertEqual([c["title"] for c in pci_report.COLUMNS][:3],
+                         ["Vftable", "Symbol", "Methods"])
         for entry, row in zip(doc["vftables"], rows):
-            self.assertEqual(entry["vftable"], int(row[0], 16))
-            self.assertEqual(len(entry["methods"]), int(row[1]))
-            self.assertEqual(entry["flags"], row[2])
-            self.assertEqual(entry["class"], row[3])
-            self.assertEqual(entry["offset"], int(row[5], 16))
-            self.assertEqual(entry["num_base_classes"], int(row[7]))
-            self.assertEqual(entry["pure_virtual_methods"], int(row[8]))
-            self.assertEqual(len(entry["referers"]), int(row[9]))
-            self.assertEqual(entry["col"], int(row[11], 16))
-            self.assertEqual(entry["type_descriptor"]["ea"], int(row[12], 16))
-            self.assertEqual(entry["class_hierarchy_descriptor"]["ea"], int(row[13], 16))
+            self.assertEqual(entry["vftable"], int(row[idx["vftable"]], 16))
+            self.assertEqual(entry["symbol"] or "", row[idx["symbol"]])
+            self.assertEqual(len(entry["methods"]), int(row[idx["methods"]]))
+            self.assertEqual(entry["flags"], row[idx["flags"]])
+            self.assertEqual(entry["class"], row[idx["type"]])
+            self.assertEqual(entry["offset"], int(row[idx["offset"]], 16))
+            self.assertEqual(entry["num_base_classes"], int(row[idx["bases"]]))
+            self.assertEqual(entry["pure_virtual_methods"], int(row[idx["pure"]]))
+            self.assertEqual(len(entry["referrers"]), int(row[idx["refs"]]))
+            self.assertEqual(entry["col"], int(row[idx["col"]], 16))
+            self.assertEqual(entry["type_descriptor"]["ea"], int(row[idx["td"]], 16))
+            self.assertEqual(entry["class_hierarchy_descriptor"]["ea"], int(row[idx["chd"]], 16))
 
             label = entry["class"] + (" +{:#x}".format(entry["offset"]) if entry["offset"] else "")
             lines = [line for line in text.splitlines()
@@ -320,6 +330,59 @@ class TestTheFormatsAgree(unittest.TestCase):
             self.assertTrue([line for line in text.splitlines()
                              if line.startswith("    CHD {:#x}: ".format(chd))
                              and counts in line], (chd, counts))
+
+    def test_the_json_schema_is_the_documented_one(self):
+        """The keys are a contract: a typo (like ``referers``) or a silently
+        dropped field would be a break that no other test would notice."""
+        import json as jsonlib
+        import pyclassinformer.pci_report as pci_report
+        doc = jsonlib.loads(pci_report.build_json(self.result))
+        self.assertEqual(sorted(doc), [
+            "architecture", "format_version", "generated", "ida_version",
+            "imagebase", "input_file", "plugin_version", "scanned_ranges",
+            "summary", "tool", "vftables"])
+        self.assertEqual(sorted(doc["summary"]), [
+            "abstract_classes", "ambiguous_inheritance", "classes",
+            "library_classes", "multiple_inheritance", "no_hierarchy",
+            "pure_virtual", "ref_funcs", "unique_vfuncs", "user_classes",
+            "vftables", "vfuncs", "virtual_inheritance"])
+        entry = doc["vftables"][0]
+        self.assertEqual(sorted(entry), [
+            "abstract", "all_hierarchy_paths", "attributes", "cd_offset", "class",
+            "class_hierarchy_descriptor", "col", "col_ptr", "flag_names", "flags",
+            "hierarchy", "library", "methods", "num_base_classes", "offset",
+            "owner", "pure_virtual_methods", "refaddrs", "referrers", "rva",
+            "self", "signature", "symbol", "type_descriptor", "vftable"])
+        self.assertEqual(sorted(entry["type_descriptor"]), ["demangled", "ea", "mangled"])
+        self.assertEqual(sorted(entry["hierarchy"][0][0]), [
+            "attributes", "chd", "class", "contained", "depth", "ea", "flag_names",
+            "index", "mdisp", "pdisp", "type_descriptor", "vdisp"])
+
+    def test_no_counter_is_listed_twice(self):
+        """A report with two names for the same number invites a question."""
+        import json as jsonlib
+        import pyclassinformer.pci_report as pci_report
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        summary = msvc_rtti.rtti_parser.summarize(self.result)
+        self.assertNotIn("class_names", summary)
+        doc = jsonlib.loads(pci_report.build_json(self.result))
+        self.assertNotIn("class_names", doc["summary"])
+        self.assertEqual(doc["format_version"], pci_report.FORMAT_VERSION)
+
+    def test_the_scanned_ranges_are_in_the_json(self):
+        import json as jsonlib
+        import pyclassinformer.pci_report as pci_report
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        doc = jsonlib.loads(pci_report.build_json(self.result))
+        u = pci_report.get_utils()
+        expected = [[start, end] for start, end in
+                    msvc_rtti.merge_ranges(u.valid_ranges)]
+        self.assertEqual(doc["scanned_ranges"], expected)
+        self.assertTrue(doc["scanned_ranges"])
+        # the text summary prints the same ranges
+        text = msvc_rtti.rtti_parser.render_summary(self.result)
+        for start, end in expected:
+            self.assertIn("{:#x}-{:#x}".format(start, end), text)
 
     def test_the_summary_matches_the_entries(self):
         """No counter may contradict the rows it counts."""
@@ -338,7 +401,7 @@ class TestTheFormatsAgree(unittest.TestCase):
         self.assertEqual(summary["library_classes"],
                          len({e["class"] for e in entries if e["library"]}))
         self.assertEqual(summary["ref_funcs"],
-                         len({m["ea"] for e in entries for m in e["referers"]}))
+                         len({m["ea"] for e in entries for m in e["referrers"]}))
         for entry in entries:
             self.assertEqual(entry["abstract"], entry["pure_virtual_methods"] > 0)
 
