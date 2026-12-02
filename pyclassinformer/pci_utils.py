@@ -128,6 +128,15 @@ def get_vtbl_methods(target_ea, u=None, max_entries=8192):
             pass
         ea = nxt
 
+    # a vftable that did not end but hit the cap is not silently cut short
+    if n >= max_entries:
+        nxt = target_ea + n * item_diff
+        if nxt + item_diff <= seg.end_ea \
+                and get_offset_fptr(nxt, force_bitness=True, u=u) != ida_idaapi.BADADDR:
+            print("[PyClassInformer] Warning: the vftable at {:#x} has more than {} "
+                  "slots. The slots after the {}th one are not reported."
+                  .format(target_ea, max_entries, max_entries))
+
 
 class utils(object):
     text = 0
@@ -273,6 +282,9 @@ class utils(object):
             b = None
         if b:
             if len(b) > max_len:
+                print("[PyClassInformer] Warning: the string at {:#x} is {} bytes long, "
+                      "which is more than the {} bytes PyClassInformer reads. The class "
+                      "it names is not reported.".format(addr, len(b), max_len))
                 return None
             return b
 
@@ -283,7 +295,12 @@ class utils(object):
             if c is None or c == 0 or c == ida_bytes.BADADDR:
                 break
             length += 1
-        if length == 0 or length >= max_len:
+        if length == 0:
+            return None
+        if length >= max_len:
+            print("[PyClassInformer] Warning: the string at {:#x} is longer than the {} "
+                  "bytes PyClassInformer reads. The class it names is not reported."
+                  .format(addr, max_len))
             return None
         try:
             return ida_bytes.get_bytes(addr, length)
