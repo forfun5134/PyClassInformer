@@ -26,20 +26,30 @@ def get_chooser_data(chooser="Functions"):
 
 
 def get_func_color(cri, f):
+    """The color IDA uses for ``f`` in the Functions chooser, or -1.
+
+    Every cell of a row is tried: the Functions chooser has been rearranged
+    between IDA versions (and the user can rearrange it), so the index of the
+    address column is not something to rely on.  A cell that is not a hex
+    number (a name, a segment, a demangled signature) simply does not parse.
+    """
     if f is None:
         return -1
     for r in cri:
-        try:
-            # the third column of the Functions chooser is the address
-            fea = int(r.texts[2], 16)
-        except (ValueError, IndexError, TypeError):
-            continue
-        if fea == f.start_ea:
-            return r.attrs.color
+        for text in getattr(r, "texts", ()) or ():
+            try:
+                fea = int(text, 16)
+            except (ValueError, TypeError):
+                continue
+            if fea == f.start_ea:
+                attrs = getattr(r, "attrs", None)
+                return getattr(attrs, "color", -1) if attrs is not None else -1
     return -1
 
 
 def get_libfunc():
+    """The first function of the database that IDA marks as library code."""
+
     for n in range(ida_funcs.get_func_qty()):
         f = ida_funcs.getn_func(n)
         if f.flags & ida_funcs.FUNC_LIB:
@@ -48,6 +58,11 @@ def get_libfunc():
 
 
 def get_genfunc():
+    """The first function that is neither library, Lumina nor a thunk.
+
+    Those are the functions IDA paints with its normal (user code) color, so the
+    row of this function shows what the user color is.
+    """
     for n in range(ida_funcs.get_func_qty()):
         f = ida_funcs.getn_func(n)
         if not f.flags & ida_funcs.FUNC_LIB and not f.flags & ida_funcs.FUNC_LUMINA and not f.flags & ida_funcs.FUNC_THUNK:

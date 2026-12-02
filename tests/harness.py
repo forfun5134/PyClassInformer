@@ -32,6 +32,7 @@ def reset_modules():
     pci_report.LAST_RESULT["result"] = None
     pci_report.LAST_RESULT["time"] = None
     del ida_kernwin.CHOSERS[:]
+    ida_kernwin.CHOOSER_ROWS.clear()
     del ida_kernwin.MENU_ATTACHMENTS[:]
     del ida_kernwin.TOOLBAR_ATTACHMENTS[:]
     del ida_kernwin.POPUP_ATTACHMENTS[:]
