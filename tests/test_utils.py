@@ -223,6 +223,59 @@ class TestPCIUtils(unittest.TestCase):
             # an address inside the vftable is not the vftable start
             self.assertFalse(self.u.is_vtable(ea + self.u.PTR_SIZE))
 
+    def test_a_misaligned_rtti_pointer_is_not_a_vftable(self):
+        """The locator pointer is dword aligned; a stray one is not a vftable."""
+        def misalign(img):
+            for info in img.expected["vftables"].values():
+                img.img.write_uint(info["col_ptr"], info["col"] | 2, img.ptr_size)
+
+        img, expected = harness.build(harness.SI_CLASSES, x64=True,
+                                      extra_setup=misalign)
+        u = self.pci_utils.utils.get(refresh=True)
+        for ea in expected["vftables"]:
+            self.assertFalse(u.is_vtable(ea))
+        self.assertEqual(harness.quiet(harness.parse, img), {})
+
+    def test_a_rtti_pointer_into_code_is_not_a_vftable(self):
+        def into_text(img):
+            for info in img.expected["vftables"].values():
+                img.img.write_uint(info["col_ptr"], img.text.start_ea, img.ptr_size)
+
+        img, expected = harness.build(harness.SI_CLASSES, x64=True,
+                                      extra_setup=into_text)
+        u = self.pci_utils.utils.get(refresh=True)
+        for ea in expected["vftables"]:
+            self.assertFalse(u.is_vtable(ea))
+        self.assertEqual(harness.quiet(harness.parse, img), {})
+
+    def test_a_slot_that_points_to_data_is_not_a_vftable(self):
+        def to_data(img):
+            # every slot now points at the first descriptor, which is data
+            for ea in img.expected["vftables"]:
+                img.img.write_uint(ea, img.rdata.start_ea, img.ptr_size)
+
+        img, expected = harness.build(harness.SI_CLASSES, x64=True,
+                                      extra_setup=to_data)
+        u = self.pci_utils.utils.get(refresh=True)
+        result = harness.quiet(harness.parse, img)
+        for ea in expected["vftables"]:
+            self.assertFalse(u.is_vtable(ea))
+            self.assertNotIn(ea, result)
+
+    def test_an_aligned_rtti_pointer_is_accepted_by_both(self):
+        """The strict and the fast check agree on a real vftable."""
+        img, expected = harness.build(harness.SI_CLASSES, x64=True)
+        u = self.pci_utils.utils.get(refresh=True)
+        result = harness.quiet(harness.parse, img)
+        for ea, info in expected["vftables"].items():
+            self.assertEqual(info["col"] & 3, 0)
+            self.assertTrue(u.is_vtable(ea))
+            self.assertIn(ea, result)
+
+    def test_an_address_before_the_image_is_not_a_vftable(self):
+        self.assertFalse(self.u.is_vtable(self.u.PTR_SIZE - 1))
+        self.assertFalse(self.u.is_vtable(0))
+
     def test_get_vtbl_methods_stops_at_non_code(self):
         classes = [{"name": "Weird", "bases": [], "vftables": [
             {"offset": 0, "methods": ["Weird::a", "@data", "Weird::b"]}]}]
