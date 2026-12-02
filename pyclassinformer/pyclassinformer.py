@@ -104,7 +104,9 @@ def run_pci(config=None, icon=-1, export=None):
         _warn("creating the result list failed.", e)
 
     try:
-        tree = method_classifier.method_classifier(result, config=config, icon=icon)
+        tree = method_classifier.method_classifier(result, config=config, icon=icon,
+                                                   libcolor=lib_func_color,
+                                                   defcolor=gen_func_color)
     except Exception as e:
         _warn("the extra analysis failed.", e)
 

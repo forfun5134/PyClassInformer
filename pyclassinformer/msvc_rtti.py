@@ -1296,14 +1296,23 @@ class rtti_parser(object):
                 for ea in col.refeas:
                     add("      {:#x}  {}".format(ea, func_name(ea) or "?"))
 
+            # the exact instructions that load the vftable: the comments are
+            # written on these, so a report can point at them
+            instructions = [ea for ea in col.refaddrs if ea not in col.refeas]
+            if instructions:
+                add("    instructions loading the vftable ({}):".format(len(instructions)))
+                for ea in instructions:
+                    add("      {:#x}  {}".format(ea, func_name(ea) or "?"))
+
         return "\n".join(out) + ("\n" if out else "")
 
     @staticmethod
     def show(result, verbose=False):
         """Print the parsed RTTI information to the Output window.
 
-        ``verbose`` also lists the virtual methods and the functions that
-        refer to each vftable (possible constructors / destructors).
+        ``verbose`` also lists the virtual methods, the functions that refer
+        to each vftable (possible constructors / destructors) and the exact
+        instructions that load it (the addresses the comments are written on).
         """
         text = rtti_parser.render(result, verbose=verbose)
         if text:

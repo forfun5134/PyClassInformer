@@ -29,9 +29,10 @@ The parsing core was reworked so that it depends on neither the IDA version nor 
 analysis settings (see "IDA 9.5 compatibility notes" below). In short:
 
 - **More information**: two new output modes (a summary of the parsed RTTI data,
-  and a verbose mode that lists every virtual method and every function that
-  refers to a vftable), seven new columns (Entries, Pure, Ctors, Lib, COL, TD and CHD),
-  the number of vftables in the chooser title, and JSON/CSV/text reports.
+  and a verbose mode that lists every virtual method, every function that refers
+  to a vftable and every instruction that loads it), seven new columns (Entries,
+  Pure, Ctors, Lib, COL, TD and CHD), the number of vftables in the titles of
+  both widgets, and JSON/CSV/text reports.
 - **More accurate**: the RTTI pointer slot right in front of a vftable is now
   recognized (it is named `vtable__<Class>` and considered when looking for
   constructors/destructors), vftable detection no longer depends on xrefs, the
@@ -336,6 +337,8 @@ and every hierarchy path of the class:
       "rva": 12480,
       "class": "Dog",
       "owner": "Dog",
+      "symbol": "vtable__Dog",
+      "col_ptr": 5368721592,
       "col": 5368721408,
       "signature": 1,
       "offset": 0,
@@ -352,9 +355,11 @@ and every hierarchy path of the class:
       "pure_virtual_methods": 0,
       "methods": [{"ea": 5368713264, "name": "Dog::speak", "pure": false}],
       "referers": [{"ea": 5368713296, "name": "Dog::Dog"}],
-      "hierarchy": [[{"class": "Dog", "ea": 5368721512, "depth": 0, "mdisp": 0,
-                      "pdisp": -1, "vdisp": 0, "attributes": 64,
-                      "flag_names": ["HASPCHD"]}]],
+      "refaddrs": [5368713300],
+      "hierarchy": [[{"class": "Dog", "ea": 5368721512, "index": 0,
+                      "type_descriptor": 5368721392, "chd": 5368721472,
+                      "contained": 1, "depth": 0, "mdisp": 0, "pdisp": -1,
+                      "vdisp": 0, "attributes": 64, "flag_names": ["HASPCHD"]}]],
       "all_hierarchy_paths": [{"offset": 0, "path": ["Dog", "Animal"]}]
     }
   ]
@@ -366,9 +371,13 @@ not per vftable): `vftables`, `classes`,
 `class_names`, `vfuncs`, `unique_vfuncs`, `pure_virtual`, `abstract_classes`,
 `ref_funcs`, `multiple_inheritance`, `virtual_inheritance`,
 `ambiguous_inheritance`, `library_classes`, `user_classes` and `no_hierarchy`.
-`hierarchy` holds the paths of this vftable (the BCDs with their `mdisp`,
-`pdisp` and `vdisp`), `all_hierarchy_paths` the paths of every vftable of the
-class.
+`hierarchy` holds the paths of this vftable (the BCDs with their `index` in the
+base class array, their `type_descriptor`, their `chd`, the number of
+`contained` base classes and their `mdisp`, `pdisp` and `vdisp`),
+`all_hierarchy_paths` the paths of every vftable of the class. `col_ptr` is the
+slot in front of the vftable that points at the COL, `symbol` the name IDA shows
+for the vftable, `refaddrs` every instruction or pointer that loads the vftable
+(the addresses the annotations are written on).
 
 `architecture` is `x86`, `x64`, `arm` or `arm64` (it is derived from the
 processor name, not only from the bitness).
@@ -513,7 +522,7 @@ images (`tests/fakepe.py`), so the parser, the report writers and the UI
 classes can be exercised on any machine:
 
 ```bash
-python3 tests/run_tests.py        # 191 tests, no IDA required
+python3 tests/run_tests.py        # 199 tests, no IDA required
 python3 tests/run_tests.py -v
 ```
 

@@ -370,6 +370,32 @@ class TestMethodTree(unittest.TestCase):
             self.assertEqual(paths.get(folder), [ida_name.get_short_name(ea) for ea in col.vfeas],
                              (vftable, folder))
 
+    def test_the_rows_of_a_library_class_are_colored(self):
+        """The README promises the coloring on the list and on the tree."""
+        img, expected = harness.build(classes_mixed(), x64=True)
+        result = harness.quiet(harness.parse, img)
+        import pyclassinformer.lib_classes_checker as libchk
+        libchk.set_libflag(result)
+        import pyclassinformer.method_classifier as mc
+        import pyclassinformer.pci_config as pci_config
+        tree = harness.quiet(mc.method_classifier, result,
+                             config=pci_config.pci_config(),
+                             libcolor=0x11, defcolor=0x22)
+        rows = [tree.OnGetLine(i) for i in range(tree.OnGetSize())]
+        colors = [tree.OnGetLineAttr(i) for i in range(tree.OnGetSize())]
+        self.assertEqual(len(colors), len(rows))
+        colors_of = {}
+        for row, color in zip(rows, colors):
+            colors_of.setdefault(row[1], color)
+        vector_rows = [name for name in colors_of if name.startswith(("std::", "vector::", "vtable__std"))]
+        self.assertTrue(vector_rows, list(colors_of)[:5])
+        for name in vector_rows:
+            self.assertEqual(colors_of[name], (0x11, 0), name)
+        dog_rows = [name for name in colors_of if name.startswith(("Dog::", "vtable__Dog"))]
+        self.assertTrue(dog_rows)
+        for name in dog_rows:
+            self.assertEqual(colors_of[name], (0x22, 0), name)
+
     def test_an_unnamed_function_still_gets_a_row_name(self):
         """A row without a name cannot be searched for, so it borrows the
         address, the way IDA names a function it has no name for."""

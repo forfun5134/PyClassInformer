@@ -213,6 +213,153 @@ class TestReport(unittest.TestCase):
         self.assertEqual(names, sorted(names))
 
 
+class TestVerboseDump(unittest.TestCase):
+    """Verbose mode names the methods, the ctors and the exact instructions."""
+
+    def setUp(self):
+        self.img, self.expected = harness.build(harness.SI_CLASSES, x64=True)
+        info = [i for i in self.expected["vftables"].values() if i["class"] == "Dog"][0]
+        self.vftable = [ea for ea, i in self.expected["vftables"].items() if i is info][0]
+        self.ctor = info["ctor"]
+        # an instruction inside the constructor that loads the vftable: the
+        # comment is written there, so a report should be able to name it
+        self.instruction = self.ctor + 6
+        self.img.img.add_xref(self.instruction, self.vftable, 1)
+        self.result = harness.quiet(harness.parse, self.img)
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        self.msvc_rtti = msvc_rtti
+
+    def test_the_methods_and_the_ctors_are_listed(self):
+        text = self.msvc_rtti.rtti_parser.render(self.result, verbose=True)
+        dog = [col for col in self.result.values() if col.name == "Dog"][0]
+        self.assertIn("virtual methods ({})".format(len(dog.vfeas)), text)
+        for ea in dog.vfeas:
+            self.assertIn("{:#x}".format(ea), text)
+        self.assertIn("functions referring to the vftable", text)
+        self.assertIn("{:#x}".format(self.ctor), text)
+
+    def test_the_instructions_are_listed_only_in_verbose_mode(self):
+        quiet = self.msvc_rtti.rtti_parser.render(self.result)
+        verbose = self.msvc_rtti.rtti_parser.render(self.result, verbose=True)
+        self.assertNotIn("instructions loading", quiet)
+        self.assertIn("instructions loading the vftable (1):", verbose)
+        self.assertIn("{:#x}".format(self.instruction), verbose)
+
+    def test_an_instruction_inside_a_function_is_not_listed_twice(self):
+        """The function list already names the ctor, so only the extra
+        instruction is printed."""
+        verbose = self.msvc_rtti.rtti_parser.render(self.result, verbose=True)
+        block = verbose.split("instructions loading the vftable (1):")[1]
+        self.assertNotIn("{:#x}".format(self.ctor), block)
+
+
+class TestTheFormatsAgree(unittest.TestCase):
+    """The three exports must tell the same story about the same vftables."""
+
+    def setUp(self):
+        self.img, self.expected = harness.build(harness.MI_CLASSES, x64=True)
+        self.result = harness.quiet(harness.parse, self.img)
+        import pyclassinformer.lib_classes_checker as libchk
+        libchk.set_libflag(self.result)
+        import pyclassinformer.pci_report as pci_report
+        self.report = pci_report
+
+    def _doc(self):
+        return json.loads(self.report.build_json(self.result))
+
+    def _csv_rows(self):
+        return list(csv.reader(io.StringIO(self.report.build_csv(self.result))))[1:]
+
+    # ------------------------------------------------------------------
+    def test_the_three_formats_hold_the_same_rows(self):
+        doc = self._doc()
+        rows = self._csv_rows()
+        text = self.report.build_text(self.result)
+        self.assertEqual(len(doc["vftables"]), len(self.result))
+        self.assertEqual(len(rows), len(self.result))
+        for entry, row in zip(doc["vftables"], rows):
+            self.assertEqual(entry["vftable"], int(row[0], 16))
+            self.assertEqual(len(entry["methods"]), int(row[1]))
+            self.assertEqual(entry["flags"], row[2])
+            self.assertEqual(entry["class"], row[3])
+            self.assertEqual(entry["offset"], int(row[5], 16))
+            self.assertEqual(entry["num_base_classes"], int(row[7]))
+            self.assertEqual(entry["pure_virtual_methods"], int(row[8]))
+            self.assertEqual(len(entry["referers"]), int(row[9]))
+            self.assertEqual(entry["col"], int(row[11], 16))
+            self.assertEqual(entry["type_descriptor"]["ea"], int(row[12], 16))
+            self.assertEqual(entry["class_hierarchy_descriptor"]["ea"], int(row[13], 16))
+
+            label = entry["class"] + (" +{:#x}".format(entry["offset"]) if entry["offset"] else "")
+            lines = [line for line in text.splitlines()
+                     if line.startswith("vftable {:#x} (".format(entry["vftable"]))]
+            self.assertEqual(len(lines), 1, entry["vftable"])
+            self.assertIn("({}".format(label), lines[0])
+
+            # the CHD line of the dump counts the same entries as the row
+            chd = entry["class_hierarchy_descriptor"]["ea"]
+            counts = "{} entr{}".format(entry["num_base_classes"],
+                                        "y" if entry["num_base_classes"] == 1 else "ies")
+            self.assertTrue([line for line in text.splitlines()
+                             if line.startswith("    CHD {:#x}: ".format(chd))
+                             and counts in line], (chd, counts))
+
+    def test_the_summary_matches_the_entries(self):
+        """No counter may contradict the rows it counts."""
+        doc = self._doc()
+        summary = doc["summary"]
+        entries = doc["vftables"]
+        self.assertEqual(summary["vftables"], len(entries))
+        self.assertEqual(summary["classes"], len({e["class"] for e in entries}))
+        self.assertEqual(summary["vfuncs"], sum(len(e["methods"]) for e in entries))
+        self.assertEqual(summary["unique_vfuncs"],
+                         len({m["ea"] for e in entries for m in e["methods"]}))
+        self.assertEqual(summary["pure_virtual"],
+                         sum(e["pure_virtual_methods"] for e in entries))
+        self.assertEqual(summary["abstract_classes"],
+                         len({e["class"] for e in entries if e["abstract"]}))
+        self.assertEqual(summary["library_classes"],
+                         len({e["class"] for e in entries if e["library"]}))
+        self.assertEqual(summary["ref_funcs"],
+                         len({m["ea"] for e in entries for m in e["referers"]}))
+        for entry in entries:
+            self.assertEqual(entry["abstract"], entry["pure_virtual_methods"] > 0)
+
+    def test_a_hierarchy_entry_carries_every_field_of_the_descriptor(self):
+        doc = self._doc()
+        descriptors = {bcd.ea: bcd for col in self.result.values() for bcd in col.bases}
+        seen = 0
+        for entry in doc["vftables"]:
+            for path in entry["hierarchy"]:
+                for dumped in path:
+                    bcd = descriptors[dumped["ea"]]
+                    seen += 1
+                    self.assertEqual(dumped["index"], bcd.index)
+                    self.assertEqual(dumped["type_descriptor"], bcd.tdea)
+                    self.assertEqual(dumped["contained"], bcd.nb_cbs)
+                    self.assertEqual(dumped["chd"], bcd.chdea)
+                    self.assertEqual(dumped["depth"], bcd.depth)
+                    self.assertEqual(dumped["class"], bcd.name)
+                    self.assertEqual(dumped["mdisp"], bcd.mdisp)
+                    self.assertEqual(dumped["pdisp"], bcd.pdisp)
+                    self.assertEqual(dumped["vdisp"], bcd.vdisp)
+                    self.assertEqual(dumped["attributes"], bcd.attributes)
+        self.assertTrue(seen)
+
+    def test_the_json_names_the_rtti_pointer_the_symbol_and_the_xrefs(self):
+        doc = self._doc()
+        ptr_size = self.report.get_utils().PTR_SIZE
+        for entry in doc["vftables"]:
+            self.assertEqual(entry["col_ptr"], entry["vftable"] - ptr_size)
+            self.assertEqual(entry["rva"], entry["vftable"] - doc["imagebase"])
+            self.assertTrue(entry["symbol"], entry)
+            self.assertTrue(entry["symbol"].startswith("vtable__") or
+                            entry["symbol"].startswith("off_"), entry["symbol"])
+            col = self.result[entry["vftable"]]
+            self.assertEqual(entry["refaddrs"], list(col.refaddrs))
+            self.assertTrue(entry["refaddrs"], entry["vftable"])
+
+
 class TestTextLayout(unittest.TestCase):
     """The fields that are normally constant are printed when they deviate.
 

@@ -17,6 +17,7 @@ import os
 import time
 
 import ida_idaapi
+import ida_name
 import ida_nalt
 
 ida_idaapi.require("pyclassinformer")
@@ -148,6 +149,11 @@ def vftable_to_dict(col, vtable, data, u=None):
         # the class that owns the vftable: the class itself, or the base class
         # of a subobject (the "class" of the COL is the complete object)
         "owner": col.get_owner_name(data),
+        # the symbol IDA shows for the vftable (PyClassInformer names it
+        # ``vtable__ClassName`` when the database has no name for it)
+        "symbol": ida_name.get_name(vtable) or None,
+        # the slot in front of the vftable that points at the COL
+        "col_ptr": col.col_ptr_ea,
         "col": col.ea,
         "signature": col.sig,
         "offset": col.offset,
@@ -170,6 +176,9 @@ def vftable_to_dict(col, vtable, data, u=None):
         "methods": [{"ea": ea, "name": msvc_rtti.func_name(ea) or "",
                      "pure": msvc_rtti.is_pure_virtual(ea)} for ea in col.vfeas],
         "referers": [{"ea": ea, "name": msvc_rtti.func_name(ea) or ""} for ea in col.refeas],
+        # every instruction/pointer that loads the vftable (what the comments
+        # of the ctors/dtors are written on)
+        "refaddrs": list(col.refaddrs),
         "hierarchy": [],
     }
 
@@ -186,6 +195,11 @@ def vftable_to_dict(col, vtable, data, u=None):
         d["hierarchy"].append([{
             "class": bcd.name,
             "ea": bcd.ea,
+            # position in the base class array
+            "index": bcd.index,
+            "type_descriptor": bcd.tdea,
+            "chd": bcd.chdea if bcd.chdea != ida_idaapi.BADADDR else None,
+            "contained": bcd.nb_cbs,
             "depth": bcd.depth,
             "mdisp": bcd.mdisp,
             "pdisp": bcd.pdisp,

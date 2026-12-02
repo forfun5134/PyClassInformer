@@ -46,6 +46,15 @@ Requires nothing but Python 3.8+ (the standard library only).
   and ctor counts as the row of the result list
 - the summary counters (touching scanned ranges are merged) and the JSON/CSV/text
   reports
+- that the three exports agree row by row (vftable, class, offset, slots, pure,
+  ctors, COL/TD/CHD addresses) and that no summary counter contradicts the
+  entries it counts
+- that a JSON hierarchy entry carries every field of the descriptor (`index` in
+  the base class array, its `type_descriptor`, its `chd`, `contained`, depth and
+  pmd values), and that the JSON names the RTTI pointer slot, the symbol of the
+  vftable and the addresses that load it
+- that verbose mode lists the virtual methods, the ctors and the exact
+  instructions that load the vftable (and nothing twice)
 - the plugin entry point: creating, reloading and deleting it (term() twice, or
   without a successful init(), must not raise)
 - the Method Classifier's tree contract: OnGetDirTree() returns the
@@ -68,6 +77,8 @@ Requires nothing but Python 3.8+ (the standard library only).
   (`HASPCHD` is on every entry, so it is left out; `NOTVISIBLE` is not)
 - that a row of the tree always has a name (an unnamed function borrows the
   `sub_` form of its address, so that it can be searched for)
+- that the rows of a library class are colored on the tree, like on the list
+  (CH_ATTRS + OnGetLineAttr)
 - the folder moves of the functions (`mvvm`/`mvcd`) in the Functions and Names
   dirtrees, and the dirtree helpers (`get_full_paths`, `get_abs_path_by_inode`,
   `get_parent_dir_by_inode`)

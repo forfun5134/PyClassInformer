@@ -238,7 +238,8 @@ def get_base_classes(data):
                                         key=lambda key: len(paths[key]))}
 
 
-def method_classifier(data, config=None, icon=-1):
+def method_classifier(data, config=None, icon=-1,
+                      libcolor=0xffffffe9, defcolor=0xffffffff):
     if config is None:
         config = pci_config.pci_config()
 
@@ -272,7 +273,8 @@ def method_classifier(data, config=None, icon=-1):
 
         # display dir tree
         if config.exana:
-            tree = mc_tree.show_mc_tree_t(data, paths, icon=icon)
+            tree = mc_tree.show_mc_tree_t(data, paths, icon=icon,
+                                          libcolor=libcolor, defcolor=defcolor)
     else:
         print("[PyClassInformer] Warning: Your IDA does not have ida_dirtree or find_entry in dirtree_t. "
               "Skip creating dirs for classes and moving functions into them.")
