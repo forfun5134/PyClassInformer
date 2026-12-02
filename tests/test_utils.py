@@ -416,6 +416,183 @@ class TestOptions(unittest.TestCase):
         return names
 
 
+class TestLibraryClasses(unittest.TestCase):
+    """The rules that decide what counts as a library class."""
+
+    def setUp(self):
+        harness.reset_modules()
+        import pyclassinformer.lib_classes_checker as libchk
+        self.libchk = libchk
+
+    def _write(self, rules):
+        import json
+        import tempfile
+        path = os.path.join(tempfile.mkdtemp(prefix="pci_rules_"), "rules.json")
+        with open(path, "w") as f:
+            json.dump(rules, f)
+        return path
+
+    def test_the_shipped_rules_file_is_usable(self):
+        import json
+        import re
+        with open(self.libchk.DEFAULT_RULES) as f:
+            data = json.load(f)
+        self.assertTrue(set(data) <= set(self.libchk.RULES), sorted(data))
+        self.assertTrue(any(data.get(key) for key in self.libchk.RULES))
+        for key, values in data.items():
+            self.assertIsInstance(values, list, key)
+            for value in values:
+                self.assertIsInstance(value, str, key)
+                self.assertTrue(value.strip(), key)
+            self.assertEqual(len(values), len(set(values)), key)
+        for pattern in data.get("regex", []):
+            re.compile(pattern)               # a broken rule would never match
+
+    def test_the_default_rules_recognize_stl_and_mfc(self):
+        checker = self.libchk.lib_classes_checker_t()
+        self.assertTrue(checker.is_class_lib("std::vector<int>"))
+        self.assertTrue(checker.is_class_lib("CWinApp"))
+        self.assertFalse(checker.is_class_lib("CSimpleTextApp"))
+        self.assertFalse(checker.is_class_lib(""))
+        self.assertFalse(checker.is_class_lib(None))
+
+    def test_a_custom_rules_file_is_honoured(self):
+        path = self._write({"=": ["Exact"], "startswith": ["PFX::"],
+                            "regex": ["^Rx[0-9]+$"]})
+        checker = self.libchk.lib_classes_checker_t(rules=path)
+        self.assertTrue(checker.is_class_lib("Exact"))
+        self.assertTrue(checker.is_class_lib("PFX::Thing"))
+        self.assertTrue(checker.is_class_lib("PFX::Thing<int>"))
+        self.assertTrue(checker.is_class_lib("Rx12"))
+        self.assertFalse(checker.is_class_lib("Rx12a"))
+        self.assertFalse(checker.is_class_lib("other"))
+
+    def test_a_broken_pattern_is_reported_and_the_others_still_work(self):
+        path = self._write({"regex": ["(unclosed", "^ok$"]})
+        checker, output = harness.capture_stdout(self.libchk.lib_classes_checker_t,
+                                                 rules=path)
+        self.assertIn("ignoring the class rule", output)
+        self.assertTrue(checker.is_class_lib("ok"))
+        self.assertFalse(checker.is_class_lib("(unclosed"))
+
+    def test_a_missing_file_is_reported_and_nothing_is_library(self):
+        checker, output = harness.capture_stdout(self.libchk.lib_classes_checker_t,
+                                                 rules="/nonexistent/rules.json")
+        self.assertIn("could not load", output)
+        self.assertFalse(checker.is_class_lib("CWinApp"))
+
+    def test_rules_of_the_wrong_type_are_ignored(self):
+        path = self._write({"=": ["Good", 5, None], "startswith": "not a list"})
+        checker = self.libchk.lib_classes_checker_t(rules=path)
+        self.assertEqual(checker.lib_class_ptns["="], ["Good"])
+        self.assertEqual(checker.lib_class_ptns["startswith"], [])
+        self.assertTrue(checker.is_class_lib("Good"))
+        self.assertFalse(checker.is_class_lib("5"))
+
+    def test_the_template_arguments_are_dropped_for_the_exact_rules(self):
+        path = self._write({"=": ["PFX::Thing"]})
+        checker = self.libchk.lib_classes_checker_t(rules=path)
+        self.assertTrue(checker.is_class_lib("PFX::Thing"))
+        self.assertTrue(checker.is_class_lib("PFX::Thing<int, int>"))
+        self.assertFalse(checker.is_class_lib("PFX::ThingElse<int>"))
+
+    def test_a_document_that_is_not_an_object_is_harmless(self):
+        import json
+        import tempfile
+        path = os.path.join(tempfile.mkdtemp(prefix="pci_rules_"), "list.json")
+        with open(path, "w") as f:
+            json.dump(["CWinApp"], f)
+        checker = self.libchk.lib_classes_checker_t(rules=path)
+        self.assertFalse(checker.is_class_lib("CWinApp"))
+        self.assertEqual(checker.lib_class_ptns, {key: [] for key in self.libchk.RULES})
+
+    def test_a_broken_file_is_reported_once(self):
+        import tempfile
+        path = os.path.join(tempfile.mkdtemp(prefix="pci_rules_"), "broken.json")
+        with open(path, "w") as f:
+            f.write("{not json")
+        checker, output = harness.capture_stdout(self.libchk.lib_classes_checker_t,
+                                                 rules=path)
+        self.assertEqual(output.count("could not load"), 1)
+        self.assertFalse(checker.is_class_lib("CWinApp"))
+
+    def test_the_checker_is_parsed_once(self):
+        import pyclassinformer.lib_classes_checker as libchk
+        first = libchk.get_checker()
+        self.assertIs(first, libchk.get_checker())
+
+
+class TestDirtreeUtils(unittest.TestCase):
+    """The dirtree helpers must survive cursors the tree cannot resolve."""
+
+    class FakeTree(object):
+        """A tree whose pattern decides which cursors come back."""
+
+        def __init__(self, items, resolve):
+            self.items = items                  # {pattern: [cursor, ...]}
+            self._resolve = resolve
+            self._current = []
+            self._index = 0
+
+        def findfirst(self, iterator, pattern):
+            self._current = list(self.items.get(pattern, []))
+            self._index = 0
+            return self._seek(iterator)
+
+        def findnext(self, iterator):
+            self._index += 1
+            return self._seek(iterator)
+
+        def _seek(self, iterator):
+            if self._index >= len(self._current):
+                return False
+            iterator.cursor = self._current[self._index]
+            return True
+
+        def resolve_cursor(self, cursor):
+            return self._resolve(cursor)
+
+        def get_abspath(self, cursor):
+            return cursor or "/"
+
+        def get_parent_cursor(self, cursor):
+            return "/".join(cursor.split("/")[:-1]) or "/"
+
+        def find_entry(self, de):
+            return de.path
+
+    @staticmethod
+    def _entry(isdir=False):
+        import types
+        return types.SimpleNamespace(isdir=isdir)
+
+    def test_an_unresolved_entry_is_skipped(self):
+        import pyclassinformer.dirtree_utils as dirtree_utils
+        tree = self.FakeTree({"/*": ["/a", "/b", "/c"]},
+                             resolve=lambda cursor: None if cursor == "/b" else self._entry())
+        self.assertEqual([path for path, _, _ in
+                          dirtree_utils.get_full_paths(tree)], ["/a", "/c"])
+
+    def test_directories_are_walked_only_when_asked(self):
+        import pyclassinformer.dirtree_utils as dirtree_utils
+        tree = self.FakeTree({"/*": ["/a", "/d"], "/d/*": ["/d/x"]},
+                             resolve=lambda cursor: self._entry(isdir=(cursor == "/d")))
+        self.assertEqual([path for path, _, _ in dirtree_utils.get_full_paths(tree)],
+                         ["/a"])
+        self.assertEqual([path for path, _, _ in
+                          dirtree_utils.get_full_paths(tree, recurse=True)],
+                         ["/a", "/d/x"])
+
+    def test_an_unknown_inode_gives_no_path(self):
+        import pyclassinformer.dirtree_utils as dirtree_utils
+        import types
+        tree = types.SimpleNamespace(find_entry=lambda de: None,
+                                     get_abspath=lambda cursor: "/x",
+                                     get_parent_cursor=lambda cursor: "/")
+        self.assertEqual(dirtree_utils.get_abs_path_by_inode(tree, 0x1234), "")
+        self.assertEqual(dirtree_utils.get_parent_dir_by_inode(tree, 0x1234), "")
+
+
 class TestPluginEntry(unittest.TestCase):
 
     def setUp(self):

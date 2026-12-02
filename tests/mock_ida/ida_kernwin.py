@@ -93,15 +93,43 @@ def get_kernel_version():
     return "9.5.241209"
 
 
+#: the rows of a chooser, by title: ``{title: [(texts, color), ...]}``.  Empty
+#: by default, which is what IDA does when a chooser has no rows yet (and what
+#: makes the color detection fall back to its defaults).
+CHOOSER_ROWS = {}
+
+
+class row_attrs_t(object):
+    def __init__(self, color=-1):
+        self.color = color
+
+
+class chooser_row_info_t(object):
+    def __init__(self, texts, color=-1):
+        self.texts = list(texts)
+        self.attrs = row_attrs_t(color)
+
+
 def get_chooser_rows(cri, chooser, flags):
-    # emulate a chooser that provides no rows: PyClassInformer must fall back
-    # to the default colors
+    rows = CHOOSER_ROWS.get(chooser)
+    if rows and not cri.rows:
+        cri.rows = [chooser_row_info_t(*row) if isinstance(row, tuple) else row
+                    for row in rows]
     return True
 
 
 class chooser_row_info_vec_t(object):
+    def __init__(self):
+        self.rows = []
+
     def size(self):
-        return 0
+        return len(self.rows)
+
+    def clear(self):
+        del self.rows[:]
+
+    def __iter__(self):
+        return iter(self.rows)
 
 
 class action_handler_t(object):

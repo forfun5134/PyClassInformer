@@ -320,6 +320,28 @@ The coloring is also applied to Method Classifier widget. Therefore, you can eas
 Known class names are defined in "lib_classes.json". I added many patterns related to STL, which starts with "std::", and several versions of MFC Application with MFC Application Wizard.  
 If you find some additional legitimate classes, you can add them to it.  
 
+
+The file holds three kinds of rules, all of them optional:
+
+```json
+{
+  "=":          ["CWinApp", "CStringT"],
+  "startswith": ["std::", "ATL::"],
+  "regex":      ["^ATL::C.*Impl$"]
+}
+```
+
+- `=` is a case sensitive exact match of the demangled class name;
+- `startswith` matches the beginning of the name, so `std::` also covers a
+  template argument such as `std::vector<std::pair<int, int> >`;
+- `regex` rules are Python regular expressions, tested with `re.match` against
+  the whole name (anchor them yourself if you need an exact match).
+
+A rule value that is not a string is ignored, a broken regular expression is
+reported once in the Output window and skipped, and a class name IDA could not
+demangle (`?AVFoo@@`) is compared with its template arguments removed. A
+missing or malformed file is reported once as well, and simply colours nothing.
+
 PyClassInformer also adds the FUNC_LIB flag to the methods that match the list. Therefore, you can recognize they are a part of static linked libraries.  
 The following images are before and after PyClassInformer execution. Many known class methods are found and IDA can recognize them as a part of static linked libraries.  
   
@@ -568,7 +590,7 @@ images (`tests/fakepe.py`), so the parser, the report writers and the UI
 classes can be exercised on any machine:
 
 ```bash
-python3 tests/run_tests.py        # 246 tests, no IDA required
+python3 tests/run_tests.py        # 269 tests, no IDA required
 python3 tests/run_tests.py -v
 ```
 
