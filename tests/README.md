@@ -41,6 +41,9 @@ Requires nothing but Python 3.8+ (the standard library only).
   counters and the JSON/CSV/text reports
 - the plugin entry point: creating, reloading and deleting it (term() twice, or
   without a successful init(), must not raise)
+- the annotation coverage: the set of commented addresses is exactly the set of
+  structures the parser found (no structure missed, nothing else commented) and
+  every comment kind works on its own
 - the annotations: the text of the vftable slot, ctor/dtor, method and type
   comments (including the class hierarchy, the base subobject offsets, the
   pure virtual count and the CHD flags), that a second run adds nothing, that

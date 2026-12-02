@@ -150,6 +150,14 @@ Two details keep the comments useful instead of noisy:
   three and adds `and N more` (a shared MFC/STL method would otherwise produce a
   comment with hundreds of names).
 
+One comment per structure, and nothing else: the tests build a database, annotate
+it and then compare the set of commented addresses with the addresses the parser
+found (`COL`, `TD`, `CHD`, `BCA`, every `BCD`, the RTTI pointer, every slot,
+every instruction that loads a vftable). A structure cannot stay uncommented and
+an unrelated address cannot be commented - the same test also proves that each
+comment kind can be produced on its own (`comment_locator()`,
+`comment_rtti_structures()`, `comment_vftable()`, `comment_slots()`).
+
 Two rules make the annotations safe to use:
 
 - **A comment written by you is never overwritten.** A comment is only replaced
@@ -438,7 +446,7 @@ images (`tests/fakepe.py`), so the parser, the report writers and the UI
 classes can be exercised on any machine:
 
 ```bash
-python3 tests/run_tests.py        # 158 tests, no IDA required
+python3 tests/run_tests.py        # 161 tests, no IDA required
 python3 tests/run_tests.py -v
 ```
 

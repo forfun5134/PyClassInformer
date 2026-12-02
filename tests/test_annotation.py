@@ -343,6 +343,83 @@ class TestDiamond(unittest.TestCase):
                          "(5 hierarchy entries)")
 
 
+class TestCoverage(unittest.TestCase):
+    """Every structure the parser found must end up with exactly one comment."""
+
+    def setUp(self):
+        self.img, self.expected = harness.build(harness.MI_CLASSES, x64=True)
+        self.result = harness.quiet(harness.parse, self.img)
+
+    @staticmethod
+    def _data_eas(result):
+        import ida_idaapi
+        import pyclassinformer.pci_utils as pci_utils
+        ptr = pci_utils.utils.get().PTR_SIZE
+        eas = set()
+        for vtable, col in result.items():
+            eas.add(col.ea)
+            if col.tdea != ida_idaapi.BADADDR:
+                eas.add(col.tdea)
+            if getattr(col, "chd", None) is not None:
+                eas.add(col.chdea)
+                eas.add(col.bcaea)
+                eas.update(b.ea for b in col.bases
+                           if b.ea not in (ida_idaapi.BADADDR, None))
+            eas.add(col.col_ptr_ea)
+            eas.update(col.refaddrs)
+            eas.update(vtable + i * ptr for i in range(len(col.vfeas)))
+        return eas
+
+    @staticmethod
+    def _function_eas(result):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        eas = set()
+        for col in result.values():
+            eas.update(ea for ea in col.vfeas if not msvc_rtti.is_pure_virtual(ea))
+            eas.update(col.refeas)
+        return eas
+
+    def test_no_structure_is_left_without_a_comment(self):
+        import image
+        import pyclassinformer.pci_annotate as pci_annotate
+        counters = pci_annotate.annotate(self.result)
+        data = self._data_eas(self.result)
+        funcs = self._function_eas(self.result)
+        self.assertTrue(data and funcs)
+        self.assertEqual(sorted(ea for ea, _ in image.IMAGE.cmts), sorted(data))
+        self.assertEqual(sorted(ea for ea, _ in image.IMAGE.func_cmts), sorted(funcs))
+        self.assertEqual(counters["comments"], len(data))
+        self.assertEqual(counters["func_comments"], len(funcs))
+
+    def test_a_structure_is_never_commented_twice(self):
+        """The counters of the second run are all zero."""
+        import pyclassinformer.pci_annotate as pci_annotate
+        pci_annotate.annotate(self.result)
+        counters = pci_annotate.annotate(self.result)
+        self.assertEqual(counters, {})
+
+    def test_the_helpers_are_usable_one_by_one(self):
+        """Each comment kind can be produced on its own (also used by tests)."""
+        import image
+        import pyclassinformer.pci_annotate as pci_annotate
+        col = [c for c in self.result.values()
+               if c.name == "Derived" and c.offset == 0][0]
+        counters = {}
+        pci_annotate.comment_locator(col, counters)
+        self.assertIn((col.ea, False), image.IMAGE.cmts)
+        self.assertNotIn(col.col_ptr_ea, [ea for ea, _ in image.IMAGE.cmts])
+        pci_annotate.comment_vftable(col, counters)
+        self.assertIn((col.col_ptr_ea, False), image.IMAGE.cmts)
+        pci_annotate.comment_rtti_structures(col, counters)
+        self.assertIn((col.chdea, False), image.IMAGE.cmts)
+        pci_annotate.comment_slots(0x1000, col, 8, counters)
+        self.assertIn((0x1000, False), image.IMAGE.cmts)
+        roles = {}
+        pci_annotate.collect_roles(col, roles)
+        pci_annotate.write_function_comments(roles, counters)
+        self.assertTrue(image.IMAGE.func_cmts)
+
+
 class TestOptions(AnnotationBase):
 
     def test_only_types(self):
