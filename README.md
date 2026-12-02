@@ -446,7 +446,7 @@ images (`tests/fakepe.py`), so the parser, the report writers and the UI
 classes can be exercised on any machine:
 
 ```bash
-python3 tests/run_tests.py        # 162 tests, no IDA required
+python3 tests/run_tests.py        # 163 tests, no IDA required
 python3 tests/run_tests.py -v
 ```
 

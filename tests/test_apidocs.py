@@ -144,6 +144,35 @@ def _in_try(tree, target):
     return False
 
 
+class TestMessages(unittest.TestCase):
+    """Everything the plugin prints must be recognisable in the Output window."""
+
+    def _printed_literals(self):
+        import ast
+        for _filename, path, source in plugin_sources():
+            try:
+                tree = ast.parse(source)
+            except SyntaxError:               # pragma: no cover
+                continue
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                if getattr(node.func, "id", "") != "print":
+                    continue
+                if not node.args:
+                    continue
+                first = node.args[0]
+                if isinstance(first, ast.Constant) and isinstance(first.value, str):
+                    yield path, first.value
+
+    def test_every_warning_carries_the_prefix(self):
+        """A warning without the prefix is hard to find in the Output window."""
+        for path, text in self._printed_literals():
+            if "arning" not in text:
+                continue
+            self.assertTrue(text.startswith("[PyClassInformer]"), (path, text))
+
+
 class TestDocumentedConstants(unittest.TestCase):
     """Constants whose value the plugin depends on must be the documented ones."""
 

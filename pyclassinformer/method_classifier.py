@@ -116,14 +116,14 @@ def change_dir_of_vfuncs(paths, data, dirtree):
                 ida_funcs.add_func(vfea)
                 f = ida_funcs.get_func(vfea)
                 if f is None:
-                    print("Warning: a virtual method at {:#x} in {} is not a function and "
+                    print("[PyClassInformer] Warning: a virtual method at {:#x} in {} is not a function and "
                           "failed to add it as a function. Skipping...".format(vfea, class_name))
                     continue
 
                 # get func name again after creating a function
                 func_name = ida_funcs.get_func_name(vfea)
                 if func_name is None:
-                    print("Warning: the func name of the virtual method at {:#x} in {} could not "
+                    print("[PyClassInformer] Warning: the func name of the virtual method at {:#x} in {} could not "
                           "be obtained. Skipping...".format(vfea, class_name))
                     continue
 
@@ -274,7 +274,7 @@ def method_classifier(data, config=None, icon=-1):
         if config.exana:
             tree = mc_tree.show_mc_tree_t(data, paths, icon=icon)
     else:
-        print("Warning: Your IDA does not have ida_dirtree or find_entry in dirtree_t. "
+        print("[PyClassInformer] Warning: Your IDA does not have ida_dirtree or find_entry in dirtree_t. "
               "Skip creating dirs for classes and moving functions into them.")
 
     if counters or moved_vfuncs or moved_ctors:
