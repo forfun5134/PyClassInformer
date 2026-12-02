@@ -83,6 +83,7 @@ def get_ref_funcs(data, vftable_ea):
 def change_dir_of_ctors_dtors(paths, data, dirtree):
     path_prefix = "/classes/"
     moved = 0
+    created = set()
 
     # move virtual functions to its class folder
     for vftable_ea in paths:
@@ -93,13 +94,15 @@ def change_dir_of_ctors_dtors(paths, data, dirtree):
         # get the class name that owns the vftable, which is the last entry of the path.
         class_name = path[-1].name
 
+        # make a directory with a class name; ensure_dir() also creates
+        # "/classes" and any level that is still missing
+        dst_path = dirtree_utils.ensure_dir(
+            dirtree, path_prefix + class_name + "/possible ctors or dtors/", created)
+
         for funcea in get_ref_funcs(data, vftable_ea):
             func_name = ida_funcs.get_func_name(funcea)
             if func_name is None:
                 continue
-            # make a directory with a class name
-            dst_path = path_prefix + class_name + "/possible ctors or dtors/"
-            dirtree.mkdir(dst_path)
 
             # if the vfunc is at the top level, move it into the vftables folder.
             func_path = "/" + func_name
@@ -117,6 +120,7 @@ def change_dir_of_ctors_dtors(paths, data, dirtree):
 def change_dir_of_vfuncs(paths, data, dirtree):
     path_prefix = "/classes/"
     moved = 0
+    created = set()
 
     # move virtual functions to its class folder
     for vftable_ea in paths:
@@ -129,8 +133,8 @@ def change_dir_of_vfuncs(paths, data, dirtree):
         vfunc_eas = data[vftable_ea].vfeas
 
         # make a directory with a class name
-        dst_path = path_prefix + class_name + "/virtual methods/"
-        dirtree.mkdir(dst_path)
+        dst_path = dirtree_utils.ensure_dir(
+            dirtree, path_prefix + class_name + "/virtual methods/", created)
 
         # move virtual functions into the class name folder
         for vfea in vfunc_eas:
@@ -166,8 +170,7 @@ def change_dir_of_vfuncs(paths, data, dirtree):
 
         # just create directories for rest of classes
         for bcd in path[1:]:
-            dst_path = path_prefix + bcd.name
-            dirtree.mkdir(dst_path)
+            dirtree_utils.ensure_dir(dirtree, path_prefix + bcd.name, created)
     return moved
 
 

@@ -143,6 +143,8 @@ class mc_tree_t(ida_kernwin.Choose):
         self.libcolor = libcolor
         self.defcolor = defcolor
         self.colors = []
+        #: the folders already asked for, so that each mkdir() happens once
+        self._dirs = set()
 
         ida_kernwin.Choose.__init__(
             self,
@@ -180,9 +182,9 @@ class mc_tree_t(ida_kernwin.Choose):
             col = self.data[vftable_ea]
             class_name = col.name
 
-            # for creating a directory of a class name
-            dirtree_path = "/" + sanitize_name(class_name) + "/"  # needs the last slash for a directory
-            self.dirtree.mkdir(dirtree_path)
+            # for creating a directory of a class name (and "/" itself)
+            dirtree_path = dirtree_utils.ensure_dir(
+                self.dirtree, "/" + sanitize_name(class_name) + "/", self._dirs)
 
             bc_path = self.base_class_paths.get(vftable_ea)
             if not bc_path:
@@ -190,8 +192,8 @@ class mc_tree_t(ida_kernwin.Choose):
             actual_class_name = bc_path[-1].name
 
             # for vftable folder
-            dp = dirtree_path + "vftable/"  # needs the last slash for a directory
-            self.dirtree.mkdir(dp)
+            dp = dirtree_utils.ensure_dir(self.dirtree, dirtree_path + "vftable/",
+                                          self._dirs)
 
             # every row of a library class is colored like the row of the list
             is_lib = (col.libflag == col.LIBLIB)
@@ -218,8 +220,8 @@ class mc_tree_t(ida_kernwin.Choose):
                           lib=is_lib)
 
             # RTTI relevant structures of the vftable (jumpable)
-            dp = dirtree_path + "RTTI/"  # needs the last slash for a directory
-            self.dirtree.mkdir(dp)
+            dp = dirtree_utils.ensure_dir(self.dirtree, dirtree_path + "RTTI/",
+                                          self._dirs)
             # a class with several vftables has one locator per vftable: name
             # the class offset so that the two COL items can be told apart
             self.add_item(dp, col.ea, "COL at {:#x}{}".format(
@@ -234,8 +236,8 @@ class mc_tree_t(ida_kernwin.Choose):
                                   lib=is_lib)
 
             # for virtual methods folder
-            dp = dirtree_path + "virtual methods/"  # needs the last slash for a directory
-            self.dirtree.mkdir(dp)
+            dp = dirtree_utils.ensure_dir(self.dirtree,
+                                          dirtree_path + "virtual methods/", self._dirs)
 
             # if the class has multiple vftables, create a nested folder
             col_offs = self.u.get_col_offs(col, self.data)
@@ -245,8 +247,10 @@ class mc_tree_t(ida_kernwin.Choose):
                 # (older versions appended "virtual methods/" a second time here,
                 # which created "virtual methods/virtual methods/")
                 # inside "virtual methods" the folder only names the subobject
-                dp += "for {} (+{:#x})/".format(actual_class_name, col.offset)  # needs the last slash for a directory
-                self.dirtree.mkdir(dp)
+                dp = dirtree_utils.ensure_dir(
+                    self.dirtree,
+                    dp + "for {} (+{:#x})/".format(actual_class_name, col.offset),
+                    self._dirs)
 
             # add virtual methods to the folder
             for vfea in col.vfeas:
@@ -255,26 +259,27 @@ class mc_tree_t(ida_kernwin.Choose):
                 self.add_item(dp, vfea, name, pure=pure, lib=is_lib)
 
             # add functions that refer to vftable
-            dp = dirtree_path + "possible ctors or dtors/"  # needs the last slash for a directory
-            self.dirtree.mkdir(dp)
+            dp = dirtree_utils.ensure_dir(
+                self.dirtree, dirtree_path + "possible ctors or dtors/", self._dirs)
             for funcea in col.refeas:
                 self.add_item(dp, funcea, item_name(funcea), lib=is_lib)
 
             # for hierarchy path
             for off in col.paths:
                 for path in col.paths[off]:
-                    dp = dirtree_path + "hierarchy"
-                    self.dirtree.mkdir(dp + "/")  # needs the last slash for a directory
+                    dp = dirtree_utils.ensure_dir(self.dirtree,
+                                                  dirtree_path + "hierarchy", self._dirs)
                     for bcd in path:
                         # make directory for a BCD
                         # HASPCHD is set on every entry MSVC writes, so only the
                         # bits that say something new belong in a folder name
                         flags = msvc_rtti.flags_to_text(
                             bcd.attributes & ~msvc_rtti.BCD_HASPCHD, msvc_rtti.BCD_FLAGS)
-                        dp += "/" + sanitize_name(bcd.name) + " ({},{},{})".format(bcd.mdisp, bcd.pdisp, bcd.vdisp)
+                        dp = dp + sanitize_name(bcd.name) + " ({},{},{})".format(
+                            bcd.mdisp, bcd.pdisp, bcd.vdisp)
                         if flags:
                             dp += " [{}]".format(flags)
-                        self.dirtree.mkdir(dp + "/")  # needs the last slash for a directory
+                        dp = dirtree_utils.ensure_dir(self.dirtree, dp, self._dirs)
 
                         # A directory cannot be double clicked to jump, and
                         # IDA's quick filter does not match directory names.
@@ -282,7 +287,7 @@ class mc_tree_t(ida_kernwin.Choose):
                         # that it can be reached (and searched) from here.
                         # the type descriptor of the base class is what the
                         # entry points at (the JSON has it as "type_descriptor")
-                        self.add_item(dp + "/", bcd.ea, "BCD at {:#x} (TD {:#x})".format(
+                        self.add_item(dp, bcd.ea, "BCD at {:#x} (TD {:#x})".format(
                             bcd.ea, bcd.tdea) if bcd.tdea != ida_idaapi.BADADDR
                             else "BCD at {:#x}".format(bcd.ea), lib=is_lib)
 

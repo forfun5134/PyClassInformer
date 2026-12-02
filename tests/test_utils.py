@@ -522,6 +522,65 @@ class TestLibraryClasses(unittest.TestCase):
         self.assertIs(first, libchk.get_checker())
 
 
+class TestEnsureDir(unittest.TestCase):
+    """Creating a folder also creates the levels above it."""
+
+    def _tree(self):
+        import ida_dirtree
+        return ida_dirtree.dirtree_t(ida_dirtree.dirspec_t())
+
+    def test_every_level_is_created(self):
+        import pyclassinformer.dirtree_utils as dirtree_utils
+        tree = self._tree()
+        path = dirtree_utils.ensure_dir(tree, "/classes/A/virtual methods/")
+        self.assertEqual(path, "/classes/A/virtual methods/")
+        for level in ("/classes", "/classes/A", "/classes/A/virtual methods"):
+            self.assertIn(level, tree.dirs)
+        self.assertNotIn("/classes/A/virtual methods/virtual methods", tree.dirs)
+
+    def test_the_path_is_normalized(self):
+        import pyclassinformer.dirtree_utils as dirtree_utils
+        tree = self._tree()
+        self.assertEqual(dirtree_utils.ensure_dir(tree, "classes/A"),
+                         "/classes/A/")
+        self.assertEqual(dirtree_utils.ensure_dir(tree, "/classes//A//"),
+                         "/classes/A/")
+
+    def test_the_root_needs_nothing(self):
+        import pyclassinformer.dirtree_utils as dirtree_utils
+        tree = self._tree()
+        self.assertEqual(dirtree_utils.ensure_dir(tree, ""), "/")
+        self.assertEqual(dirtree_utils.ensure_dir(tree, "/"), "/")
+        self.assertEqual(dirtree_utils.ensure_dir(tree, None), "/")
+        self.assertEqual(tree.dirs, {"/"})
+
+    def test_a_known_folder_is_not_asked_for_again(self):
+        import pyclassinformer.dirtree_utils as dirtree_utils
+        tree = self._tree()
+        asked = []
+        original = tree.mkdir
+
+        def counting(path):
+            asked.append(path)
+            return original(path)
+
+        tree.mkdir = counting
+        created = set()
+        dirtree_utils.ensure_dir(tree, "/classes/A/virtual methods/", created)
+        dirtree_utils.ensure_dir(tree, "/classes/A/virtual methods", created)
+        dirtree_utils.ensure_dir(tree, "/classes/B/vftable/", created)
+        # "/classes" and "/classes/A" were asked for once, the rest once each
+        self.assertEqual(sorted(asked), ["/classes/", "/classes/A/",
+                                         "/classes/A/virtual methods/",
+                                         "/classes/B/", "/classes/B/vftable/"])
+
+    def test_a_failing_mkdir_does_not_raise(self):
+        import pyclassinformer.dirtree_utils as dirtree_utils
+        tree = self._tree()
+        tree.mkdir = lambda path: -1
+        self.assertEqual(dirtree_utils.ensure_dir(tree, "/a/b"), "/a/b/")
+
+
 class TestDirtreeUtils(unittest.TestCase):
     """The dirtree helpers must survive cursors the tree cannot resolve."""
 

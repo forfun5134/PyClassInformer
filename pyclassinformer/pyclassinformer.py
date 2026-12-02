@@ -91,7 +91,8 @@ def run_pci(config=None, icon=-1, export=None):
         except Exception as e:
             _warn("printing the summary failed.", e)
 
-    gen_func_color, lib_func_color = 0xffffffff, 0xffffffe9
+    # the built-in colors, in case the chooser cannot tell what IDA uses
+    gen_func_color, lib_func_color = get_func_colors.default_colors()
     try:
         gen_func_color, lib_func_color = get_func_colors.get_gen_lib_func_colors()
     except Exception as e:

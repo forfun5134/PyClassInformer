@@ -174,6 +174,81 @@ class TestRunPCI(unittest.TestCase):
         return pci.run_pci()
 
 
+class TestEmptyList(unittest.TestCase):
+    """A list without a single vftable must still be constructible."""
+
+    def test_an_empty_result_has_no_rows(self):
+        import pyclassinformer.pci_chooser as pci_chooser
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        chooser = pci_chooser.pci_chooser_t("[PyClassInformer] 0 vftables", {})
+        self.assertEqual(chooser.OnGetSize(), 0)
+        self.assertEqual(chooser.items, [])
+        # the "library" marker is a property of the class, not of an entry
+        self.assertEqual(chooser.libflag, msvc_rtti.RTTICompleteObjectLocator.LIBLIB)
+
+
+class TestColorFallback(unittest.TestCase):
+    """When the Functions chooser cannot be read, the plugin falls back to its
+    built-in colors (and says so)."""
+
+    def _run(self):
+        img, expected = harness.build(harness.SI_CLASSES, x64=True)
+        import pyclassinformer.pyclassinformer as pci
+        import pyclassinformer.pci_config as pci_config
+        return harness.capture_stdout(
+            pci.run_pci, config=pci_config.pci_config(rtti=False, summary=False))
+
+    def test_the_built_in_colors_are_used(self):
+        """The fallback colors are the constants of get_func_colors, not copies."""
+        import pyclassinformer.get_func_colors as get_func_colors
+        import pyclassinformer.pci_chooser as pci_chooser
+        import pyclassinformer.qtutils as qtutils
+        original = get_func_colors.get_gen_lib_func_colors
+        original_dark = qtutils.dark_mode_checker_t.is_dark_mode
+
+        def fails():
+            raise RuntimeError("the chooser is not available")
+
+        original_gen = get_func_colors.DEFAULT_GEN_COLOR
+        original_lib = get_func_colors.DEFAULT_LIB_COLOR
+        get_func_colors.get_gen_lib_func_colors = fails
+        get_func_colors.DEFAULT_GEN_COLOR = 0x11111111
+        get_func_colors.DEFAULT_LIB_COLOR = 0x22222222
+        qtutils.dark_mode_checker_t.is_dark_mode = staticmethod(lambda: False)
+        try:
+            _, output = self._run()
+        finally:
+            get_func_colors.get_gen_lib_func_colors = original
+            get_func_colors.DEFAULT_GEN_COLOR = original_gen
+            get_func_colors.DEFAULT_LIB_COLOR = original_lib
+            qtutils.dark_mode_checker_t.is_dark_mode = original_dark
+        chooser = pci_chooser.CURRENT["chooser"]
+        self.assertEqual(chooser.defcolor, 0x11111111)
+        self.assertEqual(chooser.libcolor, 0x22222222)
+        self.assertIn("obtaining the function colors failed", output)
+
+    def test_the_dark_theme_color_survives_a_failed_chooser_read(self):
+        import pyclassinformer.get_func_colors as get_func_colors
+        import pyclassinformer.pci_chooser as pci_chooser
+        import pyclassinformer.qtutils as qtutils
+        original = get_func_colors.get_gen_lib_func_colors
+        original_dark = qtutils.dark_mode_checker_t.is_dark_mode
+
+        def fails():
+            raise RuntimeError("the chooser is not available")
+
+        get_func_colors.get_gen_lib_func_colors = fails
+        qtutils.dark_mode_checker_t.is_dark_mode = staticmethod(lambda: True)
+        try:
+            self._run()
+        finally:
+            get_func_colors.get_gen_lib_func_colors = original
+            qtutils.dark_mode_checker_t.is_dark_mode = original_dark
+        chooser = pci_chooser.CURRENT["chooser"]
+        self.assertEqual(chooser.libcolor, get_func_colors.DEFAULT_LIB_COLOR_DARK)
+        self.assertEqual(chooser.defcolor, get_func_colors.DEFAULT_GEN_COLOR)
+
+
 class TestTitles(unittest.TestCase):
     """Both widgets say how many vftables they show, in the singular if need be."""
 
@@ -351,6 +426,36 @@ class TestMethodTree(unittest.TestCase):
 
     def _rows(self):
         return [self.tree.OnGetLine(i) for i in range(self.tree.OnGetSize())]
+
+    def test_the_folders_are_created_level_by_level(self):
+        """The tree builds "/classes/.../" on a dirtree that wants each level."""
+        import ida_dirtree
+        import pyclassinformer.mc_tree as mc_tree
+        import pyclassinformer.method_classifier as mc
+
+        original = ida_dirtree.dirtree_t
+        created = {}
+
+        def factory(dirspec):
+            tree = StrictTree(original(dirspec))
+            created["tree"] = tree
+            return tree
+
+        paths = mc.get_base_classes(self.result)
+        ida_dirtree.dirtree_t = factory
+        try:
+            tree = harness.quiet(mc_tree.show_mc_tree_t, self.result, paths)
+        finally:
+            ida_dirtree.dirtree_t = original
+        strict = created["tree"]
+        self.assertTrue(strict.calls)
+        self.assertTrue(tree.OnGetSize() > 0)
+        for index, path in enumerate(strict.calls):
+            parts = path.strip("/").split("/")
+            parent = "/" if len(parts) == 1 else "/" + "/".join(parts[:-1]) + "/"
+            if parent != "/":
+                self.assertIn(parent, strict.calls[:index], path)
+        self.assertEqual(sorted(strict.calls), sorted(set(strict.calls)))
 
     def test_tree_has_items(self):
         rows = self._rows()
@@ -553,6 +658,83 @@ class TestMethodTree(unittest.TestCase):
         self.assertTrue(abs_path.endswith("/" + name), abs_path)
         self.assertEqual(dirtree_utils.get_parent_dir_by_inode(self.tree.dirtree, inode),
                          dirpath.rstrip("/"))
+
+
+class StrictTree(object):
+    """A dirtree that only creates a folder whose parent already exists.
+
+    ``dirtree_t.mkdir()`` creates one folder, so PyClassInformer has to ask for
+    every level of "/classes/<class>/virtual methods/".  The mock tree creates
+    the levels by itself, which would hide a missing call, so this wrapper
+    refuses a folder whose parent is absent and records every call.
+    """
+
+    def __init__(self, tree):
+        self.tree = tree
+        self.calls = []
+
+    def mkdir(self, path):
+        path = "/" + path.strip("/") + "/"
+        self.calls.append(path)
+        parent = "/" + "/".join(path.strip("/").split("/")[:-1])
+        if parent != "/" and parent not in self.tree.dirs:
+            return -1
+        return self.tree.mkdir(path)
+
+    def __getattr__(self, name):
+        return getattr(self.tree, name)
+
+
+class TestClassFolders(unittest.TestCase):
+    """The class folders are created level by level, and only once."""
+
+    def _parse(self, classes=None):
+        img, expected = harness.build(classes or harness.SI_CLASSES, x64=True)
+        result = harness.quiet(harness.parse, img)
+        import pyclassinformer.method_classifier as method_classifier
+        return result, method_classifier.get_base_classes(result)
+
+    def _tree(self, kind):
+        import ida_dirtree
+        return StrictTree(ida_dirtree.get_std_dirtree(kind))
+
+    def test_the_classes_folder_is_created_before_the_class_folder(self):
+        result, paths = self._parse()
+        import pyclassinformer.method_classifier as method_classifier
+        tree = self._tree(1)
+        method_classifier.change_dir_of_vfuncs(paths, result, tree)
+        self.assertIn("/classes", tree.tree.dirs)
+        self.assertIn("/classes/Animal", tree.tree.dirs)
+        self.assertIn("/classes/Animal/virtual methods", tree.tree.dirs)
+
+    def test_the_ctor_folder_is_created_too(self):
+        result, paths = self._parse()
+        import pyclassinformer.method_classifier as method_classifier
+        tree = self._tree(1)
+        method_classifier.change_dir_of_ctors_dtors(paths, result, tree)
+        self.assertIn("/classes/Animal/possible ctors or dtors", tree.tree.dirs)
+
+    def test_the_folders_are_asked_for_once(self):
+        """A class with several vftables must not create its folder twice."""
+        result, paths = self._parse(harness.MI_CLASSES)
+        import pyclassinformer.method_classifier as method_classifier
+        tree = self._tree(1)
+        method_classifier.change_dir_of_vfuncs(paths, result, tree)
+        self.assertTrue(tree.calls, "no folder was created")
+        self.assertEqual(sorted(tree.calls), sorted(set(tree.calls)))
+
+    def test_every_folder_is_created_after_its_parent(self):
+        """The strict tree refuses a folder without a parent: none may be refused."""
+        result, paths = self._parse(harness.MI_CLASSES)
+        import pyclassinformer.method_classifier as method_classifier
+        tree = self._tree(1)
+        method_classifier.change_dir_of_vfuncs(paths, result, tree)
+        self.assertTrue(tree.calls)
+        for index, path in enumerate(tree.calls):
+            parts = path.strip("/").split("/")
+            parent = "/" if len(parts) == 1 else "/" + "/".join(parts[:-1]) + "/"
+            if parent != "/":
+                self.assertIn(parent, tree.calls[:index], path)
 
 
 class TestDirtreeMoves(unittest.TestCase):

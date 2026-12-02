@@ -39,6 +39,32 @@ def get_full_paths(dirtree, recurse=False, search_path=""):
         r = dirtree.findnext(iterator)
 
 
+def ensure_dir(dirtree, path, created=None):
+    """Create ``path`` and every parent folder, and return the dir path.
+
+    ``dirtree_t.mkdir()`` creates a folder only when the path ends with a
+    separator, and it does not tell a folder that already exists from a failure,
+    so this helper asks for every level (``/classes``, ``/classes/Foo``,
+    ``/classes/Foo/virtual methods``) and ignores the result: a folder that is
+    already there simply stays.  ``created`` is an optional set of paths already
+    asked for, so that a caller walking many classes does not repeat a call.
+    """
+    path = str(path or "")
+    parts = [part for part in path.split("/") if part]
+    if not parts:
+        return "/"
+    cur = ""
+    for part in parts:
+        cur += "/" + part
+        target = cur + "/"
+        if created is not None:
+            if target in created:
+                continue
+            created.add(target)
+        dirtree.mkdir(target)
+    return "/" + "/".join(parts) + "/"
+
+
 def get_cursor_by_inode(dirtree, inode):
     """The cursor of ``inode``, or a cursor IDA reports as invalid.
 
