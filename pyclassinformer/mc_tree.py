@@ -34,6 +34,19 @@ COLUMNS = [
 ]
 
 
+def item_name(ea):
+    """The name of an item: the name IDA has, or the address if it has none.
+
+    A row without a name cannot be searched in the tree (the quick filter
+    matches names), and IDA's own convention for an address without a name is
+    ``sub_`` plus the address.
+    """
+    name = ida_name.get_short_name(ea) or ""
+    if name:
+        return name
+    return "sub_{:X}".format(ea)
+
+
 def sanitize_name(name):
     """Make a class name usable as a directory entry name."""
     if not name:
@@ -225,7 +238,7 @@ class mc_tree_t(ida_kernwin.Choose):
 
             # add virtual methods to the folder
             for vfea in col.vfeas:
-                name = ida_name.get_short_name(vfea)
+                name = item_name(vfea)
                 pure = 1 if msvc_rtti.is_pure_virtual(vfea) else 0
                 self.add_item(dp, vfea, name, pure=pure)
 
@@ -233,8 +246,7 @@ class mc_tree_t(ida_kernwin.Choose):
             dp = dirtree_path + "possible ctors or dtors/"  # needs the last slash for a directory
             self.dirtree.mkdir(dp)
             for funcea in col.refeas:
-                name = ida_name.get_short_name(funcea)
-                self.add_item(dp, funcea, name)
+                self.add_item(dp, funcea, item_name(funcea))
 
             # for hierarchy path
             for off in col.paths:
@@ -243,7 +255,10 @@ class mc_tree_t(ida_kernwin.Choose):
                     self.dirtree.mkdir(dp + "/")  # needs the last slash for a directory
                     for bcd in path:
                         # make directory for a BCD
-                        flags = msvc_rtti.flags_to_short(bcd.attributes, msvc_rtti.BCD_FLAGS)
+                        # HASPCHD is set on every entry MSVC writes, so only the
+                        # bits that say something new belong in a folder name
+                        flags = msvc_rtti.flags_to_text(
+                            bcd.attributes & ~msvc_rtti.BCD_HASPCHD, msvc_rtti.BCD_FLAGS)
                         dp += "/" + sanitize_name(bcd.name) + " ({},{},{})".format(bcd.mdisp, bcd.pdisp, bcd.vdisp)
                         if flags:
                             dp += " [{}]".format(flags)
@@ -303,6 +318,7 @@ class mc_tree_t(ida_kernwin.Choose):
 
 
 def show_mc_tree_t(data, paths, icon=-1, modal=False):
-    tree = mc_tree_t("[MethodClassifier]", data, paths, icon)
+    tree = mc_tree_t("[MethodClassifier] {} vftable{}".format(
+        len(data), "" if len(data) == 1 else "s"), data, paths, icon)
     tree.Show(modal=modal)
     return tree

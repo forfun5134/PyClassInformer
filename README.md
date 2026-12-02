@@ -81,6 +81,26 @@ Another one named "Hierarchy Order" shows class hierarchy information related to
   
 These are useful for grasping class layouts and class hierarchies. Double-clicking a line navigates to its vftable address as well.
 
+Every column of the list, in order:
+
+| Column | What it holds |
+| --- | --- |
+| `Vftable` | address of the vftable (the row jumps here) |
+| `Methods` | number of slots in the vftable |
+| `Flags` | the class hierarchy flags of the CHD, one letter each: `M` MULTINH, `V` VIRTINH, `A` AMBIGUOUS |
+| `Type` | the class name of the COL (the complete object) |
+| `Hierarchy` | the class that owns the vftable and its bases, `Derived: Base1, Base2` |
+| `Offset` | offset of the vftable in the object layout |
+| `Hierarchy Order` | the hierarchy paths to the owner, with the `(mdisp, pdisp, vdisp)` of every entry |
+| `Entries` | entries of the base class array, the class itself included |
+| `Pure` | pure virtual slots (`_purecall`) |
+| `Ctors` | functions that refer to the vftable, i.e. the possible constructors/destructors |
+| `Lib` | `lib` for a class of a known library, `user` otherwise |
+| `COL` / `TD` / `CHD` | the addresses of the RTTI structures of the row |
+
+The same words are used by the text dump and by the Method Classifier, so a row
+can be read in any of them.
+
 ### RTTI parsed results
 If you check the Output window, you will also see parsed RTTI information such as Complete Object Locator as COL, Class Hierarchy Descriptor as CHD and Base Class Descriptor as BCD with their addresses. They are useful for checking more details and debugging. Every structure is labelled, so the dump can be pasted into a bug report as it is:  
   
@@ -493,7 +513,7 @@ images (`tests/fakepe.py`), so the parser, the report writers and the UI
 classes can be exercised on any machine:
 
 ```bash
-python3 tests/run_tests.py        # 185 tests, no IDA required
+python3 tests/run_tests.py        # 191 tests, no IDA required
 python3 tests/run_tests.py -v
 ```
 

@@ -163,11 +163,37 @@ class TestRunPCI(unittest.TestCase):
         img, expected = harness.build(harness.SI_CLASSES, x64=True)
         tree = harness.quiet(self._run_default)
         self.assertIsNotNone(tree)
-        self.assertEqual(tree.title, "[MethodClassifier]")
+        self.assertEqual(tree.title, "[MethodClassifier] 2 vftables")
 
     def _run_default(self):
         import pyclassinformer.pyclassinformer as pci
         return pci.run_pci()
+
+
+class TestTitles(unittest.TestCase):
+    """Both widgets say how many vftables they show, in the singular if need be."""
+
+    def _titles(self, classes):
+        img, expected = harness.build(classes, x64=True)
+        result = harness.quiet(harness.parse, img)
+        import pyclassinformer.pci_chooser as pci_chooser
+        import pyclassinformer.method_classifier as mc
+        import pyclassinformer.pci_config as pci_config
+        chooser = pci_chooser.show_pci_chooser_t(result)
+        tree = harness.quiet(mc.method_classifier, result, config=pci_config.pci_config())
+        return len(result), chooser.title, tree.title
+
+    def test_one_vftable_is_singular(self):
+        count, chooser_title, tree_title = self._titles([harness.SI_CLASSES[0]])
+        self.assertEqual(count, 1)
+        self.assertEqual(chooser_title, "[PyClassInformer] 1 vftable")
+        self.assertEqual(tree_title, "[MethodClassifier] 1 vftable")
+
+    def test_many_vftables_are_plural(self):
+        count, chooser_title, tree_title = self._titles(harness.MI_CLASSES)
+        self.assertEqual(count, 4)
+        self.assertEqual(chooser_title, "[PyClassInformer] 4 vftables")
+        self.assertEqual(tree_title, "[MethodClassifier] 4 vftables")
 
 
 class TestMethodClassifier(unittest.TestCase):
@@ -310,6 +336,69 @@ class TestMethodTree(unittest.TestCase):
         derived = [text for text in rows if text.startswith("CHD at")]
         self.assertTrue(any("(3 entries)" in text for text in derived), derived)
         self.assertTrue(any("(1 entry)" in text for text in derived), derived)
+
+    def test_the_vftable_rows_carry_the_numbers_of_the_list(self):
+        """One row per vftable, with the numbers of the result list.
+
+        The tree leaves a zero blank (a tree with a column of zeros is hard to
+        read); the list prints it.  Everything else is the same text.
+        """
+        import pyclassinformer.pci_chooser as pci_chooser
+        chooser = pci_chooser.pci_chooser_t("[t]", self.result)
+        listed = {chooser.OnGetLine(i)[0]: chooser.OnGetLine(i)
+                  for i in range(chooser.OnGetSize())}
+        rows = [r for r in self._rows() if r[1].startswith("vtable__")]
+        self.assertEqual(len(rows), len(self.result))
+        for row in rows:
+            vftable, _name, offset, cd_offset, flags, entries, pure, ctors = row[:8]
+            reference = listed[vftable]
+            self.assertEqual(offset, reference[5], vftable)      # Offset
+            self.assertEqual(flags, reference[2], vftable)       # Flags
+            self.assertEqual(entries, reference[7], vftable)     # Entries
+            self.assertEqual(pure or "0", reference[8], vftable)  # Pure
+            self.assertEqual(ctors or "0", reference[9], vftable)  # Ctors
+
+    def test_every_slot_of_the_result_is_in_the_folder_of_its_vftable(self):
+        """The tree and the parser show the same virtual methods."""
+        import ida_name
+        paths = self._paths()
+        for vftable, col in self.result.items():
+            owner = col.get_owner_name(self.result)
+            folder = "/{}/virtual methods/".format(col.name)
+            if owner != col.name:
+                folder += "for {} (+{:#x})/".format(owner, col.offset)
+            self.assertEqual(paths.get(folder), [ida_name.get_short_name(ea) for ea in col.vfeas],
+                             (vftable, folder))
+
+    def test_an_unnamed_function_still_gets_a_row_name(self):
+        """A row without a name cannot be searched for, so it borrows the
+        address, the way IDA names a function it has no name for."""
+        img, expected = harness.build(harness.MI_CLASSES, x64=True, name_functions=False)
+        result = harness.quiet(harness.parse, img)
+        import pyclassinformer.method_classifier as mc
+        import pyclassinformer.pci_config as pci_config
+        tree = harness.quiet(mc.method_classifier, result,
+                             config=pci_config.pci_config(rnvm=False, rncd=False))
+        rows = [tree.OnGetLine(i) for i in range(tree.OnGetSize())]
+        self.assertTrue(rows)
+        for row in rows:
+            self.assertTrue(row[1], row)
+        self.assertTrue(any(r[1].startswith("sub_") for r in rows), rows[:5])
+
+    def test_only_unusual_flags_appear_in_a_folder_name(self):
+        """HASPCHD is set on every entry MSVC writes, so it earns no place in
+        the tree; a bit that says something new does."""
+        img, expected = harness.build(harness.MI_CLASSES, x64=True)
+        # the hierarchy entry of Base2 in Derived's base class array
+        bcd_ea = expected["classes"]["Derived"]["bcds"][2]
+        img.img.write_uint(bcd_ea + 20, 0x41, 4)      # HASPCHD | NOTVISIBLE
+        result = harness.quiet(harness.parse, img)
+        import pyclassinformer.method_classifier as mc
+        import pyclassinformer.pci_config as pci_config
+        tree = harness.quiet(mc.method_classifier, result, config=pci_config.pci_config())
+        dirs = [dirpath for dirpath, _ in tree.dirspec.inodes]
+        self.assertFalse([d for d in dirs if "[h]" in d], dirs)
+        self.assertTrue([d for d in dirs if "Base2 (8,-1,0) [NOTVISIBLE]" in d], dirs)
 
     def test_ea_column_is_the_last_field(self):
         for i in range(self.tree.OnGetSize()):

@@ -61,6 +61,13 @@ Requires nothing but Python 3.8+ (the standard library only).
   and that a shared method lists at most three classes
 - that every base class descriptor of the Method Classifier can be reached
   (the `BCD at 0x...` items) and that the CHD item counts the hierarchy entries
+- that a vftable row of the tree carries the same offset, flags, entries, pure
+  and ctor counts as the row of the result list, and that every slot of the
+  result is in the folder of its vftable
+- that the hierarchy folders name only the base class flags that say something
+  (`HASPCHD` is on every entry, so it is left out; `NOTVISIBLE` is not)
+- that a row of the tree always has a name (an unnamed function borrows the
+  `sub_` form of its address, so that it can be searched for)
 - the folder moves of the functions (`mvvm`/`mvcd`) in the Functions and Names
   dirtrees, and the dirtree helpers (`get_full_paths`, `get_abs_path_by_inode`,
   `get_parent_dir_by_inode`)
