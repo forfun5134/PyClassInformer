@@ -9,7 +9,6 @@ import pyclassinformer.pci_config as pci_config
 class pci_form_t(ida_kernwin.Form):
 
     def __init__(self, dirtree=True):
-        self.invert = False
         F = ida_kernwin.Form
         F.__init__(
             self,
@@ -78,28 +77,30 @@ class pci_form_t(ida_kernwin.Form):
 
     @staticmethod
     def show():
+        """Run the dialog; the options of the user, or None when they canceled.
+
+        The form is disposed on both paths: a canceled dialog used to leave it
+        behind, because ``Free()`` was only called after a successful run.
+        """
         pcic = pci_config.pci_config()
         f = pci_form_t(dirtree=pcic.dirtree)
 
-        # Execute the form
-        ok = f.Execute()
-        if ok == 1:
-            pcic = pci_config.pci_config(
+        try:
+            if f.Execute() != 1:
+                return None
+            return pci_config.pci_config(
                 alldata=f.alldata.selected, rtti=f.rtti.checked,
                 exana=f.exana.checked, mvvm=f.mvvm.checked, mvcd=f.mvcd.checked,
                 rnvm=f.rnvm.checked, rncd=f.rncd.checked,
                 summary=f.summary.checked, verbose=f.verbose.checked,
                 annotate=f.annotate.checked, export_report=f.export_report.checked)
-        else:
-            return None
+        finally:
+            # Dispose the form, on every path
+            f.Free()
 
-        # Dispose the form
-        f.Free()
-        return pcic
-
-"""
-ida_idaapi.require("pci_config")
-pcic = pci_form_t.show()
-if pcic is not None:
-    print(pcic.alldata, pcic.exana, pcic.mvvm, pcic.mvcd, pcic.rnvm, pcic.rncd)
-"""
+# Usage (from the IDA console):
+#     import pyclassinformer.pci_config_form as pci_config_form
+#     config = pci_config_form.pci_form_t.show()
+#     if config is not None:
+#         import pyclassinformer.pyclassinformer as pci
+#         pci.run_pci(config=config)

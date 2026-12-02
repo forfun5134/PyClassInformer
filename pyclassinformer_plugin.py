@@ -202,7 +202,14 @@ class pci_plugmod_t(g_obj):
         import pyclassinformer.pci_config_form as pci_config_form
         import pyclassinformer.pyclassinformer as pci_core
 
-        config = pci_config_form.pci_form_t.show()
+        try:
+            config = pci_config_form.pci_form_t.show()
+        except Exception as e:
+            # the dialog needs Qt; without it there is nothing to ask and an
+            # exception here would look like a crash of the plugin
+            print("[PyClassInformer] Warning: could not show the options ({}). "
+                  "Nothing was done.".format(e))
+            return
         if config is not None:
             pci_core.run_pci(config=config, icon=icon)
         else:
