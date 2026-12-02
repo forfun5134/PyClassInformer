@@ -5,6 +5,12 @@ place for this information is right where it is used:
 
 - the vftable pointer slot and every virtual method slot get a comment, so the
   ``.rdata`` view explains itself;
+- the RTTI structures get an item comment that names the class they belong to
+  and the fields that tell something: the locator, the type descriptor (with
+  its mangled name), the class hierarchy descriptor (with its base class
+  array), the array itself and every base class descriptor - so the ``.rdata``
+  entry of a structure explains itself even when the structure was not
+  created;
 - the instructions that reference a vftable (the possible constructors and
   destructors) get a comment, which Hex-Rays shows inside the pseudocode of the
   function;
@@ -24,8 +30,9 @@ idempotent).
 :func:`annotate` is a loop over the vftables that calls one helper per comment
 kind - :func:`comment_locator`, :func:`comment_rtti_structures`,
 :func:`comment_vftable`, :func:`comment_slots` and
-:func:`collect_roles`/:func:`write_function_comments` - so every kind can be
-produced, tested and read on its own.
+:func:`collect_roles`/:func:`write_function_comments` (:func:`in_a_function`
+tells a reference from code, a constructor candidate, from a pointer stored in
+data) - so every kind can be produced, tested and read on its own.
 """
 
 import ida_bytes
