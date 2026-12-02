@@ -66,7 +66,11 @@ analysis settings (see "IDA 9.5 compatibility notes" below). In short:
 - **More robust**: broken RTTI (invalid signature, NULL `pClassDescriptor`,
   truncated hierarchies, names that IDA cannot demangle) is skipped instead of
   aborting the whole run, and a candidate that is not a COL never modifies the
-  database anymore.
+  database anymore. A slot only starts a vftable when the pointer in front of it
+  is *dword aligned* as well as inside a data section: the RTTI structures are
+  aligned, so a stray data pointer that happens to sit in front of a code slot
+  no longer makes a vftable. `utils.is_vtable()` (the readable check) and the
+  parser (which inlines the same checks for speed) now agree.
 - **A damaged hierarchy does not hide the class**: when the class hierarchy
   descriptor of a vftable cannot be used (a non-zero signature, an impossible
   base class count, a base class array that is not mapped), the vftable, its
@@ -637,7 +641,7 @@ images (`tests/fakepe.py`), so the parser, the report writers and the UI
 classes can be exercised on any machine:
 
 ```bash
-python3 tests/run_tests.py        # 351 tests, no IDA required
+python3 tests/run_tests.py        # 356 tests, no IDA required
 python3 tests/run_tests.py -v
 ```
 

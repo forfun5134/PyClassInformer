@@ -1146,7 +1146,8 @@ class rtti_parser(object):
         vtable = start
         while vtable <= last:
             # is_vtable(): the slot points to code and the slot in front of it
-            # points into a data section (that is the RTTI pointer)
+            # points into a data section (that is the RTTI pointer) and is
+            # dword aligned -- keep this in sync with utils.is_vtable()
             target = get_ptr(vtable)
             if u.is_arm32:
                 target &= ~1

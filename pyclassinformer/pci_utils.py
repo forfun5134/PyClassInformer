@@ -320,6 +320,12 @@ class utils(object):
         object locator, so the two slots are checked together.  This does not
         depend on the presence of xrefs, which makes the detection stable
         across IDA versions and analysis settings.
+
+        The RTTI structures are dword aligned, so a pointer in front of a code
+        slot that lands in a data section but is *not* aligned is not a
+        locator; without the alignment check any such slot made a vftable.
+        :meth:`pyclassinformer.msvc_rtti.rtti_parser.parse` inlines these
+        checks for speed -- keep the two in sync.
         """
         function = self.normalize_code_ptr(self.get_ptr(addr))
         if not self.in_text(function):
@@ -330,7 +336,8 @@ class utils(object):
         colptr = self.get_ptr(addr - self.PTR_SIZE)
         if not self.within(colptr, self.valid_ranges):
             return False
-        return True
+        # ... and that pointer is dword aligned, because it points at a struct
+        return (colptr & 3) == 0
 
     @staticmethod
     def to_signed32(n):
