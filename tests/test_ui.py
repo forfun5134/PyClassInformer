@@ -200,6 +200,80 @@ class TestTitles(unittest.TestCase):
         self.assertEqual(tree_title, "[MethodClassifier] 4 vftables")
 
 
+class TestExportActions(unittest.TestCase):
+    """The export actions of the result list: registered, in the menu, and
+    removed when the plugin is unloaded."""
+
+    def setUp(self):
+        harness.reset_modules()
+        import pyclassinformer.pci_chooser as pci_chooser
+        self.chooser = pci_chooser
+        # the module registers them when it is imported; a reset clears the
+        # registries of the mock, so register them the way the plugin does
+        pci_chooser.register_export_actions(register=True)
+
+    def test_the_three_export_actions_are_registered(self):
+        import ida_kernwin
+        self.assertEqual(len(self.chooser.EXPORT_ACTIONS), 3)
+        for name, label, fmt in self.chooser.EXPORT_ACTIONS:
+            self.assertIn(name, ida_kernwin.ACTIONS, name)
+            self.assertEqual(ida_kernwin.ACTIONS[name].label, label)
+            self.assertIn(("Edit/Plugins/", name), ida_kernwin.MENU_ATTACHMENTS)
+            self.assertEqual(label, "PyClassInformer: Export RTTI report as {}...".format(
+                {"json": "JSON", "csv": "CSV", "txt": "text"}[fmt]))
+
+    def test_registering_twice_does_not_duplicate_the_menu_entries(self):
+        """The plugin may be reloaded: one menu entry per action, always."""
+        import ida_kernwin
+        self.chooser.register_export_actions(register=True)
+        for name, _, _ in self.chooser.EXPORT_ACTIONS:
+            self.assertEqual(
+                len([m for m in ida_kernwin.MENU_ATTACHMENTS if m[1] == name]), 1, name)
+
+    def test_the_actions_are_gone_after_unregistering(self):
+        import ida_kernwin
+        self.chooser.register_export_actions(register=False)
+        for name, _, _ in self.chooser.EXPORT_ACTIONS:
+            self.assertNotIn(name, ida_kernwin.ACTIONS)
+            self.assertNotIn(("Edit/Plugins/", name), ida_kernwin.MENU_ATTACHMENTS)
+
+    def test_they_are_in_the_context_menu_of_the_list(self):
+        import ida_kernwin
+        img, expected = harness.build(harness.SI_CLASSES, x64=True)
+        result = harness.quiet(harness.parse, img)
+        chooser = self.chooser.show_pci_chooser_t(result)
+        del ida_kernwin.POPUP_ATTACHMENTS[:]
+        chooser.OnPopup(chooser, "popup_handle")
+        attached = [name for widget, handle, name in ida_kernwin.POPUP_ATTACHMENTS]
+        for name, _, _ in self.chooser.EXPORT_ACTIONS:
+            self.assertIn(name, attached)
+
+    def test_an_action_without_data_says_so(self):
+        import pyclassinformer.pci_report as pci_report
+        pci_report.remember(None)
+        self.chooser.CURRENT["chooser"] = None
+        action = self.chooser.export_action_t("json")
+        _, output = harness.capture_stdout(action.activate, None)
+        self.assertIn("Nothing to export", output)
+
+    def test_unloading_the_plugin_removes_them(self):
+        import ida_kernwin
+        import importlib
+        import sys
+        if harness.ROOT not in sys.path:
+            sys.path.insert(0, harness.ROOT)
+        plugin = importlib.import_module("pyclassinformer_plugin")
+        entry = plugin.PLUGIN_ENTRY()
+        entry.init()
+        names = [name for name, _, _ in self.chooser.EXPORT_ACTIONS]
+        for name in names:
+            self.assertIn(name, ida_kernwin.ACTIONS)
+        entry.term()
+        for name in names:
+            self.assertNotIn(name, ida_kernwin.ACTIONS)
+            self.assertNotIn(("Edit/Plugins/", name), ida_kernwin.MENU_ATTACHMENTS)
+
+
 class TestMethodClassifier(unittest.TestCase):
 
     def test_renaming(self):
@@ -331,8 +405,10 @@ class TestMethodTree(unittest.TestCase):
         bcds = [bcd for col in self.result.values() for bcd in col.bases]
         self.assertTrue(bcds)
         for bcd in bcds:
-            key = "BCD at {:#x}".format(bcd.ea)
-            self.assertIn(key, texts)
+            # the item names the base class descriptor and the type descriptor
+            # it points at, so both can be reached from the hierarchy folder
+            key = "BCD at {:#x} (TD {:#x})".format(bcd.ea, bcd.tdea)
+            self.assertIn(key, texts, bcd.name)
             self.assertEqual(texts[key], hex(bcd.ea))
 
     def test_chd_item_counts_the_hierarchy_entries(self):

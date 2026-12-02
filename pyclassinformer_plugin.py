@@ -29,6 +29,13 @@ if g_flags != ida_idaapi.PLUGIN_DRAW and g_obj != object:
     g_plugmod_flag = True
 
 
+def _unregister_export_actions():
+    """Remove the "Export RTTI report ..." actions of pci_chooser."""
+    ida_idaapi.require("pyclassinformer.pci_chooser")
+    import pyclassinformer.pci_chooser as pci_chooser
+    pci_chooser.register_export_actions(register=False)
+
+
 def _load_icon():
     path = os.path.join(script_dir, "pci_icon.png")
     try:
@@ -172,6 +179,9 @@ class pci_plugmod_t(g_obj):
             lambda: ida_kernwin.delete_toolbar(self.toolbar_name),
             lambda: ida_kernwin.detach_action_from_menu(self.menu_path, self.action_name),
             lambda: ida_kernwin.unregister_action(self.action_name),
+            # the export actions are registered by pci_chooser when it is
+            # imported: unloading the plugin must take them away as well
+            lambda: _unregister_export_actions(),
         ):
             try:
                 step()

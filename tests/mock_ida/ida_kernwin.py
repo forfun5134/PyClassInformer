@@ -268,6 +268,15 @@ class Form(object):
 
     def __init__(self, *args, **kwargs):
         self.args = args
+        # real IDA exposes every control of the compiled form as an attribute of
+        # the form (``form.rtti.checked``); a group control's members are
+        # exposed the same way, so a form class can be exercised without a UI
+        self.fields = {}
+        controls = args[1] if len(args) > 1 and isinstance(args[1], dict) else {}
+        for control in controls.values():
+            for name in getattr(control, "names", ()):
+                setattr(self, name, getattr(control, name))
+                self.fields[name] = getattr(control, name)
 
     def Compile(self):
         return True
@@ -277,3 +286,17 @@ class Form(object):
 
     def Free(self):
         return True
+
+    def EnableField(self, *args, **kwargs):
+        return True
+
+    def SetControlValue(self, control, value):
+        """Set a checkbox or a radio button, like the real form does."""
+        if hasattr(control, "checked"):
+            control.checked = bool(value)
+        elif hasattr(control, "selected"):
+            control.selected = bool(value)
+        return True
+
+    def GetControlValue(self, *args, **kwargs):
+        return 0

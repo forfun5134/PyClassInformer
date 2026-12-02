@@ -228,7 +228,7 @@ class mc_tree_t(ida_kernwin.Choose):
             if col.chd is not None:
                 self.add_item(dp, col.chdea, "CHD at {:#x} ({} {})".format(
                     col.chdea, col.nb_bases,
-                    "entry" if col.nb_bases == 1 else "entries"), lib=is_lib)
+                    msvc_rtti.plural_word(col.nb_bases, "entry", "entries")), lib=is_lib)
                 if col.chd.bca is not None:
                     self.add_item(dp, col.chd.bcaea, "BCA at {:#x}".format(col.chd.bcaea),
                                   lib=is_lib)
@@ -280,8 +280,11 @@ class mc_tree_t(ida_kernwin.Choose):
                         # IDA's quick filter does not match directory names.
                         # Add the base class descriptor itself as an item so
                         # that it can be reached (and searched) from here.
-                        self.add_item(dp + "/", bcd.ea, "BCD at {:#x}".format(bcd.ea),
-                                      lib=is_lib)
+                        # the type descriptor of the base class is what the
+                        # entry points at (the JSON has it as "type_descriptor")
+                        self.add_item(dp + "/", bcd.ea, "BCD at {:#x} (TD {:#x})".format(
+                            bcd.ea, bcd.tdea) if bcd.tdea != ida_idaapi.BADADDR
+                            else "BCD at {:#x}".format(bcd.ea), lib=is_lib)
 
     def OnInit(self):
         self.process_data()
