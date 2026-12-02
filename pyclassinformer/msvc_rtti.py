@@ -61,6 +61,11 @@ BCD_FLAGS = (
     (BCD_HASPCHD, "h", "HASPCHD"),
 )
 
+#: the number of base classes a hierarchy may claim.  MSVC writes a handful; a
+#: larger number means the bytes are not a class hierarchy descriptor, and
+#: following it would read (and apply a structure type to) megabytes of data.
+MAX_BASE_CLASSES = 0x4000
+
 #: names of the CRT helpers that stand for a pure virtual function
 PURE_VIRTUAL_SYMBOLS = (
     "_purecall",
@@ -282,6 +287,9 @@ def mangled_note(name, mangled):
 
 def _chd_facts(chd):
     """``MULTINH, 3 entries, BCA 0x1400030c8`` — the fields of a CHD."""
+    if getattr(chd, "problem", ""):
+        # the descriptor was rejected: say why where the structure is described
+        return "ignored, {}".format(chd.problem)
     parts = []
     sig = signature_text(chd.sig, 0)
     if sig:
@@ -554,6 +562,8 @@ class RTTIClassHierarchyDescriptor(RTTIStruc):
         self.flags = ""
         self.flag_names = ""
         self.bca = None
+        #: why the hierarchy of this descriptor was ignored, "" when it is fine
+        self.problem = ""
 
         cls = type(self)
         try:
@@ -568,10 +578,16 @@ class RTTIClassHierarchyDescriptor(RTTIStruc):
         self.flag_names = flags_to_names(self.attribute, CHD_FLAGS)
 
         # sanity checks: CHD::signature is always 0, and a hierarchy with no
-        # base class makes no sense
-        if self.sig != 0 or not (1 <= self.nb_classes <= 0x4000):
-            return
-        if not u.valid_ptr(self.bcaea):
+        # base class makes no sense.  A rejected descriptor keeps the reason and
+        # forgets the count: it is not a number the user should read anywhere.
+        if self.sig != 0:
+            self.problem = "signature {:#x}".format(self.sig)
+        elif not (1 <= self.nb_classes <= MAX_BASE_CLASSES):
+            self.problem = plural(self.nb_classes, "entry", "entries")
+        elif not u.valid_ptr(self.bcaea):
+            self.problem = "base class array {:#x} is not mapped".format(self.bcaea)
+        if self.problem:
+            self.nb_classes = 0
             return
 
         ida_compat.apply_struct(ea, cls.size, cls.info)
@@ -744,22 +760,23 @@ class RTTIBaseClassArray(RTTIStruc):
         ea = col.chd.bca.ea
         nb_classes = col.chd.nb_classes
 
-        # parse bca
+        # parse bca.  A damaged array can hold many invalid pointers, so they are
+        # counted and reported once instead of flooding the Output window.
+        invalid_bcds = []
+        invalid_tds = []
         for i in range(0, nb_classes):
             bcdoff = ea + i * 4
 
             # get relevant structures
             bcdea = ida_bytes.get_32bit(bcdoff) + u.x64_imagebase()
             if not u.valid_ptr(bcdea) or (bcdea & 3) != 0:
-                print("[PyClassInformer] Warning: invalid RTTIBaseClassDescriptor pointer "
-                      "{:#x} in the RTTIBaseClassArray at {:#x}.".format(bcdea, ea))
+                invalid_bcds.append(bcdea)
                 continue
 
             bcd = RTTIBaseClassDescriptor(bcdea)
             bcd.index = i
             if not u.valid_ptr(bcd.tdea):
-                print("[PyClassInformer] Warning: invalid RTTITypeDescriptor pointer "
-                      "{:#x} in the RTTIBaseClassDescriptor at {:#x}.".format(bcd.tdea, bcdea))
+                invalid_tds.append(bcd.tdea)
                 continue
             td = get_type_descriptor(bcd.tdea)
 
@@ -772,6 +789,17 @@ class RTTIBaseClassArray(RTTIStruc):
                 bcd.name = strip(td.class_name)
                 bcd.td = td
                 self.bases.append(bcd)
+
+        if invalid_bcds:
+            print("[PyClassInformer] Warning: {} of the {} in the RTTIBaseClassArray at "
+                  "{:#x} {} invalid and {} skipped (first: {:#x}).".format(
+                      len(invalid_bcds), plural(nb_classes, "entry", "entries"), ea,
+                      "is" if len(invalid_bcds) == 1 else "are",
+                      "was" if len(invalid_bcds) == 1 else "were", invalid_bcds[0]))
+        if invalid_tds:
+            print("[PyClassInformer] Warning: {} in the RTTIBaseClassArray at {:#x} "
+                  "point at a type descriptor that is not mapped (first: {:#x}).".format(
+                      plural(len(invalid_tds), "entry", "entries"), ea, invalid_tds[0]))
 
         # parse hierarchy
         result_paths = {}
@@ -895,14 +923,18 @@ class RTTICompleteObjectLocator(RTTIStruc):
             return
 
         chd = RTTIClassHierarchyDescriptor(self.chdea)
-        if chd.bca is None:
-            # broken hierarchy descriptor
-            return
 
         # this is a valid COL: apply the structure type to the bytes
         ida_compat.apply_struct(ea, cls.size, cls.info)
         self.td = td
         self.chd = chd
+        if chd.bca is None:
+            # The class name, the locator and the virtual methods are real; only
+            # the base classes are unknown, so the vftable is still reported.
+            print("[PyClassInformer] Warning: the class hierarchy of {} at {:#x} is "
+                  "ignored ({}). The vftable at {:#x} is still reported."
+                  .format(strip(td.class_name), chd.ea, chd.problem or "unknown reason",
+                          vtable))
 
         self.vftable = vtable
         self.col_ptr_ea = vtable - u.PTR_SIZE
@@ -1134,7 +1166,11 @@ class rtti_parser(object):
             if prev_col and prev_col.name != col.name:
                 vi_offs = {}
 
-            # get BCDs
+            # get BCDs (a class whose hierarchy descriptor is damaged has none;
+            # the parser already reported why)
+            if col.chd is None or col.chd.bca is None:
+                prev_col = col
+                continue
             try:
                 for bcd, depth in col.chd.bca.parse_bca(col, col_offs, vi_offs):
                     pass

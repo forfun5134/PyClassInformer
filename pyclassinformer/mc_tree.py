@@ -187,9 +187,13 @@ class mc_tree_t(ida_kernwin.Choose):
                 self.dirtree, "/" + sanitize_name(class_name) + "/", self._dirs)
 
             bc_path = self.base_class_paths.get(vftable_ea)
-            if not bc_path:
-                continue
-            actual_class_name = bc_path[-1].name
+            if bc_path:
+                actual_class_name = bc_path[-1].name
+            else:
+                # no path to show, because the class hierarchy of this vftable
+                # could not be read (the parser said why): the vftable, its
+                # locator and its methods are still real, so keep the folders
+                actual_class_name = class_name
 
             # for vftable folder
             dp = dirtree_utils.ensure_dir(self.dirtree, dirtree_path + "vftable/",
@@ -228,9 +232,14 @@ class mc_tree_t(ida_kernwin.Choose):
                 col.ea, " (+{:#x})".format(col.offset) if col.offset else ""), lib=is_lib)
             self.add_item(dp, col.tdea, "TD at {:#x}".format(col.tdea), lib=is_lib)
             if col.chd is not None:
-                self.add_item(dp, col.chdea, "CHD at {:#x} ({} {})".format(
-                    col.chdea, col.nb_bases,
-                    msvc_rtti.plural_word(col.nb_bases, "entry", "entries")), lib=is_lib)
+                if getattr(col.chd, "problem", ""):
+                    # the descriptor is there, but the parser had to ignore it
+                    name = "CHD at {:#x} (ignored, {})".format(col.chdea, col.chd.problem)
+                else:
+                    name = "CHD at {:#x} ({} {})".format(
+                        col.chdea, col.nb_bases,
+                        msvc_rtti.plural_word(col.nb_bases, "entry", "entries"))
+                self.add_item(dp, col.chdea, name, lib=is_lib)
                 if col.chd.bca is not None:
                     self.add_item(dp, col.chd.bcaea, "BCA at {:#x}".format(col.chd.bcaea),
                                   lib=is_lib)

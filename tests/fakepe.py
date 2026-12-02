@@ -148,12 +148,16 @@ class RTTIImage(object):
         for cls in classes:
             name = cls["name"]
             entries = [name] + list(cls.get("bases", []))
-            # BCA layout: the class itself, then every base in order
+            # BCA layout: the class itself, then every base in order.  A damaged
+            # image may claim more entries than the array holds ("bca_holes"),
+            # the extra slots stay zero.
+            holes = cls.get("bca_holes", 0)
             chd_ea = self.data_alloc.alloc(16)
-            bca_ea = self.data_alloc.alloc(4 * len(entries))
+            bca_ea = self.data_alloc.alloc(4 * (len(entries) + holes))
             bcd_eas = [self.data_alloc.alloc(28) for _ in entries]
             class_info[name] = {"chd": chd_ea, "bca": bca_ea, "bcds": bcd_eas,
-                                "entries": entries, "flags": cls.get("chd_flags", 0)}
+                                "entries": entries, "flags": cls.get("chd_flags", 0),
+                                "holes": holes}
 
         for cls in classes:
             name = cls["name"]
@@ -161,11 +165,21 @@ class RTTIImage(object):
             # CHD
             img.write_uint(info["chd"], 0, 4)                        # signature
             img.write_uint(info["chd"] + 4, info["flags"], 4)        # attribute
-            img.write_uint(info["chd"] + 8, len(info["entries"]), 4)  # numBaseClasses
+            count = len(info["entries"]) + info.get("holes", 0)
+            img.write_uint(info["chd"] + 8, count, 4)                 # numBaseClasses
             img.write_uint(info["chd"] + 12, self.rva(info["bca"]), 4)  # pBaseClassArray
             self.img.add_xref(info["chd"] + 12, info["bca"], 1)
 
-            # BCA
+            # a damaged hierarchy descriptor: the parser must say why it ignored
+            # it and still report the class
+            if cls.get("bad_chd_signature"):
+                img.write_uint(info["chd"], 1, 4)                     # signature
+            if "bad_chd_count" in cls:
+                img.write_uint(info["chd"] + 8, cls["bad_chd_count"], 4)
+            if cls.get("bad_bca_ptr"):
+                img.write_uint(info["chd"] + 12, 0, 4)
+
+            # BCA (the slots of "bca_holes" stay zero: they point nowhere)
             for i, bcd_ea in enumerate(info["bcds"]):
                 img.write_uint(info["bca"] + i * 4, self.rva(bcd_ea), 4)
                 self.img.add_xref(info["bca"] + i * 4, bcd_ea, 1)

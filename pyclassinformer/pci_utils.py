@@ -461,11 +461,20 @@ class utils(object):
         return col_offs
 
     def get_col_bases(self, col, vftables):
+        """The base class descriptors of the hierarchy path of this vftable.
+
+        A class whose hierarchy descriptor is damaged has no base class array
+        and therefore no base classes; that is not an error here, the parser
+        already reported why the hierarchy is missing.
+        """
         # for checking if a class has multiple vftables or not
         col_offs = self.get_col_offs(col, vftables)
 
         bases = []
-        paths = col.chd.bca.paths.get(col.offset, [])
+        bca = col.chd.bca if getattr(col, "chd", None) is not None else None
+        if bca is None:
+            return bases
+        paths = bca.paths.get(col.offset, [])
         for path in paths:
             append = False
             for bcd in path:
