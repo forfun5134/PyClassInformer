@@ -295,14 +295,61 @@ def _get_input_file_name():
 # --------------------------------------------------------------------------
 # CSV
 # --------------------------------------------------------------------------
+#: A cell that starts with one of these is a formula in Excel, LibreOffice and
+#: Google Sheets -- quoting does not help, the quotes are stripped before the
+#: value is evaluated.
+_FORMULA_LEAD = "=+-@\t\r"
+
+
+def _is_plain_number(text):
+    """Is ``text`` a number?  A negative number is data, not a formula."""
+    try:
+        float(text)
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
+def csv_cell(text):
+    """Return ``(cell, escaped)`` for a CSV cell.
+
+    A class name comes from the file under analysis, so it may start with a
+    character that a spreadsheet evaluates: a name like ``=cmd|' /C calc'!A0``
+    would run a command when the report is opened.  Such a cell is written with
+    a leading apostrophe, which every spreadsheet reads as "this is text" --
+    the value itself is not changed.  The JSON report is never touched, so a
+    tool that wants the exact name has it there.
+    """
+    if text and text[0] in _FORMULA_LEAD and not _is_plain_number(text):
+        return "'" + text, True
+    return text, False
+
+
 def build_csv(result):
-    """Return the CSV representation of ``result`` as a string."""
+    """Return the CSV representation of ``result`` as a string.
+
+    Cells that a spreadsheet would treat as a formula are written with a
+    leading apostrophe (see :func:`csv_cell`), and the count is reported, so
+    the export is honest about what it changed.
+    """
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow([c["title"] for c in COLUMNS])
     u = get_utils()
+    escaped = 0
     for ea in sorted_vftables(result):
-        writer.writerow(row_values(result[ea], result, u, vftable=ea))
+        row = []
+        for value in row_values(result[ea], result, u, vftable=ea):
+            cell, changed = csv_cell(value)
+            if changed:
+                escaped += 1
+            row.append(cell)
+        writer.writerow(row)
+    if escaped:
+        print("[PyClassInformer] Warning: the CSV report contains {} with a "
+              "leading character a spreadsheet treats as a formula; each now has "
+              "an apostrophe in front of it. The JSON report is unchanged."
+              .format(msvc_rtti.plural(escaped, "cell", "cells")))
     return buf.getvalue()
 
 

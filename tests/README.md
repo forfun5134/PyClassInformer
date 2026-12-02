@@ -19,7 +19,7 @@ Requires nothing but Python 3.8+ (the standard library only).
 | `fakepe.py` | Builds synthetic MSVC RTTI data (TD, CHD, BCA, BCD, COL, vftables) for x86 and x64, with correct MSVC layouts and RVAs, and returns the expected result |
 | `harness.py` | Helpers: build an image, reset the global state between tests, run the parser quietly |
 | `test_rtti.py` | Parser: single/multiple inheritance, x86/x64, hierarchy paths, flags, pure virtual methods, broken RTTI (including the four ways a class hierarchy descriptor can be damaged, and a base class array full of unmapped pointers), long and undemanglable names, both structure backends, database switching |
-| `test_report.py` | JSON/CSV/text reports: the exact schema (keys of the document, of a vftable and of a hierarchy entry), column order, chooser row parity, file writing, error handling, and the layout rules of the text dump (constant fields are printed only when they deviate) |
+| `test_report.py` | JSON/CSV/text reports (including the cells a spreadsheet would treat as a formula): the exact schema (keys of the document, of a vftable and of a hierarchy entry), column order, chooser row parity, file writing, error handling, and the layout rules of the text dump (constant fields are printed only when they deviate) |
 | `test_ui.py` | Result chooser (rows, colors, navigation, export actions), Method Classifier (renaming of `sub_`/`nullsub_` names, a name the user set, FUNC_LIB, tree items, the order of the paths), the class folders on a dirtree that refuses a folder without a parent, moves that a tree refuses or accepts while reporting a failure, folder names (a separator, an empty name, a name too long for a folder), `run_pci` end-to-end (including the color fallback), and the menu entry (the chosen options are used, Cancel runs nothing, a dialog that cannot open prints a warning instead of raising) |
 | `test_utils.py` | `ida_compat` (versions, layouts, structure creation), `pci_utils` (vftable detection, method walking, ARM Thumb normalization), `qtutils` without Qt, the library class rules (the shipped file, the three kinds of rule, a broken pattern, a missing/malformed file, a non-string value, the template-argument fallback, parsed once), the `dirtree_utils` helpers (recursive walk, `search_path`, an entry that cannot be resolved, an unknown inode, `ensure_dir()`: every level, normalized path, the root, a folder asked for once, a failing `mkdir`), `get_strlit()` and `get_vtbl_methods()` report a string or a vftable that is longer than the limit, the options (the form defaults are the `pci_config` defaults, every option reaches the form and the README table, Cancel returns nothing, OK returns the options of the user, the form is disposed on every path — also when reading a control fails — and the form keeps no dead state), plugin entry point |
 | `test_colors.py` | The user/library colors taken from the Functions chooser: the address may sit in any column, a name that is not an address, a function that is absent, a row without attributes, the colors of the chooser, the built-in defaults (`default_colors()`, dark theme, a failing theme check), the dark theme color, a database without library functions, and two reads in a row |
@@ -134,6 +134,12 @@ Requires nothing but Python 3.8+ (the standard library only).
 - the folder moves of the functions (`mvvm`/`mvcd`) in the Functions and Names
   dirtrees, and the dirtree helpers (`get_full_paths`, `get_abs_path_by_inode`,
   `get_parent_dir_by_inode`)
+- the CSV export of a class name that a spreadsheet would evaluate (`=calc`):
+  the cell is written with a leading apostrophe, the escape is reported with the
+  number of cells (singular and plural), a normal name is neither touched nor
+  reported, a number such as `-1` is left alone, the JSON and the text report
+  keep the exact name, and the rule itself for every leading character,
+  including a value that is already escaped
 - that every IDAPython name the plugin references exists in the 9.5 model
 - that every line the plugin prints starts with `[PyClassInformer]`, that `_warn`
   labels an exception as a warning, and that `format_counters()` names only the
