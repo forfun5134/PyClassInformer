@@ -20,6 +20,12 @@ place for this information is right where it is used:
 Comments created by the user are never overwritten: a comment is only replaced
 when it already starts with :data:`PREFIX` (which makes repeated runs
 idempotent).
+
+:func:`annotate` is a loop over the vftables that calls one helper per comment
+kind - :func:`comment_locator`, :func:`comment_rtti_structures`,
+:func:`comment_vftable`, :func:`comment_slots` and
+:func:`collect_roles`/:func:`write_function_comments` - so every kind can be
+produced, tested and read on its own.
 """
 
 import ida_bytes

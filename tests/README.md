@@ -41,6 +41,9 @@ Requires nothing but Python 3.8+ (the standard library only).
   counters and the JSON/CSV/text reports
 - the plugin entry point: creating, reloading and deleting it (term() twice, or
   without a successful init(), must not raise)
+- the Method Classifier's tree contract: OnGetDirTree() returns the
+  (dirspec, dirtree) pair and OnIndexToInode(n) maps every row index to the
+  inode that carries its name (what CH_HAS_DIRTREE requires)
 - the annotation coverage: the set of commented addresses is exactly the set of
   structures the parser found (no structure missed, nothing else commented) and
   every comment kind works on its own

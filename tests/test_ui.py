@@ -316,6 +316,27 @@ class TestMethodTree(unittest.TestCase):
         # the items are files, so a non recursive walk from the root finds none
         self.assertEqual(list(dirtree_utils.get_full_paths(self.tree.dirtree)), [])
 
+    def test_tree_callbacks_match_the_documented_contract(self):
+        """CH_HAS_DIRTREE needs OnGetDirTree() and OnIndexToInode().
+
+        The official wrapper (`pywraps/py_kernwin_choose.hpp`) wires the two
+        callbacks to CH_HAS_DIRTREE, and the official
+        `chooser_with_folders.py` returns the (dirspec, dirtree) pair from
+        OnGetDirTree() so that the dirspec stays alive.
+        """
+        import ida_dirtree
+        dirspec, dirtree = self.tree.OnGetDirTree()
+        self.assertIs(dirspec, self.tree.dirspec)
+        self.assertIs(dirtree, self.tree.dirtree)
+        self.assertIsInstance(dirtree, ida_dirtree.dirtree_t)
+        self.assertIs(dirtree.dirspec, dirspec)
+        # every row index maps to the inode that carries its name
+        for n in range(self.tree.OnGetSize()):
+            inode = self.tree.OnIndexToInode(n)
+            self.assertEqual(inode, n)
+            dirpath, name = dirspec.get_name_idx(inode)
+            self.assertEqual(self.tree.OnGetLine(n)[1], name)
+
     def test_item_can_be_located_by_inode(self):
         """dirtree_utils.get_abs_path_by_inode()/get_parent_dir_by_inode()."""
         import pyclassinformer.dirtree_utils as dirtree_utils
