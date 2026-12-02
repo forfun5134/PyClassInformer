@@ -201,6 +201,18 @@ def _vftable_facts(col, vtable):
     return ", ".join(facts)
 
 
+def vi_offs_for(vi_offs_by_chd, col):
+    """The virtual inheritance state of the class hierarchy that owns ``col``.
+
+    The state belongs to the hierarchy, not to the order in which the vftables
+    are scanned: the two vftables of a class share one class hierarchy
+    descriptor (and their paths must be classified against each other), while
+    another class can sit between them in the scan.  Keying by the descriptor
+    also keeps two different classes that happen to share a name apart.
+    """
+    return vi_offs_by_chd.setdefault(getattr(col, "chdea", ida_idaapi.BADADDR), {})
+
+
 def merge_ranges(ranges):
     """Sort ranges and merge the ones that touch: ``.rdata``+``.data`` is one."""
     merged = []
@@ -700,6 +712,13 @@ class RTTIBaseClassArray(RTTIStruc):
 
     # calc final offset mainly for VI
     def fix_offset_final(self, col_offs, curr_path, curr_off, vi_offs, col):
+        """The COL offset this path belongs to, or -1 when another vftable owns it.
+
+        ``vi_offs`` maps an offset to the path that was first seen at that
+        offset.  A virtual base appears in several vftables and only one of them
+        carries the slot for it, so a path that is already recorded for another
+        vftable is skipped (-1) here.
+        """
         # get first VI class
         found = False
         for bcd in curr_path:
@@ -711,9 +730,8 @@ class RTTIBaseClassArray(RTTIStruc):
         if len(col_offs) <= 1 or not found:
             return curr_off
 
-        # for VI
-        found_col = False
-        # get current offset if the current col is already in vi_offs.
+        # for VI.  When this vftable's offset is already known, it owns the
+        # paths recorded at it.
         if col.offset in vi_offs:
             curr_off = col.offset
         # if the current col offset is not in vi_offs, the path is not processed yet.
@@ -746,14 +764,7 @@ class RTTIBaseClassArray(RTTIStruc):
             # time, or a special case (see above)
             curr_off = col.offset
             vi_offs[col.offset] = curr_path
-            found_col = True
 
-        if not found_col:
-            if curr_off not in vi_offs:
-                print("[PyClassInformer] Warning: current offset {} was not found in vi_offs "
-                      "table {}. This should be a virtual inheritance {}."
-                      .format(curr_off, {x: [y.name for y in vi_offs[x]] for x in vi_offs},
-                              [x.name for x in curr_path]))
         return curr_off
 
     def parse_bca(self, col, col_offs, vi_offs):
@@ -1022,11 +1033,14 @@ class RTTICompleteObjectLocator(RTTIStruc):
         return self.name
 
     def get_hierarchy_order(self):
-        """``A -> B -> C`` style description of this vftable's class paths."""
+        """``A (0,-1,0) -> B (8,4,4)`` style description of the class paths.
+
+        The triple is the one :attr:`RTTIBaseClassDescriptor.pmd` prints, so the
+        two never drift apart.
+        """
         result = []
         for path in self.get_paths_by_offset():
-            result.append(" -> ".join([x.name + " ({},{},{})".format(x.mdisp, x.pdisp, x.vdisp)
-                                       for x in path]))
+            result.append(" -> ".join([x.name + " " + x.pmd for x in path]))
         return ", ".join(result)
 
     def get_refeas(self):
@@ -1154,30 +1168,28 @@ class rtti_parser(object):
         rtti_parser.reapply_structs(result)
         ida_auto.auto_wait()
 
-        # parse BCA
-        prev_col = None
-        vi_offs = {}
+        # parse BCA.  The virtual inheritance state is per class hierarchy (see
+        # vi_offs_for), so it does not matter whether the vftables of a class are
+        # next to each other in the scan.
+        vi_offs_by_chd = {}
         for vtable in result:
             col = result[vtable]
             try:
                 col_offs = u.get_col_offs(col, result)
             except Exception:
                 col_offs = [col.offset]
-            if prev_col and prev_col.name != col.name:
-                vi_offs = {}
 
             # get BCDs (a class whose hierarchy descriptor is damaged has none;
             # the parser already reported why)
             if col.chd is None or col.chd.bca is None:
-                prev_col = col
                 continue
+            vi_offs = vi_offs_for(vi_offs_by_chd, col)
             try:
                 for bcd, depth in col.chd.bca.parse_bca(col, col_offs, vi_offs):
                     pass
             except Exception as e:
                 print("[PyClassInformer] Warning: parsing the class hierarchy of {} "
                       "at {:#x} failed ({}).".format(col.name, vtable, e))
-            prev_col = col
 
         # may be this is a bug on IDA.
         # ida fails to apply a structure type to bytes under some conditions, although
