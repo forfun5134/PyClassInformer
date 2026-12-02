@@ -20,7 +20,7 @@ Requires nothing but Python 3.8+ (the standard library only).
 | `harness.py` | Helpers: build an image, reset the global state between tests, run the parser quietly |
 | `test_rtti.py` | Parser: single/multiple inheritance, x86/x64, hierarchy paths, flags, pure virtual methods, broken RTTI, long and undemanglable names, both structure backends, database switching |
 | `test_report.py` | JSON/CSV/text reports: the exact schema (keys of the document, of a vftable and of a hierarchy entry), column order, chooser row parity, file writing, error handling, and the layout rules of the text dump (constant fields are printed only when they deviate) |
-| `test_ui.py` | Result chooser (rows, colors, navigation, export actions), Method Classifier (renaming, FUNC_LIB, tree items), the class folders on a dirtree that refuses a folder without a parent, and `run_pci` end-to-end (including the color fallback) |
+| `test_ui.py` | Result chooser (rows, colors, navigation, export actions), Method Classifier (renaming of `sub_`/`nullsub_` names, a name the user set, FUNC_LIB, tree items, the order of the paths), the class folders on a dirtree that refuses a folder without a parent, moves that a tree refuses or accepts while reporting a failure, and `run_pci` end-to-end (including the color fallback) |
 | `test_utils.py` | `ida_compat` (versions, layouts, structure creation), `pci_utils` (vftable detection, method walking, ARM Thumb normalization), `qtutils` without Qt, the library class rules (the shipped file, the three kinds of rule, a broken pattern, a missing/malformed file, a non-string value, the template-argument fallback, parsed once), the `dirtree_utils` helpers (recursive walk, `search_path`, an entry that cannot be resolved, an unknown inode, `ensure_dir()`: every level, normalized path, the root, a folder asked for once, a failing `mkdir`), the options (the form defaults are the `pci_config` defaults, every option reaches the form and the README table), plugin entry point |
 | `test_colors.py` | The user/library colors taken from the Functions chooser: the address may sit in any column, a name that is not an address, a function that is absent, a row without attributes, the colors of the chooser, the built-in defaults (`default_colors()`, dark theme, a failing theme check), the dark theme color, a database without library functions, and two reads in a row |
 | `test_annotation.py` | Comments and type comments: exact text of every comment kind (mangled name of the type descriptor, BCA address, `contained`/attribute of a base class descriptor, a deviating locator field, the `[pure]` slot marker, a data reference versus a constructor), idempotence, "a user comment is never overwritten", "a reference never replaces the description of a structure", the per-kind switches, and `run_pci` with the option on/off |
@@ -49,6 +49,10 @@ Requires nothing but Python 3.8+ (the standard library only).
 - that a folder is created level by level and only once: the class and tree
   folders are built on a dirtree that refuses a folder whose parent is missing
   (the mock tree creates the levels by itself, which would hide a missing call)
+- that a moved function is counted only when the tree shows it in its new folder
+  (a tree that refuses the move is not counted and is reported, a tree that
+  moves the entry but reports a failure is still counted), and that the order of
+  the Method Classifier does not depend on the order of the parse result
 - the colors of the Functions chooser are read from whichever column carries the
   address, with a fallback to the built-in colors (and the dark theme one)
 - the textual dump of the Output window: every structure is labelled, the

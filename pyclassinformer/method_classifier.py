@@ -57,6 +57,26 @@ def done_message(renamed_vfuncs=0, renamed_ctors=0, moved=0):
     return "; ".join(parts)
 
 
+def move_into(dirtree, func_path, funcea, dst_path):
+    """Move the entry of ``funcea`` into ``dst_path``; True when it got there.
+
+    ``dirtree_t.rename()`` reports its result differently across IDA versions
+    (a bool on some, a ``DTE_*`` code on others), so the tree is asked where the
+    entry is afterwards instead of trusting the return value.  A move that did
+    not happen is reported, because the user would otherwise read a count that
+    the Functions tree does not show.
+    """
+    dirtree.rename(func_path, dst_path)
+    after = dirtree_utils.get_abs_path_by_inode(dirtree, funcea)
+    folder = (dst_path or "").rstrip("/")
+    after = (after or "").rstrip("/")
+    if after and folder and after.startswith(folder + "/"):
+        return True
+    print("[PyClassInformer] Warning: could not move {} into {} (the tree shows it "
+          "at {}).".format(func_path, dst_path, after or "nowhere"))
+    return False
+
+
 def get_ref_funcs(data, vftable_ea):
     """Functions that refer to the vftable.
 
@@ -112,8 +132,8 @@ def change_dir_of_ctors_dtors(paths, data, dirtree):
 
             # check if the function is at the top level or not.
             if func_path == dirtree_path:
-                dirtree.rename(func_path, dst_path)
-                moved += 1
+                if move_into(dirtree, func_path, funcea, dst_path):
+                    moved += 1
     return moved
 
 
@@ -165,8 +185,8 @@ def change_dir_of_vfuncs(paths, data, dirtree):
 
             # check if the function is at the top level or not.
             if func_path == dirtree_path:
-                dirtree.rename(func_path, dst_path)
-                moved += 1
+                if move_into(dirtree, func_path, vfea, dst_path):
+                    moved += 1
 
         # just create directories for rest of classes
         for bcd in path[1:]:
@@ -182,8 +202,11 @@ def rename_func(ea, prefix="", fn="", is_lib=False):
         return False
 
     renamed = False
-    # rename the function name if it is a dummy name
-    if func_name.startswith("sub_") or func_name.startswith("unknown_"):
+    # rename the function name if it is a name IDA generated (an empty virtual
+    # method is a "nullsub_", a library name IDA could not resolve an
+    # "unknown_libname_"); a name that was set by hand or by the user is left
+    # alone
+    if func_name.startswith(("sub_", "unknown_", "nullsub_")):
         # change the function name to the specific name
         if fn:
             func_name = fn
@@ -262,9 +285,14 @@ def get_base_classes(data):
         base_classes.reverse()
         paths[vftable_ea] = base_classes
 
-    # sort the results by the class name and base class length
-    return {x: paths[x] for x in sorted(sorted(paths, key=lambda key: [x.name for x in paths[key]]),
-                                        key=lambda key: len(paths[key]))}
+    # sort by the depth of the path first (a class before its bases), then by the
+    # names of the path and finally by the address, so that the order of the tree
+    # is the same on every run and does not depend on the order of the dictionary
+    # (two vftables of one class can carry the same path)
+    order = sorted(paths, key=lambda ea: (len(paths[ea]),
+                                          [bcd.name for bcd in paths[ea]],
+                                          ea))
+    return {ea: paths[ea] for ea in order}
 
 
 def method_classifier(data, config=None, icon=-1,

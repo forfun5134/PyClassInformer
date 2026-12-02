@@ -388,6 +388,29 @@ class TestMethodClassifier(unittest.TestCase):
                 else:
                     self.assertFalse(f.flags & ida_funcs.FUNC_LIB, col.name)
 
+    def test_an_empty_virtual_method_gets_the_class_prefix(self):
+        """IDA names an empty function "nullsub_3": it belongs to its class too."""
+        img, expected = harness.build(classes_mixed(), x64=True, name_functions=False)
+        result = harness.quiet(harness.parse, img)
+        import ida_funcs
+        import ida_name
+        import pyclassinformer.method_classifier as mc
+        vfea = list(result.values())[0].vfeas[0]
+        ida_name.set_name(vfea, "nullsub_3", ida_name.SN_NOCHECK | ida_name.SN_FORCE)
+        self.assertEqual(mc.rename_funcs([vfea], "Dog::"), 1)
+        self.assertEqual(ida_funcs.get_func_name(vfea), "Dog::nullsub_3")
+
+    def test_a_name_the_user_set_is_left_alone(self):
+        img, expected = harness.build(classes_mixed(), x64=True, name_functions=False)
+        result = harness.quiet(harness.parse, img)
+        import ida_funcs
+        import ida_name
+        import pyclassinformer.method_classifier as mc
+        vfea = list(result.values())[0].vfeas[0]
+        ida_name.set_name(vfea, "MyMethod", ida_name.SN_NOCHECK | ida_name.SN_FORCE)
+        self.assertEqual(mc.rename_funcs([vfea], "Dog::"), 0)
+        self.assertEqual(ida_funcs.get_func_name(vfea), "MyMethod")
+
     def test_disabled_config_does_nothing(self):
         img, expected = harness.build(classes_mixed(), x64=True, name_functions=False)
         result = harness.quiet(harness.parse, img)
@@ -397,6 +420,16 @@ class TestMethodClassifier(unittest.TestCase):
                              config=pci_config.pci_config(exana=False, mvvm=False, mvcd=False,
                                                           rnvm=False, rncd=False))
         self.assertIsNone(tree)
+
+    def test_the_order_of_the_paths_does_not_depend_on_the_order_of_the_result(self):
+        img, expected = harness.build(harness.MI_CLASSES, x64=True)
+        result = harness.quiet(harness.parse, img)
+        import pyclassinformer.method_classifier as mc
+        paths = mc.get_base_classes(result)
+        rule = lambda ea: (len(paths[ea]), [bcd.name for bcd in paths[ea]], ea)
+        self.assertEqual(list(paths), sorted(result, key=rule))
+        shuffled = dict(reversed(list(result.items())))
+        self.assertEqual(list(mc.get_base_classes(shuffled)), list(paths))
 
     def test_get_base_classes_sorted(self):
         img, expected = harness.build(harness.MI_CLASSES, x64=True)
@@ -735,6 +768,96 @@ class TestClassFolders(unittest.TestCase):
             parent = "/" if len(parts) == 1 else "/" + "/".join(parts[:-1]) + "/"
             if parent != "/":
                 self.assertIn(parent, tree.calls[:index], path)
+
+
+class RefusesToMove(object):
+    """A dirtree whose rename() does nothing."""
+
+    def __init__(self, tree):
+        self.tree = tree
+        self.calls = []
+
+    def rename(self, old, new):
+        self.calls.append((old, new))
+        return -1
+
+    def __getattr__(self, name):
+        return getattr(self.tree, name)
+
+
+class MovesButSaysNo(object):
+    """A dirtree whose rename() moves the entry and still reports a failure."""
+
+    def __init__(self, tree):
+        self.tree = tree
+
+    def rename(self, old, new):
+        self.tree.rename(old, new)
+        return -1
+
+    def __getattr__(self, name):
+        return getattr(self.tree, name)
+
+
+class TestMoveInto(unittest.TestCase):
+    """A move counts only when the tree shows the entry in its new folder."""
+
+    def setUp(self):
+        self.img, self.expected = harness.build(harness.SI_CLASSES, x64=True)
+        self.result = harness.quiet(harness.parse, self.img)
+        import pyclassinformer.method_classifier as mc
+        self.paths = mc.get_base_classes(self.result)
+
+    def _tree(self):
+        import ida_dirtree
+        return ida_dirtree.get_std_dirtree(ida_dirtree.DIRTREE_FUNCS)
+
+    def test_a_move_that_worked_is_counted(self):
+        import pyclassinformer.method_classifier as mc
+        tree = self._tree()
+        moved = mc.change_dir_of_vfuncs(self.paths, self.result, tree)
+        self.assertTrue(moved)
+        import pyclassinformer.dirtree_utils as dirtree_utils
+        paths = {path for path, de, cur in dirtree_utils.get_full_paths(tree, recurse=True)}
+        self.assertIn("/classes/Animal/virtual methods/Animal::speak", paths)
+
+    def test_a_refused_move_is_not_counted_and_is_reported(self):
+        import pyclassinformer.method_classifier as mc
+        tree = RefusesToMove(self._tree())
+        moved, output = harness.capture_stdout(
+            mc.change_dir_of_vfuncs, self.paths, self.result, tree)
+        self.assertEqual(moved, 0)
+        self.assertIn("could not move /Animal::speak into /classes/Animal/virtual methods/",
+                      output)
+
+    def test_a_move_is_believed_by_the_tree_not_by_the_return_value(self):
+        """The return code of rename() differs between IDA versions: the tree is
+        asked where the entry is now."""
+        import pyclassinformer.method_classifier as mc
+        import pyclassinformer.dirtree_utils as dirtree_utils
+        base = self._tree()
+        moved, output = harness.capture_stdout(
+            mc.change_dir_of_vfuncs, self.paths, self.result, MovesButSaysNo(base))
+        self.assertTrue(moved)
+        self.assertNotIn("could not move", output)
+        paths = {path for path, de, cur in dirtree_utils.get_full_paths(base, recurse=True)}
+        self.assertIn("/classes/Animal/virtual methods/Animal::speak", paths)
+
+    def test_an_entry_the_tree_does_not_know_is_reported(self):
+        import pyclassinformer.method_classifier as mc
+
+        class UnknownTree(object):
+            def rename(self, old, new):
+                return True
+
+            def find_entry(self, de):
+                return None
+
+        ok, output = harness.capture_stdout(
+            mc.move_into, UnknownTree(), "/Animal::speak", 0x1000,
+            "/classes/Animal/virtual methods/")
+        self.assertFalse(ok)
+        self.assertIn("the tree shows it at nowhere", output)
 
 
 class TestDirtreeMoves(unittest.TestCase):
