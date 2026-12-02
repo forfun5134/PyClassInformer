@@ -162,18 +162,22 @@ class TestMultipleInheritance(AnnotationBase):
         """CHD/BCA/BCD comments: the RTTI folder items explain themselves."""
         self.ann.annotate(self.result)
         texts = self.texts()
+        derived = [col for col in self.result.values() if col.name == "Derived"][0]
         self.assertIn("[PyClassInformer] class hierarchy descriptor of Derived "
-                      "(3 hierarchy entries, flags: MULTINH)", texts)
+                      "(3 hierarchy entries, BCA {:#x}, flags: MULTINH)".format(
+                          derived.bcaea), texts)
         self.assertIn("[PyClassInformer] base class array of Derived: "
                       "Derived, Base1, Base2", texts)
         # the BCD of a base class carries its position (mdisp is the offset)
         self.assertIn("[PyClassInformer] base class Base2 of Derived "
                       "(mdisp 8, pdisp -1, vdisp 0)", texts)
+        # the entry of the class itself carries the number of its contained bases
         self.assertIn("[PyClassInformer] class hierarchy entry of Derived "
-                      "(mdisp 0, pdisp -1, vdisp 0)", texts)
+                      "(mdisp 0, pdisp -1, vdisp 0, 2 contained)", texts)
         # Base1 has no base classes of its own
+        base1 = [col for col in self.result.values() if col.name == "Base1"][0]
         self.assertIn("[PyClassInformer] class hierarchy descriptor of Base1 "
-                      "(1 hierarchy entry)", texts)
+                      "(1 hierarchy entry, BCA {:#x})".format(base1.bcaea), texts)
 
     def test_slot_comments_distinguish_the_vftables(self):
         """Both vftables of Derived must not produce identical slot comments."""
@@ -190,6 +194,149 @@ class TestMultipleInheritance(AnnotationBase):
         self.assertEqual(texts, {"Derived: Base1, Base2"})
         subobjects = {self.ann.subobject_name(col) for col in derived}
         self.assertEqual(subobjects, {"", "Base2 at +0x8"})
+
+
+class TestCommentContent(AnnotationBase):
+    """What the comments say about the structures, field by field."""
+
+    def test_the_type_descriptor_comment_carries_the_mangled_name(self):
+        """The mangled name is the only content of a type descriptor, and the
+        only handle on a class IDA could not demangle."""
+        self.ann.annotate(self.result)
+        dog = [col for col in self.result.values() if col.name == "Dog"][0]
+        self.assertEqual(self.cmts.get((dog.tdea, False)),
+                         "[PyClassInformer] type descriptor of Dog (.?AVDog@@)")
+
+    def test_the_type_descriptor_comment_without_a_mangled_name(self):
+        dog = [col for col in self.result.values() if col.name == "Dog"][0]
+        dog.td.mangled = ""
+        self.ann.annotate(self.result, funcs=False, slots=False, types=False)
+        self.assertEqual(self.cmts.get((dog.tdea, False)),
+                         "[PyClassInformer] type descriptor of Dog")
+
+    def test_an_undemanglable_class_is_named_once(self):
+        """With no demangler the class name is the mangled name: printing both
+        would repeat the same string."""
+        classes = [{"name": "?$vector@H@std", "bases": [], "vftables": [
+            {"offset": 0, "methods": ["vec::f"]}]}]
+        img, _ = harness.build(classes, x64=True)
+        result = harness.quiet(harness.parse, img)
+        self.ann.annotate(result, funcs=False, slots=False, types=False)
+        import image
+        col = list(result.values())[0]
+        self.assertEqual(col.name, ".?AV?$vector@H@std@@")
+        self.assertEqual(image.IMAGE.cmts.get((col.tdea, False)),
+                         "[PyClassInformer] type descriptor of .?AV?$vector@H@std@@")
+
+    def test_the_locator_comment_names_the_deviating_fields(self):
+        """`cdOffset` and a self pointer that is not the locator are unusual:
+        when they are, the comment says so."""
+        dog = [col for col in self.result.values() if col.name == "Dog"][0]
+        dog.cdOffset = 0x20
+        dog.selfea = dog.ea + 0x40
+        self.ann.annotate(self.result, funcs=False, slots=False, types=False)
+        text = self.cmts.get((dog.ea, False), "")
+        self.assertIn("offset 0x0", text)
+        self.assertIn("cdOffset 0x20", text)
+        self.assertIn("self {:#x}".format(dog.ea + 0x40), text)
+
+    def test_a_normal_locator_comment_stays_short(self):
+        self.ann.annotate(self.result, funcs=False, slots=False, types=False)
+        dog = [col for col in self.result.values() if col.name == "Dog"][0]
+        text = self.cmts.get((dog.ea, False), "")
+        self.assertNotIn("signature", text)     # 1 on x64
+        self.assertNotIn("cdOffset", text)      # 0
+        self.assertNotIn("self", text)          # points at the locator
+
+    def test_a_base_class_comment_names_unusual_attributes(self):
+        """HASPCHD is on every entry; another bit is news."""
+        self.ann.annotate(self.result, funcs=False, slots=False, types=False)
+        dog = [col for col in self.result.values() if col.name == "Dog"][0]
+        base = [bcd for bcd in dog.bases if bcd.name != "Dog"][0]
+        self.assertNotIn("attributes", self.cmts.get((base.ea, False), ""))
+        # now the same descriptor with an extra bit
+        del self.cmts[(base.ea, False)]
+        base.attributes = 0x42                    # HASPCHD | AMBIGUOUS
+        base.flag_names = "AMBIGUOUS|HASPCHD"
+        self.ann.annotate(self.result, funcs=False, slots=False, types=False)
+        # HASPCHD is implied, only the bit that says something is named
+        self.assertEqual(self.cmts.get((base.ea, False)),
+                         "[PyClassInformer] base class {} of Dog "
+                         "(mdisp {}, pdisp {}, vdisp {}, attributes AMBIGUOUS)".format(
+                             base.name, base.mdisp, base.pdisp, base.vdisp))
+
+    def test_a_base_class_comment_names_a_chd_of_another_class(self):
+        """A base class descriptor normally points at the CHD of its own class."""
+        self.ann.annotate(self.result, funcs=False, slots=False, types=False)
+        dog = [col for col in self.result.values() if col.name == "Dog"][0]
+        base = [bcd for bcd in dog.bases if bcd.name != "Dog"][0]
+        base.chdea = dog.chdea + 0x100
+        self.ann.annotate(self.result, funcs=False, slots=False, types=False)
+        self.assertIn("CHD {:#x}".format(dog.chdea + 0x100),
+                      self.cmts.get((base.ea, False), ""))
+
+
+class TestReferenceComments(AnnotationBase):
+    """A reference to a vftable is not always a constructor."""
+
+    def test_a_reference_from_code_is_a_constructor_candidate(self):
+        self.ann.annotate(self.result, funcs=False, slots=False, types=False)
+        dog = [col for col in self.result.values() if col.name == "Dog"][0]
+        ctor = dog.refeas[0]
+        self.assertEqual(self.cmts.get((ctor, False)),
+                         "[PyClassInformer] vftable of Dog (possible constructor/destructor; "
+                         "Dog: Animal)")
+
+    def test_a_reference_from_data_is_a_stored_pointer(self):
+        """A static object or a table holds the vftable address; nothing is
+        constructed there."""
+        dog = [col for col in self.result.values() if col.name == "Dog"][0]
+        data_ea = self.img.imagebase + 0x9000      # data, not inside a function
+        dog.refaddrs.append(data_ea)
+        self.ann.annotate(self.result, funcs=False, slots=False, types=False)
+        self.assertEqual(self.cmts.get((data_ea, False)),
+                         "[PyClassInformer] pointer to the vftable of Dog (Dog: Animal)")
+
+    def test_a_reference_never_replaces_the_description_of_a_structure(self):
+        dog = [col for col in self.result.values() if col.name == "Dog"][0]
+        dog.refaddrs.append(dog.tdea)              # a pointer to the TD
+        self.ann.annotate(self.result, funcs=False, slots=False, types=False)
+        self.assertEqual(self.cmts.get((dog.tdea, False)),
+                         "[PyClassInformer] type descriptor of Dog (.?AVDog@@)")
+
+    def test_in_a_function_tells_code_from_data(self):
+        dog = [col for col in self.result.values() if col.name == "Dog"][0]
+        self.assertTrue(self.ann.in_a_function(dog.refeas[0]))
+        self.assertFalse(self.ann.in_a_function(self.img.imagebase + 0x9000))
+
+
+class TestCounters(AnnotationBase):
+    """The one line the run prints: what was written, and nothing else."""
+
+    def test_a_first_run_names_the_comments_it_wrote(self):
+        counters = self.ann.annotate(self.result)
+        text = self.ann.format_counters(counters)
+        self.assertTrue(text.startswith("added "), text)
+        for key, label in (("comments", "data comments"),
+                           ("func_comments", "function comments"),
+                           ("type_comments", "type comments")):
+            self.assertIn("{} {}".format(counters[key], label), text)
+        self.assertNotIn("left untouched", text)   # nothing was skipped
+
+    def test_a_second_run_says_nothing(self):
+        self.ann.annotate(self.result)
+        self.assertEqual(self.ann.format_counters(self.ann.annotate(self.result)), "")
+
+    def test_the_comments_left_alone_are_counted(self):
+        """A run that skipped an existing comment says so, in the singular."""
+        text = self.ann.format_counters({"comments": 3, "skipped": 1})
+        self.assertEqual(text, "added 3 data comments; 1 existing comment left untouched")
+        text = self.ann.format_counters({"comments": 3, "skipped": 2})
+        self.assertEqual(text, "added 3 data comments; 2 existing comments left untouched")
+
+    def test_a_zero_part_is_not_named(self):
+        text = self.ann.format_counters({"comments": 0, "func_comments": 4})
+        self.assertEqual(text, "added 4 function comments")
 
 
 class TestIdempotence(AnnotationBase):
@@ -281,7 +428,7 @@ class TestManyOwners(unittest.TestCase):
                     purecall = vfea
         self.assertIsNotNone(purecall)
         # ...but the slot and the vftable still say that there is a pure method
-        self.assertIn("[PyClassInformer] Abstract vtable slot 0: _purecall",
+        self.assertIn("[PyClassInformer] Abstract vtable slot 0: _purecall [pure]",
                       image.IMAGE.cmts.values())
         self.assertIn("[PyClassInformer] vftable of Abstract (2 virtual methods, 1 pure)",
                       image.IMAGE.cmts.values())
@@ -314,7 +461,8 @@ class TestDiamond(unittest.TestCase):
             return types.SimpleNamespace(name=name, ea=0, mdisp=0, pdisp=-1, vdisp=0)
 
         return types.SimpleNamespace(
-            name="D", ea=0x1000, offset=0, chd=object(), chdea=0x1010, bcaea=0x1020,
+            name="D", ea=0x1000, offset=0, sig=1, cdOffset=0, selfea=0x1000,
+            chd=object(), chdea=0x1010, bcaea=0x1020,
             tdea=0xFFFFFFFF, col_ptr_ea=0x1030, vfeas=[], refeas=[], refaddrs=[],
             nb_bases=5, flag_names="",
             bases=[bcd("D"), bcd("B"), bcd("A"), bcd("C"), bcd("A")],
@@ -340,7 +488,84 @@ class TestDiamond(unittest.TestCase):
                               funcs=False, slots=False, types=False)
         self.assertEqual(image.IMAGE.cmts[(0x1010, False)],
                          "[PyClassInformer] class hierarchy descriptor of D "
-                         "(5 hierarchy entries)")
+                         "(5 hierarchy entries, BCA 0x1020)")
+
+
+class TestCoverage(unittest.TestCase):
+    """Every structure the parser found must end up with exactly one comment."""
+
+    def setUp(self):
+        self.img, self.expected = harness.build(harness.MI_CLASSES, x64=True)
+        self.result = harness.quiet(harness.parse, self.img)
+
+    @staticmethod
+    def _data_eas(result):
+        import ida_idaapi
+        import pyclassinformer.pci_utils as pci_utils
+        ptr = pci_utils.utils.get().PTR_SIZE
+        eas = set()
+        for vtable, col in result.items():
+            eas.add(col.ea)
+            if col.tdea != ida_idaapi.BADADDR:
+                eas.add(col.tdea)
+            if getattr(col, "chd", None) is not None:
+                eas.add(col.chdea)
+                eas.add(col.bcaea)
+                eas.update(b.ea for b in col.bases
+                           if b.ea not in (ida_idaapi.BADADDR, None))
+            eas.add(col.col_ptr_ea)
+            eas.update(col.refaddrs)
+            eas.update(vtable + i * ptr for i in range(len(col.vfeas)))
+        return eas
+
+    @staticmethod
+    def _function_eas(result):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        eas = set()
+        for col in result.values():
+            eas.update(ea for ea in col.vfeas if not msvc_rtti.is_pure_virtual(ea))
+            eas.update(col.refeas)
+        return eas
+
+    def test_no_structure_is_left_without_a_comment(self):
+        import image
+        import pyclassinformer.pci_annotate as pci_annotate
+        counters = pci_annotate.annotate(self.result)
+        data = self._data_eas(self.result)
+        funcs = self._function_eas(self.result)
+        self.assertTrue(data and funcs)
+        self.assertEqual(sorted(ea for ea, _ in image.IMAGE.cmts), sorted(data))
+        self.assertEqual(sorted(ea for ea, _ in image.IMAGE.func_cmts), sorted(funcs))
+        self.assertEqual(counters["comments"], len(data))
+        self.assertEqual(counters["func_comments"], len(funcs))
+
+    def test_a_structure_is_never_commented_twice(self):
+        """The counters of the second run are all zero."""
+        import pyclassinformer.pci_annotate as pci_annotate
+        pci_annotate.annotate(self.result)
+        counters = pci_annotate.annotate(self.result)
+        self.assertEqual(counters, {})
+
+    def test_the_helpers_are_usable_one_by_one(self):
+        """Each comment kind can be produced on its own (also used by tests)."""
+        import image
+        import pyclassinformer.pci_annotate as pci_annotate
+        col = [c for c in self.result.values()
+               if c.name == "Derived" and c.offset == 0][0]
+        counters = {}
+        pci_annotate.comment_locator(col, counters)
+        self.assertIn((col.ea, False), image.IMAGE.cmts)
+        self.assertNotIn(col.col_ptr_ea, [ea for ea, _ in image.IMAGE.cmts])
+        pci_annotate.comment_vftable(col, counters)
+        self.assertIn((col.col_ptr_ea, False), image.IMAGE.cmts)
+        pci_annotate.comment_rtti_structures(col, counters)
+        self.assertIn((col.chdea, False), image.IMAGE.cmts)
+        pci_annotate.comment_slots(0x1000, col, 8, counters)
+        self.assertIn((0x1000, False), image.IMAGE.cmts)
+        roles = {}
+        pci_annotate.collect_roles(col, roles)
+        pci_annotate.write_function_comments(roles, counters)
+        self.assertTrue(image.IMAGE.func_cmts)
 
 
 class TestOptions(AnnotationBase):

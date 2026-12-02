@@ -147,17 +147,53 @@ class TestRunPCI(unittest.TestCase):
         import pyclassinformer.pyclassinformer as pci
         result, output = harness.capture_stdout(pci.run_pci)
         self.assertIsNone(result)
-        self.assertIn("Nothing found", output)
+        self.assertIn("[PyClassInformer] Nothing found", output)
+
+    def test_the_run_is_framed_by_prefixed_lines(self):
+        """The first and the last line of a run carry the prefix, so the
+        Output window shows where the plugin started and where it stopped."""
+        img, expected = harness.build(harness.SI_CLASSES, x64=True)
+        import pyclassinformer.pyclassinformer as pci
+        _, output = harness.capture_stdout(pci.run_pci)
+        lines = [line for line in output.splitlines() if line.startswith("[PyClassInformer]")]
+        self.assertEqual(lines[0], "[PyClassInformer] Starting")
+        self.assertEqual(lines[-1], "[PyClassInformer] Done")
 
     def test_run_returns_tree(self):
         img, expected = harness.build(harness.SI_CLASSES, x64=True)
         tree = harness.quiet(self._run_default)
         self.assertIsNotNone(tree)
-        self.assertEqual(tree.title, "[MethodClassifier]")
+        self.assertEqual(tree.title, "[MethodClassifier] 2 vftables")
 
     def _run_default(self):
         import pyclassinformer.pyclassinformer as pci
         return pci.run_pci()
+
+
+class TestTitles(unittest.TestCase):
+    """Both widgets say how many vftables they show, in the singular if need be."""
+
+    def _titles(self, classes):
+        img, expected = harness.build(classes, x64=True)
+        result = harness.quiet(harness.parse, img)
+        import pyclassinformer.pci_chooser as pci_chooser
+        import pyclassinformer.method_classifier as mc
+        import pyclassinformer.pci_config as pci_config
+        chooser = pci_chooser.show_pci_chooser_t(result)
+        tree = harness.quiet(mc.method_classifier, result, config=pci_config.pci_config())
+        return len(result), chooser.title, tree.title
+
+    def test_one_vftable_is_singular(self):
+        count, chooser_title, tree_title = self._titles([harness.SI_CLASSES[0]])
+        self.assertEqual(count, 1)
+        self.assertEqual(chooser_title, "[PyClassInformer] 1 vftable")
+        self.assertEqual(tree_title, "[MethodClassifier] 1 vftable")
+
+    def test_many_vftables_are_plural(self):
+        count, chooser_title, tree_title = self._titles(harness.MI_CLASSES)
+        self.assertEqual(count, 4)
+        self.assertEqual(chooser_title, "[PyClassInformer] 4 vftables")
+        self.assertEqual(tree_title, "[MethodClassifier] 4 vftables")
 
 
 class TestMethodClassifier(unittest.TestCase):
@@ -301,6 +337,95 @@ class TestMethodTree(unittest.TestCase):
         self.assertTrue(any("(3 entries)" in text for text in derived), derived)
         self.assertTrue(any("(1 entry)" in text for text in derived), derived)
 
+    def test_the_vftable_rows_carry_the_numbers_of_the_list(self):
+        """One row per vftable, with the numbers of the result list.
+
+        The tree leaves a zero blank (a tree with a column of zeros is hard to
+        read); the list prints it.  Everything else is the same text.
+        """
+        import pyclassinformer.pci_chooser as pci_chooser
+        chooser = pci_chooser.pci_chooser_t("[t]", self.result)
+        listed = {chooser.OnGetLine(i)[0]: chooser.OnGetLine(i)
+                  for i in range(chooser.OnGetSize())}
+        rows = [r for r in self._rows() if r[1].startswith("vtable__")]
+        self.assertEqual(len(rows), len(self.result))
+        for row in rows:
+            vftable, _name, offset, cd_offset, flags, entries, pure, ctors = row[:8]
+            reference = listed[vftable]
+            self.assertEqual(offset, reference[5], vftable)      # Offset
+            self.assertEqual(flags, reference[2], vftable)       # Flags
+            self.assertEqual(entries, reference[7], vftable)     # Entries
+            self.assertEqual(pure or "0", reference[8], vftable)  # Pure
+            self.assertEqual(ctors or "0", reference[9], vftable)  # Ctors
+
+    def test_every_slot_of_the_result_is_in_the_folder_of_its_vftable(self):
+        """The tree and the parser show the same virtual methods."""
+        import ida_name
+        paths = self._paths()
+        for vftable, col in self.result.items():
+            owner = col.get_owner_name(self.result)
+            folder = "/{}/virtual methods/".format(col.name)
+            if owner != col.name:
+                folder += "for {} (+{:#x})/".format(owner, col.offset)
+            self.assertEqual(paths.get(folder), [ida_name.get_short_name(ea) for ea in col.vfeas],
+                             (vftable, folder))
+
+    def test_the_rows_of_a_library_class_are_colored(self):
+        """The README promises the coloring on the list and on the tree."""
+        img, expected = harness.build(classes_mixed(), x64=True)
+        result = harness.quiet(harness.parse, img)
+        import pyclassinformer.lib_classes_checker as libchk
+        libchk.set_libflag(result)
+        import pyclassinformer.method_classifier as mc
+        import pyclassinformer.pci_config as pci_config
+        tree = harness.quiet(mc.method_classifier, result,
+                             config=pci_config.pci_config(),
+                             libcolor=0x11, defcolor=0x22)
+        rows = [tree.OnGetLine(i) for i in range(tree.OnGetSize())]
+        colors = [tree.OnGetLineAttr(i) for i in range(tree.OnGetSize())]
+        self.assertEqual(len(colors), len(rows))
+        colors_of = {}
+        for row, color in zip(rows, colors):
+            colors_of.setdefault(row[1], color)
+        vector_rows = [name for name in colors_of if name.startswith(("std::", "vector::", "vtable__std"))]
+        self.assertTrue(vector_rows, list(colors_of)[:5])
+        for name in vector_rows:
+            self.assertEqual(colors_of[name], (0x11, 0), name)
+        dog_rows = [name for name in colors_of if name.startswith(("Dog::", "vtable__Dog"))]
+        self.assertTrue(dog_rows)
+        for name in dog_rows:
+            self.assertEqual(colors_of[name], (0x22, 0), name)
+
+    def test_an_unnamed_function_still_gets_a_row_name(self):
+        """A row without a name cannot be searched for, so it borrows the
+        address, the way IDA names a function it has no name for."""
+        img, expected = harness.build(harness.MI_CLASSES, x64=True, name_functions=False)
+        result = harness.quiet(harness.parse, img)
+        import pyclassinformer.method_classifier as mc
+        import pyclassinformer.pci_config as pci_config
+        tree = harness.quiet(mc.method_classifier, result,
+                             config=pci_config.pci_config(rnvm=False, rncd=False))
+        rows = [tree.OnGetLine(i) for i in range(tree.OnGetSize())]
+        self.assertTrue(rows)
+        for row in rows:
+            self.assertTrue(row[1], row)
+        self.assertTrue(any(r[1].startswith("sub_") for r in rows), rows[:5])
+
+    def test_only_unusual_flags_appear_in_a_folder_name(self):
+        """HASPCHD is set on every entry MSVC writes, so it earns no place in
+        the tree; a bit that says something new does."""
+        img, expected = harness.build(harness.MI_CLASSES, x64=True)
+        # the hierarchy entry of Base2 in Derived's base class array
+        bcd_ea = expected["classes"]["Derived"]["bcds"][2]
+        img.img.write_uint(bcd_ea + 20, 0x41, 4)      # HASPCHD | NOTVISIBLE
+        result = harness.quiet(harness.parse, img)
+        import pyclassinformer.method_classifier as mc
+        import pyclassinformer.pci_config as pci_config
+        tree = harness.quiet(mc.method_classifier, result, config=pci_config.pci_config())
+        dirs = [dirpath for dirpath, _ in tree.dirspec.inodes]
+        self.assertFalse([d for d in dirs if "[h]" in d], dirs)
+        self.assertTrue([d for d in dirs if "Base2 (8,-1,0) [NOTVISIBLE]" in d], dirs)
+
     def test_ea_column_is_the_last_field(self):
         for i in range(self.tree.OnGetSize()):
             self.assertEqual(self.tree.OnGetEA(i), self.tree.items[i][-1])
@@ -315,6 +440,27 @@ class TestMethodTree(unittest.TestCase):
             self.assertTrue(any(folder in path for path in paths), folder)
         # the items are files, so a non recursive walk from the root finds none
         self.assertEqual(list(dirtree_utils.get_full_paths(self.tree.dirtree)), [])
+
+    def test_tree_callbacks_match_the_documented_contract(self):
+        """CH_HAS_DIRTREE needs OnGetDirTree() and OnIndexToInode().
+
+        The official wrapper (`pywraps/py_kernwin_choose.hpp`) wires the two
+        callbacks to CH_HAS_DIRTREE, and the official
+        `chooser_with_folders.py` returns the (dirspec, dirtree) pair from
+        OnGetDirTree() so that the dirspec stays alive.
+        """
+        import ida_dirtree
+        dirspec, dirtree = self.tree.OnGetDirTree()
+        self.assertIs(dirspec, self.tree.dirspec)
+        self.assertIs(dirtree, self.tree.dirtree)
+        self.assertIsInstance(dirtree, ida_dirtree.dirtree_t)
+        self.assertIs(dirtree.dirspec, dirspec)
+        # every row index maps to the inode that carries its name
+        for n in range(self.tree.OnGetSize()):
+            inode = self.tree.OnIndexToInode(n)
+            self.assertEqual(inode, n)
+            dirpath, name = dirspec.get_name_idx(inode)
+            self.assertEqual(self.tree.OnGetLine(n)[1], name)
 
     def test_item_can_be_located_by_inode(self):
         """dirtree_utils.get_abs_path_by_inode()/get_parent_dir_by_inode()."""
@@ -359,12 +505,19 @@ class TestDirtreeMoves(unittest.TestCase):
         self.assertIn("moved 4 entries", output)
 
     def test_moves_are_idempotent(self):
-        """A second run must not move the same function again."""
+        """A second run must not move the same function again, and says nothing."""
         img, expected = harness.build(harness.MI_CLASSES, x64=True)
         import pyclassinformer.pyclassinformer as pci
         harness.capture_stdout(pci.run_pci)
         _, output = harness.capture_stdout(pci.run_pci)
-        self.assertIn("moved 0 entries", output)
+        self.assertNotIn("moved", output)
+        self.assertNotIn("renamed", output)
+
+    def test_the_message_names_only_what_moved(self):
+        """Only the ctors moved, so the message only mentions the ctors."""
+        img, result, output = self._run(mvvm=False, mvcd=True, exana=False)
+        line = [x for x in output.splitlines() if x.startswith("[PyClassInformer] moved")]
+        self.assertEqual(line, ["[PyClassInformer] moved 4 entries in Functions/Names."])
 
     def test_nothing_is_moved_without_the_option(self):
         img, result, output = self._run(mvvm=False, mvcd=False, exana=False)

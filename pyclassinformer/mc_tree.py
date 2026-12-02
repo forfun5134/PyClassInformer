@@ -30,8 +30,21 @@ COLUMNS = [
     ("Flags",       6 | chcol("PLAIN")),
     ("Entries",     7 | chcol("DEC")),  # entries of the base class array
     ("Pure",        4 | chcol("DEC")),
-    ("Refs",        4 | chcol("DEC")),
+    ("Ctors",       4 | chcol("DEC")),   # same word as the column of the result list
 ]
+
+
+def item_name(ea):
+    """The name of an item: the name IDA has, or the address if it has none.
+
+    A row without a name cannot be searched in the tree (the quick filter
+    matches names), and IDA's own convention for an address without a name is
+    ``sub_`` plus the address.
+    """
+    name = ida_name.get_short_name(ea) or ""
+    if name:
+        return name
+    return "sub_{:X}".format(ea)
 
 
 def sanitize_name(name):
@@ -118,29 +131,36 @@ TREE_FLAGS = (_kernwin_flag("CH_HAS_DIRTREE") | _kernwin_flag("CH_TM_FULL_TREE")
 
 class mc_tree_t(ida_kernwin.Choose):
 
-    def __init__(self, title, data, base_class_paths, icon=-1):
+    def __init__(self, title, data, base_class_paths, icon=-1,
+                 libcolor=0xffffffe9, defcolor=0xffffffff):
         self.dirspec = my_dirspec_t(self)
         self.dirtree = ida_dirtree.dirtree_t(self.dirspec)
 
         self.data = data
         self.base_class_paths = base_class_paths
         self.u = pci_utils.utils.get()
+        #: the colors of the rows: the class of each item decides (see add_item)
+        self.libcolor = libcolor
+        self.defcolor = defcolor
+        self.colors = []
 
         ida_kernwin.Choose.__init__(
             self,
             title,
             COLUMNS,
-            flags=TREE_FLAGS,
+            flags=TREE_FLAGS | ida_kernwin.CH_ATTRS,
             icon=icon
         )
         self.items = []
 
     # ------------------------------------------------------------------
     def add_item(self, dirtree_path, ea, name, offset=ida_idaapi.BADADDR,
-                 cdoffset=ida_idaapi.BADADDR, flags="", bases=0, pure=0, refs=0):
+                 cdoffset=ida_idaapi.BADADDR, flags="", bases=0, pure=0, refs=0,
+                 lib=False):
         r = -1
         inode = self.dirspec.add_entry(dirtree_path, name)
         if inode >= 0:
+            self.colors.append(self.libcolor if lib else self.defcolor)
             self.items.append([
                 hex(ea) if ea != ida_idaapi.BADADDR else "",
                 name,
@@ -173,6 +193,9 @@ class mc_tree_t(ida_kernwin.Choose):
             dp = dirtree_path + "vftable/"  # needs the last slash for a directory
             self.dirtree.mkdir(dp)
 
+            # every row of a library class is colored like the row of the list
+            is_lib = (col.libflag == col.LIBLIB)
+
             # for vftable with COL info
             # get demangled name (fall back to the name PyClassInformer
             # applied to the vftable/RTTI pointer when IDA only has an
@@ -191,7 +214,8 @@ class mc_tree_t(ida_kernwin.Choose):
             if class_name != actual_class_name:
                 name += " for {} (+{:#x})".format(actual_class_name, col.offset)
             self.add_item(dp, vftable_ea, name, col.offset, col.cdOffset, col.flags,
-                          col.nb_bases, col.pure_virtual_count, len(col.refeas))
+                          col.nb_bases, col.pure_virtual_count, len(col.refeas),
+                          lib=is_lib)
 
             # RTTI relevant structures of the vftable (jumpable)
             dp = dirtree_path + "RTTI/"  # needs the last slash for a directory
@@ -199,14 +223,15 @@ class mc_tree_t(ida_kernwin.Choose):
             # a class with several vftables has one locator per vftable: name
             # the class offset so that the two COL items can be told apart
             self.add_item(dp, col.ea, "COL at {:#x}{}".format(
-                col.ea, " (+{:#x})".format(col.offset) if col.offset else ""))
-            self.add_item(dp, col.tdea, "TD at {:#x}".format(col.tdea))
+                col.ea, " (+{:#x})".format(col.offset) if col.offset else ""), lib=is_lib)
+            self.add_item(dp, col.tdea, "TD at {:#x}".format(col.tdea), lib=is_lib)
             if col.chd is not None:
                 self.add_item(dp, col.chdea, "CHD at {:#x} ({} {})".format(
                     col.chdea, col.nb_bases,
-                    "entry" if col.nb_bases == 1 else "entries"))
+                    "entry" if col.nb_bases == 1 else "entries"), lib=is_lib)
                 if col.chd.bca is not None:
-                    self.add_item(dp, col.chd.bcaea, "BCA at {:#x}".format(col.chd.bcaea))
+                    self.add_item(dp, col.chd.bcaea, "BCA at {:#x}".format(col.chd.bcaea),
+                                  lib=is_lib)
 
             # for virtual methods folder
             dp = dirtree_path + "virtual methods/"  # needs the last slash for a directory
@@ -225,16 +250,15 @@ class mc_tree_t(ida_kernwin.Choose):
 
             # add virtual methods to the folder
             for vfea in col.vfeas:
-                name = ida_name.get_short_name(vfea)
+                name = item_name(vfea)
                 pure = 1 if msvc_rtti.is_pure_virtual(vfea) else 0
-                self.add_item(dp, vfea, name, pure=pure)
+                self.add_item(dp, vfea, name, pure=pure, lib=is_lib)
 
             # add functions that refer to vftable
             dp = dirtree_path + "possible ctors or dtors/"  # needs the last slash for a directory
             self.dirtree.mkdir(dp)
             for funcea in col.refeas:
-                name = ida_name.get_short_name(funcea)
-                self.add_item(dp, funcea, name)
+                self.add_item(dp, funcea, item_name(funcea), lib=is_lib)
 
             # for hierarchy path
             for off in col.paths:
@@ -243,7 +267,10 @@ class mc_tree_t(ida_kernwin.Choose):
                     self.dirtree.mkdir(dp + "/")  # needs the last slash for a directory
                     for bcd in path:
                         # make directory for a BCD
-                        flags = msvc_rtti.flags_to_short(bcd.attributes, msvc_rtti.BCD_FLAGS)
+                        # HASPCHD is set on every entry MSVC writes, so only the
+                        # bits that say something new belong in a folder name
+                        flags = msvc_rtti.flags_to_text(
+                            bcd.attributes & ~msvc_rtti.BCD_HASPCHD, msvc_rtti.BCD_FLAGS)
                         dp += "/" + sanitize_name(bcd.name) + " ({},{},{})".format(bcd.mdisp, bcd.pdisp, bcd.vdisp)
                         if flags:
                             dp += " [{}]".format(flags)
@@ -253,7 +280,8 @@ class mc_tree_t(ida_kernwin.Choose):
                         # IDA's quick filter does not match directory names.
                         # Add the base class descriptor itself as an item so
                         # that it can be reached (and searched) from here.
-                        self.add_item(dp + "/", bcd.ea, "BCD at {:#x}".format(bcd.ea))
+                        self.add_item(dp + "/", bcd.ea, "BCD at {:#x}".format(bcd.ea),
+                                      lib=is_lib)
 
     def OnInit(self):
         self.process_data()
@@ -272,6 +300,12 @@ class mc_tree_t(ida_kernwin.Choose):
 
     def OnGetEA(self, n):
         return self.items[n][-1]
+
+    def OnGetLineAttr(self, n):
+        """Color the rows of the classes that belong to a known library."""
+        if isinstance(n, list):
+            n = n[0]
+        return (self.colors[n], 0)
 
     def OnInsertLine(self, sel):
         pass
@@ -302,7 +336,10 @@ class mc_tree_t(ida_kernwin.Choose):
         return n
 
 
-def show_mc_tree_t(data, paths, icon=-1, modal=False):
-    tree = mc_tree_t("[MethodClassifier]", data, paths, icon)
+def show_mc_tree_t(data, paths, icon=-1, modal=False,
+                   libcolor=0xffffffe9, defcolor=0xffffffff):
+    tree = mc_tree_t("[MethodClassifier] {} vftable{}".format(
+        len(data), "" if len(data) == 1 else "s"), data, paths, icon,
+        libcolor=libcolor, defcolor=defcolor)
     tree.Show(modal=modal)
     return tree

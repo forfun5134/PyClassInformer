@@ -59,6 +59,13 @@ class TestReport(unittest.TestCase):
         self.assertEqual(derived[1]["hierarchy"][0][0]["class"], "Derived")
         self.assertEqual(derived[1]["hierarchy"][0][1]["class"], "Base2")
 
+        # the owner and the RVA say which class and which row this is; the
+        # text report shows the same two values in its vftable line
+        self.assertEqual(derived[0]["owner"], "Derived")
+        self.assertEqual(derived[1]["owner"], "Base2")
+        for entry in doc["vftables"]:
+            self.assertEqual(entry["rva"], entry["vftable"] - doc["imagebase"])
+
     def test_json_is_valid_for_empty_result(self):
         doc = json.loads(self.report.build_json({}))
         self.assertEqual(doc["vftables"], [])
@@ -103,15 +110,67 @@ class TestReport(unittest.TestCase):
             self.assertEqual(csv_row, values)
 
     def test_text_report_is_labelled(self):
-        """The dump can be pasted into a bug report: every field is named."""
+        """The dump can be pasted into a bug report: every structure is named."""
+        text = self.report.build_text(self.result)
+        for structure in ("vftable 0x", "COL 0x", "TD 0x", "CHD 0x", "BCD 0x"):
+            self.assertIn(structure, text)
+        self.assertNotIn("vtable at :", text)
+        for field in ("mdisp ", "pdisp ", "vdisp ", "BCA 0x"):
+            self.assertIn(field, text)
+        self.assertIn("MULTINH", text)
+        self.assertIn("2 contained", text)
+        self.assertIn("hierarchy: Derived (0,-1,0) -> Base2 (8,-1,0)", text)
+
+    def test_text_report_keeps_the_constant_fields_out(self):
+        """A field whose value MSVC always writes is printed only when it
+        deviates, so that the dump stays short and an anomaly stays visible."""
+        text = self.report.build_text(self.result)
+        self.assertNotIn("signature ", text)      # 1 on x64, 0 on x86
+        self.assertNotIn("attributes ", text)     # HASPCHD only, and that is implied
+        self.assertNotIn("self 0x", text)         # points at the COL itself
+        self.assertNotIn("cdOffset", text)        # 0 for a normal class
+        # the CHD is named once per vftable, not once per hierarchy entry
+        last_block = text.split("vftable 0x")[-1]
+        bcd_lines = [line for line in last_block.splitlines() if "BCD " in line]
+        self.assertEqual(len(bcd_lines), 3, last_block)
+        for line in bcd_lines:
+            self.assertNotIn("CHD", line)
+
+    def test_text_report_names_the_subobject_of_a_second_vftable(self):
+        """The second vftable of a class belongs to a base class subobject."""
         text = self.report.build_text(self.result)
         self.assertIn("vftable 0x", text)
-        self.assertIn("COL 0x", text)
-        self.assertNotIn("vtable at :", text)
-        for field in ("signature ", "offset ", "cdOffset ", "TD 0x", "CHD 0x",
-                      "mdisp ", "pdisp ", "vdisp ", "contained ", "attributes "):
-            self.assertIn(field, text)
-        self.assertIn("attributes 0x1 (MULTINH)", text)
+        self.assertIn("(Derived +0x8, vftable of Base2)", text)
+        # the primary vftable is just the class
+        self.assertIn(" (Derived): ", text)
+
+    def test_text_report_agrees_with_the_chooser(self):
+        """The dump and the list show the same vftables with the same numbers.
+
+        Every vftable row of the chooser must have exactly one line in the
+        text report, with the same count of slots, pure methods and ctors.
+        """
+        import pyclassinformer.pci_chooser as pci_chooser
+        text = self.report.build_text(self.result)
+        chooser = pci_chooser.pci_chooser_t("[t]", self.result)
+        for i in range(chooser.OnGetSize()):
+            row = chooser.OnGetLine(i)
+            vftable, methods, offset, pure, ctors = row[0], row[1], row[5], row[8], row[9]
+            lines = [line for line in text.splitlines()
+                     if line.startswith("vftable {} ".format(vftable))]
+            self.assertEqual(len(lines), 1, vftable)
+            line = lines[0]
+            self.assertIn("{} slot{}".format(methods, "" if methods == "1" else "s"), line)
+            if pure == "0":
+                self.assertNotIn("pure", line)
+            else:
+                self.assertIn("{} pure".format(pure), line)
+            if ctors == "0":
+                self.assertNotIn("ctor", line)
+            else:
+                self.assertIn("{} ctor".format(ctors), line)
+            if offset != "0x0":
+                self.assertIn("+{}".format(offset), line)
 
     def test_text_report(self):
         text = self.report.build_text(self.result)
@@ -152,6 +211,286 @@ class TestReport(unittest.TestCase):
         self.assertEqual(order1, order2)
         names = [self.result[ea].name for ea in order1]
         self.assertEqual(names, sorted(names))
+
+
+class TestUndemanglableName(unittest.TestCase):
+    """A class IDA cannot demangle keeps its mangled name, and only once."""
+
+    def setUp(self):
+        classes = [{"name": "?$vector@H@std", "bases": [], "vftables": [
+            {"offset": 0, "methods": ["vec::f"]}]}]
+        img, _ = harness.build(classes, x64=True)
+        self.result = harness.quiet(harness.parse, img)
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        self.msvc_rtti = msvc_rtti
+
+    def test_the_dump_does_not_repeat_the_mangled_name(self):
+        text = self.msvc_rtti.rtti_parser.render(self.result)
+        td_line = [line for line in text.splitlines() if "    TD 0x" in line][0]
+        self.assertEqual(td_line.count(".?AV?$vector@H@std@@"), 1, td_line)
+
+
+class TestVerboseDump(unittest.TestCase):
+    """Verbose mode names the methods, the ctors and the exact instructions."""
+
+    def setUp(self):
+        self.img, self.expected = harness.build(harness.SI_CLASSES, x64=True)
+        info = [i for i in self.expected["vftables"].values() if i["class"] == "Dog"][0]
+        self.vftable = [ea for ea, i in self.expected["vftables"].items() if i is info][0]
+        self.ctor = info["ctor"]
+        # an instruction inside the constructor that loads the vftable: the
+        # comment is written there, so a report should be able to name it
+        self.instruction = self.ctor + 6
+        self.img.img.add_xref(self.instruction, self.vftable, 1)
+        self.result = harness.quiet(harness.parse, self.img)
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        self.msvc_rtti = msvc_rtti
+
+    def test_the_methods_and_the_ctors_are_listed(self):
+        text = self.msvc_rtti.rtti_parser.render(self.result, verbose=True)
+        dog = [col for col in self.result.values() if col.name == "Dog"][0]
+        self.assertIn("virtual methods ({})".format(len(dog.vfeas)), text)
+        for ea in dog.vfeas:
+            self.assertIn("{:#x}".format(ea), text)
+        self.assertIn("functions referring to the vftable", text)
+        self.assertIn("{:#x}".format(self.ctor), text)
+
+    def test_the_instructions_are_listed_only_in_verbose_mode(self):
+        quiet = self.msvc_rtti.rtti_parser.render(self.result)
+        verbose = self.msvc_rtti.rtti_parser.render(self.result, verbose=True)
+        self.assertNotIn("instructions loading", quiet)
+        self.assertIn("instructions loading the vftable (1):", verbose)
+        self.assertIn("{:#x}".format(self.instruction), verbose)
+
+    def test_an_instruction_inside_a_function_is_not_listed_twice(self):
+        """The function list already names the ctor, so only the extra
+        instruction is printed."""
+        verbose = self.msvc_rtti.rtti_parser.render(self.result, verbose=True)
+        block = verbose.split("instructions loading the vftable (1):")[1]
+        self.assertNotIn("{:#x}".format(self.ctor), block)
+
+
+class TestTheFormatsAgree(unittest.TestCase):
+    """The three exports must tell the same story about the same vftables."""
+
+    def setUp(self):
+        self.img, self.expected = harness.build(harness.MI_CLASSES, x64=True)
+        self.result = harness.quiet(harness.parse, self.img)
+        import pyclassinformer.lib_classes_checker as libchk
+        libchk.set_libflag(self.result)
+        import pyclassinformer.pci_report as pci_report
+        self.report = pci_report
+
+    def _doc(self):
+        return json.loads(self.report.build_json(self.result))
+
+    def _csv_rows(self):
+        return list(csv.reader(io.StringIO(self.report.build_csv(self.result))))[1:]
+
+    # ------------------------------------------------------------------
+    def test_the_three_formats_hold_the_same_rows(self):
+        doc = self._doc()
+        rows = self._csv_rows()
+        text = self.report.build_text(self.result)
+        self.assertEqual(len(doc["vftables"]), len(self.result))
+        self.assertEqual(len(rows), len(self.result))
+        for entry, row in zip(doc["vftables"], rows):
+            self.assertEqual(entry["vftable"], int(row[0], 16))
+            self.assertEqual(len(entry["methods"]), int(row[1]))
+            self.assertEqual(entry["flags"], row[2])
+            self.assertEqual(entry["class"], row[3])
+            self.assertEqual(entry["offset"], int(row[5], 16))
+            self.assertEqual(entry["num_base_classes"], int(row[7]))
+            self.assertEqual(entry["pure_virtual_methods"], int(row[8]))
+            self.assertEqual(len(entry["referers"]), int(row[9]))
+            self.assertEqual(entry["col"], int(row[11], 16))
+            self.assertEqual(entry["type_descriptor"]["ea"], int(row[12], 16))
+            self.assertEqual(entry["class_hierarchy_descriptor"]["ea"], int(row[13], 16))
+
+            label = entry["class"] + (" +{:#x}".format(entry["offset"]) if entry["offset"] else "")
+            lines = [line for line in text.splitlines()
+                     if line.startswith("vftable {:#x} (".format(entry["vftable"]))]
+            self.assertEqual(len(lines), 1, entry["vftable"])
+            self.assertIn("({}".format(label), lines[0])
+
+            # the CHD line of the dump counts the same entries as the row
+            chd = entry["class_hierarchy_descriptor"]["ea"]
+            counts = "{} entr{}".format(entry["num_base_classes"],
+                                        "y" if entry["num_base_classes"] == 1 else "ies")
+            self.assertTrue([line for line in text.splitlines()
+                             if line.startswith("    CHD {:#x}: ".format(chd))
+                             and counts in line], (chd, counts))
+
+    def test_the_summary_matches_the_entries(self):
+        """No counter may contradict the rows it counts."""
+        doc = self._doc()
+        summary = doc["summary"]
+        entries = doc["vftables"]
+        self.assertEqual(summary["vftables"], len(entries))
+        self.assertEqual(summary["classes"], len({e["class"] for e in entries}))
+        self.assertEqual(summary["vfuncs"], sum(len(e["methods"]) for e in entries))
+        self.assertEqual(summary["unique_vfuncs"],
+                         len({m["ea"] for e in entries for m in e["methods"]}))
+        self.assertEqual(summary["pure_virtual"],
+                         sum(e["pure_virtual_methods"] for e in entries))
+        self.assertEqual(summary["abstract_classes"],
+                         len({e["class"] for e in entries if e["abstract"]}))
+        self.assertEqual(summary["library_classes"],
+                         len({e["class"] for e in entries if e["library"]}))
+        self.assertEqual(summary["ref_funcs"],
+                         len({m["ea"] for e in entries for m in e["referers"]}))
+        for entry in entries:
+            self.assertEqual(entry["abstract"], entry["pure_virtual_methods"] > 0)
+
+    def test_a_hierarchy_entry_carries_every_field_of_the_descriptor(self):
+        doc = self._doc()
+        descriptors = {bcd.ea: bcd for col in self.result.values() for bcd in col.bases}
+        seen = 0
+        for entry in doc["vftables"]:
+            for path in entry["hierarchy"]:
+                for dumped in path:
+                    bcd = descriptors[dumped["ea"]]
+                    seen += 1
+                    self.assertEqual(dumped["index"], bcd.index)
+                    self.assertEqual(dumped["type_descriptor"], bcd.tdea)
+                    self.assertEqual(dumped["contained"], bcd.nb_cbs)
+                    self.assertEqual(dumped["chd"], bcd.chdea)
+                    self.assertEqual(dumped["depth"], bcd.depth)
+                    self.assertEqual(dumped["class"], bcd.name)
+                    self.assertEqual(dumped["mdisp"], bcd.mdisp)
+                    self.assertEqual(dumped["pdisp"], bcd.pdisp)
+                    self.assertEqual(dumped["vdisp"], bcd.vdisp)
+                    self.assertEqual(dumped["attributes"], bcd.attributes)
+        self.assertTrue(seen)
+
+    def test_the_json_names_the_rtti_pointer_the_symbol_and_the_xrefs(self):
+        doc = self._doc()
+        ptr_size = self.report.get_utils().PTR_SIZE
+        for entry in doc["vftables"]:
+            self.assertEqual(entry["col_ptr"], entry["vftable"] - ptr_size)
+            self.assertEqual(entry["rva"], entry["vftable"] - doc["imagebase"])
+            self.assertTrue(entry["symbol"], entry)
+            self.assertTrue(entry["symbol"].startswith("vtable__") or
+                            entry["symbol"].startswith("off_"), entry["symbol"])
+            col = self.result[entry["vftable"]]
+            self.assertEqual(entry["refaddrs"], list(col.refaddrs))
+            self.assertTrue(entry["refaddrs"], entry["vftable"])
+
+
+class TestTextLayout(unittest.TestCase):
+    """The fields that are normally constant are printed when they deviate.
+
+    The test builds the objects by hand: a real compiler has to be asked very
+    politely to emit a broken locator, and the point here is only what the
+    report does with the values it is given.
+    """
+
+    def setUp(self):
+        from types import SimpleNamespace
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        self.msvc_rtti = msvc_rtti
+        self.saved_u = getattr(msvc_rtti, "u", None)
+        msvc_rtti.u = SimpleNamespace(x64=True, PTR_SIZE=8)
+        self.SimpleNamespace = SimpleNamespace
+
+    def tearDown(self):
+        self.msvc_rtti.u = self.saved_u
+
+    # ------------------------------------------------------------------
+    def _render(self, **overrides):
+        N = self.SimpleNamespace
+        bcd = overrides.pop("bcd", {})
+        chd = overrides.pop("chd", {})
+        col = {
+            "ea": 0x1000, "name": "C", "sig": 1, "offset": 0, "cdOffset": 0,
+            "tdea": 0x2000, "chdea": 0x3000, "selfea": 0x1000,
+            "td": N(ea=0x2000, class_name="C", demangled="class C", mangled=".?AVC@@"),
+            "vfeas": [0x5000], "refeas": [], "libflag": 0, "pure_virtual_count": 0,
+        }
+        col.update(overrides)
+        col["LIBLIB"] = 1
+        col["LIBNOTLIB"] = 2
+        bcd_values = {"ea": 0x4000, "name": "C", "depth": 0, "mdisp": 0, "pdisp": -1,
+                      "vdisp": 0, "tdea": 0x2000, "nb_cbs": 0, "attributes": 0x40,
+                      "chdea": 0x3000, "flag_names": "HASPCHD"}
+        bcd_values.update(bcd)
+        col["bases"] = [N(**bcd_values)]
+        chd_values = {"ea": 0x3000, "sig": 0, "attribute": 0, "nb_classes": 1,
+                      "bcaea": 0x4000, "flag_names": ""}
+        chd_values.update(chd)
+        col["chd"] = N(**chd_values)
+        col["get_owner_name"] = lambda vftables=None: col["name"]
+        col["get_paths_by_offset"] = lambda offset=None: []
+        col["get_hierarchy_order"] = lambda: ""
+        self.col = N(**col)
+        return self.msvc_rtti.rtti_parser.render({0x5000: self.col})
+
+    # ------------------------------------------------------------------
+    def test_a_plain_class_is_short(self):
+        text = self._render()
+        self.assertEqual(len(text.splitlines()), 5, text)
+        self.assertIn("vftable 0x5000 (C): ", text)
+        self.assertIn("  COL 0x1000: TD 0x2000, CHD 0x3000", text)
+        self.assertIn("    CHD 0x3000: 1 entry, BCA 0x4000", text)
+        self.assertIn("BCD 0x4000: C, mdisp 0, pdisp -1, vdisp 0, TD 0x2000", text)
+
+    def test_an_unexpected_col_signature_is_printed(self):
+        self.assertIn("signature 0x2", self._render(sig=2))
+
+    def test_an_offset_and_a_foreign_self_pointer_are_printed(self):
+        text = self._render(offset=0x10, cdOffset=0x20, selfea=0x1234)
+        self.assertIn("offset 0x10", text)
+        self.assertIn("cdOffset 0x20", text)
+        self.assertIn("self 0x1234", text)
+
+    def test_attributes_are_named_without_the_hex_value(self):
+        text = self._render(chd={"attribute": 0x1})
+        self.assertIn("CHD 0x3000: MULTINH, 1 entry, BCA 0x4000", text)
+
+    def test_an_unnamed_attribute_bit_is_printed_as_a_value(self):
+        text = self._render(chd={"attribute": 0x80})
+        self.assertIn("0x80", text)
+
+    def test_a_base_class_with_extra_attributes_is_printed(self):
+        text = self._render(bcd={"attributes": 0x42})
+        self.assertIn("attributes AMBIGUOUS", text)
+
+    def test_a_base_class_with_a_foreign_chd_is_printed(self):
+        text = self._render(bcd={"chdea": 0x3300})
+        self.assertIn("CHD 0x3300", text)
+
+    def test_a_hierarchy_path_gets_a_line(self):
+        N = self.SimpleNamespace
+        path = [N(ea=0x4000 + depth * 0x10, name=name, depth=depth, mdisp=mdisp,
+                  pdisp=-1, vdisp=0, tdea=0x2000, nb_cbs=0, attributes=0x40,
+                  chdea=0x3000, flag_names="HASPCHD")
+                for name, mdisp, depth in (("D", 0, 0), ("B", 0, 1))]
+        self._render()
+        self.col.get_paths_by_offset = lambda offset=None: [path]
+        self.col.get_hierarchy_order = lambda: "D (0,-1,0) -> B (0,-1,0)"
+        text = self.msvc_rtti.rtti_parser.render({0x5000: self.col})
+        self.assertIn("hierarchy: D (0,-1,0) -> B (0,-1,0)", text)
+
+    def test_a_library_class_is_tagged(self):
+        text = self._render(libflag=1)
+        self.assertIn("lib, 1 slot", text)
+
+
+class TestRanges(unittest.TestCase):
+
+    def test_touching_ranges_are_merged(self):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        self.assertEqual(msvc_rtti.merge_ranges([(0x10, 0x20), (0x20, 0x30)]),
+                         [(0x10, 0x30)])
+
+    def test_disjoint_ranges_are_kept_apart(self):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        self.assertEqual(msvc_rtti.merge_ranges([(0x30, 0x40), (0x10, 0x20)]),
+                         [(0x10, 0x20), (0x30, 0x40)])
+
+    def test_a_single_range_stays_a_single_range(self):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        self.assertEqual(msvc_rtti.merge_ranges([(0x10, 0x20)]), [(0x10, 0x20)])
 
 
 class TestReportWithoutRTTI(unittest.TestCase):

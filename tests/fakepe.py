@@ -258,6 +258,8 @@ class RTTIImage(object):
                 "td": self.td_eas[name],
                 "chd": info["chd"],
                 "bca": info["bca"],
+                #: the base class descriptors, in base class array order
+                "bcds": info["bcds"],
                 "bases": list(cls.get("bases", [])),
                 "flags": cls.get("chd_flags", 0),
             }

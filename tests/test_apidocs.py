@@ -13,6 +13,8 @@ they are attributes the mock models differently).
 """
 
 import ast
+import contextlib
+import io
 import os
 import sys
 import unittest
@@ -142,6 +144,53 @@ def _in_try(tree, target):
         if isinstance(node, ast.Try):
             return True
     return False
+
+
+class TestMessages(unittest.TestCase):
+    """Everything the plugin prints must be recognisable in the Output window."""
+
+    def _printed_literals(self):
+        """Every ``print()`` of a literal in the package and in the entry file."""
+        import ast
+        sources = list(plugin_sources())
+        entry = os.path.join(os.path.dirname(PLUGIN_DIR), "pyclassinformer_plugin.py")
+        if os.path.isfile(entry):
+            with open(entry) as f:
+                sources.append(("pyclassinformer_plugin.py", entry, f.read()))
+        for _filename, path, source in sources:
+            try:
+                tree = ast.parse(source)
+            except SyntaxError:               # pragma: no cover
+                continue
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                if getattr(node.func, "id", "") != "print":
+                    continue
+                if not node.args:
+                    continue
+                first = node.args[0]
+                if isinstance(first, ast.Constant) and isinstance(first.value, str):
+                    yield path, first.value
+
+    def test_every_message_carries_the_prefix(self):
+        """Every line the plugin prints is findable by one search term.
+
+        The Output window also carries the messages of other plugins and of
+        the debugger, so a line of ours without the prefix is lost.
+        """
+        for path, text in self._printed_literals():
+            self.assertTrue(text.startswith("[PyClassInformer]"), (path, text))
+
+    def test_a_reported_error_is_called_a_warning(self):
+        """``_warn`` is the one path that reports an exception."""
+        import pyclassinformer.pyclassinformer as pci
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            pci._warn("something failed.", ValueError("boom"))
+        text = output.getvalue()
+        self.assertIn("[PyClassInformer] Warning: something failed.", text)
+        self.assertIn("ValueError: boom", text)
 
 
 class TestDocumentedConstants(unittest.TestCase):

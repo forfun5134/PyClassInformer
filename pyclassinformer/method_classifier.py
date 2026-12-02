@@ -116,14 +116,14 @@ def change_dir_of_vfuncs(paths, data, dirtree):
                 ida_funcs.add_func(vfea)
                 f = ida_funcs.get_func(vfea)
                 if f is None:
-                    print("Warning: a virtual method at {:#x} in {} is not a function and "
+                    print("[PyClassInformer] Warning: a virtual method at {:#x} in {} is not a function and "
                           "failed to add it as a function. Skipping...".format(vfea, class_name))
                     continue
 
                 # get func name again after creating a function
                 func_name = ida_funcs.get_func_name(vfea)
                 if func_name is None:
-                    print("Warning: the func name of the virtual method at {:#x} in {} could not "
+                    print("[PyClassInformer] Warning: the func name of the virtual method at {:#x} in {} could not "
                           "be obtained. Skipping...".format(vfea, class_name))
                     continue
 
@@ -238,7 +238,8 @@ def get_base_classes(data):
                                         key=lambda key: len(paths[key]))}
 
 
-def method_classifier(data, config=None, icon=-1):
+def method_classifier(data, config=None, icon=-1,
+                      libcolor=0xffffffe9, defcolor=0xffffffff):
     if config is None:
         config = pci_config.pci_config()
 
@@ -272,15 +273,29 @@ def method_classifier(data, config=None, icon=-1):
 
         # display dir tree
         if config.exana:
-            tree = mc_tree.show_mc_tree_t(data, paths, icon=icon)
+            tree = mc_tree.show_mc_tree_t(data, paths, icon=icon,
+                                          libcolor=libcolor, defcolor=defcolor)
     else:
-        print("Warning: Your IDA does not have ida_dirtree or find_entry in dirtree_t. "
+        print("[PyClassInformer] Warning: Your IDA does not have ida_dirtree or find_entry in dirtree_t. "
               "Skip creating dirs for classes and moving functions into them.")
 
-    if counters or moved_vfuncs or moved_ctors:
-        print("PyClassInformer: renamed {} virtual methods and {} possible constructors or "
-              "destructors; moved {} entries in Functions/Names.".format(
-                  counters.get("vfuncs", 0), counters.get("ctors", 0),
-                  moved_vfuncs + moved_ctors))
+    # what was done, and only that: a run that renamed nothing does not say so
+    renamed = []
+    vfuncs = counters.get("vfuncs", 0)
+    ctors = counters.get("ctors", 0)
+    if vfuncs:
+        renamed.append("{} virtual method{}".format(vfuncs, "" if vfuncs == 1 else "s"))
+    if ctors:
+        renamed.append("{} possible constructor{} or destructor{}".format(
+            ctors, "" if ctors == 1 else "s", "" if ctors == 1 else "s"))
+    done = []
+    if renamed:
+        done.append("renamed " + " and ".join(renamed))
+    moved = moved_vfuncs + moved_ctors
+    if moved:
+        done.append("moved {} entr{} in Functions/Names".format(
+            moved, "y" if moved == 1 else "ies"))
+    if done:
+        print("[PyClassInformer] " + "; ".join(done) + ".")
 
     return tree

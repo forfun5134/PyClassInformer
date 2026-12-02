@@ -5,6 +5,12 @@ place for this information is right where it is used:
 
 - the vftable pointer slot and every virtual method slot get a comment, so the
   ``.rdata`` view explains itself;
+- the RTTI structures get an item comment that names the class they belong to
+  and the fields that tell something: the locator, the type descriptor (with
+  its mangled name), the class hierarchy descriptor (with its base class
+  array), the array itself and every base class descriptor - so the ``.rdata``
+  entry of a structure explains itself even when the structure was not
+  created;
 - the instructions that reference a vftable (the possible constructors and
   destructors) get a comment, which Hex-Rays shows inside the pseudocode of the
   function;
@@ -20,6 +26,13 @@ place for this information is right where it is used:
 Comments created by the user are never overwritten: a comment is only replaced
 when it already starts with :data:`PREFIX` (which makes repeated runs
 idempotent).
+
+:func:`annotate` is a loop over the vftables that calls one helper per comment
+kind - :func:`comment_locator`, :func:`comment_rtti_structures`,
+:func:`comment_vftable`, :func:`comment_slots` and
+:func:`collect_roles`/:func:`write_function_comments` (:func:`in_a_function`
+tells a reference from code, a constructor candidate, from a pointer stored in
+data) - so every kind can be produced, tested and read on its own.
 """
 
 import ida_bytes
@@ -53,8 +66,9 @@ TYPE_COMMENTS = (
      "bases, mdisp/pdisp/vdisp, attributes, class hierarchy descriptor). "
      "mdisp/pdisp/vdisp describe the position of the base class subobject."),
     ("RTTIBaseClassArray",
-     "MSVC RTTI base class array: one pointer per base class, in the order of "
-     "a depth first walk of the hierarchy (image base relative on x64)."),
+     "MSVC RTTI base class array: one pointer per base class, in the order "
+     "the compiler emitted them, one entry per subobject (image base relative "
+     "on x64)."),
     ("RTTICompleteObjectLocator",
      "MSVC RTTI complete object locator (signature, offset, cdOffset, type "
      "descriptor, class hierarchy descriptor, self pointer on x64). One "
@@ -231,6 +245,199 @@ def set_type_comment(name, text, counters=None):
 
 
 # --------------------------------------------------------------------------
+# the individual comments (one helper per kind, annotate() runs them)
+# --------------------------------------------------------------------------
+def comment_locator(col, counters=None):
+    """Comment the complete object locator and the type descriptor of ``col``.
+
+    The fields MSVC always writes (``sig``, a ``cdOffset`` of zero, a self
+    pointer that points at the locator) are only named when they deviate, the
+    same rule as the text dump.
+    """
+    names = hierarchy_names(col)
+    hierarchy = ", ".join(names) if len(names) > 1 else ""
+    if col.sig != (1 if pci_utils.utils.get().x64 else 0):
+        parts = ["signature {:#x}".format(col.sig)]
+    else:
+        parts = []
+    parts.append("offset {:#x}".format(col.offset))
+    if getattr(col, "cdOffset", 0):
+        parts.append("cdOffset {:#x}".format(col.cdOffset))
+    if getattr(col, "selfea", ida_idaapi.BADADDR) not in (ida_idaapi.BADADDR, col.ea):
+        parts.append("self {:#x}".format(col.selfea))
+    flags = (getattr(col, "flag_names", "") or "").strip()
+    if flags:
+        parts.append("flags: " + flags)
+    if hierarchy:
+        parts.append("hierarchy: " + hierarchy)
+    set_code_comment(col.ea, "complete object locator of {} ({})".format(
+        col.name, ", ".join(parts)), counters)
+
+    if col.tdea != ida_idaapi.BADADDR:
+        # the type descriptor stores one thing: the mangled type of the class,
+        # so the comment carries it (it is the only handle on a name IDA could
+        # not demangle)
+        mangled = ""
+        td = getattr(col, "td", None)
+        if td is not None:
+            mangled = getattr(td, "mangled", "") or ""
+        # a name IDA could not demangle is already the mangled name: do not
+        # repeat it
+        if mangled == col.name:
+            mangled = ""
+        set_code_comment(col.tdea, "type descriptor of {}{}".format(
+            col.name, " ({})".format(mangled) if mangled else ""), counters)
+
+
+def comment_rtti_structures(col, counters=None):
+    """Comment the class hierarchy descriptor, the base class array and the base
+    class descriptors of ``col`` (the items of the "RTTI" folder and of the
+    "hierarchy" folders of the Method Classifier point here)."""
+    names = hierarchy_names(col)
+    owner = names[0] if names else col.name
+    flags = (getattr(col, "flag_names", "") or "").strip()
+    # a COL without a class hierarchy descriptor has no further structures to
+    # describe (the parser skips such candidates)
+    if getattr(col, "chd", None) is None:
+        return
+    if col.chdea != ida_idaapi.BADADDR:
+        # numBaseClasses counts the entries of the base class array (the class
+        # itself included), which is what the tree shows
+        count = getattr(col, "nb_bases", 0) or len(names)
+        details = [_plural(count, "hierarchy entry", "hierarchy entries")]
+        if col.bcaea != ida_idaapi.BADADDR:
+            details.append("BCA {:#x}".format(col.bcaea))
+        if flags:
+            details.append("flags: " + flags)
+        set_code_comment(col.chdea,
+                         "class hierarchy descriptor of {} ({})".format(
+                             owner, ", ".join(details)), counters)
+    if col.bcaea != ida_idaapi.BADADDR:
+        # the array has one entry per subobject: keep the duplicates
+        set_code_comment(col.bcaea, "base class array of {}: {}".format(
+            owner, ", ".join(hierarchy_names(col, unique=False))), counters)
+    try:
+        bcds = list(col.bases)
+    except Exception:
+        bcds = []
+    for bcd in bcds:
+        ea = getattr(bcd, "ea", ida_idaapi.BADADDR)
+        if ea == ida_idaapi.BADADDR or ea is None:
+            continue
+        details = ["mdisp {}, pdisp {}, vdisp {}".format(
+            getattr(bcd, "mdisp", 0), getattr(bcd, "pdisp", 0), getattr(bcd, "vdisp", 0))]
+        contained = getattr(bcd, "nb_cbs", 0) or 0
+        if contained:
+            details.append("{} contained".format(contained))
+        # HASPCHD is on every entry MSVC writes: only the other bits are news
+        attributes = getattr(bcd, "attributes", 0) or 0
+        extra = attributes & ~msvc_rtti.BCD_HASPCHD
+        if extra:
+            details.append("attributes " + msvc_rtti.flags_to_text(
+                extra, msvc_rtti.BCD_FLAGS))
+        if getattr(bcd, "chdea", ida_idaapi.BADADDR) not in (
+                ida_idaapi.BADADDR, col.chdea):
+            details.append("CHD {:#x}".format(bcd.chdea))
+        if getattr(bcd, "name", None) == owner:
+            text = "class hierarchy entry of {} ({})".format(owner, ", ".join(details))
+        else:
+            text = "base class {} of {} ({})".format(bcd.name, owner, ", ".join(details))
+        set_code_comment(ea, text, counters)
+
+
+def in_a_function(ea):
+    """True when ``ea`` is inside a function (a reference from code)."""
+    try:
+        return ida_funcs.get_func(ea) is not None
+    except Exception:
+        return True
+
+
+def comment_vftable(col, counters=None):
+    """Comment the RTTI pointer in front of the vftable and every instruction
+    that loads the vftable address (the possible constructors/destructors).
+
+    A reference from data is not a constructor: it is a pointer that happens to
+    hold the vftable address (a static object, a table), and the comment says
+    so.  The structures of the class itself are never overwritten by a
+    reference comment.
+    """
+    methods = _plural(len(col.vfeas), "virtual method")
+    pure = getattr(col, "pure_virtual_count", 0) or 0
+    if pure:
+        methods += ", {} pure".format(pure)
+    set_code_comment(col.col_ptr_ea, "vftable of {}{}".format(
+        col.name, _note(col, methods)), counters)
+
+    # the addresses of this class' own structures: a reference comment must not
+    # replace the description of a structure
+    structures = {getattr(col, "ea", None), getattr(col, "tdea", None),
+                  getattr(col, "chdea", None), getattr(col, "bcaea", None)}
+    try:
+        structures.update(bcd.ea for bcd in col.bases)
+    except Exception:
+        pass
+
+    for refea in getattr(col, "refaddrs", []):
+        if refea in structures:
+            continue
+        if in_a_function(refea):
+            text = "vftable of {}{}".format(
+                col.name, _note(col, "possible constructor/destructor"))
+        else:
+            text = "pointer to the vftable of {}{}".format(col.name, _note(col))
+        set_code_comment(refea, text, counters)
+
+
+def comment_slots(vtable, col, ptr_size, counters=None):
+    """Comment every virtual method slot of ``vtable``."""
+    # a class with several vftables (multiple inheritance) has one vftable per
+    # base subobject: name the offset so that the slots of the two vftables can
+    # be told apart
+    offset = getattr(col, "offset", 0) or 0
+    whose = "{} vtable".format(col.name)
+    if offset:
+        whose += " (+{:#x})".format(offset)
+    for i, vfea in enumerate(col.vfeas):
+        pure = " [pure]" if msvc_rtti.is_pure_virtual(vfea) else ""
+        set_code_comment(vtable + i * ptr_size, "{} slot {}: {}{}".format(
+            whose, i, msvc_rtti.func_name(vfea) or hex(vfea), pure), counters)
+
+
+def collect_roles(col, roles):
+    """Remember the function comments ``col`` needs.
+
+    They are written once at the end, because a function can be a virtual
+    method of one class and a constructor candidate of another one: one comment
+    lists both roles.
+    """
+    for vfea in col.vfeas:
+        if msvc_rtti.is_pure_virtual(vfea):
+            # the CRT's pure call stub is shared by every abstract class: a
+            # comment listing all of them is useless (and would be huge), the
+            # slot comment already marks it
+            continue
+        text = "virtual method of {}{}".format(col.name, _note(col))
+        roles.setdefault(vfea, [])
+        if text not in roles[vfea]:
+            roles[vfea].append(text)
+    for refea in col.refeas:
+        text = "possible constructor/destructor of {}{}".format(col.name, _note(col))
+        roles.setdefault(refea, [])
+        if text not in roles[refea]:
+            roles[refea].append(text)
+
+
+def write_function_comments(roles, counters=None):
+    """Write the function comments collected by :func:`collect_roles`."""
+    for funcea, texts in roles.items():
+        if len(texts) > MAX_ROLES:
+            # a shared MFC/STL method would otherwise produce hundreds of names
+            texts = texts[:MAX_ROLES] + ["and {} more".format(len(texts) - MAX_ROLES)]
+        set_func_comment(funcea, "; ".join(texts), counters)
+
+
+# --------------------------------------------------------------------------
 # the annotation itself
 # --------------------------------------------------------------------------
 def annotate(result, funcs=True, code=True, slots=True, types=True):
@@ -246,116 +453,22 @@ def annotate(result, funcs=True, code=True, slots=True, types=True):
         return counters
 
     u = pci_utils.utils.get()
-    ptr_size = u.PTR_SIZE
-
-    #: function address -> the roles it plays ("virtual method of X", ...)
     roles = {}
-
-    def add_role(funcea, text):
-        roles.setdefault(funcea, [])
-        if text not in roles[funcea]:
-            roles[funcea].append(text)
 
     for vtable, col in result.items():
         if not getattr(col, "name", None):
             continue            # a candidate without a class name: nothing to say
         if code:
-            # the locator and the type descriptor themselves
-            names = hierarchy_names(col)
-            hierarchy = ", ".join(names) if len(names) > 1 else ""
-            parts = ["offset {:#x}".format(col.offset)]
-            flags = (getattr(col, "flag_names", "") or "").strip()
-            if flags:
-                parts.append("flags: " + flags)
-            if hierarchy:
-                parts.append("hierarchy: " + hierarchy)
-            set_code_comment(col.ea, "complete object locator of {} ({})".format(
-                col.name, ", ".join(parts)), counters)
-            if col.tdea != ida_idaapi.BADADDR:
-                set_code_comment(col.tdea, "type descriptor of {}".format(col.name), counters)
-
-            # the rest of the RTTI structures of this class (the items of the
-            # "RTTI" folder in the Method Classifier point here)
-            owner = names[0] if names else col.name
-            # a COL without a class hierarchy descriptor has no further
-            # structures to describe (the parser skips such candidates)
-            if getattr(col, "chd", None) is not None:
-                if col.chdea != ida_idaapi.BADADDR:
-                    # numBaseClasses counts the entries of the base class array
-                    # (the class itself included), which is what the tree shows
-                    count = getattr(col, "nb_bases", 0) or len(names)
-                    set_code_comment(col.chdea,
-                                     "class hierarchy descriptor of {} ({}{})".format(
-                                         owner,
-                                         _plural(count, "hierarchy entry",
-                                                 "hierarchy entries"),
-                                         ", flags: " + flags if flags else ""), counters)
-                if col.bcaea != ida_idaapi.BADADDR:
-                    # the array has one entry per subobject: keep duplicates
-                    set_code_comment(col.bcaea, "base class array of {}: {}".format(
-                        owner, ", ".join(hierarchy_names(col, unique=False))), counters)
-                try:
-                    bcds = list(col.bases)
-                except Exception:
-                    bcds = []
-                for bcd in bcds:
-                    ea = getattr(bcd, "ea", ida_idaapi.BADADDR)
-                    if ea == ida_idaapi.BADADDR or ea is None:
-                        continue
-                    pmd = "mdisp {}, pdisp {}, vdisp {}".format(
-                        getattr(bcd, "mdisp", 0), getattr(bcd, "pdisp", 0),
-                        getattr(bcd, "vdisp", 0))
-                    if getattr(bcd, "name", None) == owner:
-                        text = "class hierarchy entry of {} ({})".format(owner, pmd)
-                    else:
-                        text = "base class {} of {} ({})".format(bcd.name, owner, pmd)
-                    set_code_comment(ea, text, counters)
-
-            # the slot in front of the vftable holds the RTTI pointer
-            methods = _plural(len(col.vfeas), "virtual method")
-            pure = getattr(col, "pure_virtual_count", 0) or 0
-            if pure:
-                methods += ", {} pure".format(pure)
-            set_code_comment(col.col_ptr_ea, "vftable of {}{}".format(
-                col.name, _note(col, methods)), counters)
-
-            # the instructions that load the vftable address (ctors/dtors)
-            for refea in getattr(col, "refaddrs", []):
-                set_code_comment(refea, "vftable of {}{}".format(
-                    col.name, _note(col, "possible constructor/destructor")), counters)
-
+            comment_locator(col, counters)
+            comment_rtti_structures(col, counters)
+            comment_vftable(col, counters)
         if slots:
-            # a class with several vftables (multiple inheritance) has one
-            # vftable per base subobject: name the offset so that the slots of
-            # the two vftables can be told apart
-            offset = getattr(col, "offset", 0) or 0
-            whose = "{} vtable".format(col.name)
-            if offset:
-                whose += " (+{:#x})".format(offset)
-            for i, vfea in enumerate(col.vfeas):
-                set_code_comment(vtable + i * ptr_size, "{} slot {}: {}".format(
-                    whose, i, msvc_rtti.func_name(vfea) or hex(vfea)), counters)
-
+            comment_slots(vtable, col, u.PTR_SIZE, counters)
         if funcs:
-            for vfea in col.vfeas:
-                if msvc_rtti.is_pure_virtual(vfea):
-                    # the CRT's pure call stub is shared by every abstract
-                    # class: a comment listing all of them is useless (and
-                    # would be huge), the slot comment already marks it
-                    continue
-                add_role(vfea, "virtual method of {}{}".format(col.name, _note(col)))
-            for refea in col.refeas:
-                add_role(refea, "possible constructor/destructor of {}{}".format(
-                    col.name, _note(col)))
+            collect_roles(col, roles)
 
     if funcs:
-        # a function can be a virtual method of a class and a constructor
-        # candidate of another one: one comment lists both roles
-        for funcea, texts in roles.items():
-            if len(texts) > MAX_ROLES:
-                texts = texts[:MAX_ROLES] + ["and {} more".format(len(texts) - MAX_ROLES)]
-            set_func_comment(funcea, "; ".join(texts), counters)
-
+        write_function_comments(roles, counters)
     if types:
         for name, text in TYPE_COMMENTS:
             set_type_comment(name, text, counters)
@@ -364,11 +477,25 @@ def annotate(result, funcs=True, code=True, slots=True, types=True):
 
 
 def format_counters(counters):
-    """Human readable one line summary of an :func:`annotate` result."""
+    """Human readable one line summary of an :func:`annotate` result.
+
+    What is zero is left out: a run that skipped nothing does not mention
+    skipping, and a run that only wrote function comments does not say that it
+    wrote no data comments.
+    """
     if not counters:
         return ""
-    return ("added {} comments ({} functions, {} types); {} existing comments "
-            "left untouched".format(counters.get("comments", 0),
-                                    counters.get("func_comments", 0),
-                                    counters.get("type_comments", 0),
-                                    counters.get("skipped", 0)))
+    parts = []
+    for key, label in (("comments", "data comments"),
+                       ("func_comments", "function comments"),
+                       ("type_comments", "type comments")):
+        if counters.get(key):
+            parts.append("{} {}".format(counters[key], label))
+    if not parts:
+        return ""
+    text = "added " + ", ".join(parts)
+    skipped = counters.get("skipped", 0)
+    if skipped:
+        text += "; {} existing comment{} left untouched".format(
+            skipped, "" if skipped == 1 else "s")
+    return text

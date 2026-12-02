@@ -19,10 +19,10 @@ Requires nothing but Python 3.8+ (the standard library only).
 | `fakepe.py` | Builds synthetic MSVC RTTI data (TD, CHD, BCA, BCD, COL, vftables) for x86 and x64, with correct MSVC layouts and RVAs, and returns the expected result |
 | `harness.py` | Helpers: build an image, reset the global state between tests, run the parser quietly |
 | `test_rtti.py` | Parser: single/multiple inheritance, x86/x64, hierarchy paths, flags, pure virtual methods, broken RTTI, long and undemanglable names, both structure backends, database switching |
-| `test_report.py` | JSON/CSV/text reports: schema, column order, chooser row parity, file writing, error handling |
+| `test_report.py` | JSON/CSV/text reports: schema, column order, chooser row parity, file writing, error handling, and the layout rules of the text dump (constant fields are printed only when they deviate) |
 | `test_ui.py` | Result chooser (rows, colors, navigation, export actions), Method Classifier (renaming, FUNC_LIB, tree items) and `run_pci` end-to-end |
 | `test_utils.py` | `ida_compat` (versions, layouts, structure creation), `pci_utils` (vftable detection, method walking, ARM Thumb normalization), `qtutils` without Qt, library class rules, plugin entry point |
-| `test_annotation.py` | Comments and type comments: exact text of every comment kind, idempotence, "a user comment is never overwritten", the per-kind switches, and `run_pci` with the option on/off |
+| `test_annotation.py` | Comments and type comments: exact text of every comment kind (mangled name of the type descriptor, BCA address, `contained`/attribute of a base class descriptor, a deviating locator field, the `[pure]` slot marker, a data reference versus a constructor), idempotence, "a user comment is never overwritten", "a reference never replaces the description of a structure", the per-kind switches, and `run_pci` with the option on/off |
 | `test_apidocs.py` | IDAPython surface audit: every `ida_xxx.name` reference of the plugin must exist in the 9.5 model, removed modules may only be imported in a `try` block, `CHCOL_*` must be resolved through `chcol()`, and the documented constants/flags must be present |
 
 ## What is verified
@@ -37,10 +37,37 @@ Requires nothing but Python 3.8+ (the standard library only).
 - that invalid candidates leave the database untouched
 - JSON/CSV/text exports, including the "nothing to export" paths
 - renaming of virtual methods/ctors and the `FUNC_LIB` flag for library classes
-- the textual dump of the Output window (every field is labelled), the summary
-  counters and the JSON/CSV/text reports
+- the textual dump of the Output window: every structure is labelled, the
+  vftable line carries the same numbers as the chooser row, the RVA, the owning
+  class of a base subobject, and the fields that MSVC always writes (COL/CHD
+  signature, `cdOffset`, the self pointer, `HASPCHD`, a shared CHD) appear only
+  when they deviate from the usual value
+- that every vftable of the dump has exactly one line, with the same slot, pure
+  and ctor counts as the row of the result list
+- that a class IDA cannot demangle keeps its mangled name in the dump and in
+  the comment, exactly once
+- that every comment of the pseudocode names what it describes: a reference from
+  code is a "possible constructor/destructor" while a pointer stored in data is
+  not, and no reference comment can replace the description of a structure
+- the summary counters (touching scanned ranges are merged) and the JSON/CSV/text
+  reports
+- that the three exports agree row by row (vftable, class, offset, slots, pure,
+  ctors, COL/TD/CHD addresses) and that no summary counter contradicts the
+  entries it counts
+- that a JSON hierarchy entry carries every field of the descriptor (`index` in
+  the base class array, its `type_descriptor`, its `chd`, `contained`, depth and
+  pmd values), and that the JSON names the RTTI pointer slot, the symbol of the
+  vftable and the addresses that load it
+- that verbose mode lists the virtual methods, the ctors and the exact
+  instructions that load the vftable (and nothing twice)
 - the plugin entry point: creating, reloading and deleting it (term() twice, or
   without a successful init(), must not raise)
+- the Method Classifier's tree contract: OnGetDirTree() returns the
+  (dirspec, dirtree) pair and OnIndexToInode(n) maps every row index to the
+  inode that carries its name (what CH_HAS_DIRTREE requires)
+- the annotation coverage: the set of commented addresses is exactly the set of
+  structures the parser found (no structure missed, nothing else commented) and
+  every comment kind works on its own
 - the annotations: the text of the vftable slot, ctor/dtor, method and type
   comments (including the class hierarchy, the base subobject offsets, the
   pure virtual count and the CHD flags), that a second run adds nothing, that
@@ -48,10 +75,22 @@ Requires nothing but Python 3.8+ (the standard library only).
   and that a shared method lists at most three classes
 - that every base class descriptor of the Method Classifier can be reached
   (the `BCD at 0x...` items) and that the CHD item counts the hierarchy entries
+- that a vftable row of the tree carries the same offset, flags, entries, pure
+  and ctor counts as the row of the result list, and that every slot of the
+  result is in the folder of its vftable
+- that the hierarchy folders name only the base class flags that say something
+  (`HASPCHD` is on every entry, so it is left out; `NOTVISIBLE` is not)
+- that a row of the tree always has a name (an unnamed function borrows the
+  `sub_` form of its address, so that it can be searched for)
+- that the rows of a library class are colored on the tree, like on the list
+  (CH_ATTRS + OnGetLineAttr)
 - the folder moves of the functions (`mvvm`/`mvcd`) in the Functions and Names
   dirtrees, and the dirtree helpers (`get_full_paths`, `get_abs_path_by_inode`,
   `get_parent_dir_by_inode`)
 - that every IDAPython name the plugin references exists in the 9.5 model
+- that every line the plugin prints starts with `[PyClassInformer]`, that `_warn`
+  labels an exception as a warning, and that `format_counters()` names only the
+  comments it wrote
 - the plugin entry point (`PLUGIN_ENTRY().init()` registers the action, the
   menu entry and the options form)
 

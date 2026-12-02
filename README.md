@@ -29,9 +29,10 @@ The parsing core was reworked so that it depends on neither the IDA version nor 
 analysis settings (see "IDA 9.5 compatibility notes" below). In short:
 
 - **More information**: two new output modes (a summary of the parsed RTTI data,
-  and a verbose mode that lists every virtual method and every function that
-  refers to a vftable), seven new columns (Entries, Pure, Ctors, Lib, COL, TD and CHD),
-  the number of vftables in the chooser title, and JSON/CSV/text reports.
+  and a verbose mode that lists every virtual method, every function that refers
+  to a vftable and every instruction that loads it), seven new columns (Entries,
+  Pure, Ctors, Lib, COL, TD and CHD), the number of vftables in the titles of
+  both widgets, and JSON/CSV/text reports.
 - **More accurate**: the RTTI pointer slot right in front of a vftable is now
   recognized (it is named `vtable__<Class>` and considered when looking for
   constructors/destructors), vftable detection no longer depends on xrefs, the
@@ -81,18 +82,59 @@ Another one named "Hierarchy Order" shows class hierarchy information related to
   
 These are useful for grasping class layouts and class hierarchies. Double-clicking a line navigates to its vftable address as well.
 
+Every column of the list, in order:
+
+| Column | What it holds |
+| --- | --- |
+| `Vftable` | address of the vftable (the row jumps here) |
+| `Methods` | number of slots in the vftable |
+| `Flags` | the class hierarchy flags of the CHD, one letter each: `M` MULTINH, `V` VIRTINH, `A` AMBIGUOUS |
+| `Type` | the class name of the COL (the complete object) |
+| `Hierarchy` | the class that owns the vftable and its bases, `Derived: Base1, Base2` |
+| `Offset` | offset of the vftable in the object layout |
+| `Hierarchy Order` | the hierarchy paths to the owner, with the `(mdisp, pdisp, vdisp)` of every entry |
+| `Entries` | entries of the base class array, the class itself included |
+| `Pure` | pure virtual slots (`_purecall`) |
+| `Ctors` | functions that refer to the vftable, i.e. the possible constructors/destructors |
+| `Lib` | `lib` for a class of a known library, `user` otherwise |
+| `COL` / `TD` / `CHD` | the addresses of the RTTI structures of the row |
+
+The same words are used by the text dump and by the Method Classifier, so a row
+can be read in any of them.
+
 ### RTTI parsed results
-If you check the Output window, you will also see parsed RTTI information such as Complete Object Locator as COL, Class Hierarchy Descriptor as CHD and Base Class Descriptor as BCD with their addresses. They are useful for checking more details and debugging. Every field is labelled, so the dump can be pasted into a bug report as it is (the screenshot below still shows the older, unlabelled format):  
+If you check the Output window, you will also see parsed RTTI information such as Complete Object Locator as COL, Class Hierarchy Descriptor as CHD and Base Class Descriptor as BCD with their addresses. They are useful for checking more details and debugging. Every structure is labelled, so the dump can be pasted into a bug report as it is:  
   
+
 ```
-vftable 0x1400031c8 (Derived)
-  COL 0x1400031a8: signature 0x1, offset 0x8, cdOffset 0x0, TD 0x140003038, CHD 0x1400030b8, self 0x1400031a8
+vftable 0x1400031c8 (Derived +0x8, vftable of Base2): RVA 0x31c8, 1 slot, 1 ctor
+  COL 0x1400031a8: offset 0x8, TD 0x140003038, CHD 0x1400030b8
     TD 0x140003038: Derived (.?AVDerived@@)
-    CHD 0x1400030b8: signature 0x0, attributes 0x1 (MULTINH), entries 3, BCA 0x1400030c8
-    BCD 0x1400030d4: Derived, mdisp 0, pdisp -1, vdisp 0, TD 0x140003038, contained 2, attributes 64 (HASPCHD), CHD 0x1400030b8
-      BCD 0x1400030f0: Base1, mdisp 0, pdisp -1, vdisp 0, TD 0x140003000, contained 0, attributes 64 (HASPCHD), CHD 0x1400030b8
-      BCD 0x14000310c: Base2, mdisp 8, pdisp -1, vdisp 0, TD 0x14000301c, contained 0, attributes 64 (HASPCHD), CHD 0x1400030b8
+    CHD 0x1400030b8: MULTINH, 3 entries, BCA 0x1400030c8
+    BCD 0x1400030d4: Derived, mdisp 0, pdisp -1, vdisp 0, TD 0x140003038, 2 contained
+      BCD 0x1400030f0: Base1, mdisp 0, pdisp -1, vdisp 0, TD 0x140003000
+      BCD 0x14000310c: Base2, mdisp 8, pdisp -1, vdisp 0, TD 0x14000301c
+    hierarchy: Derived (0,-1,0) -> Base2 (8,-1,0)
 ```
+
+The first line is the row of the result list in words: the class, the offset of
+the vftable, the class that owns it when the vftable belongs to a base
+subobject, the RVA of the vftable (so that it can be matched against a PDB,
+dumpbin or another disassembler without arithmetic), the library tag, and the
+number of slots, of pure virtual slots and of functions that refer to the
+vftable (the "ctors" column of the list).
+
+A field whose value MSVC always writes is printed only when it deviates, which
+keeps the dump short and makes the unusual classes stand out: the COL signature
+(1 on x64, 0 on x86), `cdOffset`, a self pointer that does not point at the
+locator itself, the CHD signature, the `HASPCHD` attribute that every base class
+descriptor carries, and the CHD pointer of a descriptor that is not the CHD of
+its class. `attributes` prints the flag names (`MULTINH`) instead of the raw
+value and adds the value only for the bits it has no name for (`0x80`).
+`hierarchy` shows how the vftable sits in the class hierarchy and is left out
+when the class has no base class. Like the list, the dump carries the numbers of
+every vftable, so the two can be read side by side - a test compares them row by
+row.
 
 ![Class Hierarchy](/images/class_hierarchy.png)  
 
@@ -115,15 +157,15 @@ turned off with the "Add comments ..." option):
 
 | Where | Comment | Visible in |
 |---|---|---|
-| virtual method slot of a vftable | `[PyClassInformer] Dog vtable slot 1: Dog::fetch` (the vftable of a base subobject adds its offset: `Derived vtable (+0x8) slot 0: ...`) | disassembly of the vftable, Xrefs view |
+| virtual method slot of a vftable | `[PyClassInformer] Dog vtable slot 1: Dog::fetch` (the vftable of a base subobject adds its offset: `Derived vtable (+0x8) slot 0: ...`, a pure slot is marked: `_purecall [pure]`) | disassembly of the vftable, Xrefs view |
 | RTTI pointer in front of the vftable | `[PyClassInformer] vftable of Dog (2 virtual methods; Dog: Animal)`, with the pure virtual count when there is one: `(2 virtual methods, 1 pure)` | disassembly |
-| instruction that loads the vftable (ctor/dtor) | `[PyClassInformer] vftable of Dog (possible constructor/destructor; Dog: Animal)` | **pseudocode** (Hex-Rays prints the comment of every statement) |
+| instruction that loads the vftable (ctor/dtor) | `[PyClassInformer] vftable of Dog (possible constructor/destructor; Dog: Animal)`; a reference from data is not a constructor and says `pointer to the vftable of Dog (Dog: Animal)` | **pseudocode** (Hex-Rays prints the comment of every statement) |
 | function that loads the vftable | `[PyClassInformer] possible constructor/destructor of Dog (Dog: Animal)` | pseudocode header, Functions view |
 | virtual method | `[PyClassInformer] virtual method of Dog (Dog: Animal)` | pseudocode header, Functions view |
-| complete object locator | `[PyClassInformer] complete object locator of Derived (offset 0x8, flags: MULTINH, hierarchy: Derived, Base1, Base2)` | disassembly |
-| type descriptor | `[PyClassInformer] type descriptor of Dog` | disassembly |
-| class hierarchy descriptor / base class array | `[PyClassInformer] class hierarchy descriptor of Derived (3 hierarchy entries, flags: MULTINH)`, `[PyClassInformer] base class array of Derived: Derived, Base1, Base2` | disassembly |
-| base class descriptor | `[PyClassInformer] base class Base2 of Derived (mdisp 8, pdisp -1, vdisp 0)` - the PMD values say where the subobject is | disassembly, the "hierarchy" folder of the Method Classifier (every node has a jumpable `BCD at 0x...` item) |
+| complete object locator | `[PyClassInformer] complete object locator of Derived (offset 0x8, flags: MULTINH, hierarchy: Derived, Base1, Base2)`, with `cdOffset` and a foreign `self` pointer when they are unusual | disassembly |
+| type descriptor | `[PyClassInformer] type descriptor of Dog (.?AVDog@@)` - the mangled name is the content of the descriptor, and the only handle on a class IDA could not demangle (a class that cannot be demangled keeps its mangled name, and it is printed once) | disassembly |
+| class hierarchy descriptor / base class array | `[PyClassInformer] class hierarchy descriptor of Derived (3 hierarchy entries, BCA 0x1400030c8, flags: MULTINH)`, `[PyClassInformer] base class array of Derived: Derived, Base1, Base2` | disassembly |
+| base class descriptor | `[PyClassInformer] base class Base2 of Derived (mdisp 8, pdisp -1, vdisp 0)` - the PMD values say where the subobject is; the entry of the class itself carries `2 contained`, and an attribute beyond the usual `HASPCHD` is named | disassembly, the "hierarchy" folder of the Method Classifier (every node has a jumpable `BCD at 0x...` item) |
 | `RTTITypeDescriptor`, `RTTIClassHierarchyDescriptor`, `RTTIBaseClassDescriptor`, `RTTIBaseClassArray`, `RTTICompleteObjectLocator` | description of every field | Local Types view (type comment) |
 
 **The inheritance is part of the comments**, not only of the list and the tree:
@@ -148,21 +190,53 @@ Two details keep the comments useful instead of noisy:
   gets no function comment (the slot and the vftable comment already mark it);
 - when one function is a method of many classes, the comment lists the first
   three and adds `and N more` (a shared MFC/STL method would otherwise produce a
-  comment with hundreds of names).
+  comment with hundreds of names);
+- the fields MSVC writes the same way in every valid structure (the signature, a
+  zero `cdOffset`, a self pointer that points at the locator, `HASPCHD`) are
+  named only when they deviate, exactly like the text dump.
+
+One comment per structure, and nothing else: the tests build a database, annotate
+it and then compare the set of commented addresses with the addresses the parser
+found (`COL`, `TD`, `CHD`, `BCA`, every `BCD`, the RTTI pointer, every slot,
+every instruction that loads a vftable). A structure cannot stay uncommented and
+an unrelated address cannot be commented - the same test also proves that each
+comment kind can be produced on its own (`comment_locator()`,
+`comment_rtti_structures()`, `comment_vftable()`, `comment_slots()`).
 
 Two rules make the annotations safe to use:
 
 - **A comment written by you is never overwritten.** A comment is only replaced
   when it already starts with `[PyClassInformer]`.
 - **The operation is idempotent.** Running the plugin twice does not duplicate
-  anything: the second run reports `added 0 comments` and leaves the database
-  untouched.
+  anything: the second run adds no comment, prints nothing about comments and
+  leaves the database untouched.
 
 The type comments are written with `tinfo_t.set_type_cmt()` +
 `set_named_type(..., NTF_REPLACE)`, the function comments with
 `ida_funcs.set_func_cmt()` and the item comments with `ida_bytes.set_cmt()`.
 Every call is wrapped so that an unexpected failure only prints a warning
 instead of aborting the run.
+
+### Messages
+Everything the plugin *says* starts with `[PyClassInformer]`, so one search term
+in the Output window finds the status lines and the warnings and nothing else.
+The RTTI dump that runs between them is data and stays unprefixed, so that it can
+be pasted into a bug report as it is:
+
+```
+[PyClassInformer] Starting
+vftable 0x1400031c8 (Derived +0x8, vftable of Base2): RVA 0x31c8, 1 slot, 1 ctor
+  COL 0x1400031a8: offset 0x8, TD 0x140003038, CHD 0x1400030b8
+  ...
+[PyClassInformer] added 19 data comments, 6 function comments, 5 type comments.
+[PyClassInformer] Done
+```
+
+A warning says so in the second word (`[PyClassInformer] Warning: ...`) and the
+exception that caused it on the next line. `format_counters()` only names what it
+did: a run that wrote no type comments does not mention type comments, and a run
+that skipped nothing does not mention skipped comments. A test walks the syntax
+tree of every module and fails if a printed line does not start with the prefix.
 
 ### Virtual method classification (<= IDA 7.7)
 The detected methods are moved to each class folder in Functions and Names subviews.  
@@ -238,7 +312,10 @@ pci_report.export(result, "report.json")   # .json / .csv / .txt
 ```
 
 The JSON report is versioned (`format_version`) and contains, for every
-vftable: the class name, the addresses of the COL/TD/CHD/BCA, the RTTI
+vftable: the class name, the RVA of the vftable, the class that owns it (for a
+vftable of a base subobject of a class with several vftables, `owner` is the
+base class, `class` the complete object), the addresses of the COL/TD/CHD/BCA,
+the RTTI
 signature, the class offset, the multiple inheritance flags, the size of the
 base class array (`num_base_classes`, the class itself included), whether the
 class is a library class and/or abstract, the virtual
@@ -260,7 +337,11 @@ and every hierarchy path of the class:
   "vftables": [
     {
       "vftable": 5368721600,
+      "rva": 12480,
       "class": "Dog",
+      "owner": "Dog",
+      "symbol": "vtable__Dog",
+      "col_ptr": 5368721592,
       "col": 5368721408,
       "signature": 1,
       "offset": 0,
@@ -277,9 +358,11 @@ and every hierarchy path of the class:
       "pure_virtual_methods": 0,
       "methods": [{"ea": 5368713264, "name": "Dog::speak", "pure": false}],
       "referers": [{"ea": 5368713296, "name": "Dog::Dog"}],
-      "hierarchy": [[{"class": "Dog", "ea": 5368721512, "depth": 0, "mdisp": 0,
-                      "pdisp": -1, "vdisp": 0, "attributes": 64,
-                      "flag_names": ["HASPCHD"]}]],
+      "refaddrs": [5368713300],
+      "hierarchy": [[{"class": "Dog", "ea": 5368721512, "index": 0,
+                      "type_descriptor": 5368721392, "chd": 5368721472,
+                      "contained": 1, "depth": 0, "mdisp": 0, "pdisp": -1,
+                      "vdisp": 0, "attributes": 64, "flag_names": ["HASPCHD"]}]],
       "all_hierarchy_paths": [{"offset": 0, "path": ["Dog", "Animal"]}]
     }
   ]
@@ -291,9 +374,13 @@ not per vftable): `vftables`, `classes`,
 `class_names`, `vfuncs`, `unique_vfuncs`, `pure_virtual`, `abstract_classes`,
 `ref_funcs`, `multiple_inheritance`, `virtual_inheritance`,
 `ambiguous_inheritance`, `library_classes`, `user_classes` and `no_hierarchy`.
-`hierarchy` holds the paths of this vftable (the BCDs with their `mdisp`,
-`pdisp` and `vdisp`), `all_hierarchy_paths` the paths of every vftable of the
-class.
+`hierarchy` holds the paths of this vftable (the BCDs with their `index` in the
+base class array, their `type_descriptor`, their `chd`, the number of
+`contained` base classes and their `mdisp`, `pdisp` and `vdisp`),
+`all_hierarchy_paths` the paths of every vftable of the class. `col_ptr` is the
+slot in front of the vftable that points at the COL, `symbol` the name IDA shows
+for the vftable, `refaddrs` every instruction or pointer that loads the vftable
+(the addresses the annotations are written on).
 
 `architecture` is `x86`, `x64`, `arm` or `arm64` (it is derived from the
 processor name, not only from the bitness).
@@ -438,7 +525,7 @@ images (`tests/fakepe.py`), so the parser, the report writers and the UI
 classes can be exercised on any machine:
 
 ```bash
-python3 tests/run_tests.py        # 158 tests, no IDA required
+python3 tests/run_tests.py        # 211 tests, no IDA required
 python3 tests/run_tests.py -v
 ```
 
