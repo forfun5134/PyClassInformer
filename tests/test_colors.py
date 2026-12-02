@@ -57,6 +57,43 @@ class TestFuncColor(unittest.TestCase):
         self.assertEqual(self.colors.get_func_color(rows, self._func(0x401000)), 0x99)
 
 
+class TestDefaultColors(unittest.TestCase):
+    """The built-in colors are one rule, dark theme included."""
+
+    def test_the_defaults(self):
+        import pyclassinformer.get_func_colors as get_func_colors
+        self.assertEqual(get_func_colors.default_colors(),
+                         (get_func_colors.DEFAULT_GEN_COLOR,
+                          get_func_colors.DEFAULT_LIB_COLOR))
+
+    def test_a_dark_theme_changes_only_the_library_color(self):
+        import pyclassinformer.get_func_colors as get_func_colors
+        import pyclassinformer.qtutils as qtutils
+        original = qtutils.dark_mode_checker_t.is_dark_mode
+        qtutils.dark_mode_checker_t.is_dark_mode = staticmethod(lambda: True)
+        try:
+            gen, lib = get_func_colors.default_colors()
+        finally:
+            qtutils.dark_mode_checker_t.is_dark_mode = original
+        self.assertEqual(gen, get_func_colors.DEFAULT_GEN_COLOR)
+        self.assertEqual(lib, get_func_colors.DEFAULT_LIB_COLOR_DARK)
+
+    def test_a_failing_theme_check_keeps_the_light_color(self):
+        import pyclassinformer.get_func_colors as get_func_colors
+        import pyclassinformer.qtutils as qtutils
+        original = qtutils.dark_mode_checker_t.is_dark_mode
+
+        def fails():
+            raise RuntimeError("no Qt")
+
+        qtutils.dark_mode_checker_t.is_dark_mode = staticmethod(fails)
+        try:
+            _, lib = get_func_colors.default_colors()
+        finally:
+            qtutils.dark_mode_checker_t.is_dark_mode = original
+        self.assertEqual(lib, get_func_colors.DEFAULT_LIB_COLOR)
+
+
 class TestGenLibColors(unittest.TestCase):
     """``get_gen_lib_func_colors()``: the chooser first, the defaults second."""
 

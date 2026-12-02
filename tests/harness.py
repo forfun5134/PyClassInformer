@@ -29,8 +29,11 @@ def reset_modules():
     import pyclassinformer.pci_report as pci_report
     import ida_kernwin
 
+    import pyclassinformer.pci_chooser as pci_chooser
+
     pci_report.LAST_RESULT["result"] = None
     pci_report.LAST_RESULT["time"] = None
+    pci_chooser.CURRENT["chooser"] = None
     del ida_kernwin.CHOSERS[:]
     ida_kernwin.CHOOSER_ROWS.clear()
     del ida_kernwin.MENU_ATTACHMENTS[:]

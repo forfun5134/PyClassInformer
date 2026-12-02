@@ -97,7 +97,10 @@ class pci_chooser_t(ida_kernwin.Choose):
 
         self.libcolor = libcolor
         self.defcolor = defcolor
-        self.libflag = data[next(iter(data))].LIBLIB if data else 1
+        #: the value of COL.libflag that means "part of a static library"; it is
+        #: the same for every COL, so it is read from the class, not from an entry
+        #: (a list built without parsing, e.g. an empty one, still works)
+        self.libflag = msvc_rtti.RTTICompleteObjectLocator.LIBLIB
         CURRENT["chooser"] = self
 
     # ------------------------------------------------------------------

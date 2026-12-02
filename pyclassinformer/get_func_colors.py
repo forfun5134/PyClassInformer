@@ -70,6 +70,21 @@ def get_genfunc():
     return None
 
 
+def default_colors():
+    """The built-in ``(user, library)`` colors, aware of the dark theme.
+
+    They are what PyClassInformer uses when the Functions chooser cannot be
+    read, so the dark theme color has to be chosen here as well.
+    """
+    lib = DEFAULT_LIB_COLOR
+    try:
+        if qtutils.dark_mode_checker_t.is_dark_mode():
+            lib = DEFAULT_LIB_COLOR_DARK
+    except Exception:
+        pass
+    return DEFAULT_GEN_COLOR, lib
+
+
 def get_gen_lib_func_colors():
     """Return the colors IDA uses for user and library functions."""
     cri = None
@@ -94,20 +109,14 @@ def get_gen_lib_func_colors():
         except Exception:
             lib_func_color = -1
 
-    # if something is wrong, set default colors
-    if gen_func_color < 0:
-        gen_func_color = DEFAULT_GEN_COLOR
-    if lib_func_color < 0:
-        lib_func_color = DEFAULT_LIB_COLOR
-        dark = False
-        # check if dark mode is enabled or not
-        try:
-            dark = qtutils.dark_mode_checker_t.is_dark_mode()
-        except Exception:
-            pass
-        # set the default dark mode color on IDA
-        if dark:
-            lib_func_color = DEFAULT_LIB_COLOR_DARK
+    # if something is wrong, set default colors (the library one depends on the
+    # theme, so both come from the same place)
+    if gen_func_color < 0 or lib_func_color < 0:
+        def_gen, def_lib = default_colors()
+        if gen_func_color < 0:
+            gen_func_color = def_gen
+        if lib_func_color < 0:
+            lib_func_color = def_lib
 
     return gen_func_color, lib_func_color
 
