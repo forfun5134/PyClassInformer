@@ -157,15 +157,15 @@ turned off with the "Add comments ..." option):
 
 | Where | Comment | Visible in |
 |---|---|---|
-| virtual method slot of a vftable | `[PyClassInformer] Dog vtable slot 1: Dog::fetch` (the vftable of a base subobject adds its offset: `Derived vtable (+0x8) slot 0: ...`) | disassembly of the vftable, Xrefs view |
+| virtual method slot of a vftable | `[PyClassInformer] Dog vtable slot 1: Dog::fetch` (the vftable of a base subobject adds its offset: `Derived vtable (+0x8) slot 0: ...`, a pure slot is marked: `_purecall [pure]`) | disassembly of the vftable, Xrefs view |
 | RTTI pointer in front of the vftable | `[PyClassInformer] vftable of Dog (2 virtual methods; Dog: Animal)`, with the pure virtual count when there is one: `(2 virtual methods, 1 pure)` | disassembly |
-| instruction that loads the vftable (ctor/dtor) | `[PyClassInformer] vftable of Dog (possible constructor/destructor; Dog: Animal)` | **pseudocode** (Hex-Rays prints the comment of every statement) |
+| instruction that loads the vftable (ctor/dtor) | `[PyClassInformer] vftable of Dog (possible constructor/destructor; Dog: Animal)`; a reference from data is not a constructor and says `pointer to the vftable of Dog (Dog: Animal)` | **pseudocode** (Hex-Rays prints the comment of every statement) |
 | function that loads the vftable | `[PyClassInformer] possible constructor/destructor of Dog (Dog: Animal)` | pseudocode header, Functions view |
 | virtual method | `[PyClassInformer] virtual method of Dog (Dog: Animal)` | pseudocode header, Functions view |
-| complete object locator | `[PyClassInformer] complete object locator of Derived (offset 0x8, flags: MULTINH, hierarchy: Derived, Base1, Base2)` | disassembly |
-| type descriptor | `[PyClassInformer] type descriptor of Dog` | disassembly |
-| class hierarchy descriptor / base class array | `[PyClassInformer] class hierarchy descriptor of Derived (3 hierarchy entries, flags: MULTINH)`, `[PyClassInformer] base class array of Derived: Derived, Base1, Base2` | disassembly |
-| base class descriptor | `[PyClassInformer] base class Base2 of Derived (mdisp 8, pdisp -1, vdisp 0)` - the PMD values say where the subobject is | disassembly, the "hierarchy" folder of the Method Classifier (every node has a jumpable `BCD at 0x...` item) |
+| complete object locator | `[PyClassInformer] complete object locator of Derived (offset 0x8, flags: MULTINH, hierarchy: Derived, Base1, Base2)`, with `cdOffset` and a foreign `self` pointer when they are unusual | disassembly |
+| type descriptor | `[PyClassInformer] type descriptor of Dog (.?AVDog@@)` - the mangled name is the content of the descriptor, and the only handle on a class IDA could not demangle (a class that cannot be demangled keeps its mangled name, and it is printed once) | disassembly |
+| class hierarchy descriptor / base class array | `[PyClassInformer] class hierarchy descriptor of Derived (3 hierarchy entries, BCA 0x1400030c8, flags: MULTINH)`, `[PyClassInformer] base class array of Derived: Derived, Base1, Base2` | disassembly |
+| base class descriptor | `[PyClassInformer] base class Base2 of Derived (mdisp 8, pdisp -1, vdisp 0)` - the PMD values say where the subobject is; the entry of the class itself carries `2 contained`, and an attribute beyond the usual `HASPCHD` is named | disassembly, the "hierarchy" folder of the Method Classifier (every node has a jumpable `BCD at 0x...` item) |
 | `RTTITypeDescriptor`, `RTTIClassHierarchyDescriptor`, `RTTIBaseClassDescriptor`, `RTTIBaseClassArray`, `RTTICompleteObjectLocator` | description of every field | Local Types view (type comment) |
 
 **The inheritance is part of the comments**, not only of the list and the tree:
@@ -190,7 +190,10 @@ Two details keep the comments useful instead of noisy:
   gets no function comment (the slot and the vftable comment already mark it);
 - when one function is a method of many classes, the comment lists the first
   three and adds `and N more` (a shared MFC/STL method would otherwise produce a
-  comment with hundreds of names).
+  comment with hundreds of names);
+- the fields MSVC writes the same way in every valid structure (the signature, a
+  zero `cdOffset`, a self pointer that points at the locator, `HASPCHD`) are
+  named only when they deviate, exactly like the text dump.
 
 One comment per structure, and nothing else: the tests build a database, annotate
 it and then compare the set of commented addresses with the addresses the parser
@@ -522,7 +525,7 @@ images (`tests/fakepe.py`), so the parser, the report writers and the UI
 classes can be exercised on any machine:
 
 ```bash
-python3 tests/run_tests.py        # 199 tests, no IDA required
+python3 tests/run_tests.py        # 211 tests, no IDA required
 python3 tests/run_tests.py -v
 ```
 

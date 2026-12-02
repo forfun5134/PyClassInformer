@@ -213,6 +213,23 @@ class TestReport(unittest.TestCase):
         self.assertEqual(names, sorted(names))
 
 
+class TestUndemanglableName(unittest.TestCase):
+    """A class IDA cannot demangle keeps its mangled name, and only once."""
+
+    def setUp(self):
+        classes = [{"name": "?$vector@H@std", "bases": [], "vftables": [
+            {"offset": 0, "methods": ["vec::f"]}]}]
+        img, _ = harness.build(classes, x64=True)
+        self.result = harness.quiet(harness.parse, img)
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        self.msvc_rtti = msvc_rtti
+
+    def test_the_dump_does_not_repeat_the_mangled_name(self):
+        text = self.msvc_rtti.rtti_parser.render(self.result)
+        td_line = [line for line in text.splitlines() if "    TD 0x" in line][0]
+        self.assertEqual(td_line.count(".?AV?$vector@H@std@@"), 1, td_line)
+
+
 class TestVerboseDump(unittest.TestCase):
     """Verbose mode names the methods, the ctors and the exact instructions."""
 
@@ -436,7 +453,7 @@ class TestTextLayout(unittest.TestCase):
 
     def test_a_base_class_with_extra_attributes_is_printed(self):
         text = self._render(bcd={"attributes": 0x42})
-        self.assertIn("attributes AMBIGUOUS|HASPCHD", text)
+        self.assertIn("attributes AMBIGUOUS", text)
 
     def test_a_base_class_with_a_foreign_chd_is_printed(self):
         text = self._render(bcd={"chdea": 0x3300})

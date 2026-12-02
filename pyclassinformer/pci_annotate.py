@@ -59,8 +59,9 @@ TYPE_COMMENTS = (
      "bases, mdisp/pdisp/vdisp, attributes, class hierarchy descriptor). "
      "mdisp/pdisp/vdisp describe the position of the base class subobject."),
     ("RTTIBaseClassArray",
-     "MSVC RTTI base class array: one pointer per base class, in the order of "
-     "a depth first walk of the hierarchy (image base relative on x64)."),
+     "MSVC RTTI base class array: one pointer per base class, in the order "
+     "the compiler emitted them, one entry per subobject (image base relative "
+     "on x64)."),
     ("RTTICompleteObjectLocator",
      "MSVC RTTI complete object locator (signature, offset, cdOffset, type "
      "descriptor, class hierarchy descriptor, self pointer on x64). One "
@@ -240,10 +241,23 @@ def set_type_comment(name, text, counters=None):
 # the individual comments (one helper per kind, annotate() runs them)
 # --------------------------------------------------------------------------
 def comment_locator(col, counters=None):
-    """Comment the complete object locator and the type descriptor of ``col``."""
+    """Comment the complete object locator and the type descriptor of ``col``.
+
+    The fields MSVC always writes (``sig``, a ``cdOffset`` of zero, a self
+    pointer that points at the locator) are only named when they deviate, the
+    same rule as the text dump.
+    """
     names = hierarchy_names(col)
     hierarchy = ", ".join(names) if len(names) > 1 else ""
-    parts = ["offset {:#x}".format(col.offset)]
+    if col.sig != (1 if pci_utils.utils.get().x64 else 0):
+        parts = ["signature {:#x}".format(col.sig)]
+    else:
+        parts = []
+    parts.append("offset {:#x}".format(col.offset))
+    if getattr(col, "cdOffset", 0):
+        parts.append("cdOffset {:#x}".format(col.cdOffset))
+    if getattr(col, "selfea", ida_idaapi.BADADDR) not in (ida_idaapi.BADADDR, col.ea):
+        parts.append("self {:#x}".format(col.selfea))
     flags = (getattr(col, "flag_names", "") or "").strip()
     if flags:
         parts.append("flags: " + flags)
@@ -251,8 +265,21 @@ def comment_locator(col, counters=None):
         parts.append("hierarchy: " + hierarchy)
     set_code_comment(col.ea, "complete object locator of {} ({})".format(
         col.name, ", ".join(parts)), counters)
+
     if col.tdea != ida_idaapi.BADADDR:
-        set_code_comment(col.tdea, "type descriptor of {}".format(col.name), counters)
+        # the type descriptor stores one thing: the mangled type of the class,
+        # so the comment carries it (it is the only handle on a name IDA could
+        # not demangle)
+        mangled = ""
+        td = getattr(col, "td", None)
+        if td is not None:
+            mangled = getattr(td, "mangled", "") or ""
+        # a name IDA could not demangle is already the mangled name: do not
+        # repeat it
+        if mangled == col.name:
+            mangled = ""
+        set_code_comment(col.tdea, "type descriptor of {}{}".format(
+            col.name, " ({})".format(mangled) if mangled else ""), counters)
 
 
 def comment_rtti_structures(col, counters=None):
@@ -270,10 +297,14 @@ def comment_rtti_structures(col, counters=None):
         # numBaseClasses counts the entries of the base class array (the class
         # itself included), which is what the tree shows
         count = getattr(col, "nb_bases", 0) or len(names)
+        details = [_plural(count, "hierarchy entry", "hierarchy entries")]
+        if col.bcaea != ida_idaapi.BADADDR:
+            details.append("BCA {:#x}".format(col.bcaea))
+        if flags:
+            details.append("flags: " + flags)
         set_code_comment(col.chdea,
-                         "class hierarchy descriptor of {} ({}{})".format(
-                             owner, _plural(count, "hierarchy entry", "hierarchy entries"),
-                             ", flags: " + flags if flags else ""), counters)
+                         "class hierarchy descriptor of {} ({})".format(
+                             owner, ", ".join(details)), counters)
     if col.bcaea != ida_idaapi.BADADDR:
         # the array has one entry per subobject: keep the duplicates
         set_code_comment(col.bcaea, "base class array of {}: {}".format(
@@ -286,27 +317,69 @@ def comment_rtti_structures(col, counters=None):
         ea = getattr(bcd, "ea", ida_idaapi.BADADDR)
         if ea == ida_idaapi.BADADDR or ea is None:
             continue
-        pmd = "mdisp {}, pdisp {}, vdisp {}".format(
-            getattr(bcd, "mdisp", 0), getattr(bcd, "pdisp", 0), getattr(bcd, "vdisp", 0))
+        details = ["mdisp {}, pdisp {}, vdisp {}".format(
+            getattr(bcd, "mdisp", 0), getattr(bcd, "pdisp", 0), getattr(bcd, "vdisp", 0))]
+        contained = getattr(bcd, "nb_cbs", 0) or 0
+        if contained:
+            details.append("{} contained".format(contained))
+        # HASPCHD is on every entry MSVC writes: only the other bits are news
+        attributes = getattr(bcd, "attributes", 0) or 0
+        extra = attributes & ~msvc_rtti.BCD_HASPCHD
+        if extra:
+            details.append("attributes " + msvc_rtti.flags_to_text(
+                extra, msvc_rtti.BCD_FLAGS))
+        if getattr(bcd, "chdea", ida_idaapi.BADADDR) not in (
+                ida_idaapi.BADADDR, col.chdea):
+            details.append("CHD {:#x}".format(bcd.chdea))
         if getattr(bcd, "name", None) == owner:
-            text = "class hierarchy entry of {} ({})".format(owner, pmd)
+            text = "class hierarchy entry of {} ({})".format(owner, ", ".join(details))
         else:
-            text = "base class {} of {} ({})".format(bcd.name, owner, pmd)
+            text = "base class {} of {} ({})".format(bcd.name, owner, ", ".join(details))
         set_code_comment(ea, text, counters)
+
+
+def in_a_function(ea):
+    """True when ``ea`` is inside a function (a reference from code)."""
+    try:
+        return ida_funcs.get_func(ea) is not None
+    except Exception:
+        return True
 
 
 def comment_vftable(col, counters=None):
     """Comment the RTTI pointer in front of the vftable and every instruction
-    that loads the vftable address (the possible constructors/destructors)."""
+    that loads the vftable address (the possible constructors/destructors).
+
+    A reference from data is not a constructor: it is a pointer that happens to
+    hold the vftable address (a static object, a table), and the comment says
+    so.  The structures of the class itself are never overwritten by a
+    reference comment.
+    """
     methods = _plural(len(col.vfeas), "virtual method")
     pure = getattr(col, "pure_virtual_count", 0) or 0
     if pure:
         methods += ", {} pure".format(pure)
     set_code_comment(col.col_ptr_ea, "vftable of {}{}".format(
         col.name, _note(col, methods)), counters)
+
+    # the addresses of this class' own structures: a reference comment must not
+    # replace the description of a structure
+    structures = {getattr(col, "ea", None), getattr(col, "tdea", None),
+                  getattr(col, "chdea", None), getattr(col, "bcaea", None)}
+    try:
+        structures.update(bcd.ea for bcd in col.bases)
+    except Exception:
+        pass
+
     for refea in getattr(col, "refaddrs", []):
-        set_code_comment(refea, "vftable of {}{}".format(
-            col.name, _note(col, "possible constructor/destructor")), counters)
+        if refea in structures:
+            continue
+        if in_a_function(refea):
+            text = "vftable of {}{}".format(
+                col.name, _note(col, "possible constructor/destructor"))
+        else:
+            text = "pointer to the vftable of {}{}".format(col.name, _note(col))
+        set_code_comment(refea, text, counters)
 
 
 def comment_slots(vtable, col, ptr_size, counters=None):
@@ -319,8 +392,9 @@ def comment_slots(vtable, col, ptr_size, counters=None):
     if offset:
         whose += " (+{:#x})".format(offset)
     for i, vfea in enumerate(col.vfeas):
-        set_code_comment(vtable + i * ptr_size, "{} slot {}: {}".format(
-            whose, i, msvc_rtti.func_name(vfea) or hex(vfea)), counters)
+        pure = " [pure]" if msvc_rtti.is_pure_virtual(vfea) else ""
+        set_code_comment(vtable + i * ptr_size, "{} slot {}: {}{}".format(
+            whose, i, msvc_rtti.func_name(vfea) or hex(vfea), pure), counters)
 
 
 def collect_roles(col, roles):

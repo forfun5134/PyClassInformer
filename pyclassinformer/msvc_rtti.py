@@ -234,7 +234,9 @@ def _bcd_facts(bcd, col=None):
     if bcd.nb_cbs:
         parts.append("{} contained".format(bcd.nb_cbs))
     if bcd.attributes & ~BCD_HASPCHD:
-        parts.append("attributes " + flags_to_text(bcd.attributes, BCD_FLAGS))
+        # HASPCHD is on every entry, so it is the one bit left out
+        parts.append("attributes " + flags_to_text(
+            bcd.attributes & ~BCD_HASPCHD, BCD_FLAGS))
     if col is not None and bcd.chdea != ida_idaapi.BADADDR and bcd.chdea != col.chdea:
         parts.append("CHD {:#x}".format(bcd.chdea))
     return ", ".join(parts)
@@ -1264,9 +1266,12 @@ class rtti_parser(object):
             add("  COL {:#x}: {}".format(col.ea, ", ".join(parts)))
 
             if col.td is not None:
+                name = col.td.class_name or col.td.demangled
+                # with no demangler the class name is the mangled name: print
+                # it once
+                mangled = col.td.mangled if col.td.mangled != name else ""
                 add("    TD {:#x}: {}{}".format(
-                    col.td.ea, col.td.class_name or col.td.demangled,
-                    " ({})".format(col.td.mangled) if col.td.mangled else ""))
+                    col.td.ea, name, " ({})".format(mangled) if mangled else ""))
 
             if col.chd is not None:
                 add("    CHD {:#x}: {}".format(col.chd.ea, _chd_facts(col.chd)))
