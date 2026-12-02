@@ -216,9 +216,11 @@ def vftable_to_dict(col, vtable, data, u=None):
             "flag_names": _flag_names(bcd.attributes, msvc_rtti.BCD_FLAGS),
         } for bcd in path])
 
-    # every hierarchy path of the class (may contain other vftables' paths)
+    # every hierarchy path of the class (may contain other vftables' paths).  The
+    # key is always there, empty when the hierarchy could not be read: a consumer
+    # of the report must not have to know which structures were damaged.
+    d["all_hierarchy_paths"] = []
     if col.chd is not None and col.chd.bca is not None:
-        d["all_hierarchy_paths"] = []
         for offset in sorted(col.chd.bca.paths):
             for path in col.chd.bca.paths[offset]:
                 d["all_hierarchy_paths"].append({

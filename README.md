@@ -67,6 +67,24 @@ analysis settings (see "IDA 9.5 compatibility notes" below). In short:
   truncated hierarchies, names that IDA cannot demangle) is skipped instead of
   aborting the whole run, and a candidate that is not a COL never modifies the
   database anymore.
+- **A damaged hierarchy does not hide the class**: when the class hierarchy
+  descriptor of a vftable cannot be used (a non-zero signature, an impossible
+  base class count, a base class array that is not mapped), the vftable, its
+  class name, its locator and its virtual methods are still reported, and one
+  warning says which field made the hierarchy unusable:
+
+  ```
+  [PyClassInformer] Warning: the class hierarchy of Animal at 0x140003020 is ignored (signature 0x1). The vftable at 0x140003070 is still reported.
+  ```
+
+  The text dump prints the same reason on the `CHD` line
+  (`CHD 0x140003020: ignored, signature 0x1`), the Method Classifier names the
+  item `CHD at 0x140003020 (ignored, signature 0x1)`, the base class count is
+  reported as 0 instead of the value of the damaged field, and the JSON keeps
+  its shape (an empty `hierarchy` and `all_hierarchy_paths`). A base class array
+  that holds many unmapped pointers is reported in one line
+  (`8 of the 9 entries in the RTTIBaseClassArray at 0x... are invalid and were
+  skipped (first: 0x...)`) instead of one line per entry.
 - **Faster**: type descriptors are parsed once, structures that were already
   applied are not re-applied, and strings are read in one call.
 - **Closer to the code**: the vftables, the constructors/destructors and the
@@ -590,7 +608,7 @@ images (`tests/fakepe.py`), so the parser, the report writers and the UI
 classes can be exercised on any machine:
 
 ```bash
-python3 tests/run_tests.py        # 292 tests, no IDA required
+python3 tests/run_tests.py        # 302 tests, no IDA required
 python3 tests/run_tests.py -v
 ```
 

@@ -1,5 +1,6 @@
 """Tests of the RTTI parser (x86/x64, SI/MI, broken RTTI, ...)."""
 
+import json
 import unittest
 
 import harness
@@ -220,7 +221,135 @@ class TestMultipleInheritance(unittest.TestCase):
         self.assertEqual([b.name for b in u.get_col_bases(derived8, self.result)], ["Base2"])
 
 
+class TestDamagedHierarchy(unittest.TestCase):
+    """A vftable whose hierarchy descriptor is damaged is still a vftable."""
+
+    def _parse(self, **kwargs):
+        classes = [{"name": "Animal", "bases": [], "vftables": [
+            {"offset": 0, "methods": ["Animal::speak", "Animal::eat"]}]}]
+        cls = dict(classes[0])
+        cls.update(kwargs)
+        img, expected = harness.build([cls], x64=True)
+        return harness.capture_stdout(harness.parse, img)
+
+    def _only(self, result):
+        self.assertEqual(len(result), 1)
+        return list(result.values())[0]
+
+    def test_a_wrong_signature_is_reported(self):
+        result, output = self._parse(bad_chd_signature=True)
+        col = self._only(result)
+        self.assertEqual(col.name, "Animal")
+        self.assertEqual(len(col.vfeas), 2)
+        # the hierarchy is gone, and no number of entries is invented
+        self.assertEqual(col.nb_bases, 0)
+        self.assertEqual(col.bases, [])
+        self.assertIn("the class hierarchy of Animal at 0x", output)
+        self.assertIn("is ignored (signature 0x1)", output)
+
+    def test_an_impossible_count_is_reported(self):
+        result, output = self._parse(bad_chd_count=0)
+        col = self._only(result)
+        self.assertEqual(col.nb_bases, 0)
+        self.assertIn("is ignored (0 entries)", output)
+
+    def test_a_count_from_nowhere_is_reported(self):
+        result, output = self._parse(bad_chd_count=0x7FFFFFFF)
+        col = self._only(result)
+        self.assertEqual(col.nb_bases, 0)
+        self.assertIn("2147483647 entries", output)
+        # it must not try to read (or apply a structure type to) the array
+        self.assertIsNone(col.chd.bca)
+
+    def test_an_unmapped_base_class_array_is_reported(self):
+        result, output = self._parse(bad_bca_ptr=True)
+        col = self._only(result)
+        self.assertEqual(col.nb_bases, 0)
+        self.assertIn("base class array 0x140000000 is not mapped", output)
+
+    def test_the_class_is_still_reported_everywhere(self):
+        """The report, the row and the tree must still work for such a class."""
+        result, output = self._parse(bad_chd_signature=True)
+        col = self._only(result)
+        import pyclassinformer.pci_report as pci_report
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        text = pci_report.build_text(result)
+        self.assertIn("CHD {:#x}: ignored, signature 0x1".format(col.chdea), text)
+        self.assertIn("vftable {:#x}".format(col.vftable), text)
+        document = json.loads(pci_report.build_json(result))
+        entry = document["vftables"][0]
+        self.assertEqual(entry["num_base_classes"], 0)
+        self.assertEqual(entry["hierarchy"], [])
+        self.assertEqual(entry["all_hierarchy_paths"], [])
+        rows = [pci_report.row_values(c, result, pci_report.get_utils(), vftable=ea)
+                for ea, c in result.items()]
+        self.assertTrue(rows)
+        self.assertEqual(msvc_rtti.rtti_parser.summarize(result)["vftables"], 1)
+
+    def test_the_base_classes_helper_survives_it(self):
+        result, output = self._parse(bad_chd_signature=True)
+        col = self._only(result)
+        import pyclassinformer.method_classifier as mc
+        import pyclassinformer.pci_utils as pci_utils
+        u = pci_utils.utils.get()
+        self.assertEqual(u.get_col_bases(col, result), [])
+        self.assertEqual({ea: [] for ea in result}, mc.get_base_classes(result))
+
+    def test_the_tree_says_the_hierarchy_was_ignored(self):
+        result, output = self._parse(bad_chd_signature=True)
+        import pyclassinformer.method_classifier as mc
+        tree = harness.quiet(mc.method_classifier, result)
+        names = [tree.OnGetLine(i)[1] for i in range(tree.OnGetSize())]
+        self.assertIn("CHD at {:#x} (ignored, signature 0x1)".format(
+            list(result.values())[0].chdea), names)
+        # ... and the vftable, the locator and the methods are all there
+        self.assertTrue([n for n in names if n.startswith("vtable__")], names)
+        self.assertTrue([n for n in names if n.startswith("COL at")], names)
+        self.assertIn("Animal::speak", names)
+
+    def test_a_class_without_a_hierarchy_is_still_usable(self):
+        """The comments, the tree and the list must not need the base classes."""
+        result, output = self._parse(bad_chd_signature=True)
+        import pyclassinformer.method_classifier as mc
+        import pyclassinformer.pci_annotate as pci_annotate
+        import pyclassinformer.pci_config as pci_config
+        tree = harness.quiet(mc.method_classifier, result,
+                             config=pci_config.pci_config())
+        self.assertIsNotNone(tree)
+        self.assertTrue(tree.OnGetSize() > 0)
+        counters = harness.quiet(pci_annotate.annotate, result)
+        self.assertTrue(counters)
+
+
 class TestBrokenRTTI(unittest.TestCase):
+
+    def test_the_invalid_base_class_descriptors_are_counted_once(self):
+        """A damaged array is reported in one line, not one line per entry."""
+        classes = [{"name": "Animal", "bases": [], "vftables": [
+            {"offset": 0, "methods": ["Animal::speak"]}]}]
+        classes[0]["bca_holes"] = 8
+        img, expected = harness.build(classes, x64=True)
+        result, output = harness.capture_stdout(harness.parse, img)
+        self.assertEqual(len(result), 1)
+        lines = [line for line in output.splitlines()
+                 if "RTTIBaseClassArray" in line]
+        self.assertEqual(len(lines), 1, output)
+        self.assertIn("8 of the 9 entries", lines[0])
+        self.assertIn("are invalid and were skipped (first: 0x140000000)", lines[0])
+        # the valid entry is still there
+        col = list(result.values())[0]
+        self.assertEqual([b.name for b in col.bases], ["Animal"])
+
+    def test_a_single_invalid_descriptor_reads_as_one(self):
+        classes = [{"name": "Animal", "bases": [], "vftables": [
+            {"offset": 0, "methods": ["Animal::speak"]}]}]
+        classes[0]["bca_holes"] = 1
+        img, expected = harness.build(classes, x64=True)
+        result, output = harness.capture_stdout(harness.parse, img)
+        lines = [line for line in output.splitlines() if "RTTIBaseClassArray" in line]
+        self.assertEqual(len(lines), 1, output)
+        self.assertIn("1 of the 2 entries in the RTTIBaseClassArray", lines[0])
+        self.assertIn("is invalid and was skipped", lines[0])
 
     def test_invalid_signature_is_ignored(self):
         img, expected = harness.build(harness.SI_CLASSES, x64=True,

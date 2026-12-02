@@ -18,7 +18,7 @@ Requires nothing but Python 3.8+ (the standard library only).
 | `mock_ida/` | A small model of the IDAPython 9.5 API: segments, bytes, names, xrefs, functions, comments, `ida_typeinf` structures and type comments, `ida_kernwin.Choose`/`Form` (its controls are readable, so a form class can be exercised without a UI)/actions, `ida_dirtree` (including the dynamic Functions/Names trees), ... |
 | `fakepe.py` | Builds synthetic MSVC RTTI data (TD, CHD, BCA, BCD, COL, vftables) for x86 and x64, with correct MSVC layouts and RVAs, and returns the expected result |
 | `harness.py` | Helpers: build an image, reset the global state between tests, run the parser quietly |
-| `test_rtti.py` | Parser: single/multiple inheritance, x86/x64, hierarchy paths, flags, pure virtual methods, broken RTTI, long and undemanglable names, both structure backends, database switching |
+| `test_rtti.py` | Parser: single/multiple inheritance, x86/x64, hierarchy paths, flags, pure virtual methods, broken RTTI (including the four ways a class hierarchy descriptor can be damaged, and a base class array full of unmapped pointers), long and undemanglable names, both structure backends, database switching |
 | `test_report.py` | JSON/CSV/text reports: the exact schema (keys of the document, of a vftable and of a hierarchy entry), column order, chooser row parity, file writing, error handling, and the layout rules of the text dump (constant fields are printed only when they deviate) |
 | `test_ui.py` | Result chooser (rows, colors, navigation, export actions), Method Classifier (renaming of `sub_`/`nullsub_` names, a name the user set, FUNC_LIB, tree items, the order of the paths), the class folders on a dirtree that refuses a folder without a parent, moves that a tree refuses or accepts while reporting a failure, and `run_pci` end-to-end (including the color fallback) |
 | `test_utils.py` | `ida_compat` (versions, layouts, structure creation), `pci_utils` (vftable detection, method walking, ARM Thumb normalization), `qtutils` without Qt, the library class rules (the shipped file, the three kinds of rule, a broken pattern, a missing/malformed file, a non-string value, the template-argument fallback, parsed once), the `dirtree_utils` helpers (recursive walk, `search_path`, an entry that cannot be resolved, an unknown inode, `ensure_dir()`: every level, normalized path, the root, a folder asked for once, a failing `mkdir`), the options (the form defaults are the `pci_config` defaults, every option reaches the form and the README table), plugin entry point |
@@ -37,6 +37,11 @@ Requires nothing but Python 3.8+ (the standard library only).
 - the structure layouts (TD 16/8, COL 24/20, BCD 28, CHD 16) and that both the
   legacy and the `ida_typeinf` structure backends produce the same result
 - that invalid candidates leave the database untouched
+- that a vftable whose class hierarchy descriptor is damaged is still reported
+  (the locator, the class name and the methods are real): the reason names the
+  field, the count is reported as 0, the dump and the tree say "ignored", the
+  JSON keeps its keys, and the report, the comments and the tree still work
+- that a base class array with many unmapped pointers is reported in one line
 - JSON/CSV/text exports, including the "nothing to export" paths
 - renaming of virtual methods/ctors and the `FUNC_LIB` flag for library classes
 - the rules of `lib_classes.json`: an exact name, a prefix and a regular
