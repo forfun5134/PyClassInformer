@@ -431,6 +431,75 @@ class TestOptions(unittest.TestCase):
         for name in ("exana", "mvvm", "mvcd"):
             self.assertFalse(getattr(form, name).checked, name)
 
+    def test_cancelling_the_dialog_returns_nothing_and_disposes_it(self):
+        import ida_kernwin
+        self.form_mod.pci_form_t.show()          # Execute() answers 0 = cancel
+        self.assertEqual(len(ida_kernwin.Form.FREED), 1)
+        self.assertEqual(len(ida_kernwin.Form.EXECUTED), 1)
+
+    def test_the_dialog_returns_the_options_of_the_user(self):
+        import ida_kernwin
+        original = ida_kernwin.Form.EXECUTE_RESULT
+        ida_kernwin.Form.EXECUTE_RESULT = 1
+        try:
+            # the dialog is filled by OnFormChange(); "show" reads the controls
+            form_cls = self.form_mod.pci_form_t
+            options = {}
+
+            def fake_form(dirtree=True):
+                form = form_cls(dirtree=dirtree)
+                form.OnFormChange(0)
+                form.SetControlValue(form.alldata, True)     # search all data
+                form.SetControlValue(form.verbose, True)     # verbose output
+                form.SetControlValue(form.annotate, False)   # no comments
+                form.SetControlValue(form.export_report, True)
+                options["form"] = form
+                return form
+
+            self.form_mod.pci_form_t = fake_form      # show() builds the dialog
+            try:
+                config = form_cls.show()               # ... through this name
+            finally:
+                self.form_mod.pci_form_t = form_cls
+        finally:
+            ida_kernwin.Form.EXECUTE_RESULT = original
+        self.assertIsNotNone(config)
+        self.assertTrue(config.alldata)
+        self.assertTrue(config.verbose)
+        self.assertFalse(config.annotate)
+        self.assertTrue(config.export_report)
+        # the options the user did not touch keep the defaults
+        self.assertTrue(config.rtti)
+        self.assertTrue(config.rnvm)
+        # ... and the form was disposed
+        self.assertEqual(len(ida_kernwin.Form.FREED), 1)
+
+    def test_the_dialog_is_disposed_when_reading_the_controls_fails(self):
+        import ida_kernwin
+        original = ida_kernwin.Form.EXECUTE_RESULT
+        ida_kernwin.Form.EXECUTE_RESULT = 1
+        try:
+            form_cls = self.form_mod.pci_form_t
+
+            def broken_form(dirtree=True):
+                form = form_cls(dirtree=dirtree)
+                del form.annotate            # a control the dialog does not have
+                return form
+
+            self.form_mod.pci_form_t = broken_form
+            try:
+                with self.assertRaises(AttributeError):
+                    form_cls.show()
+            finally:
+                self.form_mod.pci_form_t = form_cls
+        finally:
+            ida_kernwin.Form.EXECUTE_RESULT = original
+        self.assertEqual(len(ida_kernwin.Form.FREED), 1)
+
+    def test_the_dialog_form_has_no_dead_state(self):
+        form = self.form_mod.pci_form_t(dirtree=True)
+        self.assertFalse(hasattr(form, "invert"))
+
     def test_the_documentation_lists_every_option(self):
         """The options table is the documentation: every option, and only the
         options, one row each."""

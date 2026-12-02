@@ -278,6 +278,12 @@ class Choose(object):
 
 
 class Form(object):
+    #: what Execute() returns (0 = canceled, 1 = OK), and what happened to the
+    #: forms, so a test can check that a dialog is disposed on every path
+    EXECUTE_RESULT = 0
+    EXECUTED = []
+    FREED = []
+
     class FormChangeCb(object):
         def __init__(self, func):
             self.func = func
@@ -310,9 +316,11 @@ class Form(object):
         return True
 
     def Execute(self):
-        return 0
+        Form.EXECUTED.append(self)
+        return Form.EXECUTE_RESULT
 
     def Free(self):
+        Form.FREED.append(self)
         return True
 
     def EnableField(self, *args, **kwargs):

@@ -349,6 +349,55 @@ class TestExportActions(unittest.TestCase):
             self.assertNotIn(("Edit/Plugins/", name), ida_kernwin.MENU_ATTACHMENTS)
 
 
+class TestOptionsEntry(unittest.TestCase):
+    """The menu entry: ask the options, then run (or say why nothing ran)."""
+
+    def setUp(self):
+        harness.reset_modules()
+        self.plugin = __import__("importlib").import_module("pyclassinformer_plugin")
+        import pyclassinformer.pci_config_form as pci_config_form
+        import pyclassinformer.pyclassinformer as pci_core
+        self.form_mod = pci_config_form
+        self.core = pci_core
+        self.calls = []
+        self.original_core = pci_core.run_pci
+        self.original_show = pci_config_form.pci_form_t.show
+
+    def tearDown(self):
+        self.core.run_pci = self.original_core
+        self.form_mod.pci_form_t.show = self.original_show
+
+    def _run(self, show):
+        self.form_mod.pci_form_t.show = staticmethod(show)
+
+        def fake_run(config=None, icon=-1):
+            self.calls.append(config)
+        self.core.run_pci = fake_run
+        self.output = harness.capture_stdout(
+            lambda: self.plugin.pci_plugmod_t.run_pci())[1]
+
+    def test_the_chosen_options_are_used(self):
+        import pyclassinformer.pci_config as pci_config
+        config = pci_config.pci_config(alldata=True, verbose=True)
+        self._run(lambda: config)
+        self.assertEqual(self.calls, [config])
+        self.assertEqual(self.output, "")
+
+    def test_cancelling_runs_nothing(self):
+        self._run(lambda: None)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.output.strip(), "[PyClassInformer] Canceled")
+
+    def test_a_dialog_that_cannot_open_is_a_warning_not_a_crash(self):
+        def boom():
+            raise RuntimeError("no Qt")
+        self._run(boom)
+        self.assertEqual(self.calls, [])
+        self.assertIn("Warning: could not show the options", self.output)
+        self.assertIn("no Qt", self.output)
+        self.assertIn("Nothing was done", self.output)
+
+
 class TestMethodClassifier(unittest.TestCase):
 
     def test_renaming(self):
