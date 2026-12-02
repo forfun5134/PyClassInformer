@@ -489,7 +489,15 @@ reader of an older report may look for them.
 
 The CSV export contains the same rows as the result list (identical column
 order, UTF-8 with BOM so that spreadsheet applications show the class names
-correctly). The list and the CSV show the vftable address together with the
+correctly). A cell that a spreadsheet would evaluate as a formula is written
+with a leading apostrophe, and the export says how many cells it escaped:
+a class name comes from the file under analysis, so `=?AV...` in a crafted
+binary could otherwise run `=cmd|' /C calc'!A0` when the report is opened.
+Quoting is not enough (the quotes are stripped before the value is evaluated),
+which is why the apostrophe (the spreadsheet's own "this is text" marker) is
+used. A number such as `-1` is data and is left alone, and the JSON export
+always keeps the exact name, so a tool that needs the untouched value has it
+there. The list and the CSV show the vftable address together with the
 symbol IDA has for it (`Symbol`, the same string as the JSON's `symbol`), so a
 row can be found in the disassembly by name as well as by address. The text export is the labelled RTTI dump of the Output window plus
 the summary.
@@ -629,7 +637,7 @@ images (`tests/fakepe.py`), so the parser, the report writers and the UI
 classes can be exercised on any machine:
 
 ```bash
-python3 tests/run_tests.py        # 340 tests, no IDA required
+python3 tests/run_tests.py        # 351 tests, no IDA required
 python3 tests/run_tests.py -v
 ```
 

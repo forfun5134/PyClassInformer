@@ -217,6 +217,95 @@ class TestReport(unittest.TestCase):
         self.assertEqual(names, sorted(names))
 
 
+class TestCSVFormula(unittest.TestCase):
+    """A class name is data from the file under analysis, not a formula."""
+
+    def setUp(self):
+        self.img, self.expected = harness.build([
+            {"name": "=calc", "bases": [], "vftables": [
+                {"offset": 0, "methods": ["=calc::a"]}]},
+        ], x64=True)
+        self.result = harness.quiet(harness.parse, self.img)
+        import pyclassinformer.pci_report as pci_report
+        self.report = pci_report
+
+    def _csv(self):
+        out = harness.capture_stdout(self.report.build_csv, self.result)
+        return out[0], out[1]
+
+    def _rows(self, text):
+        return list(csv.reader(io.StringIO(text)))
+
+    def test_a_name_that_starts_a_formula_is_written_as_text(self):
+        text, _ = self._csv()
+        header = [c["title"] for c in self.report.COLUMNS]
+        row = self._rows(text)[1]
+        self.assertEqual(row[header.index("Type")], "'=calc")
+        self.assertEqual(row[header.index("Hierarchy")], "'=calc")
+        self.assertEqual(row[header.index("Hierarchy Order")], "'=calc (0,-1,0)")
+
+    def test_the_escape_is_reported(self):
+        _, output = self._csv()
+        self.assertIn("[PyClassInformer] Warning: the CSV report contains 3 cells", output)
+        self.assertIn("The JSON report is unchanged", output)
+
+    def test_one_escaped_cell_is_reported_in_the_singular(self):
+        original = self.report.COLUMNS
+        self.report.COLUMNS = ({"key": "type", "title": "Type", "chcol": "PLAIN"},)
+        try:
+            text, output = self._csv()
+        finally:
+            self.report.COLUMNS = original
+        self.assertEqual(self._rows(text)[1], ["'=calc"])
+        self.assertIn("contains 1 cell with", output)
+
+    def test_a_normal_name_is_not_touched_and_not_reported(self):
+        img, _ = harness.build(harness.SI_CLASSES, x64=True)
+        result = harness.quiet(harness.parse, img)
+        text, output = harness.capture_stdout(self.report.build_csv, result)
+        self.assertEqual(output, "")
+        names = [row[4] for row in self._rows(text)[1:]]
+        self.assertEqual(sorted(names), ["Animal", "Dog"])
+
+    def test_the_json_keeps_the_exact_name(self):
+        doc = json.loads(self.report.build_json(self.result))
+        self.assertEqual([e["class"] for e in doc["vftables"]], ["=calc"])
+
+    def test_the_text_report_keeps_the_exact_name(self):
+        text = self.report.build_text(self.result, summary=False)
+        self.assertIn("=calc", text)
+        self.assertNotIn("'=calc", text)
+
+
+class TestCSVCell(unittest.TestCase):
+    """The rule itself: which leading characters a spreadsheet evaluates."""
+
+    def setUp(self):
+        import pyclassinformer.pci_report as pci_report
+        self.cell = pci_report.csv_cell
+
+    def test_every_formula_lead_is_escaped(self):
+        for lead in ("=", "+", "-", "@", "\t", "\r"):
+            value, escaped = self.cell(lead + "calc")
+            self.assertTrue(escaped, lead)
+            self.assertEqual(value, "'" + lead + "calc")
+
+    def test_a_number_is_data(self):
+        for number in ("-1", "+8", "1e9", "-1.5", "-0"):
+            self.assertEqual(self.cell(number), (number, False), number)
+
+    def test_hex_is_not_a_number_but_still_worth_escaping(self):
+        # "-0x10" is text for a spreadsheet, so the apostrophe costs nothing
+        self.assertEqual(self.cell("-0x10"), ("'-0x10", True))
+
+    def test_a_harmless_value_is_left_alone(self):
+        for value in ("Animal", "", "Dog::speak", " M", "0x140003070"):
+            self.assertEqual(self.cell(value), (value, False), value)
+
+    def test_a_name_that_already_looks_escaped_is_not_escaped_twice(self):
+        self.assertEqual(self.cell("'=calc"), ("'=calc", False))
+
+
 class TestUndemanglableName(unittest.TestCase):
     """A class IDA cannot demangle keeps its mangled name, and only once."""
 
