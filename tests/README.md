@@ -24,6 +24,7 @@ Requires nothing but Python 3.8+ (the standard library only).
 | `test_utils.py` | `ida_compat` (versions, layouts, structure creation), `pci_utils` (vftable detection, method walking, ARM Thumb normalization), `qtutils` without Qt, the library class rules (the shipped file, the three kinds of rule, a broken pattern, a missing/malformed file, a non-string value, the template-argument fallback, parsed once), the `dirtree_utils` helpers (recursive walk, `search_path`, an entry that cannot be resolved, an unknown inode, `ensure_dir()`: every level, normalized path, the root, a folder asked for once, a failing `mkdir`), the options (the form defaults are the `pci_config` defaults, every option reaches the form and the README table), plugin entry point |
 | `test_colors.py` | The user/library colors taken from the Functions chooser: the address may sit in any column, a name that is not an address, a function that is absent, a row without attributes, the colors of the chooser, the built-in defaults (`default_colors()`, dark theme, a failing theme check), the dark theme color, a database without library functions, and two reads in a row |
 | `test_annotation.py` | Comments and type comments: exact text of every comment kind (mangled name of the type descriptor, BCA address, `contained`/attribute of a base class descriptor, a deviating locator field, the `[pure]` slot marker, a data reference versus a constructor), idempotence, "a user comment is never overwritten", "a reference never replaces the description of a structure", the per-kind switches, and `run_pci` with the option on/off |
+| `test_inheritance.py` | The hierarchy machinery without a database: the offset of a base class path (one vftable, several vftables, an entry that is not a vftable offset), whether a path belongs to a vftable (a virtual base, the vftable that owns the slot, a path that two vftables need), and that the virtual inheritance state is per class hierarchy descriptor (two vftables of a class share it, another class cannot interfere, two classes with the same name stay apart) |
 | `test_facts.py` | The wording shared by the dump and the comments: every field helper (`plural`, `pmd_text`, `contained_text`, `attributes_text`, `signature_text`, `cd_offset_text`, `self_text`, `mangled_note`) in its normal and its deviating form, that the two surfaces print the same fact for the same structure, and that neither module keeps a private copy of a shared wording |
 | `test_apidocs.py` | IDAPython surface audit: every `ida_xxx.name` reference of the plugin must exist in the 9.5 model, removed modules may only be imported in a `try` block, `CHCOL_*` must be resolved through `chcol()`, and the documented constants/flags must be present |
 
@@ -42,6 +43,10 @@ Requires nothing but Python 3.8+ (the standard library only).
   field, the count is reported as 0, the dump and the tree say "ignored", the
   JSON keeps its keys, and the report, the comments and the tree still work
 - that a base class array with many unmapped pointers is reported in one line
+- the offset bookkeeping of virtual inheritance: which vftable owns a hierarchy
+  path, that a path two vftables need is kept by both, that the state belongs to
+  the class hierarchy (not to the order of the scan) and that the wording of a
+  path (`A (0,-1,0) -> B (8,4,4)`) comes from the same helper as the dump
 - JSON/CSV/text exports, including the "nothing to export" paths
 - renaming of virtual methods/ctors and the `FUNC_LIB` flag for library classes
 - the rules of `lib_classes.json`: an exact name, a prefix and a regular

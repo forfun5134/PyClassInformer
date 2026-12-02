@@ -232,6 +232,16 @@ The wording of a field is defined once (`msvc_rtti.pmd_text()`, `contained_text(
 `mangled_note()`), and both the textual dump and the comments call it, so the two
 surfaces cannot drift apart again.
 
+Virtual inheritance is the case where a base class subobject is shared by several
+vftables. Which vftable owns a hierarchy path is decided by the offsets of the
+locators of the class (`RTTIBaseClassArray.fix_offset()`, `fix_offset_final()`,
+`is_path_added()`), and that bookkeeping is kept **per class hierarchy
+descriptor** (`msvc_rtti.vi_offs_for()`): two vftables of one class share it, and
+another class - or another class that happens to have the same name - cannot
+influence it, no matter in which order the vftables are found in the scan. The
+offset logic itself has unit tests that build the descriptors directly, because
+the synthetic image builder does not model a virtual inheritance layout.
+
 Two details keep the comments useful instead of noisy:
 
 - the CRT's pure call stub (`_purecall`) belongs to every abstract class, so it
@@ -608,7 +618,7 @@ images (`tests/fakepe.py`), so the parser, the report writers and the UI
 classes can be exercised on any machine:
 
 ```bash
-python3 tests/run_tests.py        # 302 tests, no IDA required
+python3 tests/run_tests.py        # 323 tests, no IDA required
 python3 tests/run_tests.py -v
 ```
 
