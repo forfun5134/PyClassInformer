@@ -10,6 +10,30 @@ PyClassInformer is an RTTI parser. Although there are several RTTI parsers such 
 Launch it by pressing Alt+Shift+L. Or navigate to Edit -> Plugins -> PyClassInformer.  
 Then, select the options. In most cases, the default options should remain unchanged.
 
+### Options
+
+The options form shows one checkbox per option of `pyclassinformer.pci_config` (the
+attribute name is the one you pass from Python, `pci_config.pci_config(mvvm=False)`
+for example); the form's defaults are exactly the defaults of that class, and a
+test keeps the two in step.
+
+| Option (form label) | Configuration | Default | What it does |
+| --- | --- | --- | --- |
+| Search area: *Only .rdata section* / *All data sections* | `alldata` | off (only `.rdata`) | where the parser looks for RTTI |
+| Display RTTI parsed results on the Output window | `rtti` | on | prints the labelled RTTI dump (see the report section) |
+| Print a summary of the parsed RTTI data | `summary` | on | prints the counters block above the dump |
+| Also list virtual methods and vftable referrers (verbose) | `verbose` | off | verbose mode of the dump: every method, every referrer and every instruction that loads the vftable |
+| Display extra analysis result (IDA 7.7 or later) | `exana` | on | shows the Method Classifier tree |
+| Create folders for classes and move virtual methods to them | `mvvm` | on | Functions/Names tree: `/classes/<class>/virtual methods/` |
+| Move functions refer vftables to "possible ctors or dtors" folder | `mvcd` | on | Functions/Names tree: `/classes/<class>/possible ctors or dtors/` |
+| Rename virtual methods | `rnvm` | on | appends the class name to the virtual methods |
+| Rename possible constructors and destructors | `rncd` | on | names the functions that load a vftable |
+| Add comments to the vftable, the ctors/dtors (visible in the pseudocode) and the RTTI structures | `annotate` | on | the annotations described under "Comments and pseudocode annotations" |
+| Export a JSON report after parsing | `export_report` | off | writes a `.json` report next to the input file |
+
+The three folder options need the `ida_dirtree` API of IDA 7.7 or later; on an
+older IDA they are disabled and the plugin prints a note instead of failing.
+
 ## Installation
 Put "pyclassinformer_plugin.py" and "pyclassinformer" folder including the files under it into the "plugins" folder of IDA's user directory ($IDAUSR).  
 If you use IDA 8.5 or later and want to manage this plugin with a directory, make a directory like "pci_plugin" in "plugins", copy "ida-plugin.json" into it as well as the files and the folders above.
@@ -263,11 +287,12 @@ PyClassInformer also displays a new widget named "Method Classifier". It lists a
 > text) and Alt+T (Find next text)) - for example, input a class name, a single
 > space, and a parenthesis like "CWinApp (".
 >
-> Every hierarchy node also contains a `BCD at 0x...` item, and that *is* an
-> entry: the directory itself cannot be double clicked to jump, but this item
-> jumps to the base class descriptor (which carries a comment describing the
-> base class and its PMD values) and it can be filtered. The `CHD at 0x...` item
-> says how many entries the hierarchy has.
+> Every hierarchy node also contains a `BCD at 0x... (TD 0x...)` item, and that
+> *is* an entry: the directory itself cannot be double clicked to jump, but this
+> item jumps to the base class descriptor (which carries a comment describing
+> the base class and its PMD values) and it can be filtered; the type descriptor
+> it points at is in the item name, so the base class' own TD is one reference
+> away. The `CHD at 0x...` item says how many entries the hierarchy has.
 >
 > A class with several vftables (multiple inheritance) gets one folder per
 > vftable, named with the offset of the class (`vtable__Derived for Base2
@@ -543,7 +568,7 @@ images (`tests/fakepe.py`), so the parser, the report writers and the UI
 classes can be exercised on any machine:
 
 ```bash
-python3 tests/run_tests.py        # 235 tests, no IDA required
+python3 tests/run_tests.py        # 246 tests, no IDA required
 python3 tests/run_tests.py -v
 ```
 

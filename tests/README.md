@@ -15,13 +15,13 @@ Requires nothing but Python 3.8+ (the standard library only).
 
 | File | Purpose |
 | --- | --- |
-| `mock_ida/` | A small model of the IDAPython 9.5 API: segments, bytes, names, xrefs, functions, comments, `ida_typeinf` structures and type comments, `ida_kernwin.Choose`/`Form`/actions, `ida_dirtree` (including the dynamic Functions/Names trees), ... |
+| `mock_ida/` | A small model of the IDAPython 9.5 API: segments, bytes, names, xrefs, functions, comments, `ida_typeinf` structures and type comments, `ida_kernwin.Choose`/`Form` (its controls are readable, so a form class can be exercised without a UI)/actions, `ida_dirtree` (including the dynamic Functions/Names trees), ... |
 | `fakepe.py` | Builds synthetic MSVC RTTI data (TD, CHD, BCA, BCD, COL, vftables) for x86 and x64, with correct MSVC layouts and RVAs, and returns the expected result |
 | `harness.py` | Helpers: build an image, reset the global state between tests, run the parser quietly |
 | `test_rtti.py` | Parser: single/multiple inheritance, x86/x64, hierarchy paths, flags, pure virtual methods, broken RTTI, long and undemanglable names, both structure backends, database switching |
 | `test_report.py` | JSON/CSV/text reports: the exact schema (keys of the document, of a vftable and of a hierarchy entry), column order, chooser row parity, file writing, error handling, and the layout rules of the text dump (constant fields are printed only when they deviate) |
 | `test_ui.py` | Result chooser (rows, colors, navigation, export actions), Method Classifier (renaming, FUNC_LIB, tree items) and `run_pci` end-to-end |
-| `test_utils.py` | `ida_compat` (versions, layouts, structure creation), `pci_utils` (vftable detection, method walking, ARM Thumb normalization), `qtutils` without Qt, library class rules, plugin entry point |
+| `test_utils.py` | `ida_compat` (versions, layouts, structure creation), `pci_utils` (vftable detection, method walking, ARM Thumb normalization), `qtutils` without Qt, library class rules, the options (the form defaults are the `pci_config` defaults, every option reaches the form and the README table), plugin entry point |
 | `test_annotation.py` | Comments and type comments: exact text of every comment kind (mangled name of the type descriptor, BCA address, `contained`/attribute of a base class descriptor, a deviating locator field, the `[pure]` slot marker, a data reference versus a constructor), idempotence, "a user comment is never overwritten", "a reference never replaces the description of a structure", the per-kind switches, and `run_pci` with the option on/off |
 | `test_facts.py` | The wording shared by the dump and the comments: every field helper (`plural`, `pmd_text`, `contained_text`, `attributes_text`, `signature_text`, `cd_offset_text`, `self_text`, `mangled_note`) in its normal and its deviating form, that the two surfaces print the same fact for the same structure, and that neither module keeps a private copy of a shared wording |
 | `test_apidocs.py` | IDAPython surface audit: every `ida_xxx.name` reference of the plugin must exist in the 9.5 model, removed modules may only be imported in a `try` block, `CHCOL_*` must be resolved through `chcol()`, and the documented constants/flags must be present |
@@ -70,7 +70,15 @@ Requires nothing but Python 3.8+ (the standard library only).
 - that verbose mode lists the virtual methods, the ctors and the exact
   instructions that load the vftable (and nothing twice)
 - the plugin entry point: creating, reloading and deleting it (term() twice, or
-  without a successful init(), must not raise)
+  without a successful init(), must not raise), including that unloading really
+  removes the export actions it registered
+- the options: the form's defaults are the `pci_config` defaults and the class
+  attributes, every option of the config appears in the form and in the README
+  options table (and nothing else does), and the folder options go off when
+  `ida_dirtree` is unavailable
+- the export actions of the result list: the three entries, their labels and
+  menu path, the context menu of the list, "nothing to export" without data,
+  registering twice does not duplicate a menu entry
 - the Method Classifier's tree contract: OnGetDirTree() returns the
   (dirspec, dirtree) pair and OnIndexToInode(n) maps every row index to the
   inode that carries its name (what CH_HAS_DIRTREE requires)

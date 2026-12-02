@@ -1,5 +1,6 @@
 """Tests of the helper modules (ida_compat, pci_utils, qtutils, lib classes)."""
 
+import os
 import unittest
 
 import harness
@@ -337,6 +338,82 @@ class TestGetFuncColors(unittest.TestCase):
         self.assertIsInstance(gen, int)
         self.assertIsInstance(lib, int)
         self.assertNotEqual(gen, lib)
+
+
+class TestOptions(unittest.TestCase):
+    """The options of a run: the defaults, the form and the documentation."""
+
+    def setUp(self):
+        harness.reset_modules()
+        import pyclassinformer.pci_config as pci_config
+        import pyclassinformer.pci_config_form as pci_config_form
+        self.config = pci_config
+        self.form_mod = pci_config_form
+
+    @staticmethod
+    def _option_names():
+        import pyclassinformer.pci_config as pci_config
+        names = set()
+        import inspect
+        for name in inspect.signature(pci_config.pci_config.__init__).parameters:
+            if name != "self":
+                names.add(name)
+        return names
+
+    def test_the_form_defaults_are_the_config_defaults(self):
+        config = self.config.pci_config()
+        form = self.form_mod.pci_form_t(dirtree=True)
+        form.OnFormChange(0)                   # fills the defaults once
+        for name in sorted(self._option_names() - {"alldata"}):
+            self.assertEqual(getattr(form, name).checked, getattr(config, name), name)
+        self.assertEqual(form.alldata.selected, config.alldata)
+        self.assertEqual(form.rdata.selected, not config.alldata)
+
+    def test_the_class_defaults_are_the_initializer_defaults(self):
+        """``pci_config.alldata`` used to be True while ``pci_config()`` gave
+        False: the class attribute is the documented default."""
+        config = self.config.pci_config()
+        for name in sorted(self._option_names()):
+            self.assertEqual(getattr(config, name), getattr(self.config.pci_config, name), name)
+
+    def test_every_option_reaches_the_form(self):
+        """A new option that nobody adds to the form would be silent."""
+        form = self.form_mod.pci_form_t(dirtree=True)
+        in_the_form = set(form.fields) - {"rdata"}      # the search area radio
+        self.assertEqual(sorted(in_the_form), sorted(self._option_names()))
+
+    def test_without_a_dirtree_the_folder_options_are_off(self):
+        form = self.form_mod.pci_form_t(dirtree=False)
+        form.OnFormChange(0)
+        for name in ("exana", "mvvm", "mvcd"):
+            self.assertFalse(getattr(form, name).checked, name)
+
+    def test_the_documentation_lists_every_option(self):
+        """The options table is the documentation: every option, and only the
+        options, one row each."""
+        names = self._documented_options()
+        self.assertEqual(sorted(names), sorted(self._option_names()))
+
+    def _documented_options(self):
+        import re
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "README.md")) as f:
+            readme = f.read()
+        start = readme.index("### Options")
+        end = readme.index("\nThe three folder options", start)
+        names = set()
+        rows = 0
+        for line in readme[start:end].splitlines():
+            if not line.startswith("|") or "`" not in line:
+                continue
+            cells = [cell.strip() for cell in line.strip("|").split("|")]
+            self.assertEqual(len(cells), 4, line)
+            found = re.findall(r"`([^`]+)`", cells[1])
+            self.assertEqual(len(found), 1, line)      # one attribute per row
+            names.add(found[0])
+            rows += 1
+        self.assertEqual(rows, len(names))
+        return names
 
 
 class TestPluginEntry(unittest.TestCase):

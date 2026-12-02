@@ -5,8 +5,10 @@ except NameError:
 
 
 class pci_config(object):
+    """The options of a run; every class attribute is also the default of
+    :meth:`__init__` (the options form shows the same values)."""
 
-    alldata = True
+    alldata = False
     rtti = True
     exana = True
     mvvm = True
