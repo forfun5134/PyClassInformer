@@ -188,11 +188,11 @@ def _vftable_facts(col, vtable):
         facts.append("RVA {:#x}".format(offset))
     if col.libflag == col.LIBLIB:
         facts.append("lib")
-    facts.append("{} slot{}".format(len(col.vfeas), "" if len(col.vfeas) == 1 else "s"))
+    facts.append(plural(len(col.vfeas), "slot"))
     if col.pure_virtual_count:
         facts.append("{} pure".format(col.pure_virtual_count))
     if col.refeas:
-        facts.append("{} ctor{}".format(len(col.refeas), "" if len(col.refeas) == 1 else "s"))
+        facts.append(plural(len(col.refeas), "ctor"))
     return ", ".join(facts)
 
 
@@ -207,15 +207,89 @@ def merge_ranges(ranges):
     return [(start, end) for start, end in merged]
 
 
+# --------------------------------------------------------------------------
+# the wording of the individual facts
+#
+# The textual dump and the database comments (pci_annotate.py) describe the same
+# structures.  Each field used to be worded in both modules, and the two copies
+# drifted (an attribute that every entry carries was hidden in one and printed
+# in the other, an undemanglable name was repeated in one).  Every field is
+# worded here, once: a surface only decides which facts it shows and what label
+# it puts in front of them.
+# --------------------------------------------------------------------------
+def plural_word(count, singular, plural=None):
+    """``entry`` / ``entries`` — the word on its own."""
+    return singular if count == 1 else (plural or singular + "s")
+
+
+def plural(count, singular, plural=None):
+    """``1 entry`` / ``3 entries``."""
+    return "{} {}".format(count, plural_word(count, singular, plural))
+
+
+def pmd_text(bcd):
+    """``mdisp 8, pdisp -1, vdisp 0`` — where the base class subobject is."""
+    return "mdisp {}, pdisp {}, vdisp {}".format(
+        getattr(bcd, "mdisp", 0), getattr(bcd, "pdisp", 0), getattr(bcd, "vdisp", 0))
+
+
+def contained_text(bcd):
+    """``2 contained``, empty for the usual zero."""
+    count = getattr(bcd, "nb_cbs", 0) or 0
+    return "{} contained".format(count) if count else ""
+
+
+def attributes_text(bcd):
+    """``attributes AMBIGUOUS``, empty for the usual ``HASPCHD`` only.
+
+    ``HASPCHD`` is set on every entry MSVC writes, so it is the one bit that is
+    left out: only an unusual attribute is worth the space.
+    """
+    attributes = getattr(bcd, "attributes", 0) or 0
+    extra = attributes & ~BCD_HASPCHD
+    return "attributes " + flags_to_text(extra, BCD_FLAGS) if extra else ""
+
+
+def signature_text(sig, expected):
+    """``signature 0x1``, empty for the value MSVC writes."""
+    return "" if sig == expected else "signature {:#x}".format(sig)
+
+
+def cd_offset_text(col):
+    """``cdOffset 0x20``, empty for the usual zero."""
+    value = getattr(col, "cdOffset", 0) or 0
+    return "cdOffset {:#x}".format(value) if value else ""
+
+
+def self_text(col):
+    """``self 0x...`` — only when the pointer does not point at the locator."""
+    value = getattr(col, "selfea", ida_idaapi.BADADDR)
+    if value in (ida_idaapi.BADADDR, getattr(col, "ea", None)):
+        return ""
+    return "self {:#x}".format(value)
+
+
+def mangled_note(name, mangled):
+    """`` (.?AVDog@@)`` — the mangled name, unless it says nothing new.
+
+    With no demangler at hand the class name *is* the mangled name, and printing
+    both would say the same thing twice.
+    """
+    if not mangled or mangled == name:
+        return ""
+    return " ({})".format(mangled)
+
+
 def _chd_facts(chd):
     """``MULTINH, 3 entries, BCA 0x1400030c8`` — the fields of a CHD."""
     parts = []
-    if chd.sig:
-        parts.append("signature {:#x}".format(chd.sig))
+    sig = signature_text(chd.sig, 0)
+    if sig:
+        parts.append(sig)
     text = flags_to_text(chd.attribute, CHD_FLAGS)
     if text:
         parts.append(text)
-    parts.append("{} entr{}".format(chd.nb_classes, "y" if chd.nb_classes == 1 else "ies"))
+    parts.append(plural(chd.nb_classes, "entry", "entries"))
     parts.append("BCA {:#x}".format(chd.bcaea))
     return ", ".join(parts)
 
@@ -223,20 +297,13 @@ def _chd_facts(chd):
 def _bcd_facts(bcd, col=None):
     """``mdisp 8, pdisp -1, vdisp 0, TD 0x...`` — the fields of a BCD.
 
-    ``HASPCHD`` is set on every entry MSVC writes, and the CHD of an entry is
-    the CHD of the class that owns it, so both are only printed when they say
-    something new.
+    The CHD of an entry is the CHD of the class that owns it, so it is only
+    printed when the entry points somewhere else.
     """
-    parts = ["mdisp {}".format(bcd.mdisp),
-             "pdisp {}".format(bcd.pdisp),
-             "vdisp {}".format(bcd.vdisp),
-             "TD {:#x}".format(bcd.tdea)]
-    if bcd.nb_cbs:
-        parts.append("{} contained".format(bcd.nb_cbs))
-    if bcd.attributes & ~BCD_HASPCHD:
-        # HASPCHD is on every entry, so it is the one bit left out
-        parts.append("attributes " + flags_to_text(
-            bcd.attributes & ~BCD_HASPCHD, BCD_FLAGS))
+    parts = [pmd_text(bcd), "TD {:#x}".format(bcd.tdea)]
+    for text in (contained_text(bcd), attributes_text(bcd)):
+        if text:
+            parts.append(text)
     if col is not None and bcd.chdea != ida_idaapi.BADADDR and bcd.chdea != col.chdea:
         parts.append("CHD {:#x}".format(bcd.chdea))
     return ", ".join(parts)
@@ -1252,26 +1319,21 @@ class rtti_parser(object):
                 vtable, _vftable_label(col, result), _vftable_facts(col, vtable)))
 
             parts = []
-            if col.sig != (1 if u.x64 else 0):
-                parts.append("signature {:#x}".format(col.sig))
-            if col.offset:
-                parts.append("offset {:#x}".format(col.offset))
-            if col.cdOffset:
-                parts.append("cdOffset {:#x}".format(col.cdOffset))
-            parts.append("TD {:#x}".format(col.tdea))
-            if col.chdea != ida_idaapi.BADADDR:
-                parts.append("CHD {:#x}".format(col.chdea))
-            if col.selfea != ida_idaapi.BADADDR and col.selfea != col.ea:
-                parts.append("self {:#x}".format(col.selfea))
+            for text in (signature_text(col.sig, 1 if u.x64 else 0),
+                         "offset {:#x}".format(col.offset) if col.offset else "",
+                         cd_offset_text(col),
+                         "TD {:#x}".format(col.tdea),
+                         "CHD {:#x}".format(col.chdea)
+                         if col.chdea != ida_idaapi.BADADDR else "",
+                         self_text(col)):
+                if text:
+                    parts.append(text)
             add("  COL {:#x}: {}".format(col.ea, ", ".join(parts)))
 
             if col.td is not None:
                 name = col.td.class_name or col.td.demangled
-                # with no demangler the class name is the mangled name: print
-                # it once
-                mangled = col.td.mangled if col.td.mangled != name else ""
                 add("    TD {:#x}: {}{}".format(
-                    col.td.ea, name, " ({})".format(mangled) if mangled else ""))
+                    col.td.ea, name, mangled_note(name, col.td.mangled)))
 
             if col.chd is not None:
                 add("    CHD {:#x}: {}".format(col.chd.ea, _chd_facts(col.chd)))

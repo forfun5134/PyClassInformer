@@ -86,12 +86,9 @@ def is_our_comment(text):
     return bool(text) and text.startswith(PREFIX)
 
 
-def _plural(count, singular, plural=None):
-    if count == 1:
-        return "{} {}".format(count, singular)
-    if plural is None:
-        plural = singular + "s"
-    return "{} {}".format(count, plural)
+#: the wording of a count lives with the other shared facts (msvc_rtti), so the
+#: comment and the text dump cannot say "1 hierarchy entry" and "1 entries"
+_plural = msvc_rtti.plural
 
 
 def _count(counters, key):
@@ -256,15 +253,11 @@ def comment_locator(col, counters=None):
     """
     names = hierarchy_names(col)
     hierarchy = ", ".join(names) if len(names) > 1 else ""
-    if col.sig != (1 if pci_utils.utils.get().x64 else 0):
-        parts = ["signature {:#x}".format(col.sig)]
-    else:
-        parts = []
-    parts.append("offset {:#x}".format(col.offset))
-    if getattr(col, "cdOffset", 0):
-        parts.append("cdOffset {:#x}".format(col.cdOffset))
-    if getattr(col, "selfea", ida_idaapi.BADADDR) not in (ida_idaapi.BADADDR, col.ea):
-        parts.append("self {:#x}".format(col.selfea))
+    parts = [text for text in (
+        msvc_rtti.signature_text(col.sig, 1 if pci_utils.utils.get().x64 else 0),
+        "offset {:#x}".format(col.offset),
+        msvc_rtti.cd_offset_text(col),
+        msvc_rtti.self_text(col)) if text]
     flags = (getattr(col, "flag_names", "") or "").strip()
     if flags:
         parts.append("flags: " + flags)
@@ -281,12 +274,8 @@ def comment_locator(col, counters=None):
         td = getattr(col, "td", None)
         if td is not None:
             mangled = getattr(td, "mangled", "") or ""
-        # a name IDA could not demangle is already the mangled name: do not
-        # repeat it
-        if mangled == col.name:
-            mangled = ""
         set_code_comment(col.tdea, "type descriptor of {}{}".format(
-            col.name, " ({})".format(mangled) if mangled else ""), counters)
+            col.name, msvc_rtti.mangled_note(col.name, mangled)), counters)
 
 
 def comment_rtti_structures(col, counters=None):
@@ -324,17 +313,10 @@ def comment_rtti_structures(col, counters=None):
         ea = getattr(bcd, "ea", ida_idaapi.BADADDR)
         if ea == ida_idaapi.BADADDR or ea is None:
             continue
-        details = ["mdisp {}, pdisp {}, vdisp {}".format(
-            getattr(bcd, "mdisp", 0), getattr(bcd, "pdisp", 0), getattr(bcd, "vdisp", 0))]
-        contained = getattr(bcd, "nb_cbs", 0) or 0
-        if contained:
-            details.append("{} contained".format(contained))
-        # HASPCHD is on every entry MSVC writes: only the other bits are news
-        attributes = getattr(bcd, "attributes", 0) or 0
-        extra = attributes & ~msvc_rtti.BCD_HASPCHD
-        if extra:
-            details.append("attributes " + msvc_rtti.flags_to_text(
-                extra, msvc_rtti.BCD_FLAGS))
+        details = [msvc_rtti.pmd_text(bcd)]
+        for text in (msvc_rtti.contained_text(bcd), msvc_rtti.attributes_text(bcd)):
+            if text:
+                details.append(text)
         if getattr(bcd, "chdea", ida_idaapi.BADADDR) not in (
                 ida_idaapi.BADADDR, col.chdea):
             details.append("CHD {:#x}".format(bcd.chdea))
@@ -496,6 +478,5 @@ def format_counters(counters):
     text = "added " + ", ".join(parts)
     skipped = counters.get("skipped", 0)
     if skipped:
-        text += "; {} existing comment{} left untouched".format(
-            skipped, "" if skipped == 1 else "s")
+        text += "; {} left untouched".format(_plural(skipped, "existing comment"))
     return text

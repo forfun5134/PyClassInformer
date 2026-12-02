@@ -23,6 +23,7 @@ Requires nothing but Python 3.8+ (the standard library only).
 | `test_ui.py` | Result chooser (rows, colors, navigation, export actions), Method Classifier (renaming, FUNC_LIB, tree items) and `run_pci` end-to-end |
 | `test_utils.py` | `ida_compat` (versions, layouts, structure creation), `pci_utils` (vftable detection, method walking, ARM Thumb normalization), `qtutils` without Qt, library class rules, plugin entry point |
 | `test_annotation.py` | Comments and type comments: exact text of every comment kind (mangled name of the type descriptor, BCA address, `contained`/attribute of a base class descriptor, a deviating locator field, the `[pure]` slot marker, a data reference versus a constructor), idempotence, "a user comment is never overwritten", "a reference never replaces the description of a structure", the per-kind switches, and `run_pci` with the option on/off |
+| `test_facts.py` | The wording shared by the dump and the comments: every field helper (`plural`, `pmd_text`, `contained_text`, `attributes_text`, `signature_text`, `cd_offset_text`, `self_text`, `mangled_note`) in its normal and its deviating form, that the two surfaces print the same fact for the same structure, and that neither module keeps a private copy of a shared wording |
 | `test_apidocs.py` | IDAPython surface audit: every `ida_xxx.name` reference of the plugin must exist in the 9.5 model, removed modules may only be imported in a `try` block, `CHCOL_*` must be resolved through `chcol()`, and the documented constants/flags must be present |
 
 ## What is verified
@@ -46,6 +47,9 @@ Requires nothing but Python 3.8+ (the standard library only).
   and ctor counts as the row of the result list
 - that a class IDA cannot demangle keeps its mangled name in the dump and in
   the comment, exactly once
+- that a fact is worded once: a base class descriptor, a deviating attribute and
+  a deviating locator field read the same in the dump and in the comment, and a
+  source scan fails if a module starts wording one of them itself
 - that every comment of the pseudocode names what it describes: a reference from
   code is a "possible constructor/destructor" while a pointer stored in data is
   not, and no reference comment can replace the description of a structure

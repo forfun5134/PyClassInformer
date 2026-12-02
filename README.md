@@ -184,6 +184,11 @@ so a method seen in the pseudocode of the *primary* vftable of `Derived` and a
 method seen through the `Base2` subobject can be told apart at a glance. The
 CHD flags (`MULTINH`, `VIRTINH`, `AMBIG`) are added to the locator comment.
 
+The wording of a field is defined once (`msvc_rtti.pmd_text()`, `contained_text()`,
+`attributes_text()`, `signature_text()`, `cd_offset_text()`, `self_text()`,
+`mangled_note()`), and both the textual dump and the comments call it, so the two
+surfaces cannot drift apart again.
+
 Two details keep the comments useful instead of noisy:
 
 - the CRT's pure call stub (`_purecall`) belongs to every abstract class, so it
@@ -525,7 +530,7 @@ images (`tests/fakepe.py`), so the parser, the report writers and the UI
 classes can be exercised on any machine:
 
 ```bash
-python3 tests/run_tests.py        # 211 tests, no IDA required
+python3 tests/run_tests.py        # 229 tests, no IDA required
 python3 tests/run_tests.py -v
 ```
 

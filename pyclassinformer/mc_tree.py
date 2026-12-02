@@ -338,8 +338,8 @@ class mc_tree_t(ida_kernwin.Choose):
 
 def show_mc_tree_t(data, paths, icon=-1, modal=False,
                    libcolor=0xffffffe9, defcolor=0xffffffff):
-    tree = mc_tree_t("[MethodClassifier] {} vftable{}".format(
-        len(data), "" if len(data) == 1 else "s"), data, paths, icon,
-        libcolor=libcolor, defcolor=defcolor)
+    tree = mc_tree_t("[MethodClassifier] " + msvc_rtti.plural(len(data), "vftable"),
+                     data, paths, icon,
+                     libcolor=libcolor, defcolor=defcolor)
     tree.Show(modal=modal)
     return tree
