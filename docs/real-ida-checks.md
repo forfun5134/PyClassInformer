@@ -1,0 +1,79 @@
+# What only a real IDA can prove
+
+The offline suite (`tests/`) runs the plugin without IDA: it models the
+IDAPython surface, builds synthetic MSVC RTTI inside a fake PE and checks the
+parser, the report writers and the non-visual parts of the UI. Everything that
+depends on IDA itself — how it lays out structures, what a real PDB hands out,
+how the widgets behave — can only be confirmed in IDA.
+
+This is the list to walk through in a real IDA, with a real binary and a real
+PDB. Each item says what to look at and what to write down if it fails, so a
+report can be turned into a test.
+
+## 1. The structures the plugin registers
+
+| # | Check | How | Expected |
+| --- | --- | --- | --- |
+| 1.1 | The five RTTI structures are registered once and look right | Run the plugin, then open *Local Types* and look at `RTTITypeDescriptor`, `RTTICompleteObjectLocator`, `RTTIClassHierarchyDescriptor`, `RTTIBaseClassArray`, `RTTIBaseClassDescriptor` | The same layouts the dump uses: TD 16 bytes (x64) / 8 (x86), COL 24/20, CHD 16, BCD 28 |
+| 1.2 | A same-named type of the database is kept | Import a PDB, then run the plugin twice; check that your own definition of `RTTITypeDescriptor` (if you have one) still exists and that the plugin printed its "kept the type" note once | Your type unchanged, one note per database, the parse still correct |
+| 1.3 | Both structure backends agree | With `pyclassinformer.ida_compat.PREFER_LEGACY_STRUCT_API = True` and `False`, compare the dump | Identical output |
+
+## 2. RTTI in the binary
+
+| # | Check | How | Expected |
+| --- | --- | --- | --- |
+| 2.1 | Every vftable is found | Compare the list with *Names* (`??_7*`), the Functions view and IDA's own vftable type | No class missing; the addresses match the symbols |
+| 2.2 | Damaged RTTI is reported, not dropped | Use a binary with a corrupted CHD (or patch one in the database) | The warning names the field, the vftable is still listed, the JSON keeps its keys |
+| 2.3 | The comments are where the table says | Look at a vftable, its slots, a ctor/dtor, the pseudocode header, the COL/TD/CHD/BCA addresses | The exact texts of `README.md`, no comment on a structure the parser did not read |
+| 2.4 | A second run changes nothing | Run twice, compare the comment counters | The second run adds nothing |
+
+## 3. A PDB that brings types (round A)
+
+| # | Check | How | Expected |
+| --- | --- | --- | --- |
+| 3.1 | A type named like a class is *not* replaced | Apply the PDB, note the existing type, run the plugin | The type is untouched, the note appears once, the parse uses the existing type |
+| 3.2 | The plugin keeps working with the PDB type | Look at a vftable whose type came from the PDB | The class, its methods and its hierarchy are still reported |
+
+## 4. The hierarchy the types know (round B)
+
+| # | Check | How | Expected |
+| --- | --- | --- | --- |
+| 4.1 | `udm_t.is_baseclass()` is what IDA really returns | On a class whose CHD is damaged (patch the signature), run the plugin with a PDB applied | The note names the base classes, the dump line is `hierarchy from types: X -> A`, the JSON `hierarchy_from_types` is not empty |
+| 4.2 | What `udm.type` holds | `ida_typeinf` console: `tif = ...get_named_tinfo("Dog"); udt = ida_typeinf.udt_type_data_t(); tif.get_udt_details(udt)` | `udm.type.get_type_name()` gives the base class name the plugin prints (write down the spelling: `class Dog`, `Dog`, `ns::Dog`) |
+| 4.3 | The names match the RTTI names | Compare the RTTI class name with the type name | Identical text, or write down the difference (namespace, prefix, `std::`) |
+| 4.4 | A readable hierarchy is never replaced | A class with an intact CHD and a PDB type | `type_bases` stays empty, no note, the dump prints `hierarchy: ...` from the binary |
+
+## 5. A binary without RTTI (round C)
+
+| # | Check | How | Expected |
+| --- | --- | --- | --- |
+| 5.1 | The symbols are what the parser expects | *Names* of a `/GR-` binary (or one built with `/GR-`), filter `??_7` | The symbol is `??_7Class@@6B@` or already demangled to `const Class::vftable` (write down which) |
+| 5.2 | The rows appear | Run the plugin | The note counts them, the list has the classes, `COL`/`TD`/`CHD`/`BCA` are empty, the JSON has `null` there |
+| 5.3 | Template and anonymous names | A class template with virtual methods | Either read through the demangler or named in the "could not be read" note — never silently dropped |
+| 5.4 | The referrers are right | Look at the ctor of the class *before* a symbol-named vftable in memory | It is **not** listed as a constructor of the symbol-named class |
+| 5.5 | The search area | Switch *All data sections* on and off | The note about symbols outside the searched area appears in the limited case, and the case it mentions is then reported |
+| 5.6 | `idautils.Names()` cost | Time a run on a large binary (100 MB+) | Write down the seconds; the pass walks the names once |
+| 5.7 | Library classes | A `/GR-` binary with `std::` classes | The rows are colored as library classes, the CSV says `lib` |
+
+## 6. The UI
+
+| # | Check | How | Expected |
+| --- | --- | --- | --- |
+| 6.1 | The result chooser | Open it, sort by every column, press Enter | Jumps to the right address, colors match the Functions view |
+| 6.2 | The Method Classifier | Expand a class, a vftable without RTTI, a damaged CHD | The folders of `README.md`, no `COL at`/`TD at` item for a symbol-only row, `base class from types:` rows without an address |
+| 6.3 | The dirtree options | Turn `mvvm`/`mvcd` on | Virtual methods and possible ctors/dtors move to `/classes/...`, nothing is lost |
+| 6.4 | The options dialog | Open, cancel, open, OK | The form is disposed on both paths, the options of the dialog are the ones used |
+
+## 7. The exports
+
+| # | Check | How | Expected |
+| --- | --- | --- | --- |
+| 7.1 | JSON | Export, validate with `python -m json.tool` | `format_version` 4, every key of the documented schema, `null` where nothing was read |
+| 7.2 | CSV | Open in a spreadsheet | Same rows as the list, the class names intact, a formula-looking name escaped with an apostrophe |
+| 7.3 | Text | Open in an editor | Summary, then the dump of every vftable |
+
+## How to report
+
+For each failing item, write down: the IDA version, the binary (or PDB) shape,
+the option set, the exact text or value you saw, and the value you expected.
+That is enough to turn it into a test in `tests/`.

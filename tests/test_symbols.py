@@ -338,6 +338,24 @@ class TestTheSymbolVftableModel(unittest.TestCase):
         self.assertEqual(col.pure_virtual_count, 1)
         self.assertTrue(col.is_abstract)
 
+    def test_the_one_answer_to_has_it_rtti_structures(self):
+        """Every surface asks the same question; a row that keeps quiet about it
+        is judged by its locator address."""
+        import types
+        import ida_idaapi
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        self.assertTrue(msvc_rtti.has_rtti(self.col) is False)
+        img, expected = harness.build(
+            [{"name": "Dog", "bases": [], "vftables": [{"offset": 0,
+                                                        "methods": ["Dog::speak"]}]}],
+            x64=True)
+        vtable = list(expected["vftables"])[0]
+        with_locator = harness.quiet(harness.parse, img)[vtable]
+        self.assertTrue(msvc_rtti.has_rtti(with_locator))
+        # a row that says nothing (the report API also accepts plain objects)
+        self.assertTrue(msvc_rtti.has_rtti(types.SimpleNamespace(ea=0x1000)))
+        self.assertFalse(msvc_rtti.has_rtti(types.SimpleNamespace(ea=ida_idaapi.BADADDR)))
+
     def test_two_classes_are_not_mixed(self):
         import pyclassinformer.pci_utils as pci_utils
         img, _ = harness.build([], x64=True)
@@ -409,11 +427,20 @@ class TestTheReportOfASymbolVftable(unittest.TestCase):
         self.assertEqual(len(entry["methods"]), 2)
         self.assertEqual(len(entry["referrers"]), 1)
 
-    def test_the_json_format_is_version_three(self):
+    def test_the_json_format_is_version_four(self):
         import pyclassinformer.pci_report as pci_report
         doc = json.loads(pci_report.build_json(self.result))
-        self.assertEqual(doc["format_version"], 3)
-        self.assertEqual(pci_report.FORMAT_VERSION, 3)
+        self.assertEqual(doc["format_version"], 4)
+        self.assertEqual(pci_report.FORMAT_VERSION, 4)
+
+    def test_the_summary_counts_the_rows_that_came_from_a_symbol(self):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        result = self.result
+        summary = msvc_rtti.rtti_parser.summarize(result)
+        self.assertEqual(summary["vftables"], 1)
+        self.assertEqual(summary["from_symbols"], 1)
+        self.assertIn("vftables named by a symbol only",
+                      msvc_rtti.rtti_parser.format_summary(summary))
 
     def test_the_dump_has_the_vftable_and_no_locator_line(self):
         import pyclassinformer.pci_report as pci_report
@@ -421,6 +448,73 @@ class TestTheReportOfASymbolVftable(unittest.TestCase):
         self.assertEqual(text.strip().splitlines(), [
             "vftable {:#x} (Dog): RVA {:#x}, 2 slots, 1 ctor".format(
                 self.vtable, self.vtable - 0x140000000)])
+
+
+class TestTheSummaryOfAMixedImage(unittest.TestCase):
+    """One counter for "how many rows came from a symbol", on any image."""
+
+    def setUp(self):
+        harness.reset_modules()
+
+    def test_a_mixed_image_counts_one_of_three(self):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        img, _ = harness.build(
+            [{"name": "Dog", "bases": ["Animal"],
+              "vftables": [{"offset": 0, "methods": ["Dog::speak"]}]},
+             {"name": "Animal", "bases": [],
+              "vftables": [{"offset": 0, "methods": ["Animal::v1"]}]}], x64=True)
+        img.add_symbol_vftable("NoRtti", ["NoRtti::hi"])
+        result = harness.quiet(harness.parse, img)
+        summary = msvc_rtti.rtti_parser.summarize(result)
+        self.assertEqual(summary["vftables"], 3)
+        self.assertEqual(summary["classes"], 3)
+        self.assertEqual(summary["from_symbols"], 1)
+        # ... and an image without a single symbol row says zero
+        img, _ = harness.build([{"name": "Dog", "bases": [],
+                                 "vftables": [{"offset": 0, "methods": ["Dog::speak"]}]}],
+                               x64=True)
+        summary = msvc_rtti.rtti_parser.summarize(harness.quiet(harness.parse, img))
+        self.assertEqual(summary["vftables"], 1)
+        self.assertEqual(summary["from_symbols"], 0)
+
+
+class TestWritingASymbolVftable(unittest.TestCase):
+    """The files a user gets, for an image where nothing but symbols exist."""
+
+    def setUp(self):
+        harness.reset_modules()
+        self.img, _ = harness.build([], x64=True)
+        self.vtable = self.img.add_symbol_vftable("Dog", ["Dog::speak"])
+        self.result = harness.quiet(harness.parse, self.img)
+
+    def test_every_format_can_be_written(self):
+        import os
+        import tempfile
+        import pyclassinformer.pci_report as pci_report
+        tmpdir = tempfile.mkdtemp(prefix="pci_sym_")
+        for fmt in ("json", "csv", "txt"):
+            path = os.path.join(tmpdir, "report." + fmt)
+            pci_report.write(path, self.result)
+            self.assertTrue(os.path.isfile(path), fmt)
+            with open(path, "r", encoding="utf-8-sig") as f:
+                text = f.read()
+            self.assertGreater(len(text), 10, fmt)
+            self.assertIn("Dog", text, fmt)
+
+    def test_run_pci_exports_the_report_of_a_symbol_only_image(self):
+        import json as jsonlib
+        import os
+        import tempfile
+        import pyclassinformer.pyclassinformer as pci
+        import pyclassinformer.pci_config as pci_config
+        path = os.path.join(tempfile.mkdtemp(prefix="pci_sym_"), "auto.json")
+        harness.quiet(pci.run_pci, config=pci_config.pci_config(annotate=False),
+                      export=path)
+        self.assertTrue(os.path.isfile(path))
+        with open(path, "r", encoding="utf-8-sig") as f:
+            doc = jsonlib.load(f)
+        self.assertEqual(doc["summary"]["from_symbols"], 1)
+        self.assertEqual(doc["vftables"][0]["class"], "Dog")
 
 
 class TestTheTreeOfASymbolVftable(unittest.TestCase):

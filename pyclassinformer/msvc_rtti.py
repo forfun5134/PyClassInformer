@@ -451,6 +451,20 @@ def note_base_classes_from_types(name, bases, instead=False):
                 name, " instead" if instead else "", name, " -> ".join(bases))
 
 
+def has_rtti(col):
+    """Does ``col`` describe RTTI structures (a locator, a type descriptor)?
+
+    One question, one answer: the report, the tree and the comments all ask it
+    instead of comparing a structure address with ``BADADDR`` themselves, so a
+    new kind of row (a vftable that only a symbol names, today) only has to
+    answer it once.  A row that says nothing falls back to "it has a locator".
+    """
+    answer = getattr(col, "has_rtti", None)
+    if answer is not None:
+        return bool(answer)
+    return getattr(col, "ea", ida_idaapi.BADADDR) != ida_idaapi.BADADDR
+
+
 def hierarchy_from_types(col):
     """``Dog -> Animal``: the base classes the types know, or ``''``.
 
@@ -1069,6 +1083,9 @@ class RTTICompleteObjectLocator(RTTIStruc):
     LIBLIB = 1
     LIBNOTLIB = 2
 
+    #: every locator describes RTTI structures (see :func:`has_rtti`)
+    has_rtti = True
+
     @classmethod
     def get_members(cls):
         return COL_MEMBERS_X64 if u.x64 else COL_MEMBERS
@@ -1574,6 +1591,8 @@ class rtti_parser(object):
         """
         summary = {
             "vftables": 0,
+            #: how many of them only a symbol names (a PDB, no RTTI for them)
+            "from_symbols": 0,
             "classes": 0,
             "vfuncs": 0,
             "unique_vfuncs": 0,
@@ -1599,6 +1618,8 @@ class rtti_parser(object):
         no_hierarchy = set()
         for vtable, col in result.items():
             summary["vftables"] += 1
+            if not has_rtti(col):
+                summary["from_symbols"] += 1
             names.add(col.name)
             if col.libflag == col.LIBLIB:
                 libs.add(col.name)
@@ -1639,6 +1660,7 @@ class rtti_parser(object):
         """Human readable version of :meth:`summarize`'s result."""
         keys = [
             ("vftables", "vftables"),
+            ("from_symbols", "vftables named by a symbol only"),
             ("classes", "classes (unique names)"),
             ("vfuncs", "virtual method slots"),
             ("unique_vfuncs", "unique virtual methods"),
@@ -1678,7 +1700,7 @@ class rtti_parser(object):
                 vtable, _vftable_label(col, result), _vftable_facts(col, vtable)))
 
             # a vftable that only a symbol names has no locator to describe
-            if col.ea != ida_idaapi.BADADDR:
+            if has_rtti(col):
                 parts = []
                 for text in (signature_text(col.sig, 1 if u.x64 else 0),
                              "offset {:#x}".format(col.offset) if col.offset else "",

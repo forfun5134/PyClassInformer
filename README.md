@@ -495,7 +495,7 @@ and every hierarchy path of the class:
 ```json
 {
   "tool": "PyClassInformer",
-  "format_version": 3,
+  "format_version": 4,
   "generated": "2026-11-08T10:30:00",
   "input_file": "C:/samples/sample.exe",
   "imagebase": 5368709120,
@@ -503,7 +503,8 @@ and every hierarchy path of the class:
   "ida_version": "9.5",
   "architecture": "x64",
   "scanned_ranges": [[5368721408, 5368750080]],
-  "summary": {"vftables": 812, "classes": 640, "vfuncs": 4210, "...": "..."},
+  "summary": {"vftables": 812, "from_symbols": 0, "classes": 640,
+              "vfuncs": 4210, "...": "..."},
   "vftables": [
     {
       "vftable": 5368721600,
@@ -544,7 +545,8 @@ and every hierarchy path of the class:
 not per vftable): `vftables`, `classes`, `vfuncs`, `unique_vfuncs`,
 `pure_virtual`, `abstract_classes`, `ref_funcs`, `multiple_inheritance`,
 `virtual_inheritance`, `ambiguous_inheritance`, `library_classes`,
-`user_classes` and `no_hierarchy`. The counters describe the binary's RTTI: a
+`from_symbols` (how many of the `vftables` only a symbol names) and
+`user_classes`, plus `no_hierarchy`. The counters describe the binary's RTTI: a
 hierarchy recovered from the type information does not change `no_hierarchy`,
 which is why the line is labelled "classes without a **binary** hierarchy" -
 those classes still name their base classes in the dump and in the report. `scanned_ranges` is the list of the address
@@ -573,8 +575,11 @@ reader of an older report may look for them. Version 3 added
 hierarchy to read, see above) and made the structure addresses of a vftable that
 only a symbol names `null`: `col`, `col_ptr`, `signature` and
 `type_descriptor.ea`, plus a `class_hierarchy_descriptor` that stays `null` and
-empty `hierarchy` / `all_hierarchy_paths` lists. Every key of every row is still there, so a reader
-that checks `col is null` can tell such a row from a row with structures.
+empty `hierarchy` / `all_hierarchy_paths` lists. Every key of every row is still
+there, so a reader that checks `col is null` can tell such a row from a row with
+structures. Version 4 added `summary.from_symbols`, the number of vftables that
+only a symbol names (a subset of `summary.vftables`), so the summary says how
+much of the list came from a PDB before any row is looked at.
 
 The CSV export contains the same rows as the result list (identical column
 order, UTF-8 with BOM so that spreadsheet applications show the class names
@@ -721,14 +726,14 @@ tif.set_type_cmt(...)` treats the success of `set_type_cmt()` (`TERR_OK`, i.e.
 Functions/Names trees are per database, so the harness has to drop them between
 two databases (the plugin itself was fine). All of it is covered by tests now.
 
-## Testing without IDA
+## Testing without IDA, and what only IDA can prove
 The repository ships an offline test harness. It contains a small model of the
 IDAPython 9.5 API (`tests/mock_ida`) and a builder for synthetic MSVC RTTI
 images (`tests/fakepe.py`), so the parser, the report writers and the UI
 classes can be exercised on any machine:
 
 ```bash
-python3 tests/run_tests.py        # 423 tests, no IDA required
+python3 tests/run_tests.py        # 428 tests, no IDA required
 python3 tests/run_tests.py -v
 ```
 
@@ -739,6 +744,11 @@ python3 tests/run_tests.py -v
 > exists in the 9.5 model, but it cannot verify the real Qt widgets, the
 > Hex-Rays rendering or IDA's own type application. A final check on a real
 > IDA 9.5 with a large MFC/STL binary is still recommended.
+
+[`docs/real-ida-checks.md`](/docs/real-ida-checks.md) is that check, item by
+item: what to look at in a real IDA, what the plugin should show, and what to
+write down when it does not — for the structures, the RTTI, the three PDB
+rounds, the widgets and the exports.
 
 ## Note
 - I **WILL NOT** support parsing GCC's RTTI. **DO NOT** open an issue about it.

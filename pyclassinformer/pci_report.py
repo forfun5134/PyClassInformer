@@ -31,11 +31,12 @@ import pyclassinformer.msvc_rtti as msvc_rtti
 #: 2: ``summary.class_names`` was removed (it always equalled ``classes``),
 #:    ``scanned_ranges`` was added (the ranges the text summary prints) and the
 #:    misspelled key ``referers`` became ``referrers``
-#: 3: ``col``, ``signature`` and ``type_descriptor.ea`` are ``null`` for a
-#:    vftable that only a symbol names (the binary has no RTTI for it), and
-#:    ``hierarchy_from_types`` was added (the base classes a PDB knows when the
-#:    binary has no hierarchy)
-FORMAT_VERSION = 3
+#: 3: ``col``, ``col_ptr``, ``signature`` and ``type_descriptor.ea`` are
+#:    ``null`` for a vftable that only a symbol names (the binary has no RTTI
+#:    for it), and ``hierarchy_from_types`` was added (the base classes a PDB
+#:    knows when the binary has no hierarchy)
+#: 4: ``summary.from_symbols`` counts the vftables of such rows
+FORMAT_VERSION = 4
 
 #: version of the plugin, reported in the JSON export
 PLUGIN_VERSION = "1.1"
@@ -183,9 +184,9 @@ def vftable_to_dict(col, vtable, data, u=None):
         # ``vtable__ClassName`` when the database has no name for it)
         "symbol": ida_name.get_name(vtable) or None,
         # the slot in front of the vftable that points at the COL
-        "col_ptr": col.col_ptr_ea if col.col_ptr_ea != ida_idaapi.BADADDR else None,
+        "col_ptr": col.col_ptr_ea if msvc_rtti.has_rtti(col) else None,
         # null when the binary has no RTTI for this vftable (a symbol named it)
-        "col": col.ea if col.ea != ida_idaapi.BADADDR else None,
+        "col": col.ea if msvc_rtti.has_rtti(col) else None,
         "signature": col.sig,
         "offset": col.offset,
         "cd_offset": col.cdOffset,

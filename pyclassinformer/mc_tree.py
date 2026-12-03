@@ -239,7 +239,7 @@ class mc_tree_t(ida_kernwin.Choose):
             # what the types know, and nothing is invented for it.
             dp = dirtree_utils.ensure_dir(self.dirtree, dirtree_path + "RTTI/",
                                           self._dirs)
-            if col.ea != ida_idaapi.BADADDR:
+            if msvc_rtti.has_rtti(col):
                 # a class with several vftables has one locator per vftable:
                 # name the class offset so that the two COL items can be told
                 # apart
