@@ -79,6 +79,12 @@ class RTTIImage(object):
         self.thumb = False
         #: processor name reported by ida_ida.inf_get_procname()
         self.procname = "metapc"
+        #: what ida_ida.inf_get_filetype() reports (0x18 is f_PE)
+        self.filetype = 0x18
+        #: what ida_loader.get_file_type_name() reports
+        self.filetype_name = "Portable executable for 80386 (PE)"
+        #: set to override the platform the procname implies
+        self.platform = None
         self.expected = {"vftables": {}, "classes": {}}
         self.td_eas = {}
         self.func_eas = {}
@@ -89,8 +95,17 @@ class RTTIImage(object):
         import ida_idp
         image.IMAGE = self.img
         image.IMAGE.procname = self.procname
-        if self.procname.lower().startswith("arm"):
+        image.IMAGE.filetype = self.filetype
+        image.IMAGE.filetype_name = self.filetype_name
+        name = (self.procname or "").lower()
+        if self.platform is not None:
+            ida_idp.ph.id = self.platform
+        elif name.startswith("arm"):
             ida_idp.ph.id = ida_idp.PLFM_ARM
+        elif name.startswith(("mips", "r4300", "r5900")):
+            ida_idp.ph.id = ida_idp.PLFM_MIPS
+        elif name.startswith(("ppc", "powerpc")):
+            ida_idp.ph.id = ida_idp.PLFM_PPC
         else:
             ida_idp.ph.id = ida_idp.PLFM_386
 

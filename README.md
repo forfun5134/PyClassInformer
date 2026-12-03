@@ -68,10 +68,14 @@ analysis settings (see "IDA 9.5 compatibility notes" below). In short:
   truncated hierarchies, names that IDA cannot demangle) is skipped instead of
   aborting the whole run, and a candidate that is not a COL never modifies the
   database anymore. (A class whose `pClassDescriptor` is NULL is still reported
-  when a PDB names its vftable: see the `pdbsyms` option.) A slot only starts a vftable when the pointer in front of it
-  is *dword aligned* as well as inside a data section: the RTTI structures are
-  aligned, so a stray data pointer that happens to sit in front of a code slot
-  no longer makes a vftable. `utils.is_vtable()` (the readable check) and the
+  when a PDB names its vftable: see the `pdbsyms` option.) A database of another
+  platform or another file format is refused with one warning that lists what
+  the parser does accept -- a sentence built from the very lists that decide it,
+  so the two cannot drift apart -- and nothing is written to that database: the
+  RTTI structures are not even registered. A slot only starts a vftable when the
+  pointer in front of it is *dword aligned* as well as inside a data section: the
+  RTTI structures are aligned, so a stray data pointer that happens to sit in
+  front of a code slot no longer makes a vftable. `utils.is_vtable()` (the readable check) and the
   parser (which inlines the same checks for speed) now agree.
 - **A damaged hierarchy does not hide the class**: when the class hierarchy
   descriptor of a vftable cannot be used (a non-zero signature, an impossible
@@ -739,7 +743,7 @@ images (`tests/fakepe.py`), so the parser, the report writers and the UI
 classes can be exercised on any machine:
 
 ```bash
-python3 tests/run_tests.py        # 435 tests, no IDA required
+python3 tests/run_tests.py        # 441 tests, no IDA required
 python3 tests/run_tests.py -v
 ```
 
