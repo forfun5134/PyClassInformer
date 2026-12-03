@@ -385,7 +385,12 @@ vftable 0x1400031c8 (Derived +0x8, vftable of Base2): RVA 0x31c8, 1 slot, 1 ctor
 ```
 
 A warning says so in the second word (`[PyClassInformer] Warning: ...`) and the
-exception that caused it on the next line. `format_counters()` only names what it
+exception that caused it on the next line. Every step of a run is wrapped on its
+own -- the parsing, the library classification, the printed list, the summary,
+the result list, the extra analysis, both docking calls, the comments and the
+export -- and a step that fails names itself (`Warning: printing the summary
+failed.`) while the run finishes the rest: one broken step does not cost you the
+others. `format_counters()` only names what it
 did: a run that wrote no type comments does not mention type comments, and a run
 that skipped nothing does not mention skipped comments. A test walks the syntax
 tree of every module and fails if a printed line does not start with the prefix.
@@ -743,7 +748,7 @@ images (`tests/fakepe.py`), so the parser, the report writers and the UI
 classes can be exercised on any machine:
 
 ```bash
-python3 tests/run_tests.py        # 441 tests, no IDA required
+python3 tests/run_tests.py        # 454 tests, no IDA required
 python3 tests/run_tests.py -v
 ```
 

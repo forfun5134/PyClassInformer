@@ -1,11 +1,45 @@
 """Tests of the UI layers: result chooser, method classifier and tree."""
 
+import contextlib
+import io
 import os
 import shutil
 import tempfile
 import unittest
 
 import harness
+
+
+class _Raising(object):
+    """Replace an attribute by something that raises, for one test."""
+
+    def __init__(self, obj, name, error=None):
+        self.obj = obj
+        self.name = name
+        self.error = error or RuntimeError("boom")
+        self.saved = None
+
+    def __enter__(self):
+        self.saved = getattr(self.obj, self.name)
+        setattr(self.obj, self.name, self._raise)
+        return self
+
+    def _raise(self, *args, **kwargs):
+        raise self.error
+
+    def __exit__(self, *exc):
+        setattr(self.obj, self.name, self.saved)
+        return False
+
+
+class _Recorder(object):
+    """Remember the calls of a replaced attribute."""
+
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, *args, **kwargs):
+        self.calls.append((args, kwargs))
 
 
 def classes_mixed():
@@ -1071,3 +1105,189 @@ class TestDirtreeMoves(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestOneStepFailing(unittest.TestCase):
+    """One failing step is reported by name, and the others still run.
+
+    Every step of ``run_pci`` is wrapped, because a database can surprise any
+    of them (an unexpected structure, a Qt widget that refuses to dock).  The
+    run must say which step failed and finish the rest -- a silent skip or a
+    crash in the middle would leave the user with half the work done and no
+    idea where it stopped.
+    """
+
+    def setUp(self):
+        harness.reset_modules()
+        self.img, self.expected = harness.build(harness.SI_CLASSES, x64=True)
+        self.tmpdir = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def _cfg(self, **kw):
+        import pyclassinformer.pci_config as pci_config
+        kw.setdefault("annotate", False)
+        return pci_config.pci_config(**kw)
+
+    def _run(self, export=None, **kw):
+        import pyclassinformer.pyclassinformer as pci
+        with contextlib.redirect_stderr(io.StringIO()):
+            return harness.capture_stdout(pci.run_pci, config=self._cfg(**kw),
+                                          export=export)
+
+    # -- the parse ---------------------------------------------------------
+    def test_a_failing_parse_is_reported(self):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        with _Raising(msvc_rtti.rtti_parser, "run", ValueError("boom")):
+            tree, out = self._run()
+        self.assertIsNone(tree)
+        self.assertIn("[PyClassInformer] Warning: RTTI parsing failed.", out)
+        self.assertIn("ValueError: boom", out)
+        # the run says what happens instead, and still ends where it always ends
+        self.assertIn("[PyClassInformer] Nothing found", out)
+        self.assertEqual(out.splitlines()[-1], "[PyClassInformer] Done")
+
+    def test_parse_rtti_uses_the_default_config(self):
+        import pyclassinformer.pyclassinformer as pci
+        result = harness.quiet(pci.parse_rtti)
+        self.assertTrue(result)
+
+    # -- the steps that report on the result -------------------------------
+    def test_a_failing_library_check_is_reported(self):
+        """The list and the tree are still built, in the default colour."""
+        import pyclassinformer.lib_classes_checker as libchk
+        import pyclassinformer.pci_chooser as pci_chooser
+        pci_chooser.CURRENT.pop("chooser", None)
+        with _Raising(libchk, "set_libflag", ValueError("boom")):
+            tree, out = self._run()
+        self.assertIn("[PyClassInformer] Warning: detecting known library classes "
+                      "failed.", out)
+        self.assertIsNotNone(tree)
+        self.assertIsNotNone(pci_chooser.CURRENT.get("chooser"))
+        # nothing was classified, so the colour of every row is the default one
+        chooser = pci_chooser.CURRENT["chooser"]
+        self.assertEqual(chooser.OnGetLineAttr(0), (chooser.defcolor, 0))
+
+    def test_a_failing_rtti_print_is_reported(self):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        with _Raising(msvc_rtti.rtti_parser, "show", ValueError("boom")):
+            tree, out = self._run(summary=True)
+        self.assertIn("[PyClassInformer] Warning: printing the parsed RTTI "
+                      "information failed.", out)
+        self.assertIn("PyClassInformer summary", out)
+        self.assertIsNotNone(tree)
+
+    def test_a_failing_summary_is_reported(self):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        with _Raising(msvc_rtti.rtti_parser, "show_summary", ValueError("boom")):
+            tree, out = self._run(summary=True)
+        self.assertIn("[PyClassInformer] Warning: printing the summary failed.", out)
+        self.assertIsNotNone(tree)
+
+    def test_a_failing_list_is_reported(self):
+        """The extra analysis does not depend on the list being there."""
+        import pyclassinformer.pci_chooser as pci_chooser
+        with _Raising(pci_chooser, "show_pci_chooser_t", ValueError("boom")):
+            tree, out = self._run()
+        self.assertIn("[PyClassInformer] Warning: creating the result list failed.",
+                      out)
+        self.assertIsNotNone(tree)
+
+    def test_a_failing_analysis_is_reported(self):
+        """Without a tree there is nothing to dock, and nothing is docked."""
+        import ida_kernwin
+        import pyclassinformer.method_classifier as method_classifier
+        calls = _Recorder()
+        saved = ida_kernwin.set_dock_pos
+        ida_kernwin.set_dock_pos = calls
+        try:
+            with _Raising(method_classifier, "method_classifier", ValueError("boom")):
+                tree, out = self._run()
+        finally:
+            ida_kernwin.set_dock_pos = saved
+        self.assertIsNone(tree)
+        self.assertIn("[PyClassInformer] Warning: the extra analysis failed.", out)
+        self.assertEqual(calls.calls, [])
+        self.assertEqual(out.splitlines()[-1], "[PyClassInformer] Done")
+
+    # -- docking -----------------------------------------------------------
+    def test_a_failing_float_still_docks(self):
+        import ida_kernwin
+        calls = _Recorder()
+        saved = ida_kernwin.set_dock_pos
+
+        def dock(title, target, mode):
+            calls(title, target, mode)
+            if target is None:
+                raise RuntimeError("boom")
+
+        ida_kernwin.set_dock_pos = dock
+        try:
+            tree, out = self._run()
+        finally:
+            ida_kernwin.set_dock_pos = saved
+        self.assertIn("[PyClassInformer] Warning: floating the Method Classifier "
+                      "failed.", out)
+        self.assertEqual([c[0][1] for c in calls.calls], [None, "Functions"])
+        self.assertIsNotNone(tree)
+
+    def test_a_failing_dock_is_reported(self):
+        import ida_kernwin
+        saved = ida_kernwin.set_dock_pos
+        ida_kernwin.set_dock_pos = _Raising(ida_kernwin, "unused")._raise
+        try:
+            tree, out = self._run()
+        finally:
+            ida_kernwin.set_dock_pos = saved
+        self.assertIn("[PyClassInformer] Warning: floating the Method Classifier "
+                      "failed.", out)
+        self.assertIn("[PyClassInformer] Warning: docking the Method Classifier "
+                      "failed.", out)
+        self.assertIsNotNone(tree)
+
+    # -- the last two steps ------------------------------------------------
+    def test_a_failing_annotation_is_reported(self):
+        """The export still happens: it does not depend on the comments."""
+        import pyclassinformer.pci_annotate as pci_annotate
+        path = os.path.join(self.tmpdir, "out.json")
+        with _Raising(pci_annotate, "annotate", ValueError("boom")):
+            tree, out = self._run(export=path, annotate=True)
+        self.assertIn("[PyClassInformer] Warning: adding the RTTI comments failed.",
+                      out)
+        self.assertTrue(os.path.isfile(path))
+
+    def test_the_export_option_exports_a_json_report(self):
+        """``export_report`` on, no path: one JSON export through the dialog."""
+        import pyclassinformer.pci_report as pci_report
+        calls = _Recorder()
+        saved = pci_report.export
+        pci_report.export = calls
+        try:
+            tree, out = self._run(export_report=True)
+        finally:
+            pci_report.export = saved
+        self.assertEqual([c[1].get("fmt") for c in calls.calls], ["json"])
+        self.assertIsNotNone(tree)
+
+    def test_a_failing_export_is_reported(self):
+        import pyclassinformer.pci_report as pci_report
+        path = os.path.join(self.tmpdir, "failed.json")
+        with _Raising(pci_report, "export", ValueError("boom")):
+            tree, out = self._run(export=path)
+        self.assertIn("[PyClassInformer] Warning: exporting the report failed.", out)
+        self.assertFalse(os.path.exists(path))
+        self.assertIsNotNone(tree)
+        self.assertEqual(out.splitlines()[-1], "[PyClassInformer] Done")
+
+    # -- the entry point ---------------------------------------------------
+    def test_main_runs_the_plugin(self):
+        import pyclassinformer.pyclassinformer as pci
+        calls = _Recorder()
+        saved = pci.run_pci
+        pci.run_pci = calls
+        try:
+            pci.main()
+        finally:
+            pci.run_pci = saved
+        self.assertEqual(len(calls.calls), 1)
