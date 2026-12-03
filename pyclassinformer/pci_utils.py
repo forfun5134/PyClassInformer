@@ -150,6 +150,25 @@ def _note_unexplored_slot(vtable, ea, u):
           .format(vtable, ea, raw))
 
 
+def _note_structure_check(ea, e, u):
+    """One line when the walk cannot check a slot against the structure types.
+
+    The walk stops at the beginning of a typed structure: the slot in front of
+    the next vftable is a member of ``RTTICompleteObjectLocator`` in a database
+    that has the structures applied.  If the check itself raises, the walk
+    cannot tell and keeps going, so a method list may include slots that belong
+    to the next structure -- a list that is too long, which no other surface can
+    see.  Once per run is enough: the cause is one missing API, not one vftable.
+    """
+    if getattr(u, "structure_check_failed", False):
+        return
+    u.structure_check_failed = True
+    print("[PyClassInformer] Note: the end of the vftable at {:#x} could not be "
+          "checked against the structure types ({}: {}). A method list may include "
+          "slots that belong to the next structure."
+          .format(ea, type(e).__name__, e))
+
+
 def get_vtbl_methods(target_ea, u=None, max_entries=8192):
     """Yield the addresses of the virtual methods stored in the vftable.
 
@@ -192,8 +211,8 @@ def get_vtbl_methods(target_ea, u=None, max_entries=8192):
         try:
             if ida_bytes.is_struct(ida_bytes.get_full_flags(nxt)):
                 break
-        except Exception:
-            pass
+        except Exception as e:
+            _note_structure_check(nxt, e, u)
         ea = nxt
 
     # a vftable that did not end but hit the cap is not silently cut short
@@ -225,6 +244,11 @@ class utils(object):
     _cols_cache = None
 
     def __init__(self):
+        #: the vftables that only a symbol named and that were dropped, by
+        #: reason (see msvc_rtti.add_symbol_vftables): the report says how many
+        self.symbol_vftables_skipped = {"no_readable_method": 0, "read_failed": 0}
+        #: True once the end-of-vftable check against the structure types raised
+        self.structure_check_failed = False
         #: ``{vftable: (slot, value)}``: where a method walk stopped although
         #: the slot held an address inside the code segment (see
         #: get_vtbl_methods).  Empty when every list is complete

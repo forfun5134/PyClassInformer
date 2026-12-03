@@ -113,7 +113,10 @@ analysis settings (see "IDA 9.5 compatibility notes" below). In short:
 - **Faster**: type descriptors are parsed once, structures that were already
   applied are not re-applied, and strings are read in one call.
 - **No silent cut-offs**: every place where PyClassInformer stops reading says
-  so instead of dropping information quietly: a class name string longer than
+  so instead of dropping information quietly: a vftable that only a symbol names
+  but whose region has no code slot, or whose vftable object could not be built
+  (both counted in the report), a method list that runs past its vftable because
+  the boundary check against the structure types raised, a class name string longer than
   the 8 KB it reads, a vftable with more than 8192 slots, a class name longer
   than a folder name may be (it is shortened and tagged with a short hash of the
   full name, so two long names cannot land in the same Method Classifier
@@ -187,7 +190,18 @@ analysis settings (see "IDA 9.5 compatibility notes" below). In short:
   ```
   [PyClassInformer] Note: 2 vftable symbols outside the searched area and were not reported (search "All data sections"): InData, InData2.
   [PyClassInformer] Note: 1 vftable symbol could not be read and was not reported (a name only a demangler can split): ??_7?$Foo@H@@6B@.
+  [PyClassInformer] Note: 1 vftable symbol has no readable virtual method and was not reported (no slot points to code): NotAVftable.
+  [PyClassInformer] Note: 1 vftable symbol could not be read and was not reported (building it raised): Dog (ValueError: ...).
   ```
+
+  The last two are the cases a report could not see at all before version 9 of
+  the JSON: a symbol that names a region without a single code slot (a stripped
+  or zeroed vftable, an alignment), and a symbol whose vftable could not even be
+  built. `summary.from_symbols` counts what was reported; the top-level
+  `symbol_vftables_skipped` counts what was dropped and why
+  (`no_readable_method`, `read_failed`), so a report says that the list is short.
+  A JSON report is the only record a user keeps, and "the PDB had no such class"
+  must not look like "PyClassInformer could not use it".
 
   A symbol carries the class name, so the library class rules (`std::vector<int>`,
   `CWnd`, ...) work for these rows exactly as they do for a class with RTTI: the
@@ -569,7 +583,7 @@ and every hierarchy path of the class:
 ```json
 {
   "tool": "PyClassInformer",
-  "format_version": 8,
+  "format_version": 9,
   "generated": "2026-11-08T10:30:00",
   "input_file": "C:/samples/sample.exe",
   "imagebase": 5368709120,
@@ -577,6 +591,7 @@ and every hierarchy path of the class:
   "ida_version": "9.5",
   "architecture": "x64",
   "scanned_ranges": [[5368721408, 5368750080]],
+  "symbol_vftables_skipped": {"no_readable_method": 0, "read_failed": 0},
   "summary": {"vftables": 812, "from_symbols": 0, "classes": 640,
               "hierarchy_from_types": 0, "vfuncs": 4210, "...": "..."},
   "vftables": [
@@ -703,7 +718,12 @@ holding an address inside the code segment that IDA has not made code: the
 dump prints it as `walk stopped at 0x...` in the numbers of the row, and the list
 has it as the `Walk Stopped At` column (the CSV carries every list column, in
 order, so the file has it in the same place); the Method Classifier has an item
-in the folder whose list is short.
+in the folder whose list is short. Version 9 added the top-level `symbol_vftables_skipped`
+(`{"no_readable_method": n, "read_failed": n}`): a vftable that only a symbol
+names is dropped when it has no readable virtual method or when building it
+raised, and until now only the warning line said so -- a report then listed
+fewer classes than the PDB names with nothing to explain it. The message names
+each dropped symbol, the JSON counts them by reason.
 
 The CSV export contains the same rows as the result list, UTF-8 with BOM so
 that spreadsheet applications show the class names correctly. Its first

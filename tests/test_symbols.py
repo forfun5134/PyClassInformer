@@ -13,6 +13,27 @@ import unittest
 import harness
 
 
+class _raising(object):
+    """Replace an attribute by something that raises, for one test."""
+
+    def __init__(self, obj, name, error):
+        self.obj = obj
+        self.name = name
+        self.error = error
+
+    def __enter__(self):
+        self.saved = getattr(self.obj, self.name)
+        setattr(self.obj, self.name, self._raise)
+        return self
+
+    def _raise(self, *args, **kwargs):
+        raise self.error
+
+    def __exit__(self, *exc):
+        setattr(self.obj, self.name, self.saved)
+        return False
+
+
 class TestVftableSymbols(unittest.TestCase):
     """The symbol of a vftable, in both spellings MSVC and IDA use."""
 
@@ -159,12 +180,22 @@ class TestSymbolVftables(unittest.TestCase):
         self.assertIsInstance(result[vtable], msvc_rtti.RTTICompleteObjectLocator)
         self.assertEqual(out.strip(), "")
 
-    def test_a_symbol_on_something_that_is_not_a_vftable_is_ignored(self):
+    def test_a_symbol_on_something_that_is_not_a_vftable_is_named(self):
+        """A name on a region with no code slot is dropped -- and named.
+
+        Round 47: it used to be dropped quietly.  A name that looks like a
+        vftable and is not reported has to be mentioned, exactly like a name
+        outside the searched area: otherwise the reader cannot tell "the PDB
+        had no such class" from "the parser could not use it".
+        """
         img, _ = harness.build([], x64=True)
         img.img.set_name(0x140003000, "??_7NotAVftable@@6B@")
         result, out = harness.capture_stdout(harness.parse, img)
         self.assertEqual(result, {})
-        self.assertEqual(out.strip(), "")
+        self.assertEqual(
+            out.strip(),
+            "[PyClassInformer] Note: 1 vftable symbol has no readable virtual "
+            "method and was not reported (no slot points to code): NotAVftable.")
 
     def test_a_reference_to_the_slot_in_front_is_not_a_referrer(self):
         """A vftable without RTTI has no RTTI pointer: the slot in front of it
@@ -230,6 +261,49 @@ class TestSymbolVftables(unittest.TestCase):
                          "[PyClassInformer] Note: 1 vftable symbol could not be read "
                          "and was not reported (a name only a demangler can split): "
                          "??_7?$Foo@H@@6B@.")
+
+    def test_the_dropped_symbols_are_counted_in_the_report(self):
+        """The report has to say that a symbol was left out (round 47).
+
+        `from_symbols` counts what was added; without the second number a
+        reader of the JSON cannot tell a database with no such class from one
+        whose class the parser could not use.
+        """
+        import pyclassinformer.pci_report as pci_report
+        img, _ = harness.build([], x64=True)
+        img.img.set_name(0x140003000, "??_7NotAVftable@@6B@")
+        result = harness.quiet(harness.parse, img)
+        doc = json.loads(pci_report.build_json(result))
+        self.assertEqual(doc["symbol_vftables_skipped"],
+                         {"no_readable_method": 1, "read_failed": 0})
+        self.assertEqual(doc["summary"]["from_symbols"], 0)
+
+    def test_a_clean_run_counts_nothing(self):
+        import pyclassinformer.pci_report as pci_report
+        img, _ = harness.build([], x64=True)
+        vtable = img.add_symbol_vftable("Dog", ["Dog::speak"])
+        result = harness.quiet(harness.parse, img)
+        doc = json.loads(pci_report.build_json(result))
+        self.assertEqual(doc["symbol_vftables_skipped"],
+                         {"no_readable_method": 0, "read_failed": 0})
+        self.assertEqual(doc["summary"]["from_symbols"], 1)
+        self.assertEqual(list(result), [vtable])
+
+    def test_a_vftable_that_cannot_be_built_is_named_and_counted(self):
+        """An exception while reading a named vftable must not vanish."""
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        import pyclassinformer.pci_report as pci_report
+        img, _ = harness.build([], x64=True)
+        img.add_symbol_vftable("Dog", ["Dog::speak"])
+        with _raising(msvc_rtti, "SymbolVftable", ValueError("cannot read it")):
+            result, out = harness.capture_stdout(harness.parse, img)
+        self.assertEqual(result, {})
+        self.assertIn("[PyClassInformer] Note: 1 vftable symbol could not be read "
+                      "and was not reported (building it raised): "
+                      "Dog (ValueError: cannot read it).", out)
+        doc = json.loads(pci_report.build_json(result))
+        self.assertEqual(doc["symbol_vftables_skipped"],
+                         {"no_readable_method": 0, "read_failed": 1})
 
     def test_a_name_that_is_not_a_vftable_name_is_not_mentioned(self):
         img, _ = harness.build([], x64=True)
@@ -432,12 +506,12 @@ class TestTheReportOfASymbolVftable(unittest.TestCase):
         self.assertEqual(len(entry["methods"]), 2)
         self.assertEqual(len(entry["referrers"]), 1)
 
-    def test_the_json_format_is_version_eight(self):
-        """8: ``scanned_ranges`` is what the run looked at, not every data range."""
+    def test_the_json_format_is_version_nine(self):
+        """9: the report counts the symbol vftables the run had to drop."""
         import pyclassinformer.pci_report as pci_report
         doc = json.loads(pci_report.build_json(self.result))
-        self.assertEqual(doc["format_version"], 8)
-        self.assertEqual(pci_report.FORMAT_VERSION, 8)
+        self.assertEqual(doc["format_version"], 9)
+        self.assertEqual(pci_report.FORMAT_VERSION, 9)
 
     def test_the_summary_counts_the_rows_that_came_from_a_symbol(self):
         import pyclassinformer.msvc_rtti as msvc_rtti

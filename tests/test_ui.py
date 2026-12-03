@@ -1302,6 +1302,25 @@ class TestOneStepFailing(unittest.TestCase):
         self.assertIn("[PyClassInformer] Nothing found", out)
         self.assertEqual(out.splitlines()[-1], "[PyClassInformer] Done")
 
+    def test_the_failure_names_the_frame_it_happened_in(self):
+        """The traceback frames carry no prefix (Python writes them); the line
+        above them does, so a shared output window or an IDALOG file can be
+        searched for it (round 47)."""
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        with _Raising(msvc_rtti.rtti_parser, "run", ValueError("boom")):
+            tree, out = self._run()
+        lines = out.splitlines()
+        index = [i for i, line in enumerate(lines)
+                 if line == "[PyClassInformer]          ValueError: boom"][0]
+        site = lines[index + 1]
+        self.assertRegex(site,
+                         r"^\[PyClassInformer\]          at test_ui\.py:\d+ in _raise\(\)$")
+
+    def test_a_failure_without_an_exception_prints_no_site(self):
+        import pyclassinformer.pyclassinformer as pci
+        _, out = harness.capture_stdout(pci._warn, "only a message")
+        self.assertEqual(out, "[PyClassInformer] Warning: only a message\n")
+
     def test_parse_rtti_uses_the_default_config(self):
         import pyclassinformer.pyclassinformer as pci
         result = harness.quiet(pci.parse_rtti)

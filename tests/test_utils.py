@@ -953,6 +953,73 @@ class TestPluginEntry(unittest.TestCase):
         plugin2.term()
 
 
+class TestTheEndOfTheVftableCannotBeChecked(unittest.TestCase):
+    """`ida_bytes.is_struct()` failing must not make a list silently too long.
+
+    The walk stops at the beginning of a typed structure (the slot in front of
+    the next vftable is one).  If that check raises, the walk keeps going, so
+    the list may include slots of the next structure -- the opposite of round
+    45's short list, and just as invisible.  Round 47: it says so, once.
+    """
+
+    def setUp(self):
+        harness.reset_modules()
+
+    def methods(self, img, ea, patched=True):
+        import ida_bytes
+        import pyclassinformer.pci_utils as pci_utils
+        u = pci_utils.utils.get(refresh=True)
+        if not patched:
+            return list(pci_utils.get_vtbl_methods(ea, u=u)), ""
+        saved = ida_bytes.is_struct
+
+        def boom(flags):
+            raise ValueError("no structure information")
+
+        ida_bytes.is_struct = boom
+        try:
+            return harness.capture_stdout(
+                lambda: [list(pci_utils.get_vtbl_methods(ea, u=u)) for ea in
+                         sorted(self.expected["vftables"])])
+        finally:
+            ida_bytes.is_struct = saved
+
+    def test_the_note_names_the_cause_once(self):
+        img, expected = harness.build(harness.SI_CLASSES, x64=True)
+        self.expected = expected
+        lists, out = self.methods(img, None)
+        self.assertEqual(len(lists), len(expected["vftables"]))
+        self.assertEqual(out.count("[PyClassInformer]"), 1)
+        self.assertIn("could not be checked against the structure types "
+                      "(ValueError: no structure information)", out)
+        self.assertIn("A method list may include slots that belong to the next "
+                      "structure.", out)
+
+    def test_the_note_survives_a_second_run(self):
+        """The flag is per run (utils is rebuilt by prepare()), not per database."""
+        img, _ = harness.build(harness.SI_CLASSES, x64=True)
+        import ida_bytes
+        saved = ida_bytes.is_struct
+
+        def boom(flags):
+            raise ValueError("no structure information")
+
+        ida_bytes.is_struct = boom
+        try:
+            _, first = harness.capture_stdout(harness.parse, img)
+            _, second = harness.capture_stdout(harness.parse, img)
+        finally:
+            ida_bytes.is_struct = saved
+        self.assertEqual(first.count("could not be checked"), 1)
+        self.assertEqual(second.count("could not be checked"), 1)
+
+    def test_a_working_check_says_nothing(self):
+        img, _ = harness.build(harness.SI_CLASSES, x64=True)
+        result, out = harness.capture_stdout(harness.parse, img)
+        self.assertTrue(result)
+        self.assertNotIn("could not be checked", out)
+
+
 class TestAMethodSlotThatIsNotCode(unittest.TestCase):
     """A slot that holds a code address IDA has not analysed (round 45).
 

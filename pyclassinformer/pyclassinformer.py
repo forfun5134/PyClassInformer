@@ -1,3 +1,5 @@
+import os
+import sys
 import time
 import traceback
 
@@ -23,10 +25,30 @@ import pyclassinformer.pci_report as pci_report
 import pyclassinformer.pci_annotate as pci_annotate
 
 
+def _failure_site(tb=None):
+    """``msvc_rtti.py:1234 in parse()``: the innermost frame of the failure.
+
+    Python prints the traceback itself (``traceback.print_exc()``), and those
+    lines carry no prefix: in a shared output window -- or in the IDALOG file
+    -- they cannot be found again.  This one line is prefixed, so the frame it
+    names can be searched for and then read out of the traceback below it.
+    """
+    tb = sys.exc_info()[2] if tb is None else tb
+    if tb is None:
+        return "unknown location"
+    while tb.tb_next is not None:
+        tb = tb.tb_next
+    frame = tb.tb_frame
+    return "{}:{} in {}()".format(os.path.basename(frame.f_code.co_filename),
+                                  tb.tb_lineno, frame.f_code.co_name)
+
+
 def _warn(message, e=None):
     print("[PyClassInformer] Warning: {}".format(message))
     if e is not None:
         print("[PyClassInformer]          {}: {}".format(type(e).__name__, e))
+        # where it happened, in one line that can be searched (see _failure_site)
+        print("[PyClassInformer]          at {}".format(_failure_site()))
         traceback.print_exc()
 
 
