@@ -1,0 +1,201 @@
+"""Every silent ``except`` in the plugin is on a list, with a category.
+
+Round 54 looked at the handlers that say nothing: 71 of them, in 52 functions.
+Most are deliberate -- an optional API is probed, a fallback value is used, a
+colour or a toolbar is best-effort, or teardown has nothing to report.  The
+handlers that hid something the user could see were given a message instead
+(``pci_chooser`` names an export action that IDA refused; round 49-53 added the
+rest).  This test keeps it that way:
+
+* a handler whose body only passes, returns, breaks or assigns a constant is
+  *silent* -- see ``_silent``;
+* every silent handler must be in ``SILENT``, with a category that says why it
+  is allowed to say nothing;
+* the list may not go stale (a handler that starts reporting must be removed);
+* the totals in ``README.md`` must be the totals the walk finds.
+
+The walk is a syntax-tree walk, so it sees a handler whatever the code does at
+run time; the mock harness is not involved and the test needs no IDA.
+"""
+
+import ast
+import os
+import re
+import unittest
+
+#: an optional API is asked for and its absence selects another path
+PROBE = "probe"
+#: the value is defaulted; the caller reports it, or the caller has nothing to add
+FALLBACK = "fallback"
+#: a colour, a toolbar -- the plugin works without it
+COSMETIC = "cosmetic"
+#: teardown: unhooking, unregistering, freeing; nothing the user can see
+CLEANUP = "cleanup"
+
+CATEGORIES = (PROBE, FALLBACK, COSMETIC, CLEANUP)
+
+#: (module, function): (number of silent handlers, category)
+SILENT = {
+    ("get_func_colors.py", "default_colors"): (1, COSMETIC),
+    ("get_func_colors.py", "get_func_color"): (1, FALLBACK),
+    ("get_func_colors.py", "get_gen_lib_func_colors"): (2, COSMETIC),
+    ("ida_compat.py", "<module>"): (1, PROBE),
+    ("ida_compat.py", "_create_struct_legacy"): (2, FALLBACK),
+    ("ida_compat.py", "_existing_struct_matches"): (2, FALLBACK),
+    ("ida_compat.py", "_save_tinfo"): (2, FALLBACK),
+    ("ida_compat.py", "_set_member_type"): (2, FALLBACK),
+    ("ida_compat.py", "_tinfo_by_name"): (2, PROBE),
+    ("ida_compat.py", "_type_exists"): (1, FALLBACK),
+    ("ida_compat.py", "apply_struct"): (3, FALLBACK),
+    ("ida_compat.py", "base_class_names"): (2, FALLBACK),
+    ("ida_compat.py", "get_ida_version"): (1, FALLBACK),
+    ("ida_compat.py", "get_sdk_version"): (2, PROBE),
+    ("ida_compat.py", "get_struct_tid"): (3, FALLBACK),
+    ("ida_compat.py", "has_module"): (1, PROBE),
+    ("method_classifier.py", "<module>"): (2, PROBE),
+    ("msvc_rtti.py", "RTTIBaseClassDescriptor.__init__"): (1, FALLBACK),
+    ("msvc_rtti.py", "RTTIClassHierarchyDescriptor.__init__"): (1, FALLBACK),
+    ("msvc_rtti.py", "RTTICompleteObjectLocator.__init__"): (1, FALLBACK),
+    ("msvc_rtti.py", "RTTICompleteObjectLocator.name_vftable"): (1, FALLBACK),
+    ("msvc_rtti.py", "RTTIStruc.ensure_registered"): (1, FALLBACK),
+    ("msvc_rtti.py", "RTTITypeDescriptor.__init__"): (1, FALLBACK),
+    ("msvc_rtti.py", "base_names_from_types"): (2, FALLBACK),
+    ("msvc_rtti.py", "class_name_from_vftable_symbol"): (1, FALLBACK),
+    ("msvc_rtti.py", "demangle_rtti_name"): (1, FALLBACK),
+    ("msvc_rtti.py", "func_name"): (2, FALLBACK),
+    ("msvc_rtti.py", "in_ranges"): (1, FALLBACK),
+    ("msvc_rtti.py", "rtti_parser.get_refeas"): (1, FALLBACK),
+    ("msvc_rtti.py", "rtti_parser.prepare"): (1, FALLBACK),
+    ("msvc_rtti.py", "rva"): (1, FALLBACK),
+    ("pci_annotate.py", "comment_vftable"): (1, COSMETIC),
+    ("pci_annotate.py", "in_a_function"): (1, FALLBACK),
+    ("pci_annotate.py", "subobject_name"): (1, COSMETIC),
+    ("pci_chooser.py", "export_action_t.activate"): (1, FALLBACK),
+    ("pci_report.py", "_architecture"): (1, FALLBACK),
+    ("pci_report.py", "_get_input_file_name"): (1, FALLBACK),
+    ("pci_report.py", "_imagebase"): (1, FALLBACK),
+    ("pci_report.py", "_is_plain_number"): (1, FALLBACK),
+    ("pci_report.py", "hierarchy_order"): (1, FALLBACK),
+    ("pci_utils.py", "copy_udm"): (2, FALLBACK),
+    ("pci_utils.py", "utils.__init__"): (1, FALLBACK),
+    ("pci_utils.py", "utils.get"): (1, FALLBACK),
+    ("pci_utils.py", "utils.get_col_offs_by_cols"): (1, FALLBACK),
+    ("pci_utils.py", "utils.get_cols_by_col"): (2, FALLBACK),
+    ("pci_utils.py", "utils.get_moff_by_name"): (1, FALLBACK),
+    ("pci_utils.py", "utils.get_strlit"): (2, FALLBACK),
+    ("qtutils.py", "_import_qt"): (1, PROBE),
+    ("qtutils.py", "enable_toolbar_t.__del__"): (1, CLEANUP),
+    ("qtutils.py", "enable_toolbar_t.enable_toolbar"): (1, COSMETIC),
+    ("qtutils.py", "ida_sdk_version"): (2, PROBE),
+    ("qtutils.py", "set_toobar_visible"): (1, COSMETIC),
+}
+
+PLUGIN_DIR = os.path.join(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__))), "pyclassinformer")
+README = os.path.join(os.path.dirname(PLUGIN_DIR), "README.md")
+
+
+def _silent(body):
+    """Is this handler body just ``pass``/``return``/``break``/``continue``?"""
+    for stmt in body:
+        if isinstance(stmt, ast.Pass):
+            continue
+        if isinstance(stmt, (ast.Return, ast.Break, ast.Continue)):
+            return True
+        if isinstance(stmt, ast.Assign) and isinstance(stmt.value, ast.Constant):
+            continue
+        return False
+    return True
+
+
+def _owner_names(tree):
+    """Map every node to the dotted name of the function/class that holds it."""
+    names = {}
+
+    def walk(node, prefix):
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                name = prefix + child.name
+                names[child] = name
+                walk(child, name + ".")
+            else:
+                names[child] = prefix.rstrip(".")
+                walk(child, prefix)
+
+    walk(tree, "")
+    return names
+
+
+def scan():
+    """{module: {(module, function): count}} for the silent handlers found."""
+    found = {}
+    for name in sorted(os.listdir(PLUGIN_DIR)):
+        if not name.endswith(".py"):
+            continue
+        path = os.path.join(PLUGIN_DIR, name)
+        with open(path) as handle:
+            tree = ast.parse(handle.read(), path)
+        names = _owner_names(tree)
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.ExceptHandler):
+                continue
+            if not _silent(node.body):
+                continue
+            key = (name, names.get(node, "<module>") or "<module>")
+            found[key] = found.get(key, 0) + 1
+    return found
+
+
+class TestTheSilentHandlers(unittest.TestCase):
+
+    def setUp(self):
+        self.found = scan()
+
+    def test_every_silent_handler_is_on_the_list(self):
+        missing = sorted(set(self.found) - set(SILENT))
+        self.assertEqual([], missing,
+                         "silent handlers that are neither reported nor listed: "
+                         + repr(missing))
+
+    def test_the_list_does_not_go_stale(self):
+        stale = sorted(set(SILENT) - set(self.found))
+        self.assertEqual([], stale,
+                         "listed handlers that are gone or now report: "
+                         + repr(stale))
+
+    def test_the_counts_are_the_counts(self):
+        wrong = [(key, SILENT[key], self.found.get(key))
+                 for key in sorted(SILENT) if SILENT[key][0] != self.found.get(key)]
+        self.assertEqual([], wrong, "listed count != scanned count")
+
+    def test_every_entry_has_a_known_category(self):
+        stray = sorted(key for key, (_, category) in SILENT.items()
+                       if category not in CATEGORIES)
+        self.assertEqual([], stray, "unknown category")
+
+    def test_the_totals_in_the_readme_are_the_totals(self):
+        handlers = sum(count for count, _ in SILENT.values())
+        functions = len(SILENT)
+        with open(README) as handle:
+            text = handle.read()
+        # the README wraps its prose, so the sentence is matched across a newline
+        claim = re.search(r"([0-9]+)\s+handlers in\s+([0-9]+)\s+functions are "
+                          r"on the\s+list", text)
+        self.assertIsNotNone(claim, "the README should state the totals")
+        self.assertTrue(int(claim.group(1)) == handlers,
+                        "README says {} handlers, the list has {}".format(
+                            claim.group(1), handlers))
+        self.assertTrue(int(claim.group(2)) == functions,
+                        "README says {} functions, the list has {}".format(
+                            claim.group(2), functions))
+
+    def test_the_categories_are_all_documented(self):
+        with open(README) as handle:
+            text = handle.read()
+        missing = [category for category in CATEGORIES
+                   if "| `{}` |".format(category) not in text]
+        self.assertEqual([], missing, "category not in the README table")
+
+
+if __name__ == "__main__":
+    unittest.main()

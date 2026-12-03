@@ -31,6 +31,8 @@ Requires nothing but Python 3.8+ (the standard library only).
 | `test_annotation.py` | Comments and type comments (including a rejected class hierarchy descriptor, which must not claim a count, a base class array or a hierarchy it does not have, and names the base classes the types know): exact text of every comment kind (mangled name of the type descriptor, BCA address, `contained`/attribute of a base class descriptor, a deviating locator field, the `[pure]` slot marker, a data reference versus a constructor), idempotence, "a user comment is never overwritten", "a reference never replaces the description of a structure", the per-kind switches, and `run_pci` with the option on/off |
 | `test_inheritance.py` | The hierarchy machinery without a database: the offset of a base class path (one vftable, several vftables, an entry that is not a vftable offset), whether a path belongs to a vftable (a virtual base, the vftable that owns the slot, a path that two vftables need), and that the virtual inheritance state is per class hierarchy descriptor (two vftables of a class share it, another class cannot interfere, two classes with the same name stay apart) |
 | `test_facts.py` | The wording shared by the dump and the comments: every field helper (`plural`, `pmd_text`, `contained_text`, `attributes_text`, `signature_text`, `cd_offset_text`, `self_text`, `mangled_note`) in its normal and its deviating form, that the two surfaces print the same fact for the same structure, and that neither module keeps a private copy of a shared wording |
+| `test_silent_handlers.py` | The handlers that say nothing: a syntax-tree walk finds every `except` whose body only passes, returns, breaks or continues -- 71 of them in 52 functions -- and each one must be on a list in the test with a category that says why silence is right there (`probe`, `fallback`, `cosmetic`, `cleanup`). A new silent handler fails the test until it is given a message or listed, a listed handler that starts reporting fails it too, and the totals the README states are checked against the scan |
+| `test_docs.py` | The words the README quotes against the words the code prints: every documented sentence is in the README on one line (so it can be copied) *and* produced by the named source fragment; the section and item numbering of the docs is contiguous; no summary label is longer than the 42 characters the summary pads with; the README's CSV table is `pci_report.CSV_EXTRA_COLUMNS`; the README claims no test count and the API doc's count is the number of tests that file has |
 | `test_apidocs.py` | IDAPython surface audit: every `ida_xxx.name` reference of the plugin must exist in the 9.5 model, removed modules may only be imported in a `try` block, `CHCOL_*` must be resolved through `chcol()`, and the documented constants/flags must be present |
 
 ## What is verified
@@ -152,7 +154,10 @@ Requires nothing but Python 3.8+ (the standard library only).
   `ida_dirtree` is unavailable
 - the export actions of the result list: the three entries, their labels and
   menu path, the context menu of the list, "nothing to export" without data,
-  registering twice does not duplicate a menu entry
+  registering twice does not duplicate a menu entry, and that a registration
+  IDA refuses is named (one line per action, with the label and the exception,
+  said once even when the plugin registers twice) rather than leaving the menu
+  entry silently missing -- while a failure to *unregister* stays quiet
 - the Method Classifier's tree contract: OnGetDirTree() returns the
   (dirspec, dirtree) pair and OnIndexToInode(n) maps every row index to the
   inode that carries its name (what CH_HAS_DIRTREE requires)
@@ -248,6 +253,11 @@ Requires nothing but Python 3.8+ (the standard library only).
 - that every line the plugin prints starts with `[PyClassInformer]`, that `_warn`
   labels an exception as a warning, and that `format_counters()` names only the
   comments it wrote
+- that a handler which says nothing is a known exception with a reason: every
+  silent `except` in the plugin is on the list of `test_silent_handlers.py` with
+  one of the four categories, the list cannot go stale and its counts cannot
+  drift from the scan or from the totals the README states (a new silent handler
+  fails the suite)
 - the plugin entry point (`PLUGIN_ENTRY().init()` registers the action, the
   menu entry and the options form)
 - the options dialog: it returns the options of the user, returns nothing on

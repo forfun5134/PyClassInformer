@@ -377,6 +377,88 @@ class TestExportActions(unittest.TestCase):
         _, output = harness.capture_stdout(action.activate, None)
         self.assertIn("Nothing to export", output)
 
+    def test_a_refused_action_is_named(self):
+        """A menu entry that did not make it must not just be missing."""
+        import ida_kernwin
+        saved = ida_kernwin.register_action
+        self.chooser._REGISTER_FAILED.clear()
+
+        def boom(desc):
+            raise ValueError("the action is taken")
+
+        ida_kernwin.register_action = boom
+        try:
+            _, out = harness.capture_stdout(self.chooser.register_export_actions, True)
+        finally:
+            ida_kernwin.register_action = saved
+            self.chooser._REGISTER_FAILED.clear()
+        lines = [l for l in out.splitlines() if "could not be registered" in l]
+        # one line per action, and each line names the entry the user misses
+        self.assertEqual(len(lines), len(self.chooser.EXPORT_ACTIONS))
+        for name, label, _ in self.chooser.EXPORT_ACTIONS:
+            self.assertTrue(
+                len([l for l in lines if label in l]) == 1,
+                "no warning named the action {}".format(label))
+        self.assertIn("(ValueError: the action is taken)", lines[0])
+        self.assertIn("Edit/Plugins", lines[0])
+        self.assertIn("[PyClassInformer] Warning:", lines[0])
+
+    def test_the_registration_warning_is_said_once(self):
+        import ida_kernwin
+        saved = ida_kernwin.register_action
+        self.chooser._REGISTER_FAILED.clear()
+
+        def boom(desc):
+            raise ValueError("the action is taken")
+
+        ida_kernwin.register_action = boom
+        try:
+            _, first = harness.capture_stdout(self.chooser.register_export_actions, True)
+            _, second = harness.capture_stdout(self.chooser.register_export_actions, True)
+        finally:
+            ida_kernwin.register_action = saved
+            self.chooser._REGISTER_FAILED.clear()
+        self.assertIn("could not be registered", first)
+        self.assertEqual(second, "")
+
+    def test_a_failed_unregister_says_nothing(self):
+        """Nothing the user can see is missing at shutdown."""
+        import ida_kernwin
+        saved = ida_kernwin.unregister_action
+
+        def boom(name):
+            raise ValueError("already gone")
+
+        ida_kernwin.unregister_action = boom
+        try:
+            _, out = harness.capture_stdout(self.chooser.register_export_actions, False)
+        finally:
+            ida_kernwin.unregister_action = saved
+        self.assertEqual(out, "")
+
+    def test_a_refused_context_menu_is_said_once(self):
+        import ida_kernwin
+        saved = ida_kernwin.attach_action_to_popup
+        self.chooser._POPUP_WARNED["said"] = False
+
+        def boom(widget, handle, name):
+            raise ValueError("no popup")
+
+        ida_kernwin.attach_action_to_popup = boom
+        try:
+            _, first = harness.capture_stdout(self.chooser.pci_chooser_t.OnPopup,
+                                              None, None, None)
+            _, second = harness.capture_stdout(self.chooser.pci_chooser_t.OnPopup,
+                                               None, None, None)
+        finally:
+            ida_kernwin.attach_action_to_popup = saved
+            self.chooser._POPUP_WARNED["said"] = False
+        # one sentence for the three entries, and not one per right-click
+        self.assertEqual(first.count("[PyClassInformer] Warning:"), 1)
+        self.assertIn("(ValueError: no popup)", first)
+        self.assertIn("Edit/Plugins", first)
+        self.assertEqual(second, "")
+
     def test_unloading_the_plugin_removes_them(self):
         import ida_kernwin
         import importlib
