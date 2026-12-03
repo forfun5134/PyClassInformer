@@ -631,9 +631,15 @@ of them are handled, and the handling is version agnostic (older IDA versions
 keep working the same way):
 
 - **Qt 6.12 LTS / PySide6 upgrade.** The optional Qt helpers (`qtutils.py`)
-  no longer assume a specific binding or a specific `Qt` enum layout; when no
-  binding is available (e.g. idat, IDA free) the plugin still loads and only the
-  toolbar icon hook is skipped.
+  no longer assume a specific binding or a specific `Qt` enum layout: the binding
+  is chosen by the IDA version (PySide6 from 9.2 on, PyQt5 before, the other one
+  as a fallback), and the `Qt` enum is looked up in `QtCore.Qt.ToolBarArea`
+  first. When no binding is available (e.g. idat, IDA free, idalib) the plugin
+  still loads and only the toolbar icon hook is skipped: every helper returns a
+  neutral value instead of raising (`None`, `False`, `(0, 0)`, `-1`), which is
+  what a text-mode session depends on. The dark/light detection reads the
+  channels of a Qt `QRgb` in the Qt order (`0xAARRGGBB`, alpha dropped) and grabs
+  a single pixel.
 - **`ida_struct`/`ida_enum` are gone** (removed in 9.0). Structures are created
   with a layout computed in Python (`ida_compat.compute_layout`), so RTTI is
   parsed even if the database refuses the type. The backend follows the
@@ -760,7 +766,7 @@ images (`tests/fakepe.py`), so the parser, the report writers and the UI
 classes can be exercised on any machine:
 
 ```bash
-python3 tests/run_tests.py        # 459 tests, no IDA required
+python3 tests/run_tests.py        # 497 tests, no IDA required
 python3 tests/run_tests.py -v
 ```
 

@@ -1,0 +1,640 @@
+"""Tests of the Qt helpers: the binding choice and the promise to degrade.
+
+IDA 9.5 runs PySide6, older versions run PyQt5, and idalib/text mode runs
+neither.  Every helper here promises to return a neutral value instead of
+raising in that last case -- the plugin is used from idalib too -- and the
+binding is chosen by the IDA version.  Neither promise needs a real Qt to be
+checked: the binding modules are faked, and "no Qt at all" is the sandbox.
+"""
+
+import sys
+import types
+import unittest
+
+
+def _fake_qt(version="6.12.0"):
+    """A stand-in module for PySide6/PyQt5, with the names the helpers use."""
+    return types.SimpleNamespace(
+        QtCore=types.SimpleNamespace(qVersion=lambda: version, Qt=types.SimpleNamespace()),
+        QtWidgets=types.SimpleNamespace(QWidget=object, QSplitter=object,
+                                        QToolBar=object, QMainWindow=object),
+        QtGui=types.SimpleNamespace(QImage=object),
+    )
+
+
+_QT_MODULES = ("PySide6", "shiboken6", "PyQt5", "sip")
+
+
+class QtTestCase(unittest.TestCase):
+    """A test that controls which binding is importable and which IDA is running."""
+
+    def setUp(self):
+        self.saved_modules = dict((name, sys.modules.get(name)) for name in _QT_MODULES)
+        import ida_idaapi
+        self.saved_sdk = ida_idaapi.IDA_SDK_VERSION
+
+    def tearDown(self):
+        for name, module in self.saved_modules.items():
+            if module is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = module
+        import ida_idaapi
+        ida_idaapi.IDA_SDK_VERSION = self.saved_sdk
+
+    def use_sdk(self, version):
+        import ida_idaapi
+        ida_idaapi.IDA_SDK_VERSION = version
+
+    def install(self, pyside6=True, pyqt5=True, version="6.12.0"):
+        """Make exactly the requested bindings importable.
+
+        A ``None`` in ``sys.modules`` makes ``import`` raise ImportError, which is
+        what a missing binding does.
+        """
+        for name in _QT_MODULES:
+            sys.modules.pop(name, None)
+        sys.modules["PySide6"] = _fake_qt(version) if pyside6 else None
+        sys.modules["shiboken6"] = (types.SimpleNamespace(wrapInstance=lambda *a: a)
+                                    if pyside6 else None)
+        sys.modules["PyQt5"] = _fake_qt(version) if pyqt5 else None
+        sys.modules["sip"] = (types.SimpleNamespace(wrapinstance=lambda *a: a)
+                              if pyqt5 else None)
+
+
+class TestTheBindingChoice(QtTestCase):
+    """Which Qt binding is used, and in which order."""
+
+    def test_ida_92_and_later_uses_pyside6(self):
+        import pyclassinformer.qtutils as qtutils
+        self.install()
+        self.use_sdk(950)
+        self.assertEqual(qtutils._import_qt()[0], "pyside6")
+
+    def test_older_ida_uses_pyqt5(self):
+        import pyclassinformer.qtutils as qtutils
+        self.install()
+        self.use_sdk(910)
+        self.assertEqual(qtutils._import_qt()[0], "pyqt5")
+
+    def test_the_other_binding_is_the_fallback(self):
+        import pyclassinformer.qtutils as qtutils
+        # the preferred one is missing, the other one is there
+        self.install(pyside6=False)
+        self.use_sdk(950)
+        self.assertEqual(qtutils._import_qt()[0], "pyqt5")
+        self.install(pyqt5=False)
+        self.use_sdk(910)
+        self.assertEqual(qtutils._import_qt()[0], "pyside6")
+
+    def test_the_boundary_is_ida_92(self):
+        import pyclassinformer.qtutils as qtutils
+        self.install()
+        for version, binding in ((919, "pyqt5"), (920, "pyside6")):
+            self.use_sdk(version)
+            self.assertEqual(qtutils._import_qt()[0], binding, version)
+
+    def test_no_binding_at_all_is_not_an_error(self):
+        import pyclassinformer.qtutils as qtutils
+        self.install(pyside6=False, pyqt5=False)
+        self.assertIsNone(qtutils._import_qt())
+        self.assertFalse(qtutils.can_use_qt())
+        self.assertEqual(qtutils.get_qver(), (0, 0))
+
+    def test_the_version_is_two_numbers(self):
+        import pyclassinformer.qtutils as qtutils
+        for reported, expected in (("6.12.0", (6, 12)), ("6", (6, 0)),
+                                   ("5.15.2", (5, 15))):
+            self.install(version=reported)
+            self.assertEqual(qtutils.get_qver(), expected, reported)
+
+    def test_the_sdk_version_is_a_number_or_zero(self):
+        import ida_idaapi
+        import pyclassinformer.qtutils as qtutils
+        self.assertEqual(qtutils.ida_sdk_version(), 950)
+        for broken in ("not a version", None, object()):
+            ida_idaapi.IDA_SDK_VERSION = broken
+            self.assertEqual(qtutils.ida_sdk_version(), 0)
+
+
+class TestWithoutQt(QtTestCase):
+    """The documented promise: a neutral value, never an exception."""
+
+    def setUp(self):
+        QtTestCase.setUp(self)
+        self.install(pyside6=False, pyqt5=False)
+        import pyclassinformer.qtutils as qtutils
+        self.qtutils = qtutils
+
+    def test_the_helpers_return_their_neutral_value(self):
+        qtutils = self.qtutils
+        self.assertFalse(qtutils.can_use_qt())
+        self.assertEqual(qtutils.get_qver(), (0, 0))
+        self.assertIsNone(qtutils.get_widget(0x1234))
+        self.assertIsNone(qtutils.get_qmain_window(0x1234))
+        self.assertIsNone(qtutils.find_toolbar(object(), "Standard"))
+        self.assertFalse(qtutils.set_toobar_visible(0x1234, "Standard"))
+        self.assertEqual(qtutils.dark_mode_checker_t.get_bgcolor(), -1)
+        self.assertEqual(qtutils.dark_mode_checker_t.get_bgcolor(w=object()), -1)
+        self.assertIsNone(qtutils.dark_mode_checker_t.get_main_window())
+        self.assertFalse(qtutils.dark_mode_checker_t.is_dark_mode())
+        self.assertFalse(qtutils.dark_mode_checker_t.is_dark_mode_with_main())
+
+    def test_none_is_not_a_widget(self):
+        """``None`` is what IDA hands over when there is no widget."""
+        qtutils = self.qtutils
+        self.assertIsNone(qtutils.get_widget(None))
+        self.assertIsNone(qtutils.get_qmain_window(None))
+        self.assertIsNone(qtutils.find_toolbar(None, "Standard"))
+        self.assertFalse(qtutils.set_toobar_visible(None, "Standard"))
+
+
+class TestDarkMode(QtTestCase):
+    """The colours a widget background can have, as ``QRgb`` values."""
+
+    def setUp(self):
+        QtTestCase.setUp(self)
+        self.install(pyside6=False, pyqt5=False)
+        import pyclassinformer.qtutils as qtutils
+        self.checker = qtutils.dark_mode_checker_t
+
+    def test_the_channels_are_read_in_the_qt_order(self):
+        # QRgb is 0xAARRGGBB: red high, blue low
+        self.assertTrue(self.checker._is_dark_mode(0x000000))
+        self.assertFalse(self.checker._is_dark_mode(0xffffff))
+        # one bright channel is enough to make it a light background
+        self.assertFalse(self.checker._is_dark_mode(0xff0000))
+        self.assertFalse(self.checker._is_dark_mode(0x00ff00))
+        self.assertFalse(self.checker._is_dark_mode(0x0000ff))
+        self.assertTrue(self.checker._is_dark_mode(0x7f0000))
+        self.assertTrue(self.checker._is_dark_mode(0x007f00))
+        self.assertTrue(self.checker._is_dark_mode(0x00007f))
+
+    def test_the_threshold_is_the_boundary(self):
+        self.assertTrue(self.checker._is_dark_mode(0x7f7f7f))
+        self.assertFalse(self.checker._is_dark_mode(0x808080))
+        self.assertFalse(self.checker._is_dark_mode(0x008000))
+        self.assertTrue(self.checker._is_dark_mode(0x008000, threshold=129))
+
+    def test_alpha_is_ignored(self):
+        # a widget that was never painted reports a transparent black
+        self.assertTrue(self.checker._is_dark_mode(0xff000000))
+        self.assertFalse(self.checker._is_dark_mode(0xffffffff))
+
+    def test_the_channel_names_are_the_qt_ones(self):
+        """``QRgb`` is ``0xAARRGGBB``: a swapped name is a trap for the next edit.
+
+        The comparison of the three channels is symmetric, so no *behaviour*
+        test can tell a mislabelled channel from a correct one; this reads the
+        code, which is where the mistake lives.
+        """
+        import os
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "pyclassinformer", "qtutils.py")) as f:
+            source = f.read()
+        self.assertIn("red = bgcolor >> 16", source)
+        self.assertIn("green = (bgcolor >> 8) & 0xff", source)
+        self.assertIn("blue = bgcolor & 0xff", source)
+
+    def test_a_missing_colour_is_not_dark(self):
+        self.assertFalse(self.checker._is_dark_mode(-1))
+        self.assertFalse(self.checker._is_dark_mode(-0x1000))
+
+
+class TestTheToolbarHook(QtTestCase):
+    """The hook that re-shows IDA's own toolbar."""
+
+    def setUp(self):
+        QtTestCase.setUp(self)
+        self.install(pyside6=False, pyqt5=False)
+        import pyclassinformer.qtutils as qtutils
+        self.qtutils = qtutils
+        self.hooks = []
+
+    def tearDown(self):
+        for hook in self.hooks:
+            hook.__del__()
+        QtTestCase.tearDown(self)
+
+    def make_hook(self):
+        hook = self.qtutils.enable_toolbar_t("Standard")
+        self.hooks.append(hook)
+        return hook
+
+    def test_the_hook_is_installed_and_removed(self):
+        hook = self.make_hook()
+        self.assertTrue(hook.hooked)
+        hook.__del__()
+        self.assertFalse(hook.hooked)
+
+    def test_a_navband_window_that_is_not_there_is_fine(self):
+        """IDA returns None until the window is open: nothing is shown."""
+        qtutils = self.qtutils
+        calls = []
+        saved = qtutils.set_toobar_visible
+        qtutils.set_toobar_visible = lambda w, name: calls.append((w, name))
+        try:
+            hook = self.make_hook()
+            hook.ready_to_run()          # open_navband_window() -> None
+            hook.enable_toolbar()
+        finally:
+            qtutils.set_toobar_visible = saved
+        self.assertEqual(calls, [])
+
+    def test_a_navband_window_is_shown(self):
+        """The hook gets the window IDA opened and re-shows the toolbar in it."""
+        import ida_kernwin
+        qtutils = self.qtutils
+        window = object()
+        calls = []
+        saved_open = ida_kernwin.open_navband_window
+        saved_show = qtutils.set_toobar_visible
+        ida_kernwin.open_navband_window = lambda ea, zoom: window
+        qtutils.set_toobar_visible = lambda w, name: calls.append((w, name))
+        try:
+            hook = self.make_hook()
+            hook.ready_to_run()
+        finally:
+            ida_kernwin.open_navband_window = saved_open
+            qtutils.set_toobar_visible = saved_show
+        self.assertEqual(calls, [(window, "Standard")])
+
+    def test_a_failing_unhook_is_swallowed(self):
+        """``__del__`` runs while IDA shuts down: an exception there is noise."""
+        hook = self.make_hook()
+        hook.unhook = _raise
+        hook.__del__()               # must not raise
+
+    def test_a_failing_navband_window_is_swallowed(self):
+        """A hook that raises would break IDA's own event loop."""
+        import ida_kernwin
+        saved = ida_kernwin.open_navband_window
+        ida_kernwin.open_navband_window = _raise
+        try:
+            hook = self.make_hook()
+            hook.enable_toolbar()        # must not raise
+            hook.ready_to_run()
+        finally:
+            ida_kernwin.open_navband_window = saved
+        self.assertTrue(hook.hooked)
+
+
+def _raise(*args, **kwargs):
+    raise ValueError("boom")
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+# --------------------------------------------------------------------------
+# a fake Qt whose widgets are plain objects: the walking logic, not Qt itself
+# --------------------------------------------------------------------------
+class _Widget(object):
+    def __init__(self, title="", parent=None):
+        self._title = title
+        self._parent = parent
+        self._children = []
+
+    def windowTitle(self):
+        return self._title
+
+    def parent(self):
+        return self._parent
+
+    def children(self):
+        return list(self._children)
+
+    def add(self, child):
+        self._children.append(child)
+        return child
+
+
+class _Splitter(_Widget):
+    pass
+
+
+class _MainWindow(_Widget):
+    def __init__(self, title="", parent=None):
+        _Widget.__init__(self, title, parent)
+        self.toolbars = []
+
+    def addToolBar(self, area, toolbar):
+        self.toolbars.append((area, toolbar))
+
+
+class _ToolBar(_Widget):
+    def __init__(self, name, parent=None):
+        _Widget.__init__(self, "", parent)
+        self._name = name
+        self.visible = True
+        self.enabled = True
+        self.calls = []
+
+    def objectName(self):
+        return self._name
+
+    def isVisible(self):
+        return self.visible
+
+    def setEnabled(self, value):
+        self.enabled = value
+        self.calls.append(("enabled", value))
+
+    def setVisible(self, value):
+        self.visible = value
+        self.calls.append(("visible", value))
+
+
+class _Pixmap(object):
+    def __init__(self, colour):
+        self.colour = colour
+
+    def toImage(self):
+        # the fake QImage reads the colour straight from what it was given
+        return self
+
+
+class _Image(object):
+    def __init__(self, image):
+        self._image = image
+
+    def pixel(self, x, y):
+        return self._image.colour
+
+
+class _GrabbingWidget(object):
+    """A widget that reports the colour it was painted with."""
+
+    def __init__(self, colour=None, error=None):
+        self.colour = colour
+        self.error = error
+        self.rects = []
+
+    def grab(self, rect):
+        self.rects.append(rect)
+        if self.error is not None:
+            raise self.error
+        return _Pixmap(self.colour)
+
+
+class _Unwanted(_Widget):
+    """A widget of a type the helpers never look for."""
+
+
+class _Application(object):
+    active = None
+    focus = None
+    top = []
+
+    @classmethod
+    def activeWindow(cls):
+        return cls.active
+
+    @classmethod
+    def focusWidget(cls):
+        return cls.focus
+
+    @classmethod
+    def topLevelWidgets(cls):
+        return list(cls.top)
+
+
+class TestTheWidgetWalk(QtTestCase):
+    """The parent chain walks: where they stop, and what they return."""
+
+    def setUp(self):
+        QtTestCase.setUp(self)
+        self.main = _MainWindow("IDA")
+        self.splitter = _Splitter("splitter", self.main)
+        self.plain = _Widget("plain", self.splitter)
+        # the widget IDA hands over is not one of the types looked for
+        self.head = _Unwanted("head", self.plain)
+        self.wrapped = []
+        self.install(pyside6=False, pyqt5=False)
+        self.install_widgets()
+
+    def install_widgets(self, top_toolbar_area=None):
+        """Install a fake binding whose widgets are the classes above."""
+        qt_core = types.SimpleNamespace(
+            qVersion=lambda: "6.12.0",
+            Qt=types.SimpleNamespace(),
+            QRect=lambda x, y, w, h: (x, y, w, h))
+        if top_toolbar_area is not None:
+            qt_core.Qt = types.SimpleNamespace(
+                ToolBarArea=types.SimpleNamespace(TopToolBarArea=top_toolbar_area))
+        QtWidgets = types.SimpleNamespace(
+            QWidget=_Widget, QSplitter=_Splitter, QToolBar=_ToolBar,
+            QMainWindow=_MainWindow, QApplication=_Application)
+        fake = types.SimpleNamespace(QtCore=qt_core, QtWidgets=QtWidgets,
+                                     QtGui=types.SimpleNamespace(QImage=_Image))
+
+        def wrapinstance(value, cls=None):
+            self.wrapped.append((value, cls))
+            return self.head
+
+        sys.modules["PySide6"] = fake
+        sys.modules["shiboken6"] = types.SimpleNamespace(wrapInstance=wrapinstance)
+
+    def test_the_first_wanted_widget_is_found(self):
+        import pyclassinformer.qtutils as qtutils
+        self.assertIs(qtutils.get_widget(0x1234), self.plain)
+
+    def test_a_title_has_to_match(self):
+        import pyclassinformer.qtutils as qtutils
+        self.assertIsNone(qtutils.get_widget(0x1234, title="other"))
+        self.assertIs(qtutils.get_widget(0x1234, title="splitter"), self.splitter)
+
+    def test_the_walk_stops_at_the_main_window(self):
+        import pyclassinformer.qtutils as qtutils
+        above = _Widget("above", _Widget("higher"))
+        self.main._parent = above
+        self.assertIsNone(qtutils.get_widget(0x1234, widget_types=set()))
+        self.assertIsNone(qtutils.get_widget(0x1234, title="above", max_try=1))
+        # the walk is bounded: an endless parent chain must not hang IDA
+        # the widget IDA hands over counts as the first step, so the splitter is
+        # reached on the third one
+        self.assertIsNone(qtutils.get_widget(0x1234, title="splitter", max_try=2))
+        self.assertIs(qtutils.get_widget(0x1234, title="splitter", max_try=3),
+                      self.splitter)
+        # the main window itself is never returned, even when it is a wanted type
+        self.assertIsNone(qtutils.get_widget(0x1234, title="IDA"))
+
+    def test_the_main_window_is_found(self):
+        import pyclassinformer.qtutils as qtutils
+        self.assertIs(qtutils.get_qmain_window(0x1234), self.main)
+
+    def test_no_widget_is_no_answer(self):
+        import pyclassinformer.qtutils as qtutils
+        self.head = None
+        self.assertIsNone(qtutils.get_widget(0x1234))
+        self.assertIsNone(qtutils.get_qmain_window(0x1234))
+
+    def test_a_toolbar_is_found_by_its_object_name(self):
+        import pyclassinformer.qtutils as qtutils
+        wanted = self.main.add(_ToolBar("Standard"))
+        self.main.add(_ToolBar("Other"))
+        self.assertIs(qtutils.find_toolbar(self.main, "Standard"), wanted)
+        self.assertIsNone(qtutils.find_toolbar(self.main, "Missing"))
+
+    def test_a_hidden_toolbar_is_shown(self):
+        import pyclassinformer.qtutils as qtutils
+        toolbar = self.main.add(_ToolBar("Standard"))
+        toolbar.visible = False
+        self.assertTrue(qtutils.set_toobar_visible(0x1234, "Standard"))
+        self.assertEqual(toolbar.calls, [("enabled", True), ("visible", True)])
+        self.assertEqual(self.main.toolbars, [])
+
+    def test_a_visible_toolbar_is_moved_to_the_top(self):
+        import pyclassinformer.qtutils as qtutils
+        toolbar = self.main.add(_ToolBar("Standard"))
+        self.assertFalse(qtutils.set_toobar_visible(0x1234, "Standard"))
+        self.assertEqual(self.main.toolbars, [(4, toolbar)])
+
+    def test_the_toolbar_area_comes_from_qt6(self):
+        import pyclassinformer.qtutils as qtutils
+        self.install_widgets(top_toolbar_area=1)
+        toolbar = self.main.add(_ToolBar("Standard"))
+        self.assertFalse(qtutils.set_toobar_visible(0x1234, "Standard"))
+        self.assertEqual(self.main.toolbars, [(1, toolbar)])
+
+    def test_a_toolbar_that_cannot_be_moved_is_not_an_error(self):
+        """``addToolBar`` can refuse; the toolbar is where it was."""
+        import pyclassinformer.qtutils as qtutils
+
+        class _Refusing(_MainWindow):
+            def addToolBar(self, area, toolbar):
+                raise RuntimeError("boom")
+
+        main = _Refusing("IDA")
+        toolbar = main.add(_ToolBar("Standard"))
+        saved = qtutils.get_qmain_window
+        qtutils.get_qmain_window = lambda w: main
+        try:
+            self.assertFalse(qtutils.set_toobar_visible(0x1234, "Standard"))
+        finally:
+            qtutils.get_qmain_window = saved
+        self.assertIsNotNone(toolbar)
+
+    def test_an_empty_toolbar_is_reported(self):
+        import pyclassinformer.qtutils as qtutils
+        self.assertFalse(qtutils.set_toobar_visible(0x1234, "Standard"))
+
+        self.main._parent = None
+        self.head = _Widget("not a main window")
+        self.assertFalse(qtutils.set_toobar_visible(0x1234, "Standard"))
+        self.assertEqual(self.wrapped[-1], (0x1234, _Widget))
+
+
+class TestTheBackgroundColour(QtTestCase):
+    """One pixel of the main window, wrapped or not."""
+
+    def setUp(self):
+        QtTestCase.setUp(self)
+        self.wrapped = []
+        self.head = None
+        TestTheWidgetWalk.install_widgets(self)
+
+    def test_one_pixel_is_grabbed(self):
+        """The rectangle is a position and a *size*: 1x1, wherever the pixel is."""
+        import pyclassinformer.qtutils as qtutils
+        widget = _GrabbingWidget(0x00203040)
+        self.assertEqual(qtutils.dark_mode_checker_t.get_bgcolor(w=widget), 0x00203040)
+        self.assertEqual(widget.rects, [(0, 0, 1, 1)])
+        self.assertEqual(
+            qtutils.dark_mode_checker_t.get_bgcolor(x=5, y=7, w=widget), 0x00203040)
+        self.assertEqual(widget.rects, [(0, 0, 1, 1), (5, 7, 1, 1)])
+
+    def test_a_widget_that_cannot_be_grabbed(self):
+        import pyclassinformer.qtutils as qtutils
+        widget = _GrabbingWidget(error=RuntimeError("boom"))
+        self.assertEqual(qtutils.dark_mode_checker_t.get_bgcolor(w=widget), -1)
+
+    def test_a_swig_object_is_wrapped(self):
+        """IDA hands over a ``TWidget *`` Swig object: wrap it, do not grab it."""
+        import pyclassinformer.qtutils as qtutils
+
+        class _Meta(type):
+            def __str__(cls):
+                return "<class 'SwigPyObject'>"
+
+        class _Swig(object, metaclass=_Meta):
+            def __str__(self):
+                return "<Swig Object of type 'TWidget *' at 0x1234>"
+
+            def __int__(self):
+                return 0x1234
+
+        widget = _GrabbingWidget(0x00101010)
+        self.head = widget
+        self.assertEqual(qtutils.dark_mode_checker_t.get_bgcolor(w=_Swig()), 0x00101010)
+        self.assertEqual(self.wrapped, [(0x1234, _Widget)])
+
+    def test_a_plain_widget_is_used_as_it_is(self):
+        import pyclassinformer.qtutils as qtutils
+        widget = _GrabbingWidget(0x00101010)
+        self.assertEqual(qtutils.dark_mode_checker_t.get_bgcolor(w=widget), 0x00101010)
+        self.assertEqual(self.wrapped, [])
+
+
+class TestTheMainWindow(QtTestCase):
+    """Finding IDA's main window and asking whether it is dark."""
+
+    def setUp(self):
+        QtTestCase.setUp(self)
+        self.wrapped = []
+        self.head = None
+        TestTheWidgetWalk.install_widgets(self)
+
+    def test_the_active_window_chain_wins(self):
+        import pyclassinformer.qtutils as qtutils
+        main = _MainWindow("IDA")
+        _Application.active = _Widget("child", main)
+        _Application.focus = None
+        _Application.top = []
+        try:
+            self.assertIs(qtutils.dark_mode_checker_t.get_main_window(), main)
+        finally:
+            _Application.active = None
+
+    def test_the_top_level_widgets_are_the_last_resort(self):
+        import pyclassinformer.qtutils as qtutils
+        main = _MainWindow("IDA")
+        _Application.active = None
+        _Application.focus = _Widget("child", _Splitter("x", main))
+        _Application.top = [_Widget("free")]
+        try:
+            self.assertIs(qtutils.dark_mode_checker_t.get_main_window(), main)
+        finally:
+            _Application.focus = None
+            _Application.top = []
+
+    def test_no_main_window(self):
+        import pyclassinformer.qtutils as qtutils
+        _Application.active = _Widget("free")
+        _Application.focus = None
+        _Application.top = []
+        try:
+            self.assertIsNone(qtutils.dark_mode_checker_t.get_main_window())
+            self.assertFalse(qtutils.dark_mode_checker_t.is_dark_mode_with_main())
+        finally:
+            _Application.active = None
+
+    def test_a_dark_and_a_light_main_window(self):
+        import pyclassinformer.qtutils as qtutils
+        checker = qtutils.dark_mode_checker_t
+        saved_main, saved_bg = checker.get_main_window, checker.get_bgcolor
+        main = _MainWindow("IDA")
+        try:
+            checker.get_main_window = staticmethod(lambda: main)
+            checker.get_bgcolor = staticmethod(lambda x=0, y=0, w=None: 0x00141414)
+            self.assertTrue(checker.is_dark_mode_with_main())
+            self.assertTrue(checker.is_dark_mode())
+            checker.get_bgcolor = staticmethod(lambda x=0, y=0, w=None: 0x00f0f0f0)
+            self.assertFalse(checker.is_dark_mode_with_main())
+            checker.get_bgcolor = staticmethod(lambda x=0, y=0, w=None: -1)
+            self.assertFalse(checker.is_dark_mode_with_main())
+            checker.get_main_window = staticmethod(lambda: None)
+            self.assertFalse(checker.is_dark_mode_with_main())
+        finally:
+            checker.get_main_window, checker.get_bgcolor = saved_main, saved_bg
