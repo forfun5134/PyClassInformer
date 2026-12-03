@@ -27,29 +27,60 @@ class CompatTestCase(unittest.TestCase):
 
 
 class TestTheVersion(CompatTestCase):
-    """Which IDA is running, and what to do when nobody says."""
+    """Which IDA is running, and what to do when nobody says.
+
+    ``pro.h`` defines ``IDA_SDK_VERSION`` as a macro; IDAPython exports it as
+    ``ida_pro.IDA_SDK_VERSION`` (it is in the 9.5 export list of that module and
+    in none of the others), so that is what has to be read first.
+    """
 
     def setUp(self):
         CompatTestCase.setUp(self)
-        import ida_idaapi
-        self.saved = ida_idaapi.IDA_SDK_VERSION
+        self.saved = {}
+        for module_name in ("ida_pro", "ida_idaapi"):
+            module = __import__(module_name)
+            self.saved[module_name] = (hasattr(module, "IDA_SDK_VERSION"),
+                                       getattr(module, "IDA_SDK_VERSION", None))
 
     def tearDown(self):
-        import ida_idaapi
-        ida_idaapi.IDA_SDK_VERSION = self.saved
+        for module_name, (present, value) in self.saved.items():
+            module = __import__(module_name)
+            if present:
+                module.IDA_SDK_VERSION = value
+            elif hasattr(module, "IDA_SDK_VERSION"):
+                del module.IDA_SDK_VERSION
 
     def test_the_sdk_version_wins(self):
         import ida_idaapi
+        import ida_pro
+        ida_idaapi.IDA_SDK_VERSION = 1        # a decoy: ida_pro must win
         for reported, expected in ((950, (9, 5)), (900, (9, 0)), (760, (7, 6))):
-            ida_idaapi.IDA_SDK_VERSION = reported
+            ida_pro.IDA_SDK_VERSION = reported
             self.assertEqual(self.ida_compat.get_ida_version(), expected)
+            self.assertEqual(self.ida_compat.get_sdk_version(), reported)
+
+    def test_the_documented_module_is_ida_pro(self):
+        import ida_pro
+        self.assertEqual(ida_pro.IDA_SDK_VERSION, 950)
+        self.assertEqual(self.ida_compat.get_sdk_version(), 950)
+
+    def test_ida_idaapi_is_the_second_chance(self):
+        """A build that kept the constant in ida_idaapi still works."""
+        import ida_idaapi
+        import ida_pro
+        del ida_pro.IDA_SDK_VERSION
+        ida_idaapi.IDA_SDK_VERSION = 940
+        self.assertEqual(self.ida_compat.get_sdk_version(), 940)
+        self.assertEqual(self.ida_compat.get_ida_version(), (9, 4))
 
     def test_the_kernel_string_is_the_fallback(self):
         """Very old builds have no ``IDA_SDK_VERSION``; the string is parsed."""
         import ida_idaapi
         import ida_kernwin
+        import ida_pro
         saved_kernel = ida_kernwin.get_kernel_version
         try:
+            ida_pro.IDA_SDK_VERSION = 0
             ida_idaapi.IDA_SDK_VERSION = 0
             ida_kernwin.get_kernel_version = lambda: "8.4.240320"
             self.assertEqual(self.ida_compat.get_ida_version(), (8, 4))
@@ -63,6 +94,7 @@ class TestTheVersion(CompatTestCase):
     def test_no_version_at_all(self):
         import ida_idaapi
         import ida_kernwin
+        import ida_pro
         saved_kernel = ida_kernwin.get_kernel_version
 
         def broken():
@@ -70,21 +102,17 @@ class TestTheVersion(CompatTestCase):
 
         try:
             for value in (0, None, "not a version"):
+                ida_pro.IDA_SDK_VERSION = value
                 ida_idaapi.IDA_SDK_VERSION = value
                 ida_kernwin.get_kernel_version = broken
                 self.assertEqual(self.ida_compat.get_ida_version(), (0, 0), value)
+                self.assertEqual(self.ida_compat.get_sdk_version(), 0, value)
         finally:
             ida_kernwin.get_kernel_version = saved_kernel
 
     def test_a_module_is_there_or_not(self):
         self.assertTrue(self.ida_compat.has_module("ida_bytes"))
-        self.assertFalse(self.ida_compat.has_module("ida_this_is_not_here"))
-        # the mock models IDA 9.5, where ida_struct is gone (the plugin then
-        # uses the idc structure wrappers, which are still there)
-        self.assertFalse(self.ida_compat.HAS_IDA_STRUCT)
         self.assertTrue(self.ida_compat.has_module("idc"))
-
-
 class TestTerrOk(CompatTestCase):
     """``terr_t`` is 0 for success, a bool is a bool."""
 

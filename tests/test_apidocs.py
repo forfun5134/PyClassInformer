@@ -250,9 +250,48 @@ class TestDocumentedConstants(unittest.TestCase):
         self.assertTrue(hasattr(ida_xref, "XREF_DATA"))
         self.assertTrue(hasattr(ida_xref, "XREF_EXACT"))
 
+    def test_the_constants_the_plugin_passes_are_the_documented_ones(self):
+        """The mock carries the 9.5 values (see docs/ida-9.5-api-check.md)."""
+        import ida_bytes
+        import ida_nalt
+        import ida_typeinf
+        import ida_xref
+        self.assertEqual(ida_xref.XREF_EXACT, 0x20)              # xref.hpp:217
+        self.assertEqual(ida_xref.XREF_DATA, 0x02)               # xref.hpp:212
+        self.assertEqual(ida_typeinf.TAPTR_PTR32, 0x0020)        # typeinf.hpp:582
+        self.assertEqual(ida_typeinf.TAPTR_PTR64, 0x0040)        # typeinf.hpp:583
+        self.assertEqual(ida_typeinf.FRB_OFFSET, 0x9)            # typeinf.hpp:5381
+        self.assertEqual(ida_typeinf.FRB_STRLIT, 0xA)
+        self.assertEqual(ida_typeinf.NTF_REPLACE, 0x4)           # typeinf.hpp:2340
+        self.assertEqual(ida_typeinf.ETF_MAY_DESTROY, 0x4)       # typeinf.hpp:2986
+        self.assertEqual(ida_typeinf.ETF_FORCENAME, 0x20)        # typeinf.hpp:2991
+        self.assertEqual(ida_typeinf.STRMEM_NAME, 0x3)           # typeinf.hpp:3737
+        self.assertEqual(ida_typeinf.STRMEM_OFFSET, 0x0)
+        self.assertEqual(ida_typeinf.TERR_OK, 0)                 # typeinf.hpp:2394
+        self.assertLess(ida_typeinf.TERR_SAVE_ERROR, 0)          # negative codes
+        self.assertEqual(ida_typeinf.BT_COMPLEX, 0x0D)           # typeinf.hpp:287
+        self.assertEqual(ida_typeinf.BTF_STRUCT, 0x0D)           # typeinf.hpp:421
+        self.assertEqual(ida_typeinf.BTF_INT32,
+                         ida_typeinf.BT_INT32 | ida_typeinf.BTMT_SIGNED)
+        self.assertEqual(ida_nalt.REF_OFF16, 1)                  # nalt.hpp:1001
+        self.assertEqual(ida_nalt.REF_OFF32, 2)
+        self.assertEqual(ida_nalt.REF_OFF64, 9)                  # nalt.hpp:1009
+        self.assertEqual(ida_nalt.REF_OFF8, 10)
+        self.assertEqual(ida_nalt.REFINFO_RVAOFF, 0x0010)        # nalt.hpp:1038
+        self.assertEqual(ida_nalt.REFINFO_NOBASE, 0x0080)
+        self.assertEqual(ida_bytes.FF_0OFF, 0x00500000)          # py_bytes.hpp:102
+        self.assertEqual(ida_bytes.FF_STRLIT, 0x50000000)        # bytes.hpp:1503
+        self.assertEqual(ida_bytes.FF_DWORD, 0x20000000)
+        self.assertEqual(ida_bytes.FF_QWORD, 0x30000000)
+        self.assertEqual(ida_bytes.FF_DATA, 0x00000400)          # bytes.hpp:753
+        self.assertFalse(hasattr(ida_bytes, "BADADDR"))          # only ida_idaapi has it
+
     def test_ida_version(self):
+        """The macro is exported by ida_pro, not by ida_idaapi (9.5 export list)."""
         import ida_idaapi
-        self.assertEqual(ida_idaapi.IDA_SDK_VERSION, 950)
+        import ida_pro
+        self.assertEqual(ida_pro.IDA_SDK_VERSION, 950)
+        self.assertFalse(hasattr(ida_idaapi, "IDA_SDK_VERSION"))
 
 
 if __name__ == "__main__":

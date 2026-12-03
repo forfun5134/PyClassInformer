@@ -19,7 +19,15 @@ def get_struc_id(name):
     return structstore.get_tid(name)
 
 
-def add_struc(index=BADADDR, name="", is_union=False):
+#: every structure call, so a test can pin the arguments the plugin passes.
+#: IDA 9.5 implements add_struc() in Python over ida_typeinf (idc.py:4130) and
+#: add_struc_member() through eval_idc() (idc.py:4184); the documented arguments
+#: are index=-1, offset=-1 ("add at the end"), typeid=-1, target=-1.
+CALLS = []
+
+
+def add_struc(index=-1, name="", is_union=False):
+    CALLS.append(("add_struc", index, name, is_union))
     return structstore.new_struct(name)
 
 
@@ -34,13 +42,20 @@ def del_struc(sid):
     return False
 
 
-def add_struc_member(sid, name, offset=BADADDR, flag=0, type=0, nbytes=0,
-                     reftype=None, vtoff=None, **kwargs):
+def add_struc_member(sid, name, offset=-1, flag=0, typeid=-1, nbytes=0,
+                     target=-1, tdelta=0, reftype=None):
+    """Mock of ``idc.add_struc_member`` (idc.py:4184).
+
+    ``offset`` is documented as "-1 means to add at the end of the structure",
+    and for ``FF_0OFF`` the ``typeid`` argument is the offset base.
+    """
+    CALLS.append(("add_struc_member", sid, name, offset, flag, typeid, nbytes,
+                  target, tdelta, reftype))
     entry = structstore.get_by_tid(sid)
     if entry is None:
         return 1
     struct_name = [n for n, v in structstore.STRUCTS.items() if v is entry][0]
-    if offset == BADADDR:
+    if offset in (-1, None, BADADDR):
         offset = None
     # a zero sized member (a string) does not advance the structure
     structstore.add_member(struct_name, name, nbytes, offset)

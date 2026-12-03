@@ -782,7 +782,7 @@ images (`tests/fakepe.py`), so the parser, the report writers and the UI
 classes can be exercised on any machine:
 
 ```bash
-python3 tests/run_tests.py        # 549 tests, no IDA required
+python3 tests/run_tests.py        # 568 tests, no IDA required
 python3 tests/run_tests.py -v
 ```
 
@@ -798,6 +798,12 @@ python3 tests/run_tests.py -v
 item: what to look at in a real IDA, what the plugin should show, and what to
 write down when it does not — for the structures, the RTTI, the three PDB
 rounds, the widgets and the exports.
+
+[`docs/ida-9.5-api-check.md`](/docs/ida-9.5-api-check.md) is the other half:
+every IDAPython call, constant and version claim the plugin relies on, compared
+against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
+export list and the official examples), with the file and line that documents
+each one — and the six things that comparison fixed.
 
 ## Note
 - I **WILL NOT** support parsing GCC's RTTI. **DO NOT** open an issue about it.

@@ -64,18 +64,34 @@ _MEMBER_SIZE_X64 = {
 # --------------------------------------------------------------------------
 # Version detection
 # --------------------------------------------------------------------------
+def get_sdk_version():
+    """Return the SDK version number (760 for 7.6, 900 for 9.0, 950 for 9.5).
+
+    ``pro.h:36`` defines ``IDA_SDK_VERSION`` as a macro; IDAPython exports it as
+    ``ida_pro.IDA_SDK_VERSION`` (it is in the 9.5 export list of that module).
+    A few builds also had it in ``ida_idaapi``, so both are asked.
+    """
+    for module_name in ("ida_pro", "ida_idaapi"):
+        try:
+            module = __import__(module_name)
+        except ImportError:
+            continue
+        try:
+            ver = int(getattr(module, "IDA_SDK_VERSION", 0) or 0)
+        except (TypeError, ValueError):
+            ver = 0
+        if ver > 0:
+            return ver
+    return 0
+
+
 def get_ida_version():
     """Return the IDA version as a ``(major, minor)`` tuple.
 
-    ``ida_idaapi.IDA_SDK_VERSION`` is the SDK the user's IDAPython was built
-    against (760 for 7.6, 900 for 9.0, 950 for 9.5).  It is preferred over
-    ``get_kernel_version()`` because the latter returns a string.
+    The SDK number is preferred over ``get_kernel_version()`` because the latter
+    returns a string.
     """
-    ver = getattr(ida_idaapi, "IDA_SDK_VERSION", None)
-    try:
-        ver = int(ver)
-    except (TypeError, ValueError):
-        ver = 0
+    ver = get_sdk_version()
     if ver > 0:
         return (ver // 100, (ver % 100) // 10)
 
@@ -90,8 +106,9 @@ def get_ida_version():
 
 IDA_VERSION = get_ida_version()
 #: IDA 9.0 removed ida_struct / ida_enum and made structures plain types
+#: (the 9.2, 9.4 and 9.5 SDKs have no ida_struct.py / ida_enum.py)
 IS_IDA_9_OR_LATER = IDA_VERSION >= (9, 0)
-#: IDA 9.5 ships Qt 6.12 and reports Thumb function pointers in XrefsTo()
+#: IDA 9.5 (SDK 950) added ida_xref.XREF_EXACT; 9.2 and 9.4 do not have it
 IS_IDA_95_OR_LATER = IDA_VERSION >= (9, 5)
 
 try:
@@ -391,8 +408,11 @@ def _create_struct_legacy(name, members, x64):
     if old != ida_idaapi.BADADDR:
         idc.del_struc(old)
 
-    sid = idc.add_struc(ida_idaapi.BADADDR, name, False)
-    if sid == ida_idaapi.BADADDR:
+    # idc.add_struc() documents "-1 if can't define structure type" (idc.py:4138)
+    # but the 9.x implementation returns BADADDR instead (idc.py:4150), so both
+    # have to be treated as a failure.  The documented index is -1.
+    sid = idc.add_struc(-1, name, False)
+    if sid is None or sid in (-1, ida_idaapi.BADADDR):
         return None
 
     ptr_type = ida_bytes.FF_QWORD if x64 else ida_bytes.FF_DWORD
@@ -402,18 +422,24 @@ def _create_struct_legacy(name, members, x64):
         kind = m["kind"]
         mname = m["name"]
         if kind == MEMBER_DWORD:
-            idc.add_struc_member(sid, mname, ida_idaapi.BADADDR,
+            idc.add_struc_member(sid, mname, -1,
                                  ida_bytes.FF_DATA | ida_bytes.FF_DWORD, -1, 4)
         elif kind == MEMBER_PTR_FULL:
-            idc.add_struc_member(sid, mname, ida_idaapi.BADADDR,
+            idc.add_struc_member(sid, mname, -1,
                                  ida_bytes.FF_DATA | ptr_type, -1, ptr_size)
         elif kind == MEMBER_PTR:
-            idc.add_struc_member(sid, mname, ida_idaapi.BADADDR,
+            # FF_0OFF: an offset member.  For such a member the ``typeid``
+            # argument is the offset *base* (idc.py:4200), not a type - a base
+            # of 0 means "the stored value is the target", which is what an
+            # absolute REF_OFF32 offset is (refinfo_t::init() defaults base 0).
+            # The idc API takes a bare reftype_t, so an RVA base cannot be
+            # expressed here; the type API backend does that (see build_val_repr).
+            idc.add_struc_member(sid, mname, -1,
                                  ida_bytes.FF_DATA | ida_bytes.FF_DWORD | ida_bytes.FF_0OFF,
-                                 -1, 4)
+                                 0, 4, -1, 0, ida_nalt.REF_OFF32)
         elif kind == MEMBER_STRLIT:
             try:
-                idc.add_struc_member(sid, mname, ida_idaapi.BADADDR,
+                idc.add_struc_member(sid, mname, -1,
                                      ida_bytes.FF_DATA | ida_bytes.FF_STRLIT,
                                      ida_nalt.STRTYPE_C, 0)
             except Exception:
@@ -657,8 +683,10 @@ def apply_struct(ea, size, info, force=False):
             return True
     except Exception:
         pass
-    # ida_bytes.create_struct() is a thin wrapper around apply_tinfo(); use the
-    # type API directly when it refuses to work (seen on some IDA versions).
+    # ida_bytes.create_struct() is create_data(FF_STRUCT, length, tid) in the
+    # SDK (bytes.hpp:1678), so it can only fail on the data side (an existing
+    # item, a size that does not fit).  When it does, apply the type through the
+    # type API, which converts the items itself.
     try:
         tif = ida_typeinf.tinfo_t()
         if tif.get_type_by_tid(info.tid):

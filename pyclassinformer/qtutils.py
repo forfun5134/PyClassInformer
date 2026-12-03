@@ -15,9 +15,20 @@ except NameError:
 
 
 def ida_sdk_version():
-    """Return the SDK version of the running IDA (950 for IDA 9.5), or 0."""
+    """Return the SDK version of the running IDA (950 for IDA 9.5), or 0.
+
+    The rule lives in :func:`pyclassinformer.ida_compat.get_sdk_version`: the
+    ``pro.h`` macro is exported as ``ida_pro.IDA_SDK_VERSION`` (and only as a
+    second chance from ``ida_idaapi``).  The direct lookup stays as a last
+    resort for embeddings where ``ida_compat`` cannot be imported.
+    """
     try:
-        return int(getattr(ida_idaapi, "IDA_SDK_VERSION", 0))
+        import pyclassinformer.ida_compat as ida_compat
+        return ida_compat.get_sdk_version()
+    except Exception:
+        pass
+    try:
+        return int(getattr(ida_idaapi, "IDA_SDK_VERSION", 0) or 0)
     except (TypeError, ValueError):
         return 0
 

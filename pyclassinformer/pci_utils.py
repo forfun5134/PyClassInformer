@@ -18,28 +18,61 @@ import pyclassinformer.ida_compat as ida_compat
 ida_9_or_later = ida_compat.IS_IDA_9_OR_LATER
 
 
-def get_member_by_name(tif, name):
-    """Return the ida_typeinf.udm_t of the member ``name`` in ``tif``.
+def copy_udm(member):
+    """Copy a structure member into a ``udm_t`` of our own.
 
-    IDA 8.5 removed ida_struct.get_member_by_name(), and IDA 9.0 removed
-    ida_struct completely, so this helper works on every supported version.
+    ``udm_t.offset``/``.size`` are in *bits* (typeinf.hpp:5468), so nothing is
+    converted here.
+    """
+    udm = ida_typeinf.udm_t()
+    for attribute in ("name", "offset", "size", "cmt"):
+        value = getattr(member, attribute, None)
+        if value is not None:
+            try:
+                setattr(udm, attribute, value)
+            except Exception:
+                pass
+    member_type = getattr(member, "type", None)
+    if member_type is not None:
+        try:
+            udm.type = member_type
+        except Exception:
+            pass
+    return udm
+
+
+def get_member_by_name(tif, name):
+    """Return the member ``name`` of the structure ``tif`` as a ``udm_t``.
+
+    IDA 8.5 removed ida_struct.get_member_by_name() and IDA 9.0 removed
+    ida_struct completely, so the documented replacement is
+    ``tinfo_t.find_udm()`` (typeinf.hpp:3718).  Two things about it are not
+    documented: it only promises the *index* of the member ("\return the index
+    of the found member or -1"), not that it fills in the member you passed in,
+    and a member read out of a local ``udt_type data_t`` must not outlive it.
+    So the index is used to pick the member out of ``get_udt_details()`` and a
+    copy of it is returned.
     """
     if tif is None:
         return None
     if not tif.is_struct():
         return None
 
-    udm = ida_typeinf.udm_t()
-    udm.name = name
-    idx = tif.find_udm(udm, ida_typeinf.STRMEM_NAME)
-    if idx != -1:
-        return udm
-    # fall back to iterating the members (older IDAPython builds)
+    key = ida_typeinf.udm_t()
+    key.name = name
+    try:
+        idx = tif.find_udm(key, ida_typeinf.STRMEM_NAME)
+    except Exception:
+        idx = -1
+
     udt = ida_typeinf.udt_type_data_t()
     if tif.get_udt_details(udt):
-        for member in udt:
-            if member.name == name:
-                return member
+        for i, member in enumerate(udt):
+            if (idx != -1 and i == idx) or getattr(member, "name", None) == name:
+                return copy_udm(member)
+    if idx != -1:
+        # the kernel did fill the argument in, but the details are missing
+        return copy_udm(key)
     return None
 
 
@@ -292,7 +325,7 @@ class utils(object):
         length = 0
         while length < max_len:
             c = ida_bytes.get_byte(addr + length)
-            if c is None or c == 0 or c == ida_bytes.BADADDR:
+            if c is None or c == 0 or c == ida_idaapi.BADADDR:
                 break
             length += 1
         if length == 0:
