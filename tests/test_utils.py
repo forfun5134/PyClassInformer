@@ -953,5 +953,107 @@ class TestPluginEntry(unittest.TestCase):
         plugin2.term()
 
 
+class TestAMethodSlotThatIsNotCode(unittest.TestCase):
+    """A slot that holds a code address IDA has not analysed (round 45).
+
+    The method walk ends at the first slot that does not point to code, which is
+    the end of the vftable in every layout a compiler produces.  A slot that
+    holds an address inside the code segment that IDA has not made code is a
+    method: stopping there drops it and every later method of that vftable, so
+    the walk has to say that it stopped -- a short list must not look complete.
+    """
+
+    def setUp(self):
+        harness.reset_modules()
+
+    def build(self, patch=True):
+        """Build ``SI_CLASSES``; ``patch`` makes slot 1 of every vftable
+        hold ``.text``+0x800, an address IDA has not turned into code."""
+        def unexplored(img):
+            for ea in img.expected["vftables"]:
+                slot = ea + img.ptr_size
+                target = img.text.start_ea + 0x800
+                img.img.write_uint(slot, target, img.ptr_size)
+                img._define_offset(slot, target)
+
+        img, expected = harness.build(harness.SI_CLASSES, x64=True,
+                                      extra_setup=unexplored if patch else None)
+        return img, expected
+
+    def methods(self, img, ea):
+        import pyclassinformer.pci_utils as pci_utils
+        u = pci_utils.utils.get(refresh=True)
+        return list(pci_utils.get_vtbl_methods(ea, u=u))
+
+    def test_the_walk_reports_where_it_stopped(self):
+        import pyclassinformer.pci_utils as pci_utils
+        img, expected = self.build()
+        ea = max(expected["vftables"])
+        slot = ea + img.ptr_size
+        u = pci_utils.utils.get(refresh=True)
+        found, out = harness.capture_stdout(
+            lambda: list(pci_utils.get_vtbl_methods(ea, u=u)))
+        # the real list is two slots long; only the first one is reported
+        self.assertEqual(len(found), 1)
+        self.assertIn("Note: the method walk of the vftable at {:#x} stopped at "
+                      "{:#x}".format(ea, slot), out)
+        self.assertIn("{:#x}".format(img.text.start_ea + 0x800), out)
+
+    def test_the_note_is_written_once_per_slot(self):
+        """The list, the dump and the report all walk the same vftable."""
+        import pyclassinformer.pci_utils as pci_utils
+        img, expected = self.build()
+        ea = max(expected["vftables"])
+        u = pci_utils.utils.get(refresh=True)
+        _, out = harness.capture_stdout(
+            lambda: [list(pci_utils.get_vtbl_methods(ea, u=u)) for _ in range(3)])
+        self.assertEqual(out.count("[PyClassInformer]"), 1)
+
+    def test_a_slot_that_points_to_data_is_the_normal_end(self):
+        """The previous slot holds the locator pointer of the next vftable."""
+        img, expected = self.build(patch=False)
+        for ea in expected["vftables"]:
+            self.assertEqual(len(self.methods(img, ea)), 2)
+        # ... and a slot that holds a data pointer where the walk stops
+        from pyclassinformer import pci_utils
+        u = pci_utils.utils.get(refresh=True)
+        slot = max(expected["vftables"]) + img.ptr_size
+        img.img.write_uint(slot, img.rdata.start_ea, img.ptr_size)
+        img._define_offset(slot, img.rdata.start_ea)
+        found, out = harness.capture_stdout(
+            lambda: list(pci_utils.get_vtbl_methods(max(expected["vftables"]), u=u)))
+        self.assertEqual(len(found), 1)
+        self.assertNotIn("[PyClassInformer]", out)
+
+    def test_a_zero_slot_is_the_normal_end(self):
+        img, expected = self.build(patch=False)
+        import pyclassinformer.pci_utils as pci_utils
+        ea = max(expected["vftables"])
+        slot = ea + img.ptr_size
+        img.img.write_uint(slot, 0, img.ptr_size)
+        u = pci_utils.utils.get(refresh=True)
+        found, out = harness.capture_stdout(
+            lambda: list(pci_utils.get_vtbl_methods(ea, u=u)))
+        self.assertEqual(found, expected["vftables"][ea]["methods"][:1])
+        self.assertNotIn("[PyClassInformer]", out)
+
+    def test_a_parse_says_it_too(self):
+        """The user sees the note, not only a caller of the walk."""
+        img, expected = self.build()
+        result, out = harness.capture_stdout(harness.parse, img)
+        self.assertIn("has not made code", out)
+        self.assertEqual(out.count("[PyClassInformer]"), len(expected["vftables"]))
+        # the class is still reported, with the methods before the stop
+        methods = [len(info.vfeas) for info in result.values() if info.vfeas]
+        self.assertTrue(methods)
+        self.assertTrue(all(n == 1 for n in methods))
+
+    def test_a_second_run_in_the_same_database_says_it_again(self):
+        img, expected = self.build()
+        _, first = harness.capture_stdout(harness.parse, img)
+        _, second = harness.capture_stdout(harness.parse, img)
+        self.assertEqual(first.count("[PyClassInformer]"), second.count("[PyClassInformer]"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -72,9 +72,20 @@ report can be turned into a test.
 
 | # | Check | How | Expected |
 | --- | --- | --- | --- |
-| 7.1 | JSON | Export, validate with `python -m json.tool` | `format_version` 4, every key of the documented schema, `null` where nothing was read |
+| 7.1 | JSON | Export, validate with `python -m json.tool` | `format_version` 8, every key of the documented schema, `null` where nothing was read |
 | 7.2 | CSV | Open in a spreadsheet | Same rows as the list, the class names intact, a formula-looking name escaped with an apostrophe |
 | 7.3 | Text | Open in an editor | Summary, then the dump of every vftable |
+
+## 8. The messages (round 45)
+
+| # | Check | How | Expected |
+| --- | --- | --- | --- |
+| 8.1 | The notes reach the user | Run the plugin on a binary with a damaged structure, watch the Output window | The `[PyClassInformer]` lines appear there (the SDK redirects `sys.stdout` to the output window, see `docs/ida-9.5-api-check.md` §5) |
+| 8.2 | The notes can be kept | Start IDA with `IDALOG=idalog.txt`, run the plugin | The same lines are in the file (documented behaviour of the output window) |
+| 8.3 | A short method list says so | Patch a vftable slot to an address inside `.text` that IDA has not analysed (undefine it first), run the plugin | One note names the vftable, the slot and the value; the dump adds `walk stopped at 0x...` to the row; the JSON's `method_walk_stopped_at` and the CSV's `Walk Stopped At` carry the slot; the list shows the methods before it |
+| 8.4 | The note is written once | Run the plugin, open the list and the dump (each walks the vftable again) | One note per vftable, not one per view |
+| 8.5 | A normal end stays quiet | A binary with clean vftables | No note at all, `method_walk_stopped_at` is `null` everywhere |
+| 8.6 | The search area is the one that ran | With *Only .rdata section*, then with *All data sections* | The summary's `scanned ranges` and the JSON's `scanned_ranges` list `.rdata` for the first and `.rdata`+`.data` for the second -- never a segment that was not read |
 
 ## How to report
 

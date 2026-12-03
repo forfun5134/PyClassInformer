@@ -127,7 +127,22 @@ receive:
 
 All six are covered by `tests/test_ida_9_5_api.py` (15 tests).
 
-## 5. What still needs a real IDA
+## 5. The message channel (`print`)
+
+The plugin writes every warning and note with `print()`. That is a deliberate
+choice, and the SDK says it is the right one:
+
+| Plugin | 9.5 evidence | Verdict |
+| --- | --- | --- |
+| `print("[PyClassInformer] ...")` reaches the Output window | `src/plugins/idapython/python/init.py:77-92` — `class IDAPythonStdOut` whose `write()` is `ida_kernwin.msg(text)`; `:123-126` — `if IDAPYTHON_OWNING_INTERPRETER: sys.stdout = sys.stderr = IDAPythonStdOut()` | ✅ in the GUI and in `idat -S` (IDAPython owns the interpreter there) |
+| ... and it is saved to a log file | `ida_kernwin.msg()` "Output a formatted string to the output window \[analog of printf()\]. Everything appearing on the output window may be written to a text file. For this the user should define the following environment variable: set IDALOG=idalog.txt" — kernwin.hpp:7747-7759 | ✅ a user can keep the notes of a run |
+| The channel can be unavailable | `is_msg_inited()` "Can we use msg() functions?" — kernwin.hpp:5353 | ⚠️ only in a hosted interpreter (idalib), where `sys.stdout` is *not* redirected and `print` goes to the process stdout — which is what a headless script wants anyway |
+
+`ida_kernwin.msg()` would be the C-level call; going through `print` gives the
+same window, a newline per message, and no `printf` format-string risk for the
+class names (which come from the file under analysis).
+
+## 6. What still needs a real IDA
 
 * that `ida_pro.IDA_SDK_VERSION` is really `950` in a shipping 9.5 (the SDK says
   so; the export list says so; only an installed IDA proves it);

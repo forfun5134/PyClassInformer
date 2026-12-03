@@ -588,6 +588,95 @@ class TestSkippedBaseClassesInTheReports(unittest.TestCase):
                          ["base_classes_skipped"], 1)
 
 
+class TestTheReportSaysWhereAMethodWalkStopped(unittest.TestCase):
+    """A short ``methods`` list must not look like a whole vftable (round 45).
+
+    A slot that holds an address inside the code segment that IDA has not made
+    code stops the walk: the class then lists one method where the binary has
+    two.  The warning line says so; the JSON, the CSV and the dump say it too,
+    because whoever reads a report does not read the Output window.
+    """
+
+    def setUp(self):
+        harness.reset_modules()
+        import pyclassinformer.pci_report as pci_report
+        self.report = pci_report
+        self.slot = None
+
+    def build(self, patch=True):
+        def unexplored(img):
+            for ea in img.expected["vftables"]:
+                slot = ea + img.ptr_size
+                target = img.text.start_ea + 0x800
+                img.img.write_uint(slot, target, img.ptr_size)
+                img._define_offset(slot, target)
+                if self.slot is None:
+                    self.slot = (ea, slot, target)
+
+        img, expected = harness.build(harness.SI_CLASSES, x64=True,
+                                      extra_setup=unexplored if patch else None)
+        return img, expected
+
+    def entry(self, doc, vtable):
+        return [e for e in doc["vftables"] if e["vftable"] == vtable][0]
+
+    def test_the_json_records_the_slot(self):
+        img, expected = self.build()
+        result = harness.quiet(harness.parse, img)
+        doc = json.loads(self.report.build_json(result))
+        vtable, slot, target = self.slot
+        entry = self.entry(doc, vtable)
+        self.assertEqual(entry["method_walk_stopped_at"],
+                         {"slot": slot, "value": target})
+        self.assertEqual(len(entry["methods"]), 1)
+
+    def test_a_complete_list_has_null(self):
+        img, expected = self.build(patch=False)
+        result = harness.quiet(harness.parse, img)
+        doc = json.loads(self.report.build_json(result))
+        for entry in doc["vftables"]:
+            self.assertIsNone(entry["method_walk_stopped_at"])
+            self.assertEqual(len(entry["methods"]), 2)
+
+    def test_the_csv_names_the_slot(self):
+        img, expected = self.build()
+        result = harness.quiet(harness.parse, img)
+        rows = list(csv.reader(io.StringIO(self.report.build_csv(result))))
+        header = rows[0]
+        col = header.index("Walk Stopped At")
+        self.assertEqual(header[header.index("Methods")], "Methods")
+        by_vftable = {row[0]: row for row in rows[1:]}
+        vtable, slot, target = self.slot
+        self.assertEqual(by_vftable[hex(vtable)][col], hex(slot))
+        self.assertEqual(by_vftable[hex(vtable)][header.index("Methods")], "1")
+        # a clean row has an empty cell, not a zero
+        other = [row for name, row in by_vftable.items() if name != hex(vtable)]
+        self.assertTrue(other)
+
+    def test_a_clean_row_has_an_empty_cell(self):
+        img, expected = self.build(patch=False)
+        result = harness.quiet(harness.parse, img)
+        rows = list(csv.reader(io.StringIO(self.report.build_csv(result))))
+        col = rows[0].index("Walk Stopped At")
+        for row in rows[1:]:
+            self.assertEqual(row[col], "")
+
+    def test_the_dump_prints_it_in_the_numbers_of_the_row(self):
+        img, expected = self.build()
+        result = harness.quiet(harness.parse, img)
+        text = msvc_rtti.rtti_parser.render(result)
+        vtable, slot, target = self.slot
+        line = [l for l in text.splitlines() if l.startswith("vftable {:#x}".format(vtable))][0]
+        self.assertIn("1 slot", line)
+        self.assertIn("walk stopped at {:#x}".format(slot), line)
+
+    def test_the_dump_of_a_clean_list_is_unchanged(self):
+        img, expected = self.build(patch=False)
+        result = harness.quiet(harness.parse, img)
+        text = msvc_rtti.rtti_parser.render(result)
+        self.assertNotIn("walk stopped", text)
+
+
 class TestCSVColumns(unittest.TestCase):
     """The appended columns are the ones the list cannot hold."""
 
@@ -599,7 +688,8 @@ class TestCSVColumns(unittest.TestCase):
         titles = [c["title"] for c in self.report.CSV_EXTRA_COLUMNS]
         self.assertEqual(titles, ["RVA", "Owner", "Mangled", "Signature",
                                   "CD Offset", "Hier. From Types",
-                                  "CHD Problem", "BCA Skipped"])
+                                  "CHD Problem", "BCA Skipped",
+                                  "Walk Stopped At"])
 
     def test_every_written_row_has_one_cell_per_column(self):
         """A row shorter than the header shifts every value a script reads."""
@@ -791,7 +881,7 @@ class TestTheFormatsAgree(unittest.TestCase):
             "base_class_array_problems", "cd_offset", "class",
             "class_hierarchy_descriptor", "col", "col_ptr", "flag_names", "flags",
             "hierarchy", "hierarchy_from_types",
-            "library", "library_state", "methods",
+            "library", "library_state", "method_walk_stopped_at", "methods",
             "num_base_classes", "offset", "owner", "pure_virtual_methods",
             "refaddrs", "referrers", "rva", "self", "signature", "symbol",
             "type_descriptor", "vftable"])
@@ -821,8 +911,12 @@ class TestTheFormatsAgree(unittest.TestCase):
         import pyclassinformer.msvc_rtti as msvc_rtti
         doc = jsonlib.loads(pci_report.build_json(self.result))
         u = pci_report.get_utils()
-        expected = [[start, end] for start, end in
-                    msvc_rtti.merge_ranges(u.valid_ranges)]
+        # what the run looked at: this parse covered every data section, so the
+        # two answers agree here (see test_search_area for the default area)
+        expected = [[start, end] for start, end in msvc_rtti.scanned_ranges(u)]
+        self.assertEqual(expected,
+                         [[start, end] for start, end in
+                          msvc_rtti.merge_ranges(u.valid_ranges)])
         self.assertEqual(doc["scanned_ranges"], expected)
         self.assertTrue(doc["scanned_ranges"])
         # the text summary prints the same ranges

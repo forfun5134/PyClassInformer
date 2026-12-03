@@ -120,7 +120,10 @@ analysis settings (see "IDA 9.5 compatibility notes" below). In short:
   folder), a vftable symbol outside the searched area (only the searched area is
   searched - the note says what it did not look at and how to look at it), and a
   vftable symbol this parser cannot read (a name only a demangler can split is
-  not guessed at, but it is named).
+  not guessed at, but it is named), and a method walk that stopped at a slot
+  whose value is inside the code segment but that IDA has not turned into code
+  (an unanalysed method pointer: the walk cannot see it, so it says so, because
+  a class that shows one method would otherwise look like it has one).
 - **The options dialog tidies up**: the form is disposed whether the user
   pressed OK or Cancel (a canceled dialog used to leave the form object behind),
   and a dialog that cannot open at all (no Qt, a broken layout) is reported as
@@ -557,7 +560,7 @@ and every hierarchy path of the class:
 ```json
 {
   "tool": "PyClassInformer",
-  "format_version": 5,
+  "format_version": 8,
   "generated": "2026-11-08T10:30:00",
   "input_file": "C:/samples/sample.exe",
   "imagebase": 5368709120,
@@ -592,6 +595,7 @@ and every hierarchy path of the class:
       "abstract": false,
       "pure_virtual_methods": 0,
       "methods": [{"ea": 5368713264, "name": "Dog::speak", "pure": false}],
+      "method_walk_stopped_at": null,
       "referrers": [{"ea": 5368713296, "name": "Dog::Dog"}],
       "refaddrs": [5368713300],
       "hierarchy": [[{"class": "Dog", "ea": 5368721512, "index": 0,
@@ -619,11 +623,16 @@ hierarchy recovered from the type information does not change `no_hierarchy`,
 which is why the line is labelled "classes without a **binary** hierarchy" -
 those classes still name their base classes in the dump and in the report. `scanned_ranges` is the list of the address
 ranges the parser looked at (the same list the text summary prints), so a report
-that says "no class found" still shows what was covered. The area is `.rdata`
-plus `.data`; a packed or protected sample that renamed its sections (or dropped
-one of them) still gets an area: the parser then takes every `DATA` segment
-(skipping a header segment) and the first `CODE` segment for `.text`, so renaming
-a section never hides the RTTI. A vftable slot takes its width from the segment
+that says "no class found" still shows what was covered. It is what the run
+*read*, not what the database has: the default search area is `.rdata` only (the
+*Search area* option, `alldata`), so `scanned_ranges` lists `.rdata` and stops
+there -- `.data` is a valid place for a pointer to point at (`valid_ranges`), but
+the default run never looked at it, and a report must not claim more than it
+read. With *All data sections* the list is `.rdata` plus `.data`. A packed or
+protected sample that renamed its sections (or dropped one of them) still gets an
+area: the parser then takes every `DATA` segment (skipping a header segment) and
+the first `CODE` segment for `.text`, so renaming a section never hides the RTTI
+-- and the list then says every data segment, because that is what was read. A vftable slot takes its width from the segment
 it sits in when IDA has not typed it (8/4/2/1 bytes for a 64/32/16/8 bit
 segment), which is what the method walk depends on.
 `hierarchy_from_types` lists the base classes taken from the type information (a
@@ -674,12 +683,21 @@ the dump, so a reader of the JSON or the CSV saw a class whose `num_base_classes
 was larger than the base classes it listed, with nothing to explain it. The
 `problem` string is the one the dump prints after `ignored, `, the three
 counters are the three reasons an entry is dropped, and the CSV appends them as
-`CHD Problem` and `BCA Skipped`.
+`CHD Problem` and `BCA Skipped`. Version 8 fixes two things a report claimed
+falsely or not at all. `scanned_ranges` is now what the run read: it used to be
+built from every data range, so a default run (`.rdata` only) reported
+`.rdata`+`.data`, a segment it never opened -- the text summary prints the same
+corrected list. And the row's `method_walk_stopped_at` (`null` when the list is
+complete, else `{"slot", "value"}`) records a method walk that stopped at a slot
+holding an address inside the code segment that IDA has not made code: the
+`methods` list is then short, and until now only the warning line said so. The
+dump prints it as `walk stopped at 0x...` in the numbers of the row, and the CSV
+appends `Walk Stopped At`.
 
 The CSV export contains the same rows as the result list, UTF-8 with BOM so
 that spreadsheet applications show the class names correctly. Its first
 columns are the columns of the list, in the same order; after them the file
-carries six facts that the list is too narrow for and that a script would
+carries nine facts that the list is too narrow for and that a script would
 otherwise have to recompute or look up in the JSON:
 
 | column | why it is in the file |
@@ -692,10 +710,11 @@ otherwise have to recompute or look up in the JSON:
 | `Hier. From Types` | the base classes that came from the type information, as the dump prints them (`Dog -> Animal`), when the binary has no readable hierarchy. Empty otherwise, so the column never mixes the two sources. |
 | `CHD Problem` | why the binary's class hierarchy descriptor was ignored (`signature 0x1`, `base class array 0x140000000 is not mapped`): the same words the dump prints after `ignored, `. Empty when the descriptor was read. Without the column a rejected hierarchy looks like a class with no base classes (`Entries` is then `0`). |
 | `BCA Skipped` | the base class array entries that could not become a base class and why (`1 entry (type descriptor names no class)`, `2 entries (1 invalid pointer, 1 type descriptor names no class)`). `Entries` is what the descriptor *claims*, this is what could not be used; the two together tell a clean array from a damaged one. |
+| `Walk Stopped At` | where the method walk of the row stopped although the slot held an address inside the code segment (the slot; empty when the walk reached the end). `Methods` is then short: `1` does not mean the vftable has one method. The same address is in the dump (`walk stopped at 0x...`) and in the JSON's `method_walk_stopped_at`. |
 
 `Abstract` is *not* a column: it is `Pure > 0` (`msvc_rtti.is_abstract`), and
 the `Pure` column already says that -- one fact, one cell. The columns
-appended so far are `BCA` and then these six: every column that existed before
+appended so far are `BCA` and then these nine: every column that existed before
 keeps its index, so a script that reads the CSV by position keeps working and
 only gains fields at the end. (No `format_version` is involved: that number
 describes the JSON, whose keys did not change.) A cell that a spreadsheet would evaluate as a formula is written
