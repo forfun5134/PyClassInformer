@@ -20,7 +20,7 @@ Requires nothing but Python 3.8+ (the standard library only).
 | `harness.py` | Helpers: build an image, reset the global state between tests, run the parser quietly |
 | `test_symbols.py` | The vftables that only a symbol names (a PDB, no RTTI for them): both spellings of the symbol (`??_7Dog@@6B@`, `const Dog::vftable`, a nested class, a name only a demangler can read), the search (ranges, order, a name that is not a vftable), the parser (the notes, the option, the RTTI winning over a symbol, a symbol on data that is not a vftable, the base classes from the types), the object (no structures, no hierarchy, the vftable itself real, a pure slot, two classes not mixed, the one `has_rtti()` answer), the summary counter `from_symbols` (mixed and pure images), and every surface (empty CSV cells, `null` in the JSON, the dump, the tree without `COL at`/`TD at`, the comments, the three export formats and `run_pci` writing them) |
 | `test_rtti.py` | Parser: databases of another platform/format (a MIPS database, an ELF file: one warning, nothing written), single/multiple inheritance, x86/x64, hierarchy paths, flags, pure virtual methods, broken RTTI (including the four ways a class hierarchy descriptor can be damaged, and a base class array full of unmapped pointers), long and undemanglable names, both structure backends, database switching, the base classes taken from a type (a PDB) when the binary cannot give them — and the helper that reads them out of a type, including the APIs that are not there |
-| `test_report.py` | JSON/CSV/text reports (including the cells a spreadsheet would treat as a formula and the `BCA` column, which must name the same base class array as the JSON and the dump): the exact schema (keys of the document, of a vftable and of a hierarchy entry), column order, chooser row parity, file writing, error handling, and the layout rules of the text dump (constant fields are printed only when they deviate) |
+| `test_report.py` | JSON/CSV/text reports (including the cells a spreadsheet would treat as a formula and the columns appended to the CSV -- `BCA` and then `RVA`/`Owner`/`Mangled`/`Signature`/`CD Offset`/`Hier. From Types` -- each of which must name the same fact as the JSON and the dump): the exact schema (keys of the document, of a vftable and of a hierarchy entry), column order and the index stability of the list's columns, a cell-by-cell agreement check between the CSV and the JSON, chooser row parity, file writing, error handling, and the layout rules of the text dump (constant fields are printed only when they deviate) |
 | `test_ida_9_5_api.py` | The plugin against the official IDA 9.5 SDK: the `__ptr32` + `FRB_OFFSET`/`REF_OFF64|REFINFO_RVAOFF` representation of an RTTI pointer (the one the SDK's own `modify_struct_member.py` example uses), a full pointer and an integer having none, the documented `idc.add_struc`/`add_struc_member` arguments and both of `add_struc`'s failure conventions, `get_member_by_name()` not depending on `find_udm()` filling the member in (with and without), and the byte-wise string scan without `ida_bytes.BADADDR` |
 | `test_search_area.py` | The area the parser searches: `.rdata` + `.data` by default, every `DATA` segment (header segments excluded) when the sections were renamed or one is missing, the first `CODE` segment when `.text` is renamed, `update_valid_ranges()`, the merged ranges the summary and the JSON print (one line for touching ranges, two for separate ones), a renamed binary that is still parsed, and the width of an untyped vftable slot (8/4/2/1 bytes by segment bitness) |
 | `test_ida_compat.py` | The compatibility layer, by removing the newer API from the mock and watching the older one answer: the version (SDK number, the kernel string, neither), `has_module()`, `terr_ok()` for a bool/an int/anything else, `XREF_EXACT` present or not, saving a type through an API that takes two or three arguments or raises, finding a type by name or by tid, `get_struct_tid()`'s three chances in order, `_udm_index()`, and `create_struct()` (each backend first, the reuse of a compatible type, a foreign same-named type kept and said once, a backend that reports another size or raises, no backend at all still giving the offsets, `apply_struct()` idempotence and the `apply_tinfo()` fallback) |
@@ -191,12 +191,29 @@ Requires nothing but Python 3.8+ (the standard library only).
   dump, the JSON (`hierarchy_from_types`), the Method Classifier and the comment
   of the descriptor all name them, a type without base classes or a database
   without the type changes nothing, and a readable hierarchy is never replaced
-- the `BCA` column: it is the last column (so every older CSV column keeps its
-  index), the cell is the base class array the CHD points at and it is the same
-  address the JSON and the text dump print, a locator whose `pClassDescriptor`
-  is NULL is not reported at all (which is why the cell is never empty), and an
-  array that is not mapped is still named while the warning says so -- on the
-  list, in the CSV, in the dump and on the tree
+- the `BCA` column: it is the last column of the *list* (so every older CSV
+  column keeps its index), the cell is the base class array the CHD points at
+  and it is the same address the JSON and the text dump print, a locator whose
+  `pClassDescriptor` is NULL is not reported at all (which is why the cell is
+  never empty), and an array that is not mapped is still named while the
+  warning says so -- on the list, in the CSV, in the dump and on the tree
+- that the library state is a tri-state: `lib`, `user` and `unknown` are the
+  same three words in the list/CSV `Lib` cell, in the JSON's `library_state`
+  and in the summary (`library_unknown`, so that `library_classes +
+  user_classes + library_unknown == classes`), the dump says `library state
+  unknown` instead of leaving the word out, `library` stays exactly
+  `library_state == "lib"` for readers of older reports, and a result whose
+  classification did not run is never reported as all user classes
+- the six columns the CSV appends after the columns of the list: the list's
+  columns keep their index (a positional reader keeps working), `RVA` is the
+  vftable relative to the image base, `Owner` names the subobject class (the two
+  rows of one multiple-inheritance class differ only there and in `Offset`),
+  `Mangled` is the type descriptor's mangled name, `Signature` and `CD Offset`
+  are the locator fields a script wants as numbers (empty for a symbol-only row,
+  which has no locator), `Hier. From Types` is the hierarchy the type
+  information gave, and `Abstract` is deliberately absent because `Pure` > 0
+  already says it -- each cell is checked against the JSON row and against the
+  dump, and a fixture with the two schemes changed proves the test can fail
 - that a type already defined under an RTTI name with a different layout (a
   PDB, or the user) is left untouched: the plugin keeps its own offsets, does not
   type the RTTI bytes, says so once per database, and still reports every

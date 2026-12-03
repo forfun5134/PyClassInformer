@@ -264,6 +264,11 @@ class TestSymbolVftables(unittest.TestCase):
         row = dict(zip([c["key"] for c in pci_report.COLUMNS], values))
         self.assertEqual(row["lib"], "lib")
         self.assertEqual(row["type"], "std::vector<int>")
+        # the same word in the JSON, and one source for it
+        import json as jsonlib
+        doc = jsonlib.loads(pci_report.build_json(result))
+        self.assertEqual(doc["vftables"][0]["library_state"], "lib")
+        self.assertTrue(doc["vftables"][0]["library"])
 
     def test_the_summary_calls_the_counter_a_binary_hierarchy(self):
         """A class whose hierarchy came from the types has one: the summary must
@@ -427,11 +432,11 @@ class TestTheReportOfASymbolVftable(unittest.TestCase):
         self.assertEqual(len(entry["methods"]), 2)
         self.assertEqual(len(entry["referrers"]), 1)
 
-    def test_the_json_format_is_version_five(self):
+    def test_the_json_format_is_version_six(self):
         import pyclassinformer.pci_report as pci_report
         doc = json.loads(pci_report.build_json(self.result))
-        self.assertEqual(doc["format_version"], 5)
-        self.assertEqual(pci_report.FORMAT_VERSION, 5)
+        self.assertEqual(doc["format_version"], 6)
+        self.assertEqual(pci_report.FORMAT_VERSION, 6)
 
     def test_the_summary_counts_the_rows_that_came_from_a_symbol(self):
         import pyclassinformer.msvc_rtti as msvc_rtti
@@ -446,10 +451,52 @@ class TestTheReportOfASymbolVftable(unittest.TestCase):
         """Without the line the two missing blocks read like a truncated parse."""
         import pyclassinformer.pci_report as pci_report
         text = pci_report.build_text(self.result, summary=False)
+        # no library classification ran for this result, and the dump says so
+        # instead of leaving the word out (which would read as "a user class")
         self.assertEqual(text.strip().splitlines(), [
-            "vftable {:#x} (Dog): RVA {:#x}, 2 slots, 1 ctor".format(
-                self.vtable, self.vtable - 0x140000000),
+            "vftable {:#x} (Dog): RVA {:#x}, library state unknown, 2 slots, "
+            "1 ctor".format(self.vtable, self.vtable - 0x140000000),
             "    no RTTI: the class is named by a symbol only (??_7Dog@@6B@)"])
+
+    def test_a_class_that_was_never_classified_is_not_a_user_class(self):
+        """The library state is a tri-state, and every surface says which.
+
+        ``set_libflag`` did not run for this result, so "is this a library
+        class?" has no answer -- it must not be reported as "no".
+        """
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        import pyclassinformer.pci_report as pci_report
+        doc = json.loads(pci_report.build_json(self.result))
+        entry = doc["vftables"][0]
+        self.assertEqual(entry["library_state"], "unknown")
+        self.assertFalse(entry["library"])       # library is library_state == lib
+        self.assertEqual(doc["summary"]["library_unknown"], 1)
+        self.assertEqual(doc["summary"]["user_classes"], 0)
+        row = dict(zip([c["key"] for c in pci_report.CSV_COLUMNS],
+                       pci_report.row_values(self.result[self.vtable], self.result,
+                                             vftable=self.vtable,
+                                             columns=pci_report.CSV_COLUMNS)))
+        self.assertEqual(row["lib"], "unknown")
+        self.assertEqual(pci_report.build_text(self.result, summary=False).count(
+            "library state unknown"), 1)
+        self.assertIn("classes without a library classification",
+                      msvc_rtti.rtti_parser.format_summary(
+                          msvc_rtti.rtti_parser.summarize(self.result)))
+
+    def test_a_classified_class_says_lib_or_user(self):
+        """After the classification the three numbers add up to the classes."""
+        import pyclassinformer.lib_classes_checker as libchk
+        import pyclassinformer.pci_report as pci_report
+        libchk.set_libflag(self.result)
+        doc = json.loads(pci_report.build_json(self.result))
+        self.assertEqual(doc["vftables"][0]["library_state"], "user")
+        summary = doc["summary"]
+        self.assertEqual(summary["library_unknown"], 0)
+        self.assertEqual(summary["user_classes"], 1)
+        self.assertEqual(summary["library_classes"] + summary["user_classes"]
+                         + summary["library_unknown"], summary["classes"])
+        self.assertNotIn("library state unknown",
+                         pci_report.build_text(self.result, summary=False))
 
     def test_the_dump_names_the_same_symbol_as_the_list(self):
         """One source for the name: whatever the database calls the vftable."""

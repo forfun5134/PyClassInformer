@@ -53,7 +53,8 @@ report can be turned into a test.
 | 5.4 | The referrers are right | Look at the ctor of the class *before* a symbol-named vftable in memory | It is **not** listed as a constructor of the symbol-named class |
 | 5.5 | The search area | Switch *All data sections* on and off | The note about symbols outside the searched area appears in the limited case, and the case it mentions is then reported |
 | 5.6 | `idautils.Names()` cost | Time a run on a large binary (100 MB+) | Write down the seconds; the pass walks the names once |
-| 5.7 | Library classes | A `/GR-` binary with `std::` classes | The rows are colored as library classes, the CSV says `lib` |
+| 5.7 | Library classes | A `/GR-` binary with `std::` classes | The rows are colored as library classes, the CSV says `lib`, the JSON `library_state` is `lib` |
+| 5.8 | The library classification can fail without lying | Force the classification to fail (temporarily raise in `lib_classes_checker.set_libflag`) and export | The warning names it, the `Lib` column, the CSV and the JSON say `unknown` (not `user`), `summary.library_unknown` counts the classes, the dump says `library state unknown`, and `library_classes + user_classes + library_unknown == classes` |
 
 ## 6. The UI
 

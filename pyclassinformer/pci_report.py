@@ -38,7 +38,9 @@ import pyclassinformer.msvc_rtti as msvc_rtti
 #: 4: ``summary.from_symbols`` counts the vftables of such rows
 #: 5: ``summary.hierarchy_from_types`` counts the classes whose base classes
 #:    came from the type information
-FORMAT_VERSION = 5
+#: 6: ``library_state`` (the JSON's answer to "is this a library class?" used
+#: to be a boolean that said "no" for a class that was never classified)
+FORMAT_VERSION = 6
 
 #: version of the plugin, reported in the JSON export
 PLUGIN_VERSION = "1.1"
@@ -60,7 +62,7 @@ COLUMNS = (
     {"key": "bases", "title": "Entries", "width": 7, "chcol": "DEC"},
     {"key": "pure", "title": "Pure", "width": 4, "chcol": "DEC"},
     {"key": "refs", "title": "Ctors", "width": 4, "chcol": "DEC"},
-    {"key": "lib", "title": "Lib", "width": 4, "chcol": "PLAIN"},
+    {"key": "lib", "title": "Lib", "width": 7, "chcol": "PLAIN"},
     {"key": "col", "title": "COL", "width": 10, "chcol": "EA"},
     {"key": "td", "title": "TD", "width": 10, "chcol": "EA"},
     {"key": "chd", "title": "CHD", "width": 10, "chcol": "EA"},
@@ -69,6 +71,29 @@ COLUMNS = (
     #: column, and therefore every existing CSV reader, stays valid.
     {"key": "bca", "title": "BCA", "width": 10, "chcol": "EA"},
 )
+
+#: Facts the CSV export adds after the columns of the list.  The list is a
+#: narrow view that is read one row at a time; a file is read by a script, so it
+#: also carries the facts that would otherwise have to be recomputed (the RVA
+#: needs the image base), looked up in the JSON (the owning class of a
+#: subobject vftable, the mangled type descriptor) or cannot be seen at all (the
+#: COL signature, the cdOffset, the base classes that came from a PDB).
+#:
+#: They are *appended*: every column of the list keeps its index, so a script
+#: that reads the CSV by position keeps working and only gains fields at the
+#: end.  ``abstract`` is not among them: it is ``pure > 0`` (msvc_rtti's
+#: ``is_abstract``), and the ``Pure`` column already says that.
+CSV_EXTRA_COLUMNS = (
+    {"key": "rva", "title": "RVA", "width": 10},
+    {"key": "owner", "title": "Owner", "width": 24},
+    {"key": "mangled", "title": "Mangled", "width": 30},
+    {"key": "signature", "title": "Signature", "width": 4},
+    {"key": "cd_offset", "title": "CD Offset", "width": 8},
+    {"key": "hier_from_types", "title": "Hier. From Types", "width": 30},
+)
+
+#: the header of the CSV export, in order
+CSV_COLUMNS = COLUMNS + CSV_EXTRA_COLUMNS
 
 
 # --------------------------------------------------------------------------
@@ -89,6 +114,21 @@ def _addr(ea, u=None):
     if ea is None or ea == ida_idaapi.BADADDR:
         return ""
     return hex(ea)
+
+
+def _owner_name(col, data):
+    """The class that owns the vftable: the one the locator names.
+
+    The same call the JSON makes, so the two exports cannot disagree about it.
+    """
+    return col.get_owner_name(data)
+
+
+def _hex(value):
+    """``0x1234``, or an empty cell when ``value`` is None or unknown."""
+    if value is None or value == ida_idaapi.BADADDR:
+        return ""
+    return hex(value)
 
 
 def sorted_vftables(result):
@@ -134,10 +174,17 @@ def hierarchy_order(col):
         return ""
 
 
-def row_values(col, data, u=None, vftable=None):
-    """Return the display strings of one vftable, in :data:`COLUMNS` order."""
+def row_values(col, data, u=None, vftable=None, columns=None):
+    """Return the display strings of one vftable, in ``columns`` order.
+
+    ``columns`` defaults to :data:`COLUMNS` (the list); the CSV export passes
+    :data:`CSV_COLUMNS`, which appends the facts only a file needs.
+    """
     if u is None:
         u = get_utils()
+    if columns is None:
+        columns = COLUMNS
+    has_rtti = msvc_rtti.has_rtti(col)
     values = {
         "vftable": hex(vftable) if vftable is not None else "",
         # the name IDA shows for the vftable: the same string as the JSON's
@@ -152,7 +199,8 @@ def row_values(col, data, u=None, vftable=None):
         "bases": "{}".format(col.nb_bases),
         "pure": "{}".format(col.pure_virtual_count),
         "refs": "{}".format(len(col.refeas)),
-        "lib": "lib" if col.libflag == col.LIBLIB else ("user" if col.libflag == col.LIBNOTLIB else ""),
+        # lib / user / unknown, the same three words as the JSON's library_state
+        "lib": msvc_rtti.library_state(col),
         # a vftable that only a symbol names has no structures: no address is
         # invented for them, the cells stay empty like the word is absent
         "col": _addr(col.ea),
@@ -164,8 +212,25 @@ def row_values(col, data, u=None, vftable=None):
         # is never empty -- like CHD, the address is shown even when the array
         # itself turned out not to be mapped
         "bca": _addr(col.bcaea),
+        # ---- the appended CSV-only columns ----
+        # the vftable relative to the image base: the number a PDB, dumpbin or
+        # another disassembler prints, so a row can be matched without arithmetic
+        "rva": _hex(msvc_rtti.rva(vftable)) if vftable is not None else "",
+        # the class that owns the vftable: the class itself, or the base class
+        # of a subobject (the "Type" cell is the complete object)
+        "owner": _owner_name(col, data),
+        # the type descriptor's mangled name: the string the binary (and a PDB)
+        # uses, which the demangled class name cannot be turned back into
+        "mangled": (col.td.mangled or "") if col.td else "",
+        # the COL fields: empty for a vftable that only a symbol names, because
+        # there is no locator to read them from
+        "signature": "{}".format(col.sig) if has_rtti else "",
+        "cd_offset": _hex(getattr(col, "cdOffset", 0)) if has_rtti else "",
+        # the base classes the type information (a PDB) knows, when the binary
+        # has no readable hierarchy: the same string the dump prints
+        "hier_from_types": msvc_rtti.hierarchy_from_types(col),
     }
-    return [values[c["key"]] for c in COLUMNS]
+    return [values[c["key"]] for c in columns]
 
 
 # --------------------------------------------------------------------------
@@ -204,7 +269,10 @@ def vftable_to_dict(col, vtable, data, u=None):
                                   msvc_rtti.CHD_FLAGS),
         "attributes": col.chd.attribute if col.chd else 0,
         "num_base_classes": col.nb_bases,
+        # "lib", "user" or "unknown": the complete answer.  "library" is kept
+        # for readers of older reports and is exactly `library_state == "lib"`
         "library": col.libflag == col.LIBLIB,
+        "library_state": msvc_rtti.library_state(col),
         "abstract": col.is_abstract,
         "pure_virtual_methods": col.pure_virtual_count,
         "methods": [{"ea": ea, "name": msvc_rtti.func_name(ea) or "",
@@ -364,12 +432,13 @@ def build_csv(result):
     """
     buf = io.StringIO()
     writer = csv.writer(buf)
-    writer.writerow([c["title"] for c in COLUMNS])
+    writer.writerow([c["title"] for c in CSV_COLUMNS])
     u = get_utils()
     escaped = 0
     for ea in sorted_vftables(result):
         row = []
-        for value in row_values(result[ea], result, u, vftable=ea):
+        for value in row_values(result[ea], result, u, vftable=ea,
+                                columns=CSV_COLUMNS):
             cell, changed = csv_cell(value)
             if changed:
                 escaped += 1

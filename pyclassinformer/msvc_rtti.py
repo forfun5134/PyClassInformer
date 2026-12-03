@@ -194,8 +194,12 @@ def _vftable_facts(col, vtable):
     offset = rva(vtable)
     if offset is not None:
         facts.append("RVA {:#x}".format(offset))
-    if col.libflag == col.LIBLIB:
+    state = library_state(col)
+    if state == "lib":
         facts.append("lib")
+    elif state != "user":
+        # not print nothing: the absence of the word would read as "user"
+        facts.append("library state unknown")
     facts.append(plural(len(col.vfeas), "slot"))
     if col.pure_virtual_count:
         facts.append("{} pure".format(col.pure_virtual_count))
@@ -454,6 +458,23 @@ def note_base_classes_from_types(name, bases, instead=False):
     return ("[PyClassInformer] Note: the base classes of {} are taken from the type "
             "information{}: {} -> {}.").format(
                 name, " instead" if instead else "", name, " -> ".join(bases))
+
+
+def library_state(col):
+    """``lib``, ``user`` or ``unknown``: the one wording of the library state.
+
+    ``unknown`` is not ``user``: ``lib_classes_checker.set_libflag`` fills the
+    flag, and a run in which that did not happen (the plugin warns when it
+    fails) knows nothing about any class -- it does not know that all of them
+    are user classes.  Every surface prints this string, so none of them can
+    silently read "user" for a class that was never classified.
+    """
+    flag = getattr(col, "libflag", None)
+    if flag == getattr(col, "LIBLIB", 1):
+        return "lib"
+    if flag == getattr(col, "LIBNOTLIB", 2):
+        return "user"
+    return "unknown"
 
 
 def has_rtti(col):
@@ -1615,6 +1636,9 @@ class rtti_parser(object):
             "ambiguous_inheritance": 0,
             "library_classes": 0,
             "user_classes": 0,
+            #: classes whose library state was never determined (set_libflag
+            #: did not run): neither a library nor a user class
+            "library_unknown": 0,
             "no_hierarchy": 0,
             #: classes whose base classes came from the type information (a PDB)
             "hierarchy_from_types": 0,
@@ -1628,6 +1652,7 @@ class rtti_parser(object):
         ambiguous = set()
         libs = set()
         users = set()
+        unknown_lib = set()
         no_hierarchy = set()
         from_types = set()
         for vtable, col in result.items():
@@ -1635,11 +1660,14 @@ class rtti_parser(object):
             if not has_rtti(col):
                 summary["from_symbols"] += 1
             names.add(col.name)
-            if col.libflag == col.LIBLIB:
+            state = library_state(col)
+            if state == "lib":
                 libs.add(col.name)
-            else:
-                # LIBNOTLIB, or not determined yet (set_libflag not run)
+            elif state == "user":
                 users.add(col.name)
+            else:
+                # not classified (set_libflag did not run): not a user class
+                unknown_lib.add(col.name)
             summary["vfuncs"] += len(col.vfeas)
             summary["pure_virtual"] += col.pure_virtual_count
             if col.pure_virtual_count:
@@ -1665,6 +1693,7 @@ class rtti_parser(object):
         summary["ambiguous_inheritance"] = len(ambiguous)
         summary["library_classes"] = len(libs)
         summary["user_classes"] = len(users)
+        summary["library_unknown"] = len(unknown_lib)
         summary["abstract_classes"] = len(abstract)
         summary["no_hierarchy"] = len(no_hierarchy)
         summary["hierarchy_from_types"] = len(from_types)
@@ -1687,6 +1716,7 @@ class rtti_parser(object):
             ("ref_funcs", "functions referring to vftables"),
             ("user_classes", "user (non library) classes"),
             ("library_classes", "library classes"),
+            ("library_unknown", "classes without a library classification"),
             ("multiple_inheritance", "multiple inheritance"),
             ("virtual_inheritance", "virtual inheritance"),
             ("ambiguous_inheritance", "ambiguous inheritance"),
