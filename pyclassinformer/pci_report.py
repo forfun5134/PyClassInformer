@@ -60,7 +60,11 @@ import pyclassinformer.msvc_rtti as msvc_rtti
 #:    text summary also names the two facts of the run that no counter of the
 #:    result can hold: the vftables a symbol named that were not reported, and
 #:    whether the end of every vftable could be checked against the types
-FORMAT_VERSION = 12
+#: 13: the end check that failed can be looked up: ``end_check_failed_at`` per
+#:    row (slot and exception) and ``End Check Problem`` in the CSV, because
+#:    the run-level ``structure_check_failed`` of version 10 said only that one
+#:    row *somewhere* may have a method list that is too long
+FORMAT_VERSION = 13
 
 #: version of the plugin, reported in the JSON export
 PLUGIN_VERSION = "1.1"
@@ -121,6 +125,10 @@ CSV_EXTRA_COLUMNS = (
     #: JSON (``no_code`` or ``limit``): the cell is an address either way, so a
     #: script that reads the file could not tell a cut list from a stopped walk
     {"key": "walk_stop_reason", "title": "Walk Stop Reason", "width": 8},
+    #: where the end-of-vftable check raised for this row (the slot and the
+    #: exception): the method list of the row may then include slots that belong
+    #: to the next structure, which is the one way a list can be too *long*
+    {"key": "end_check_problem", "title": "End Check Problem", "width": 30},
 )
 
 #: the header of the CSV export, in order
@@ -270,6 +278,10 @@ def row_values(col, data, u=None, vftable=None, columns=None):
         "walk_stopped": _addr((msvc_rtti.walk_stopped(vftable, u) or {}).get("slot")),
         # the same two words as the JSON's reason: "" when the list is complete
         "walk_stop_reason": (msvc_rtti.walk_stopped(vftable, u) or {}).get("reason") or "",
+        # the one way a method list can be too long: the end could not be
+        # checked, so the walk may have run into the next structure.  The note
+        # of the run says it once; a file has to say it at the row
+        "end_check_problem": _end_check_problem(vftable, u),
     }
     return [values[c["key"]] for c in columns]
 
@@ -325,6 +337,10 @@ def vftable_to_dict(col, vtable, data, u=None):
         # null when the list is complete; otherwise where the walk stopped and
         # what the slot held: "methods" is short and must not look whole
         "method_walk_stopped_at": _walk_stopped(vtable, u),
+        # null when the end of this vftable was checked; otherwise where the
+        # check raised and what it raised: the list may include slots of the
+        # next structure (``structure_check_failed`` says only that one did)
+        "end_check_failed_at": _end_check(vtable, u),
         # functions that load the vftable: the possible ctors/dtors
         "referrers": [{"ea": ea, "name": msvc_rtti.func_name(ea) or ""} for ea in col.refeas],
         # every instruction/pointer that loads the vftable (what the comments
@@ -423,6 +439,21 @@ def _walk_stopped(vtable, utl):
         return None
     return {"slot": stopped["slot"], "value": stopped["value"],
             "reason": stopped["reason"], "max_entries": stopped["max_entries"]}
+
+
+def _end_check(vtable, utl):
+    """``{"slot", "error"}`` or ``None`` (see msvc_rtti.end_check_unchecked)."""
+    return msvc_rtti.end_check_unchecked(vtable, utl)
+
+
+def _end_check_problem(vtable, utl=None):
+    """``"0x1400030e8: ValueError: ..."`` or ``""`` (the CSV cell)."""
+    record = msvc_rtti.end_check_unchecked(vtable, utl)
+    if record is None:
+        return ""
+    slot = record.get("slot")
+    return "{} ({})".format(hex(slot) if slot else "unknown slot",
+                            record.get("error") or "no exception recorded")
 
 
 def _imagebase():

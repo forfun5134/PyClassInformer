@@ -1093,6 +1093,55 @@ class TestTheEndOfTheVftableCannotBeChecked(unittest.TestCase):
         doc = json.loads(pci_report.build_json(result))
         self.assertTrue(doc["structure_check_failed"])
 
+    def test_the_record_names_the_vftable_and_the_first_slot(self):
+        """Once per run is the *note*; the record is per vftable (round 51)."""
+        import pyclassinformer.pci_utils as pci_utils
+        img, expected = harness.build(harness.SI_CLASSES, x64=True)
+        self.expected = expected
+        lists, out = self.methods(img, None)
+        u = pci_utils.utils.get()
+        records = u.unchecked_ends
+        self.assertEqual(sorted(records), sorted(expected["vftables"]))
+        for vtable in sorted(records):
+            # the slot in front of the next structure: one slot past the end of
+            # this vftable's method run, and inside this vftable's segment
+            slot = records[vtable]["slot"]
+            self.assertGreater(slot, vtable)
+            self.assertEqual(records[vtable]["error"],
+                             "ValueError: no structure information")
+        # the note is still printed once for all of them
+        self.assertEqual(out.count("could not be checked against the structure "
+                                   "types"), 1)
+
+    def test_the_record_keeps_the_first_slot_the_check_raised_on(self):
+        """The walk raises on every slot it tries: the record says where the
+        doubt *starts*, and the note of the run names the same address."""
+        import pyclassinformer.pci_utils as pci_utils
+        img, expected = harness.build(harness.SI_CLASSES, x64=True)
+        self.expected = expected
+        _, out = self.methods(img, None)
+        u = pci_utils.utils.get()
+        vftables = sorted(expected["vftables"])
+        for vtable in vftables:
+            # the first slot after the first method: the check can only raise
+            # on a slot that follows a method
+            self.assertEqual(u.unchecked_ends[vtable]["slot"],
+                             vtable + u.PTR_SIZE)
+        # the note is printed once, for the vftable the run met first, and it
+        # names the same address as that vftable's record
+        self.assertEqual(out.count("could not be checked against the structure "
+                                   "types"), 1)
+        self.assertIn("the vftable at {:#x} could not be checked".format(
+            u.unchecked_ends[vftables[0]]["slot"]), out)
+
+    def test_a_working_check_records_nothing(self):
+        import pyclassinformer.pci_utils as pci_utils
+        img, expected = harness.build(harness.SI_CLASSES, x64=True)
+        u = pci_utils.utils.get(refresh=True)
+        for vtable in sorted(expected["vftables"]):
+            list(pci_utils.get_vtbl_methods(vtable, u=u))
+        self.assertEqual(u.unchecked_ends, {})
+
     def test_a_working_check_says_nothing(self):
         img, _ = harness.build(harness.SI_CLASSES, x64=True)
         result, out = harness.capture_stdout(harness.parse, img)

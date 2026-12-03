@@ -1215,6 +1215,38 @@ class TestTheTreeSaysWhereAMethodWalkStopped(unittest.TestCase):
         self.assertEqual(cut[0], "method list cut at 1 slot (the vftable has more)")
         self.assertFalse([n for n in names if n.startswith("method walk stopped at")])
 
+    def test_an_unchecked_end_has_an_item_of_its_own(self):
+        """A list can be too long, not only too short (round 51)."""
+        import ida_bytes
+        img, expected = harness.build(harness.SI_CLASSES, x64=True)
+        saved = ida_bytes.is_struct
+
+        def boom(flags):
+            raise ValueError("no structure information")
+
+        ida_bytes.is_struct = boom
+        try:
+            result = harness.quiet(harness.parse, img)
+        finally:
+            ida_bytes.is_struct = saved
+        tree = self.tree_of(img, result)
+        names = [tree.OnGetLine(i)[1] for i in range(tree.OnGetSize())]
+        items = [n for n in names if n.startswith("the end of this vftable was "
+                                                  "not checked at 0x")]
+        self.assertTrue(items, names[:10])
+        self.assertIn("may include slots that belong to the next structure",
+                      items[0])
+        self.assertEqual(len(items), len(expected["vftables"]))
+        # the item jumps to the slot the check raised on, not to the vftable:
+        # that slot is where the reader has to look
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        for vtable in sorted(expected["vftables"]):
+            record = msvc_rtti.end_check_unchecked(vtable)
+            index = [i for i in range(tree.OnGetSize())
+                     if tree.OnGetLine(i)[1] == msvc_rtti.end_check_text(vtable)][0]
+            self.assertEqual(tree.OnGetLine(index)[0], hex(record["slot"]))
+            self.assertEqual(tree.OnGetEA(index), record["slot"])
+
     def test_a_complete_list_has_no_such_item(self):
         img, expected = self.build(patch=False)
         result = harness.quiet(harness.parse, img)
