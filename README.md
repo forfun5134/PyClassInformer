@@ -575,7 +575,13 @@ hierarchy recovered from the type information does not change `no_hierarchy`,
 which is why the line is labelled "classes without a **binary** hierarchy" -
 those classes still name their base classes in the dump and in the report. `scanned_ranges` is the list of the address
 ranges the parser looked at (the same list the text summary prints), so a report
-that says "no class found" still shows what was covered.
+that says "no class found" still shows what was covered. The area is `.rdata`
+plus `.data`; a packed or protected sample that renamed its sections (or dropped
+one of them) still gets an area: the parser then takes every `DATA` segment
+(skipping a header segment) and the first `CODE` segment for `.text`, so renaming
+a section never hides the RTTI. A vftable slot takes its width from the segment
+it sits in when IDA has not typed it (8/4/2/1 bytes for a 64/32/16/8 bit
+segment), which is what the method walk depends on.
 `hierarchy_from_types` lists the base classes taken from the type information (a
 PDB) when the binary's hierarchy had to be rejected; it is always there and
 always empty when the binary could tell. `hierarchy` holds the paths of this vftable (the BCDs with their `index` in the
@@ -776,7 +782,7 @@ images (`tests/fakepe.py`), so the parser, the report writers and the UI
 classes can be exercised on any machine:
 
 ```bash
-python3 tests/run_tests.py        # 532 tests, no IDA required
+python3 tests/run_tests.py        # 549 tests, no IDA required
 python3 tests/run_tests.py -v
 ```
 
