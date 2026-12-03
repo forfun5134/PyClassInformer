@@ -32,9 +32,11 @@ class Segment(object):
         self.sclass = sclass
         self.bitness = bitness
         self.data = bytearray(size)
+        #: True for the segment IDA keeps the file header in (never searched)
+        self.header = False
 
     def is_header_segm(self):
-        return False
+        return self.header
 
     def contains(self, ea, size=1):
         return self.start_ea <= ea and ea + size <= self.end_ea
