@@ -36,7 +36,9 @@ import pyclassinformer.msvc_rtti as msvc_rtti
 #:    for it), and ``hierarchy_from_types`` was added (the base classes a PDB
 #:    knows when the binary has no hierarchy)
 #: 4: ``summary.from_symbols`` counts the vftables of such rows
-FORMAT_VERSION = 4
+#: 5: ``summary.hierarchy_from_types`` counts the classes whose base classes
+#:    came from the type information
+FORMAT_VERSION = 5
 
 #: version of the plugin, reported in the JSON export
 PLUGIN_VERSION = "1.1"

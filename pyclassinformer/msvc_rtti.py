@@ -1605,6 +1605,8 @@ class rtti_parser(object):
             "library_classes": 0,
             "user_classes": 0,
             "no_hierarchy": 0,
+            #: classes whose base classes came from the type information (a PDB)
+            "hierarchy_from_types": 0,
         }
         names = set()
         vfuncs = set()
@@ -1616,6 +1618,7 @@ class rtti_parser(object):
         libs = set()
         users = set()
         no_hierarchy = set()
+        from_types = set()
         for vtable, col in result.items():
             summary["vftables"] += 1
             if not has_rtti(col):
@@ -1632,6 +1635,9 @@ class rtti_parser(object):
                 abstract.add(col.name)
             vfuncs.update(col.vfeas)
             refs.update(col.refeas)
+
+            if getattr(col, "type_bases", None):
+                from_types.add(col.name)
 
             if col.chd is None or not col.bases:
                 no_hierarchy.add(col.name)
@@ -1650,6 +1656,7 @@ class rtti_parser(object):
         summary["user_classes"] = len(users)
         summary["abstract_classes"] = len(abstract)
         summary["no_hierarchy"] = len(no_hierarchy)
+        summary["hierarchy_from_types"] = len(from_types)
         summary["classes"] = len(names)
         summary["unique_vfuncs"] = len(vfuncs)
         summary["ref_funcs"] = len(refs)
@@ -1673,6 +1680,7 @@ class rtti_parser(object):
             ("virtual_inheritance", "virtual inheritance"),
             ("ambiguous_inheritance", "ambiguous inheritance"),
             ("no_hierarchy", "classes without a binary hierarchy"),
+            ("hierarchy_from_types", "classes with a hierarchy from the types"),
         ]
         return "\n".join("  {:<42} {}".format(label, summary.get(key, 0))
                          for key, label in keys)

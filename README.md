@@ -155,7 +155,9 @@ analysis settings (see "IDA 9.5 compatibility notes" below). In short:
 
   A symbol carries the class name, so the library class rules (`std::vector<int>`,
   `CWnd`, ...) work for these rows exactly as they do for a class with RTTI: the
-  list colors them and the CSV says `lib`. A vftable that the RTTI describes
+  list colors them and the CSV says `lib`. A run that finds nothing says when the
+  option is what stopped it, so a binary without RTTI is not mistaken for
+  something that is not C++. A vftable that the RTTI describes
   is never replaced by a symbol - the structures are the better source. Turn it
   off with `pdbsyms=False` when you only want the classes with RTTI.
 - **Leaves types that come from somewhere else alone**: with a PDB applied (or a
@@ -504,7 +506,7 @@ and every hierarchy path of the class:
   "architecture": "x64",
   "scanned_ranges": [[5368721408, 5368750080]],
   "summary": {"vftables": 812, "from_symbols": 0, "classes": 640,
-              "vfuncs": 4210, "...": "..."},
+              "hierarchy_from_types": 0, "vfuncs": 4210, "...": "..."},
   "vftables": [
     {
       "vftable": 5368721600,
@@ -545,8 +547,9 @@ and every hierarchy path of the class:
 not per vftable): `vftables`, `classes`, `vfuncs`, `unique_vfuncs`,
 `pure_virtual`, `abstract_classes`, `ref_funcs`, `multiple_inheritance`,
 `virtual_inheritance`, `ambiguous_inheritance`, `library_classes`,
-`from_symbols` (how many of the `vftables` only a symbol names) and
-`user_classes`, plus `no_hierarchy`. The counters describe the binary's RTTI: a
+`from_symbols` (how many of the `vftables` only a symbol names),
+`hierarchy_from_types` (how many classes got their base classes from the type
+information) and `user_classes`, plus `no_hierarchy`. The counters describe the binary's RTTI: a
 hierarchy recovered from the type information does not change `no_hierarchy`,
 which is why the line is labelled "classes without a **binary** hierarchy" -
 those classes still name their base classes in the dump and in the report. `scanned_ranges` is the list of the address
@@ -579,7 +582,10 @@ empty `hierarchy` / `all_hierarchy_paths` lists. Every key of every row is still
 there, so a reader that checks `col is null` can tell such a row from a row with
 structures. Version 4 added `summary.from_symbols`, the number of vftables that
 only a symbol names (a subset of `summary.vftables`), so the summary says how
-much of the list came from a PDB before any row is looked at.
+much of the list came from a PDB before any row is looked at. Version 5 added
+`summary.hierarchy_from_types`, the number of classes whose base classes came
+from the type information (a subset of `summary.no_hierarchy`, which counts the
+classes the *binary* has no hierarchy for).
 
 The CSV export contains the same rows as the result list (identical column
 order, UTF-8 with BOM so that spreadsheet applications show the class names
@@ -733,7 +739,7 @@ images (`tests/fakepe.py`), so the parser, the report writers and the UI
 classes can be exercised on any machine:
 
 ```bash
-python3 tests/run_tests.py        # 428 tests, no IDA required
+python3 tests/run_tests.py        # 435 tests, no IDA required
 python3 tests/run_tests.py -v
 ```
 
