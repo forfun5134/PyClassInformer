@@ -26,6 +26,16 @@ def XrefsFrom(ea, flags=0):
         yield Xref(xref.frm, xref.to, xref.type)
 
 
+def Names():
+    """Every named address of the database, like the real ``idautils.Names``.
+
+    Auto generated names (``sub_``/``off_``) are not in the names list, so the
+    mock only yields the names the image builder set.
+    """
+    for ea in sorted(image.IMAGE.names):
+        yield ea, image.IMAGE.names[ea]
+
+
 def DataRefsTo(ea, flags=0):
     for xref in XrefsTo(ea, flags):
         if xref.type == 1:

@@ -31,7 +31,11 @@ import pyclassinformer.msvc_rtti as msvc_rtti
 #: 2: ``summary.class_names`` was removed (it always equalled ``classes``),
 #:    ``scanned_ranges`` was added (the ranges the text summary prints) and the
 #:    misspelled key ``referers`` became ``referrers``
-FORMAT_VERSION = 2
+#: 3: ``col``, ``signature`` and ``type_descriptor.ea`` are ``null`` for a
+#:    vftable that only a symbol names (the binary has no RTTI for it), and
+#:    ``hierarchy_from_types`` was added (the base classes a PDB knows when the
+#:    binary has no hierarchy)
+FORMAT_VERSION = 3
 
 #: version of the plugin, reported in the JSON export
 PLUGIN_VERSION = "1.1"
@@ -75,6 +79,13 @@ def _flag_names(attributes, table):
     """Flag names of a field as a list (the JSON form of ``MULTINH|VIRTINH``)."""
     text = msvc_rtti.flags_to_names(attributes, table)
     return text.split("|") if text else []
+
+
+def _addr(ea, u=None):
+    """``0x140003000``, or an empty cell when there is no such structure."""
+    if ea is None or ea == ida_idaapi.BADADDR:
+        return ""
+    return hex(ea)
 
 
 def sorted_vftables(result):
@@ -139,15 +150,17 @@ def row_values(col, data, u=None, vftable=None):
         "pure": "{}".format(col.pure_virtual_count),
         "refs": "{}".format(len(col.refeas)),
         "lib": "lib" if col.libflag == col.LIBLIB else ("user" if col.libflag == col.LIBNOTLIB else ""),
-        "col": hex(col.ea),
-        "td": hex(col.tdea),
-        "chd": hex(col.chdea),
+        # a vftable that only a symbol names has no structures: no address is
+        # invented for them, the cells stay empty like the word is absent
+        "col": _addr(col.ea),
+        "td": _addr(col.tdea),
+        "chd": _addr(col.chdea),
         # the base class array is the last address of the hierarchy.  A reported
         # COL always has a hierarchy descriptor, and a CHD always reads a
         # pBaseClassArray (a COL with a NULL one is not reported at all), so this
         # is never empty -- like CHD, the address is shown even when the array
         # itself turned out not to be mapped
-        "bca": hex(col.bcaea),
+        "bca": _addr(col.bcaea),
     }
     return [values[c["key"]] for c in COLUMNS]
 
@@ -171,13 +184,14 @@ def vftable_to_dict(col, vtable, data, u=None):
         "symbol": ida_name.get_name(vtable) or None,
         # the slot in front of the vftable that points at the COL
         "col_ptr": col.col_ptr_ea,
-        "col": col.ea,
+        # null when the binary has no RTTI for this vftable (a symbol named it)
+        "col": col.ea if col.ea != ida_idaapi.BADADDR else None,
         "signature": col.sig,
         "offset": col.offset,
         "cd_offset": col.cdOffset,
         "self": col.selfea if col.selfea != ida_idaapi.BADADDR else None,
         "type_descriptor": {
-            "ea": col.tdea,
+            "ea": col.tdea if col.tdea != ida_idaapi.BADADDR else None,
             "mangled": col.td.mangled if col.td else None,
             "demangled": col.td.demangled if col.td else None,
         },

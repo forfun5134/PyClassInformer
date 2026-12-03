@@ -26,6 +26,13 @@ def mangle_type(name, kind="V"):
     return ".?A" + kind + "@".join(parts) + "@@"
 
 
+def vftable_symbol(name):
+    """Mangle a class name the way MSVC names its vftable symbol."""
+    parts = [p for p in name.split("::")]
+    parts.reverse()
+    return "??_7" + "@".join(parts) + "@@6B@"
+
+
 class Allocator(object):
     def __init__(self, start, end):
         self.cur = start
@@ -301,6 +308,48 @@ class RTTIImage(object):
             return (8 * index, -1, 0)
         # indirect base
         return (0, -1, 0)
+
+    # ------------------------------------------------------------------
+    def add_symbol_vftable(self, class_name, methods, demangled=False):
+        """Add a vftable that only a symbol names: it has no RTTI structures.
+
+        This is what a binary compiled without RTTI looks like in a database
+        with a PDB: the vftable is there, its slots point to the virtual
+        methods, IDA shows the vftable symbol, and there is no complete object
+        locator, no type descriptor and no hierarchy in front of it.
+        """
+        ptr = self.ptr_size
+        vtable_ea = self.data_alloc.alloc(ptr * (len(methods) + 1), ptr)
+        # the slot in front of the vftable is not a COL: it stays zero
+        method_eas = []
+        for i, method in enumerate(methods):
+            slot = vtable_ea + i * ptr
+            fea = self.func_eas.get(method)
+            if fea is None:
+                fea = self.add_function(method)
+            method_eas.append(fea)
+            img = self.img
+            img.write_uint(slot, fea | 1 if self.thumb else fea, ptr)
+            self._define_offset(slot, fea)
+
+        if demangled:
+            symbol = "const {}::vftable".format(class_name)
+        else:
+            symbol = vftable_symbol(class_name)
+        self.img.set_name(vtable_ea, symbol)
+
+        # a constructor that stores the vftable pointer (it references the
+        # start of the vftable, so the list can find the possible ctors/dtors)
+        ctor_ea = self.add_function("{}::ctor".format(class_name.split("::")[-1]))
+        self.img.add_xref(ctor_ea, vtable_ea, 1)
+
+        self.expected.setdefault("symbol_vftables", {})[vtable_ea] = {
+            "class": class_name,
+            "symbol": symbol,
+            "methods": method_eas,
+            "ctor": ctor_ea,
+        }
+        return vtable_ea
 
     # ------------------------------------------------------------------
     def add_bogus_rtti(self):

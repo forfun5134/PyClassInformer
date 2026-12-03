@@ -29,6 +29,7 @@ test keeps the two in step.
 | Rename virtual methods | `rnvm` | on | appends the class name to the virtual methods |
 | Rename possible constructors and destructors | `rncd` | on | names the functions that load a vftable |
 | Add comments to the vftable, the ctors/dtors (visible in the pseudocode) and the RTTI structures | `annotate` | on | the annotations described under "Comments and pseudocode annotations" |
+| Also add vftables that only a symbol names (a PDB, RTTI disabled) | `pdbsyms` | on | reports the vftables no RTTI describes, with the class name from the vftable symbol (see "When the binary has no RTTI") |
 | Export a JSON report after parsing | `export_report` | off | writes a `.json` report next to the input file |
 
 The three folder options need the `ida_dirtree` API of IDA 7.7 or later; on an
@@ -66,7 +67,8 @@ analysis settings (see "IDA 9.5 compatibility notes" below). In short:
 - **More robust**: broken RTTI (invalid signature, NULL `pClassDescriptor`,
   truncated hierarchies, names that IDA cannot demangle) is skipped instead of
   aborting the whole run, and a candidate that is not a COL never modifies the
-  database anymore. A slot only starts a vftable when the pointer in front of it
+  database anymore. (A class whose `pClassDescriptor` is NULL is still reported
+  when a PDB names its vftable: see the `pdbsyms` option.) A slot only starts a vftable when the pointer in front of it
   is *dword aligned* as well as inside a data section: the RTTI structures are
   aligned, so a stray data pointer that happens to sit in front of a code slot
   no longer makes a vftable. `utils.is_vtable()` (the readable check) and the
@@ -120,6 +122,25 @@ analysis settings (see "IDA 9.5 compatibility notes" below). In short:
   types` line of the dump, the `hierarchy_from_types` key of the JSON, the
   `base class from types:` row of the Method Classifier and the comment of the
   rejected descriptor. A readable hierarchy is never replaced by it.
+- **Reports the vftables a PDB names when the binary has no RTTI at all**: a
+  binary compiled without RTTI still has vftables, and a database with a PDB
+  still names them (`??_7Dog@@6B@`, or `const Dog::vftable` once the name is
+  demangled), so the class of a vftable is known even when there is no complete
+  object locator, no type descriptor and no hierarchy in front of it:
+
+  ```
+  [PyClassInformer] Note: 2 vftables named by a symbol only (no RTTI describes them); the class names are taken from the symbols: Dog, ns::Cat.
+  ```
+
+  Such a vftable is reported like any other one - the class name, the RTTI of
+  the list, the slots, the possible constructors and the comments are all real -
+  and only what is not there is skipped: the `COL`, `TD`, `CHD` and `BCA`
+  columns are empty, the JSON has `null` instead of an invented address, the
+  Method Classifier adds no `COL at`/`TD at` item, and the vftable gets no
+  "vftable of ..." comment because there is no RTTI pointer to hang it on (its
+  slots and its constructors name the class). A vftable that the RTTI describes
+  is never replaced by a symbol - the structures are the better source. Turn it
+  off with `pdbsyms=False` when you only want the classes with RTTI.
 - **Leaves types that come from somewhere else alone**: with a PDB applied (or a
   type the user created), `RTTICompleteObjectLocator` and friends may already
   exist with another layout. PyClassInformer used to replace such a type, which
@@ -251,7 +272,7 @@ turned off with the "Add comments ..." option):
 | Where | Comment | Visible in |
 |---|---|---|
 | virtual method slot of a vftable | `[PyClassInformer] Dog vtable slot 1: Dog::fetch` (the vftable of a base subobject adds its offset: `Derived vtable (+0x8) slot 0: ...`, a pure slot is marked: `_purecall [pure]`) | disassembly of the vftable, Xrefs view |
-| RTTI pointer in front of the vftable | `[PyClassInformer] vftable of Dog (2 virtual methods; Dog: Animal)`, with the pure virtual count when there is one: `(2 virtual methods, 1 pure)` | disassembly |
+| RTTI pointer in front of the vftable | `[PyClassInformer] vftable of Dog (2 virtual methods; Dog: Animal)`, with the pure virtual count when there is one: `(2 virtual methods, 1 pure)`. A vftable that only a symbol names has no such pointer, so this comment is not written (its slots and its constructors name the class) | disassembly |
 | instruction that loads the vftable (ctor/dtor) | `[PyClassInformer] vftable of Dog (possible constructor/destructor; Dog: Animal)`; a reference from data is not a constructor and says `pointer to the vftable of Dog (Dog: Animal)` | **pseudocode** (Hex-Rays prints the comment of every statement) |
 | function that loads the vftable | `[PyClassInformer] possible constructor/destructor of Dog (Dog: Animal)` | pseudocode header, Functions view |
 | virtual method | `[PyClassInformer] virtual method of Dog (Dog: Animal)` | pseudocode header, Functions view |
@@ -457,7 +478,7 @@ and every hierarchy path of the class:
 ```json
 {
   "tool": "PyClassInformer",
-  "format_version": 2,
+  "format_version": 3,
   "generated": "2026-11-08T10:30:00",
   "input_file": "C:/samples/sample.exe",
   "imagebase": 5368709120,
@@ -523,12 +544,18 @@ for the vftable, `refaddrs` every instruction or pointer that loads the vftable
 `architecture` is `x86`, `x64`, `arm` or `arm64` (it is derived from the
 processor name, not only from the bitness).
 
-`format_version` is `2`, and four things changed from version 1: the
+`format_version` is `3`. Version 2 changed four things from version 1: the
 `summary.class_names` counter is gone (it was always equal to `summary.classes`,
 two names for one number), `scanned_ranges` is new, the misspelled key
 `referers` is now `referrers`, and the `Symbol` column was inserted after
 `Vftable` in the list and therefore in the CSV. They are listed here because a
-reader of an older report may look for them.
+reader of an older report may look for them. Version 3 added
+`hierarchy_from_types` (the base classes a PDB knows when the binary has no
+hierarchy to read, see above) and made the structure addresses of a vftable that
+only a symbol names `null`: `col`, `signature` and `type_descriptor.ea`, plus a
+`class_hierarchy_descriptor` that stays `null` and empty `hierarchy` /
+`all_hierarchy_paths` lists. Every key of every row is still there, so a reader
+that checks `col is null` can tell such a row from a row with structures.
 
 The CSV export contains the same rows as the result list (identical column
 order, UTF-8 with BOM so that spreadsheet applications show the class names
@@ -682,7 +709,7 @@ images (`tests/fakepe.py`), so the parser, the report writers and the UI
 classes can be exercised on any machine:
 
 ```bash
-python3 tests/run_tests.py        # 382 tests, no IDA required
+python3 tests/run_tests.py        # 412 tests, no IDA required
 python3 tests/run_tests.py -v
 ```
 

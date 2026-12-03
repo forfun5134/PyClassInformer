@@ -1,0 +1,364 @@
+"""Tests of the vftables that only a symbol names (a PDB, no RTTI for them).
+
+A binary compiled without RTTI still has vftables, and a PDB still names them
+(``??_7Dog@@6B@``): the class of such a vftable is known, but there is no
+locator, no type descriptor and no hierarchy in front of it.  The parser reports
+these vftables and every surface has to skip what is not there instead of
+inventing it.
+"""
+
+import json
+import unittest
+
+import harness
+
+
+class TestVftableSymbols(unittest.TestCase):
+    """The symbol of a vftable, in both spellings MSVC and IDA use."""
+
+    def setUp(self):
+        harness.reset_modules()
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        self.msvc_rtti = msvc_rtti
+
+    def test_the_mangled_symbol_of_a_class(self):
+        self.assertEqual(
+            self.msvc_rtti.class_name_from_vftable_symbol("??_7Dog@@6B@"), "Dog")
+
+    def test_the_mangled_symbol_of_a_nested_class(self):
+        """MSVC writes the class components in reverse order."""
+        self.assertEqual(
+            self.msvc_rtti.class_name_from_vftable_symbol("??_7Dog@animal@@6B@"),
+            "animal::Dog")
+
+    def test_the_demangled_symbol_of_a_class(self):
+        self.assertEqual(
+            self.msvc_rtti.class_name_from_vftable_symbol("const Dog::vftable"), "Dog")
+        self.assertEqual(
+            self.msvc_rtti.class_name_from_vftable_symbol("const animal::Dog::vftable"),
+            "animal::Dog")
+        # IDA shows the name without "const" in some settings
+        self.assertEqual(
+            self.msvc_rtti.class_name_from_vftable_symbol("Dog::vftable"), "Dog")
+
+    def test_a_symbol_that_names_something_else_is_not_a_class(self):
+        for symbol in ("", None, "off_140003000", "sub_140001000", "??_R0?AVDog@@",
+                       "vtable__Dog", "??_7", "??_7@@6B@", "const ", "::vftable"):
+            self.assertIsNone(self.msvc_rtti.class_name_from_vftable_symbol(symbol),
+                              symbol)
+
+    def test_a_name_that_needs_a_demangler_is_not_guessed_at(self):
+        """A template name cannot be split by hand: it is left alone.
+
+        (With a real IDA the demangler answers first, so such a name is still
+        read there; the mock demangler only knows RTTI type descriptors.)
+        """
+        self.assertIsNone(
+            self.msvc_rtti.class_name_from_vftable_symbol("??_7?$Foo@H@@6B@"))
+
+
+class TestFindSymbolVftables(unittest.TestCase):
+    """Looking for the named vftables of a database."""
+
+    def setUp(self):
+        harness.reset_modules()
+
+    def _image(self):
+        img, _ = harness.build([], x64=True)
+        animal = img.add_symbol_vftable("Animal", ["Animal::v1"])
+        dog = img.add_symbol_vftable("animal::Dog", ["animal::Dog::v2"], demangled=True)
+        return img, animal, dog
+
+    def test_the_named_vftables_are_found_in_address_order(self):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        img, animal, dog = self._image()
+        found = msvc_rtti.find_symbol_vftables()
+        self.assertEqual(found, [(animal, "Animal"), (dog, "animal::Dog")])
+
+    def test_a_range_that_does_not_hold_them_finds_nothing(self):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        img, animal, dog = self._image()
+        self.assertEqual(msvc_rtti.find_symbol_vftables([(0x1000, 0x2000)]), [])
+
+    def test_a_range_that_holds_one_of_them_finds_one(self):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        img, animal, dog = self._image()
+        self.assertEqual(msvc_rtti.find_symbol_vftables([(animal, animal + 1)]),
+                         [(animal, "Animal")])
+
+    def test_a_name_that_is_not_a_vftable_is_skipped(self):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        img, animal, dog = self._image()
+        img.img.set_name(0x140004000, "??_R0?AVNotAVftable@@")
+        self.assertEqual([ea for ea, _ in msvc_rtti.find_symbol_vftables()],
+                         [animal, dog])
+
+
+class TestSymbolVftables(unittest.TestCase):
+    """What the parser makes of a vftable that only a symbol names."""
+
+    def setUp(self):
+        harness.reset_modules()
+        self.img, _ = harness.build([], x64=True)
+        self.vtable = self.img.add_symbol_vftable(
+            "Dog", ["Dog::speak", "Dog::fetch"])
+
+    def _parse(self, config=None, img=None):
+        return harness.capture_stdout(harness.parse, img or self.img, config=config)
+
+    def test_the_vftable_is_reported_with_the_class_of_the_symbol(self):
+        result, out = self._parse()
+        self.assertEqual(list(result), [self.vtable])
+        col = result[self.vtable]
+        self.assertEqual(col.name, "Dog")
+        self.assertEqual(col.vfeas, self.img.expected["symbol_vftables"][self.vtable]["methods"])
+        self.assertEqual(col.pure_virtual_count, 0)
+        self.assertEqual(col.refeas, [self.img.expected["symbol_vftables"][self.vtable]["ctor"]])
+
+    def test_one_note_names_the_vftables_and_their_source(self):
+        result, out = self._parse()
+        self.assertEqual(out.strip().splitlines(),
+                         ["[PyClassInformer] Note: 1 vftable named by a symbol only "
+                          "(no RTTI describes them); the class names are taken from "
+                          "the symbols: Dog."])
+
+    def test_without_the_option_nothing_is_added(self):
+        import pyclassinformer.pci_config as pci_config
+        result, out = self._parse(config=pci_config.pci_config(pdbsyms=False))
+        self.assertEqual(result, {})
+        self.assertEqual(out.strip(), "")
+
+    def test_the_rtti_wins_over_a_symbol(self):
+        """A vftable the RTTI describes keeps its structures, even when IDA also
+        has a symbol for it (which it has, in a database with a PDB)."""
+        import fakepe
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        img, expected = harness.build(
+            [{"name": "Dog", "bases": [], "vftables": [{"offset": 0,
+                                                        "methods": ["Dog::speak"]}]}],
+            x64=True)
+        vtable = list(expected["vftables"])[0]
+        img.img.set_name(vtable, fakepe.vftable_symbol("Dog"))
+        result, out = harness.capture_stdout(harness.parse, img)
+        self.assertEqual(list(result), [vtable])
+        self.assertIsInstance(result[vtable], msvc_rtti.RTTICompleteObjectLocator)
+        self.assertEqual(out.strip(), "")
+
+    def test_a_symbol_on_something_that_is_not_a_vftable_is_ignored(self):
+        img, _ = harness.build([], x64=True)
+        img.img.set_name(0x140003000, "??_7NotAVftable@@6B@")
+        result, out = harness.capture_stdout(harness.parse, img)
+        self.assertEqual(result, {})
+        self.assertEqual(out.strip(), "")
+
+    def test_the_types_can_add_the_base_classes(self):
+        """A PDB has the class type too: the hierarchy is then known as well."""
+        harness.define_class_type("Dog", ["Animal"])
+        result, out = self._parse()
+        self.assertEqual(out.strip().splitlines(), [
+            "[PyClassInformer] Note: the base classes of Dog are taken from the "
+            "type information: Dog -> Animal.",
+            "[PyClassInformer] Note: 1 vftable named by a symbol only (no RTTI "
+            "describes them); the class names are taken from the symbols: Dog."])
+        self.assertEqual(result[self.vtable].type_bases, ["Animal"])
+
+
+class TestTheSymbolVftableModel(unittest.TestCase):
+    """The vftable object stands in for a locator: what it says it does not have."""
+
+    def setUp(self):
+        harness.reset_modules()
+        self.img, _ = harness.build([], x64=True)
+        self.vtable = self.img.add_symbol_vftable("Dog", ["Dog::speak"])
+        self.result = harness.quiet(harness.parse, self.img)
+        self.col = self.result[self.vtable]
+
+    def test_there_are_no_rtti_structures(self):
+        import ida_idaapi
+        for name in ("ea", "tdea", "chdea", "bcaea", "selfea"):
+            self.assertEqual(getattr(self.col, name), ida_idaapi.BADADDR, name)
+        self.assertIsNone(self.col.td)
+        self.assertIsNone(self.col.chd)
+        self.assertIsNone(self.col.sig)
+        self.assertFalse(self.col.has_rtti)
+
+    def test_there_is_no_hierarchy(self):
+        self.assertEqual(self.col.offset, 0)
+        self.assertEqual(self.col.bases, [])
+        self.assertEqual(self.col.paths, {})
+        self.assertEqual(self.col.get_paths_by_offset(), [])
+        self.assertEqual(self.col.nb_bases, 0)
+        self.assertEqual(self.col.get_hierarchy_order(), "")
+        self.assertEqual(self.col.flags, "")
+        self.assertEqual(self.col.flag_names, "")
+        self.assertEqual(self.col.type_bases, [])
+
+    def test_the_vftable_itself_is_real(self):
+        self.assertEqual(self.col.get_owner_name(), "Dog")
+        self.assertEqual(self.col.get_owner_name(self.result), "Dog")
+        self.assertEqual(self.col.vftable, self.vtable)
+        self.assertEqual(self.col.col_ptr_ea, self.vtable - 8)
+        self.assertEqual(len(self.col.vfeas), 1)
+
+    def test_a_pure_slot_makes_the_class_abstract(self):
+        img, _ = harness.build([], x64=True)
+        vtable = img.add_symbol_vftable("Abstract", ["Abstract::v1", "_purecall"])
+        result = harness.quiet(harness.parse, img)
+        col = result[vtable]
+        self.assertEqual(col.pure_virtual_count, 1)
+        self.assertTrue(col.is_abstract)
+
+    def test_two_classes_are_not_mixed(self):
+        import pyclassinformer.pci_utils as pci_utils
+        img, _ = harness.build([], x64=True)
+        one = img.add_symbol_vftable("One", ["One::v1"])
+        two = img.add_symbol_vftable("Two", ["Two::v1"])
+        result = harness.quiet(harness.parse, img)
+        u = pci_utils.utils.get()
+        for vtable, name in ((one, "One"), (two, "Two")):
+            self.assertEqual([c.name for c in u.get_cols_by_col(result[vtable], result)],
+                             [name])
+            # there is no locator to read a class offset from
+            self.assertEqual(u.get_col_offs(result[vtable], result), [])
+
+    def test_a_class_with_rtti_is_not_grouped_with_a_symbol_one(self):
+        """The class of a vftable without RTTI is its own: nothing to share."""
+        import pyclassinformer.pci_utils as pci_utils
+        img, expected = harness.build(
+            [{"name": "Dog", "bases": [], "vftables": [{"offset": 0,
+                                                        "methods": ["Dog::speak"]}]}],
+            x64=True)
+        vtable = list(expected["vftables"])[0]
+        symbol = img.add_symbol_vftable("Cat", ["Cat::purr"])
+        result = harness.quiet(harness.parse, img)
+        u = pci_utils.utils.get()
+        self.assertEqual([c.name for c in u.get_cols_by_col(result[vtable], result)],
+                         ["Dog"])
+        self.assertEqual([c.name for c in u.get_cols_by_col(result[symbol], result)],
+                         ["Cat"])
+        self.assertEqual(u.get_col_offs(result[symbol], result), [])
+        # ... and the locator of the other class is still read
+        self.assertEqual(u.get_col_offs(result[vtable], result), [0])
+
+
+class TestTheReportOfASymbolVftable(unittest.TestCase):
+    """The list, the CSV, the JSON and the dump skip what is not there."""
+
+    def setUp(self):
+        harness.reset_modules()
+        self.img, _ = harness.build([], x64=True)
+        self.vtable = self.img.add_symbol_vftable("Dog", ["Dog::speak", "Dog::fetch"])
+        self.result = harness.quiet(harness.parse, self.img)
+
+    def test_the_cells_of_the_structures_are_empty(self):
+        import pyclassinformer.pci_report as pci_report
+        col = self.result[self.vtable]
+        values = pci_report.row_values(col, self.result, vftable=self.vtable)
+        row = dict(zip([c["key"] for c in pci_report.COLUMNS], values))
+        self.assertEqual(row["type"], "Dog")
+        self.assertEqual(row["hierarchy"], "Dog")
+        self.assertEqual(row["methods"], "2")
+        for key in ("col", "td", "chd", "bca"):
+            self.assertEqual(row[key], "", key)
+
+    def test_the_json_has_no_addresses_but_the_vftable(self):
+        import pyclassinformer.pci_report as pci_report
+        doc = json.loads(pci_report.build_json(self.result))
+        entry = doc["vftables"][0]
+        self.assertEqual(entry["class"], "Dog")
+        self.assertEqual(entry["vftable"], self.vtable)
+        self.assertIsNone(entry["col"])
+        self.assertIsNone(entry["signature"])
+        self.assertIsNone(entry["type_descriptor"]["ea"])
+        self.assertIsNone(entry["class_hierarchy_descriptor"])
+        self.assertEqual(entry["signature"], None)
+        self.assertEqual(entry["hierarchy"], [])
+        self.assertEqual(entry["all_hierarchy_paths"], [])
+        self.assertEqual(entry["hierarchy_from_types"], [])
+        self.assertEqual(len(entry["methods"]), 2)
+        self.assertEqual(len(entry["referrers"]), 1)
+
+    def test_the_json_format_is_version_three(self):
+        import pyclassinformer.pci_report as pci_report
+        doc = json.loads(pci_report.build_json(self.result))
+        self.assertEqual(doc["format_version"], 3)
+        self.assertEqual(pci_report.FORMAT_VERSION, 3)
+
+    def test_the_dump_has_the_vftable_and_no_locator_line(self):
+        import pyclassinformer.pci_report as pci_report
+        text = pci_report.build_text(self.result, summary=False)
+        self.assertEqual(text.strip().splitlines(), [
+            "vftable {:#x} (Dog): RVA {:#x}, 2 slots, 1 ctor".format(
+                self.vtable, self.vtable - 0x140000000)])
+
+
+class TestTheTreeOfASymbolVftable(unittest.TestCase):
+    """The Method Classifier: the class and its methods, no invented RTTI rows."""
+
+    def setUp(self):
+        harness.reset_modules()
+        self.img, _ = harness.build([], x64=True)
+        self.vtable = self.img.add_symbol_vftable("Dog", ["Dog::speak"])
+        self.result = harness.quiet(harness.parse, self.img)
+
+    def _names(self, result=None):
+        import pyclassinformer.mc_tree as mc_tree
+        tree = harness.quiet(mc_tree.show_mc_tree_t, result or self.result, {})
+        return [str(tree.items[i][1]) for i in range(tree.OnGetSize())]
+
+    def test_no_col_and_no_type_descriptor_row(self):
+        names = self._names()
+        self.assertFalse([n for n in names if n.startswith(("COL at", "TD at", "CHD at"))],
+                         names)
+        self.assertEqual(names, ["??_7Dog@@6B@", "Dog::speak", "Dog::ctor"])
+
+    def test_the_types_can_add_the_base_class(self):
+        harness.define_class_type("Dog", ["Animal"])
+        result = harness.quiet(harness.parse, self.img)
+        self.assertIn("base class from types: Animal", self._names(result))
+
+
+class TestTheCommentsOfASymbolVftable(unittest.TestCase):
+    """The comments of a vftable without structures."""
+
+    def setUp(self):
+        harness.reset_modules()
+        self.img, _ = harness.build([], x64=True)
+        self.vtable = self.img.add_symbol_vftable("Dog", ["Dog::speak"])
+        self.result = harness.quiet(harness.parse, self.img)
+
+    def _comments(self):
+        import image
+        import pyclassinformer.pci_annotate as pci_annotate
+        harness.quiet(pci_annotate.annotate, self.result)
+        return image.IMAGE.cmts
+
+    def test_no_structure_is_commented(self):
+        cmts = self._comments()
+        col = self.result[self.vtable]
+        for ea in (col.ea, col.tdea, col.chdea, col.bcaea):
+            self.assertNotIn((ea, False), cmts)
+
+    def test_the_slots_name_the_class(self):
+        """The vftable itself is not commented: there is no RTTI pointer in
+        front of it, and the first slot has its own comment."""
+        cmts = self._comments()
+        self.assertEqual(cmts[(self.vtable, False)],
+                         "[PyClassInformer] Dog vtable slot 0: Dog::speak")
+
+    def test_the_ctor_says_which_class_and_its_hierarchy(self):
+        harness.define_class_type("Dog", ["Animal"])
+        result = harness.quiet(harness.parse, self.img)
+        import image
+        import pyclassinformer.pci_annotate as pci_annotate
+        harness.quiet(pci_annotate.annotate, result)
+        # the function that loads the vftable (the only referrer here)
+        ctor = result[self.vtable].refeas[0]
+        self.assertEqual(
+            image.IMAGE.cmts[(ctor, False)],
+            "[PyClassInformer] vftable of Dog (possible constructor/destructor; "
+            "hierarchy from types: Dog -> Animal)")
+
+
+if __name__ == "__main__":
+    unittest.main()

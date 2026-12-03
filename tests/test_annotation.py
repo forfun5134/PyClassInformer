@@ -63,7 +63,7 @@ class TestARejectedHierarchy(unittest.TestCase):
         col, db = self._annotated(["Animal"])
         self.assertEqual(db.cmts[(col.chdea, False)],
                          "[PyClassInformer] class hierarchy descriptor of Dog "
-                         "(ignored, signature 0x1, base classes from types: Animal)")
+                         "(ignored, signature 0x1, hierarchy from types: Dog -> Animal)")
 
 
 class TestComments(AnnotationBase):

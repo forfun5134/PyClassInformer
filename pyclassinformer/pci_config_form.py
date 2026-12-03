@@ -27,13 +27,14 @@ class pci_form_t(ida_kernwin.Form):
 <##Rename virtual methods:{rnvm}>
 <##Rename possible constructors and destructors:{rncd}>
 <##Add comments to the vftable, the ctors/dtors (visible in the pseudocode) and the RTTI structures:{annotate}>
+<##Also add vftables that only a symbol names (a PDB, RTTI disabled):{pdbsyms}>
 <##Export a JSON report after parsing:{export_report}>{acts}>
 """, {
             'FormChangeCb': F.FormChangeCb(self.OnFormChange),
             'search_area': F.RadGroupControl(("rdata", "alldata")),
             'acts': F.ChkGroupControl(("rtti", "summary", "verbose", "exana",
                                        "mvvm", "mvcd", "rnvm", "rncd", "annotate",
-                                       "export_report")),
+                                       "pdbsyms", "export_report")),
         })
 
         self.dirtree = dirtree
@@ -73,6 +74,7 @@ class pci_form_t(ida_kernwin.Form):
         self.rnvm.checked = True
         self.rncd.checked = True
         self.annotate.checked = True
+        self.pdbsyms.checked = True
         self.export_report.checked = False
 
     @staticmethod
@@ -93,7 +95,8 @@ class pci_form_t(ida_kernwin.Form):
                 exana=f.exana.checked, mvvm=f.mvvm.checked, mvcd=f.mvcd.checked,
                 rnvm=f.rnvm.checked, rncd=f.rncd.checked,
                 summary=f.summary.checked, verbose=f.verbose.checked,
-                annotate=f.annotate.checked, export_report=f.export_report.checked)
+                annotate=f.annotate.checked, export_report=f.export_report.checked,
+                pdbsyms=f.pdbsyms.checked)
         finally:
             # Dispose the form, on every path
             f.Free()

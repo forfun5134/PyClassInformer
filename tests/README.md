@@ -18,6 +18,7 @@ Requires nothing but Python 3.8+ (the standard library only).
 | `mock_ida/` | A small model of the IDAPython 9.5 API: segments, bytes, names, xrefs, functions, comments, `ida_typeinf` structures and type comments, `ida_kernwin.Choose`/`Form` (its controls are readable, so a form class can be exercised without a UI)/actions, `ida_dirtree` (including the dynamic Functions/Names trees), ... |
 | `fakepe.py` | Builds synthetic MSVC RTTI data (TD, CHD, BCA, BCD, COL, vftables) for x86 and x64, with correct MSVC layouts and RVAs, and returns the expected result |
 | `harness.py` | Helpers: build an image, reset the global state between tests, run the parser quietly |
+| `test_symbols.py` | The vftables that only a symbol names (a PDB, no RTTI for them): both spellings of the symbol (`??_7Dog@@6B@`, `const Dog::vftable`, a nested class, a name only a demangler can read), the search (ranges, order, a name that is not a vftable), the parser (one note, the option, the RTTI winning over a symbol, a symbol on data that is not a vftable, the base classes from the types), the object (no structures, no hierarchy, the vftable itself real, a pure slot, two classes not mixed), and every surface (empty CSV cells, `null` in the JSON, the dump, the tree without `COL at`/`TD at`, the comments) |
 | `test_rtti.py` | Parser: single/multiple inheritance, x86/x64, hierarchy paths, flags, pure virtual methods, broken RTTI (including the four ways a class hierarchy descriptor can be damaged, and a base class array full of unmapped pointers), long and undemanglable names, both structure backends, database switching, the base classes taken from a type (a PDB) when the binary cannot give them — and the helper that reads them out of a type, including the APIs that are not there |
 | `test_report.py` | JSON/CSV/text reports (including the cells a spreadsheet would treat as a formula and the `BCA` column, which must name the same base class array as the JSON and the dump): the exact schema (keys of the document, of a vftable and of a hierarchy entry), column order, chooser row parity, file writing, error handling, and the layout rules of the text dump (constant fields are printed only when they deviate) |
 | `test_ui.py` | Result chooser (rows, colors, navigation, export actions), Method Classifier (renaming of `sub_`/`nullsub_` names, a name the user set, FUNC_LIB, tree items, the order of the paths), the class folders on a dirtree that refuses a folder without a parent, moves that a tree refuses or accepts while reporting a failure, folder names (a separator, an empty name, a name too long for a folder), `run_pci` end-to-end (including the color fallback), and the menu entry (the chosen options are used, Cancel runs nothing, a dialog that cannot open prints a warning instead of raising) |
@@ -41,6 +42,12 @@ Requires nothing but Python 3.8+ (the standard library only).
 - the structure layouts (TD 16/8, COL 24/20, BCD 28, CHD 16) and that both the
   legacy and the `ida_typeinf` structure backends produce the same result
 - that invalid candidates leave the database untouched
+- that a vftable that only a symbol names is reported without inventing the
+  structures it does not have: no address in the list, the CSV or the JSON, no
+  `COL at`/`TD at` item in the tree, no comment on a structure, the class name
+  and the methods from the vftable itself, the base classes from the types when
+  a PDB knows them, and the RTTI always winning over a symbol for the same
+  address
 - that a vftable whose class hierarchy descriptor is damaged is still reported
   (the locator, the class name and the methods are real): the reason names the
   field, the count is reported as 0, the dump and the tree say "ignored", the
@@ -174,6 +181,11 @@ Requires nothing but Python 3.8+ (the standard library only).
 
 ## What is *not* verified
 
+- the real symbol names a PDB gives a vftable: the mock writes the two spellings
+  this parser reads, but only a real database shows what IDA actually stores
+  (template names, `anonymous namespace` names, a name demangled to
+  `const Foo::vftable`), and how `idautils.Names()` looks on a large binary (the
+  mock has a handful of names; the real one has hundreds of thousands)
 - how a real PDB / type library presents inheritance: the mock models it the
   documented way (`udm_t.is_baseclass()` inside `get_udt_details()`), and only a
   real IDA with a real PDB shows whether the base classes are there, what their
