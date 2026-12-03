@@ -95,6 +95,22 @@ def _count(counters, key):
     counters[key] = counters.get(key, 0) + 1
 
 
+def _failed(counters, key, what, reason):
+    """Count a comment IDA did not write, and say the first one of each kind.
+
+    A write that raises used to leave nothing behind: the run printed "added 18
+    data comments" and the difference between what it tried and what it wrote
+    was invisible.  The count is per kind (``comments_failed``,
+    ``func_comments_failed``, ``type_comments_failed``) and the summary line
+    names it; the warning is printed once per kind, because a broken database
+    would otherwise flood the output window with the same sentence per comment.
+    """
+    counters[key] = counters.get(key, 0) + 1
+    if counters[key] == 1:
+        print("[PyClassInformer] Warning: the {} could not be written ({}). It is "
+              "not in the count below.".format(what, reason))
+
+
 # --------------------------------------------------------------------------
 # inheritance information (the same data as the Hierarchy column)
 # --------------------------------------------------------------------------
@@ -181,8 +197,14 @@ def set_code_comment(ea, text, counters=None):
     cmt = _compose(text)
     try:
         old = ida_bytes.get_cmt(ea, False) or ""
-    except Exception:
-        old = ""
+    except Exception as e:
+        # the existing comment cannot be read, so it cannot be known whether
+        # ours would replace the analyst's: nothing is written, and the run
+        # says why instead of counting a comment it did not write
+        _failed(counters, "comments_failed", "comment at {:#x}".format(ea),
+                "the existing comment could not be read, {}: {}".format(
+                    type(e).__name__, e))
+        return False
     if old == cmt:
         return True
     if old and not is_our_comment(old):
@@ -190,7 +212,9 @@ def set_code_comment(ea, text, counters=None):
         return False
     try:
         ida_bytes.set_cmt(ea, cmt, False)
-    except Exception:
+    except Exception as e:
+        _failed(counters, "comments_failed", "comment at {:#x}".format(ea),
+                "{}: {}".format(type(e).__name__, e))
         return False
     _count(counters, "comments")
     return True
@@ -203,10 +227,24 @@ def set_func_comment(funcea, text, counters=None):
     cmt = _compose(text)
     try:
         func = ida_funcs.get_func(funcea)
-        if func is None:
-            return False
+    except Exception as e:
+        _failed(counters, "func_comments_failed",
+                "function comment of {:#x}".format(funcea),
+                "the function could not be looked up, {}: {}".format(
+                    type(e).__name__, e))
+        return False
+    if func is None:
+        _failed(counters, "func_comments_failed",
+                "function comment of {:#x}".format(funcea),
+                "the address is not in a function")
+        return False
+    try:
         old = ida_funcs.get_func_cmt(func, False) or ""
-    except Exception:
+    except Exception as e:
+        _failed(counters, "func_comments_failed",
+                "function comment of {:#x}".format(funcea),
+                "the existing comment could not be read, {}: {}".format(
+                    type(e).__name__, e))
         return False
     if old == cmt:
         return True
@@ -215,7 +253,10 @@ def set_func_comment(funcea, text, counters=None):
         return False
     try:
         ida_funcs.set_func_cmt(func, cmt, False)
-    except Exception:
+    except Exception as e:
+        _failed(counters, "func_comments_failed",
+                "function comment of {:#x}".format(funcea),
+                "{}: {}".format(type(e).__name__, e))
         return False
     _count(counters, "func_comments")
     return True
@@ -228,11 +269,18 @@ def set_type_comment(name, text, counters=None):
     cmt = _compose(text)
     tif = ida_compat.get_named_tinfo(name)
     if tif is None:
+        _failed(counters, "type_comments_failed",
+                "type comment of {}".format(name),
+                "the type is not in the database")
         return False
     try:
         old = tif.get_type_cmt() or ""
-    except Exception:
-        old = ""
+    except Exception as e:
+        _failed(counters, "type_comments_failed",
+                "type comment of {}".format(name),
+                "the existing comment could not be read, {}: {}".format(
+                    type(e).__name__, e))
+        return False
     if old == cmt:
         return True
     if old and not is_our_comment(old):
@@ -241,11 +289,20 @@ def set_type_comment(name, text, counters=None):
     try:
         # set_type_cmt() returns a tinfo_code_t (TERR_OK is 0, not False)
         if not ida_compat.terr_ok(tif.set_type_cmt(cmt)):
+            _failed(counters, "type_comments_failed",
+                    "type comment of {}".format(name),
+                    "the type refused it (set_type_cmt)")
             return False
         # persist it (set_type_cmt only changes the in memory type)
         if not ida_compat.save_type(tif, name):
+            _failed(counters, "type_comments_failed",
+                    "type comment of {}".format(name),
+                    "the type could not be saved (save_type)")
             return False
-    except Exception:
+    except Exception as e:
+        _failed(counters, "type_comments_failed",
+                "type comment of {}".format(name),
+                "{}: {}".format(type(e).__name__, e))
         return False
     _count(counters, "type_comments")
     return True
@@ -497,7 +554,10 @@ def format_counters(counters):
 
     What is zero is left out: a run that skipped nothing does not mention
     skipping, and a run that only wrote function comments does not say that it
-    wrote no data comments.
+    wrote no data comments.  A comment IDA refused to write is named
+    (``2 comments could not be written``), and a run that wrote nothing because
+    every write was refused says only that -- it must not read like a run with
+    nothing to do.
     """
     if not counters:
         return ""
@@ -507,10 +567,19 @@ def format_counters(counters):
                        ("type_comments", "type comments")):
         if counters.get(key):
             parts.append("{} {}".format(counters[key], label))
-    if not parts:
+    # a write that was refused is not part of "added": say it, or the line
+    # claims a run that wrote less than it tried to
+    failed = sum(counters.get(key, 0) for key in
+                 ("comments_failed", "func_comments_failed",
+                  "type_comments_failed"))
+    if not parts and not failed:
         return ""
-    text = "added " + ", ".join(parts)
+    text = "added " + ", ".join(parts) if parts else ""
     skipped = counters.get("skipped", 0)
     if skipped:
-        text += "; {} left untouched".format(_plural(skipped, "existing comment"))
+        text += ("; " if text else "") + "{} left untouched".format(
+            _plural(skipped, "existing comment"))
+    if failed:
+        text += ("; " if text else "") + "{} could not be written".format(
+            _plural(failed, "comment"))
     return text

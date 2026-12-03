@@ -112,10 +112,12 @@ analysis settings (see "IDA 9.5 compatibility notes" below). In short:
   any word at all.
 - **Faster**: type descriptors are parsed once, structures that were already
   applied are not re-applied, and strings are read in one call.
-- **No silent cut-offs**: every place where PyClassInformer stops reading says
-  so instead of dropping information quietly: a vftable that only a symbol names
-  but whose region has no code slot, or whose vftable object could not be built
-  (both counted in the report), a method list that runs past its vftable because
+- **No silent cut-offs**: every place where PyClassInformer stops reading -- or
+  stops writing -- says so instead of dropping information quietly: a comment
+  IDA refused to write is counted and named (it used to be missing from the
+  "added N comments" line, which then claimed more than the run did), a vftable that only a
+  symbol names but whose region has no code slot, or whose vftable object could
+  not be built (both counted in the report), a method list that runs past its vftable because
   the boundary check against the structure types raised, a class name string longer than
   the 8 KB it reads, a vftable longer than the 8192-slot method walk
   (`Warning: the vftable at 0x... is longer than the method walk reads
@@ -466,7 +468,12 @@ vftable 0x1400031c8 (Derived +0x8, vftable of Base2): RVA 0x31c8, 1 slot, 1 ctor
 ```
 
 A warning says so in the second word (`[PyClassInformer] Warning: ...`) and the
-exception that caused it on the next line. Every step of a run is wrapped on its
+exception that caused it on the next line. The comment counters say what the run
+*wrote*: a comment that IDA refused is named (`...; 2 comments could not be
+written`), the first refusal of each kind is printed with the address and the
+exception, and a comment is not written at all when the existing one cannot be
+read -- an unreadable comment may be the analyst's, and overwriting it would be
+worse than leaving the address without a comment. Every step of a run is wrapped on its
 own -- the parsing, the library classification, the printed list, the summary,
 the result list, the extra analysis, both docking calls, the comments and the
 export -- and a step that fails names itself (`Warning: printing the summary
