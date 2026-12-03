@@ -207,7 +207,7 @@ analysis settings (see "IDA 9.5 compatibility notes" below). In short:
 - Rename possible constructors and destructors
 - Add comments to the vftables, the possible ctors/dtors and the virtual methods - including their base classes and subobject offsets - so they are visible in the pseudocode, and document the RTTI structures
 - Coloring known class names and their methods on the list and the tree widgets (IDA 8.3 or later)
-- Print a summary of the parsed RTTI data (number of classes, vftables, virtual methods, abstract classes, library/user classes, ...)
+- Print a summary of the parsed RTTI data (number of classes, vftables, virtual methods, abstract classes, library/user classes, classes without a library classification, ...)
 - Export the result as JSON, CSV or a plain text report (the CSV has the same
   columns as the list)
 - Report abstract classes (pure virtual methods) and multiple inheritance flags
@@ -242,12 +242,15 @@ Every column of the list, in order:
 | `Entries` | entries of the base class array, the class itself included |
 | `Pure` | pure virtual slots (`_purecall`) |
 | `Ctors` | functions that refer to the vftable, i.e. the possible constructors/destructors |
-| `Lib` | `lib` for a class of a known library, `user` otherwise |
+| `Lib` | `lib` for a class of a known library, `user` for a class of the user's code, `unknown` when the library classification did not run (neither answer is a fact then) |
 | `COL` / `TD` / `CHD` | the addresses of the RTTI structures of the row |
 | `BCA` | the address of the base class array (the array itself: the base class descriptors are in the Method Classifier tree); it is shown even when the array turned out not to be mapped, which the warning then says |
 
 The same words are used by the text dump and by the Method Classifier, so a row
-can be read in any of them.
+can be read in any of them. The CSV export writes these columns first and then
+appends the facts that only a file needs (`RVA`, `Owner`, `Mangled`,
+`Signature`, `CD Offset`, `Hier. From Types`; see
+[JSON / CSV / text reports](#reports-json--csv--text)).
 
 ### RTTI parsed results
 If you check the Output window, you will also see parsed RTTI information such as Complete Object Locator as COL, Class Hierarchy Descriptor as CHD and Base Class Descriptor as BCD with their addresses. They are useful for checking more details and debugging. Every structure is labelled, so the dump can be pasted into a bug report as it is:  
@@ -497,11 +500,18 @@ is also available from Python:
 
 ```python
 import pyclassinformer.pyclassinformer as pci
-from pyclassinformer import pci_report
+from pyclassinformer import lib_classes_checker, pci_report
 
-result = pci.parse_rtti()                  # parse without any UI
-pci_report.export(result, "report.json")   # .json / .csv / .txt
+result = pci.parse_rtti()                     # parse without any UI
+lib_classes_checker.set_libflag(result)       # lib / user per class
+pci_report.export(result, "report.json")      # .json / .csv / .txt
 ```
+
+The second call is the library classification (*is the class part of a known
+library?*, a rules file). The plugin runs it before it reports, so the list, the
+summary and the exports of a normal run answer that question. A script that
+skips it gets `library_state: "unknown"` and `Lib: unknown` in every row --
+neither a library nor a user class -- rather than an invented "user".
 
 The JSON report is versioned (`format_version`) and contains, for every
 vftable: the class name, the RVA of the vftable, the class that owns it (for a
@@ -509,8 +519,9 @@ vftable of a base subobject of a class with several vftables, `owner` is the
 base class, `class` the complete object), the addresses of the COL/TD/CHD/BCA,
 the RTTI
 signature, the class offset, the multiple inheritance flags, the size of the
-base class array (`num_base_classes`, the class itself included), whether the
-class is a library class and/or abstract, the virtual
+base class array (`num_base_classes`, the class itself included), the library
+state (`library_state`: `lib`, `user` or `unknown` -- see below) and whether the
+class is abstract, the virtual
 methods (with a `pure` flag for pure virtual methods), the functions that
 refer to the vftable (possible constructors/destructors), the hierarchy paths
 and every hierarchy path of the class:
@@ -518,7 +529,7 @@ and every hierarchy path of the class:
 ```json
 {
   "tool": "PyClassInformer",
-  "format_version": 4,
+  "format_version": 5,
   "generated": "2026-11-08T10:30:00",
   "input_file": "C:/samples/sample.exe",
   "imagebase": 5368709120,
@@ -548,6 +559,7 @@ and every hierarchy path of the class:
       "attributes": 0,
       "num_base_classes": 2,
       "library": false,
+      "library_state": "user",
       "abstract": false,
       "pure_virtual_methods": 0,
       "methods": [{"ea": 5368713264, "name": "Dog::speak", "pure": false}],
@@ -568,6 +580,8 @@ and every hierarchy path of the class:
 not per vftable): `vftables`, `classes`, `vfuncs`, `unique_vfuncs`,
 `pure_virtual`, `abstract_classes`, `ref_funcs`, `multiple_inheritance`,
 `virtual_inheritance`, `ambiguous_inheritance`, `library_classes`,
+`library_unknown` (classes whose library state was never determined, so that
+`library_classes + user_classes + library_unknown == classes`),
 `from_symbols` (how many of the `vftables` only a symbol names),
 `hierarchy_from_types` (how many classes got their base classes from the type
 information) and `user_classes`, plus `no_hierarchy`. The counters describe the binary's RTTI: a
@@ -612,13 +626,39 @@ only a symbol names (a subset of `summary.vftables`), so the summary says how
 much of the list came from a PDB before any row is looked at. Version 5 added
 `summary.hierarchy_from_types`, the number of classes whose base classes came
 from the type information (a subset of `summary.no_hierarchy`, which counts the
-classes the *binary* has no hierarchy for).
+classes the *binary* has no hierarchy for). Version 6 added `library_state`
+(`lib`, `user` or `unknown`) to every row and `summary.library_unknown` to the
+summary, because `library` (a boolean, kept for readers of older reports) says
+`false` both for a class of the user's code and for one that was never
+classified: the classification is `lib_classes_checker.set_libflag`, and when
+that run does not happen (the plugin warns when it fails) the report used to
+claim every class was a user class. With the two new keys, `library` is exactly
+`library_state == "lib"`, and `library_classes + user_classes + library_unknown`
+is `classes` -- the same three words are in the `Lib` column of the list and
+the CSV (`lib`, `user`, `unknown`) and in the dump (`lib`, or `library state
+unknown` when the question has no answer).
 
-The CSV export contains the same rows as the result list (identical column
-order, UTF-8 with BOM so that spreadsheet applications show the class names
-correctly). The `BCA` column was *appended*: every column that existed before
+The CSV export contains the same rows as the result list, UTF-8 with BOM so
+that spreadsheet applications show the class names correctly. Its first
+columns are the columns of the list, in the same order; after them the file
+carries six facts that the list is too narrow for and that a script would
+otherwise have to recompute or look up in the JSON:
+
+| column | why it is in the file |
+| --- | --- |
+| `RVA` | the vftable relative to the image base: the number a PDB, dumpbin or another disassembler prints. The list cannot give it -- the image base is not a column. |
+| `Owner` | the class that owns the vftable. `Type` is the complete object, so the two rows of one class with several vftables look alike without it (`Derived` / `Derived`, owner `Derived` / `Base2`). |
+| `Mangled` | the type descriptor's mangled name (`.?AVDerived@@`): what the binary and a PDB use, and not derivable from the demangled name `Type`. |
+| `Signature` | the COL's signature field. The dump only prints it when it is not the expected value; a script wants the number either way. Empty for a vftable that only a symbol names (there is no locator). |
+| `CD Offset` | the COL's `cdOffset` (hex). The dump only prints it when it is non-zero, for the same reason. Empty without a locator. |
+| `Hier. From Types` | the base classes that came from the type information, as the dump prints them (`Dog -> Animal`), when the binary has no readable hierarchy. Empty otherwise, so the column never mixes the two sources. |
+
+`Abstract` is *not* a column: it is `Pure > 0` (`msvc_rtti.is_abstract`), and
+the `Pure` column already says that -- one fact, one cell. The columns
+appended so far are `BCA` and then these six: every column that existed before
 keeps its index, so a script that reads the CSV by position keeps working and
-only gains one more field at the end. A cell that a spreadsheet would evaluate as a formula is written
+only gains fields at the end. (No `format_version` is involved: that number
+describes the JSON, whose keys did not change.) A cell that a spreadsheet would evaluate as a formula is written
 with a leading apostrophe, and the export says how many cells it escaped:
 a class name comes from the file under analysis, so `=?AV...` in a crafted
 binary could otherwise run `=cmd|' /C calc'!A0` when the report is opened.

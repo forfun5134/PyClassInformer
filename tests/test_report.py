@@ -9,6 +9,7 @@ import tempfile
 import unittest
 
 import harness
+import pyclassinformer.msvc_rtti as msvc_rtti
 
 
 class TestReport(unittest.TestCase):
@@ -90,8 +91,19 @@ class TestReport(unittest.TestCase):
 
     def test_csv_header_matches_columns(self):
         rows = list(csv.reader(io.StringIO(self.report.build_csv(self.result))))
-        self.assertEqual(rows[0], [c["title"] for c in self.report.COLUMNS])
+        self.assertEqual(rows[0], [c["title"] for c in self.report.CSV_COLUMNS])
         self.assertEqual(len(rows) - 1, len(self.result))
+
+    def test_the_list_columns_keep_their_index_in_the_csv(self):
+        """A script reads the CSV by position: the list's columns come first.
+
+        The CSV appends the facts only a file needs, so index 0..N-1 of a row
+        is still the list's row, byte for byte.
+        """
+        titles = [c["title"] for c in self.report.CSV_COLUMNS]
+        self.assertEqual(titles[:len(self.report.COLUMNS)],
+                         [c["title"] for c in self.report.COLUMNS])
+        self.assertGreater(len(self.report.CSV_COLUMNS), len(self.report.COLUMNS))
 
     def test_csv_rows_match_chooser_rows(self):
         import pyclassinformer.pci_chooser as pci_chooser
@@ -106,8 +118,123 @@ class TestReport(unittest.TestCase):
             expected_rows.append(self.report.row_values(self.result[ea], self.result, u, vftable=ea))
         self.assertEqual(chooser_rows, expected_rows)
         self.assertEqual(len(csv_rows), len(expected_rows))
+        n = len(self.report.COLUMNS)
         for csv_row, values in zip(csv_rows, expected_rows):
-            self.assertEqual(csv_row, values)
+            # the list's columns are the prefix of the CSV row
+            self.assertEqual(csv_row[:n], values)
+
+    def _csv_row(self, ea):
+        return dict(zip([c["title"] for c in self.report.CSV_COLUMNS],
+                        self.report.row_values(self.result[ea], self.result,
+                                               vftable=ea,
+                                               columns=self.report.CSV_COLUMNS)))
+
+    def test_the_csv_appends_the_facts_a_script_needs(self):
+        """The file carries what the list leaves out and the JSON knows."""
+        eases = self.report.sorted_vftables(self.result)
+        row = self._csv_row(eases[0])
+        self.assertEqual(row["Type"], "Base1")
+        self.assertEqual(row["RVA"], hex(msvc_rtti.rva(eases[0])))
+        self.assertEqual(row["Owner"], "Base1")
+        self.assertEqual(row["Mangled"], ".?AVBase1@@")
+        # the COL signature of every fixture locator is 1 (MSVC writes 1)
+        self.assertEqual(row["Signature"], "1")
+        self.assertEqual(row["CD Offset"], "0x0")
+        self.assertEqual(row["Hier. From Types"], "")
+
+    def test_the_owner_column_names_the_subobject_class(self):
+        """Two rows of one complete object are told apart by owner and offset."""
+        rows = [self._csv_row(ea) for ea in self.report.sorted_vftables(self.result)]
+        derived = [r for r in rows if r["Type"] == "Derived"]
+        self.assertEqual(len(derived), 2)
+        self.assertEqual([r["Offset"] for r in derived], ["0x0", "0x8"])
+        self.assertEqual([r["Owner"] for r in derived], ["Derived", "Base2"])
+        # the same type descriptor: the vftable of a base subobject points at
+        # the complete object's locator, so the mangled name is the same
+        self.assertEqual({r["Mangled"] for r in derived}, {".?AVDerived@@"})
+
+    def test_the_csv_names_the_hierarchy_the_types_give(self):
+        """The column says where the base classes came from: not the binary."""
+        damaged = [{"name": "Dog", "bases": [], "vftables": [
+            {"offset": 0, "methods": ["Dog::speak"]}], "bad_chd_signature": True}]
+
+        def setup(img):
+            harness.define_class_type("Dog", ["Animal"])
+
+        img, _ = harness.build(damaged, x64=True, extra_setup=setup)
+        result = harness.quiet(harness.parse, img)
+        ea = list(result)[0]
+        row = dict(zip([c["title"] for c in self.report.CSV_COLUMNS],
+                       self.report.row_values(result[ea], result, vftable=ea,
+                                              columns=self.report.CSV_COLUMNS)))
+        self.assertEqual(row["Hier. From Types"], "Dog -> Animal")
+        # the binary's own hierarchy stays empty: the two are never mixed
+        self.assertEqual(row["Hierarchy"], "Dog")
+
+
+    def test_the_csv_and_the_json_do_not_disagree(self):
+        """Two exports of one fact must say the same thing: row by row."""
+        doc = json.loads(self.report.build_json(self.result))
+        by_ea = {row["vftable"]: row for row in doc["vftables"]}
+        for ea in self.report.sorted_vftables(self.result):
+            col = self.result[ea]
+            row = dict(zip([c["title"] for c in self.report.CSV_COLUMNS],
+                           self.report.row_values(col, self.result, vftable=ea,
+                                                  columns=self.report.CSV_COLUMNS)))
+            want = by_ea[ea]
+            self.assertEqual(int(row["Vftable"], 16), want["vftable"])
+            self.assertEqual(row["Symbol"], want["symbol"] or "")
+            self.assertEqual(int(row["Methods"]), len(want["methods"]))
+            # the list abbreviates (column width); the JSON spells the bits out
+            self.assertEqual(row["Flags"], msvc_rtti.flags_to_short(
+                want["attributes"], msvc_rtti.CHD_FLAGS))
+            self.assertEqual(want["flag_names"], msvc_rtti.flags_to_names(
+                want["attributes"], msvc_rtti.CHD_FLAGS).split("|")
+                if want["attributes"] else [])
+            self.assertEqual(row["Type"], want["class"])
+            self.assertEqual(row["Owner"], want["owner"])
+            self.assertEqual(int(row["Offset"], 16), want["offset"])
+            self.assertEqual(int(row["Entries"]), want["num_base_classes"])
+            self.assertEqual(int(row["Pure"]), want["pure_virtual_methods"])
+            self.assertEqual(int(row["Ctors"]), len(want["referrers"]))
+            self.assertEqual(row["COL"], self.report._addr(want["col"]))
+            self.assertEqual(row["TD"], self.report._addr(want["type_descriptor"]["ea"]))
+            self.assertEqual(row["CHD"], self.report._addr(
+                want["class_hierarchy_descriptor"]["ea"]))
+            chd = want["class_hierarchy_descriptor"]
+            self.assertEqual(row["BCA"], self.report._addr(
+                chd["base_class_array"] if chd else 0xFFFFFFFFFFFFFFFF))
+            self.assertEqual(row["RVA"], hex(want["rva"]))
+            self.assertEqual(row["Mangled"], want["type_descriptor"]["mangled"] or "")
+            self.assertEqual(row["Signature"],
+                             "" if want["col"] is None else str(want["signature"]))
+            self.assertEqual(row["CD Offset"],
+                             "" if want["col"] is None else hex(want["cd_offset"]))
+            self.assertEqual(row["Hier. From Types"],
+                             msvc_rtti.hierarchy_from_types(col))
+            # the one fact that is deliberately not a column: it is pure > 0
+            self.assertEqual(want["abstract"], want["pure_virtual_methods"] > 0)
+
+    def test_a_symbol_only_row_leaves_the_structure_cells_empty(self):
+        """No locator: the cells that can only come from one are empty."""
+        img, _ = harness.build([], x64=True)
+        img.add_symbol_vftable("Dog", ["Dog::speak", "Dog::eat"])
+        result = harness.quiet(harness.parse, img)
+        ea = list(result)[0]
+        row = dict(zip([c["title"] for c in self.report.CSV_COLUMNS],
+                       self.report.row_values(result[ea], result, vftable=ea,
+                                              columns=self.report.CSV_COLUMNS)))
+        self.assertEqual(row["Signature"], "")
+        self.assertEqual(row["CD Offset"], "")
+        self.assertEqual(row["Mangled"], "")
+        self.assertEqual(row["Hier. From Types"], "")
+        # the facts the vftable itself gives are still there
+        self.assertEqual(row["Owner"], "Dog")
+        self.assertEqual(row["Type"], "Dog")
+        self.assertEqual(row["RVA"], hex(msvc_rtti.rva(ea)))
+        self.assertEqual(row["Symbol"], "??_7Dog@@6B@")
+        self.assertEqual(row["Pure"], "0")
+        self.assertEqual(row["Entries"], "0")
 
     def test_text_report_is_labelled(self):
         """The dump can be pasted into a bug report: every structure is named."""
@@ -313,16 +440,18 @@ class TestCSVFormula(unittest.TestCase):
 
     def test_the_escape_is_reported(self):
         _, output = self._csv()
-        self.assertIn("[PyClassInformer] Warning: the CSV report contains 3 cells", output)
+        # Type, Hierarchy, Hierarchy Order and Owner carry the name; the
+        # mangled name starts with a dot, which no spreadsheet evaluates
+        self.assertIn("[PyClassInformer] Warning: the CSV report contains 4 cells", output)
         self.assertIn("The JSON report is unchanged", output)
 
     def test_one_escaped_cell_is_reported_in_the_singular(self):
-        original = self.report.COLUMNS
-        self.report.COLUMNS = ({"key": "type", "title": "Type", "chcol": "PLAIN"},)
+        original = self.report.CSV_COLUMNS
+        self.report.CSV_COLUMNS = ({"key": "type", "title": "Type", "chcol": "PLAIN"},)
         try:
             text, output = self._csv()
         finally:
-            self.report.COLUMNS = original
+            self.report.CSV_COLUMNS = original
         self.assertEqual(self._rows(text)[1], ["'=calc"])
         self.assertIn("contains 1 cell with", output)
 
@@ -342,6 +471,42 @@ class TestCSVFormula(unittest.TestCase):
         text = self.report.build_text(self.result, summary=False)
         self.assertIn("=calc", text)
         self.assertNotIn("'=calc", text)
+
+
+class TestCSVColumns(unittest.TestCase):
+    """The appended columns are the ones the list cannot hold."""
+
+    def setUp(self):
+        import pyclassinformer.pci_report as pci_report
+        self.report = pci_report
+
+    def test_the_appended_columns_are_documented(self):
+        titles = [c["title"] for c in self.report.CSV_EXTRA_COLUMNS]
+        self.assertEqual(titles, ["RVA", "Owner", "Mangled", "Signature",
+                                  "CD Offset", "Hier. From Types"])
+
+    def test_every_written_row_has_one_cell_per_column(self):
+        """A row shorter than the header shifts every value a script reads."""
+        img, _ = harness.build(harness.MI_CLASSES, x64=True)
+        result = harness.quiet(harness.parse, img)
+        rows = list(csv.reader(io.StringIO(self.report.build_csv(result))))
+        self.assertEqual(len(rows[0]), len(self.report.CSV_COLUMNS))
+        for row in rows[1:]:
+            self.assertEqual(len(row), len(rows[0]))
+
+    def test_no_column_is_in_the_csv_twice(self):
+        keys = [c["key"] for c in self.report.CSV_COLUMNS]
+        self.assertEqual(len(keys), len(set(keys)))
+
+    def test_abstract_is_not_a_column(self):
+        """It is ``pure > 0``: the ``Pure`` column already says it."""
+        self.assertNotIn("abstract", [c["key"] for c in self.report.CSV_COLUMNS])
+
+    def test_an_unknown_value_is_an_empty_cell(self):
+        import ida_idaapi
+        self.assertEqual(self.report._hex(None), "")
+        self.assertEqual(self.report._hex(ida_idaapi.BADADDR), "")
+        self.assertEqual(self.report._hex(0), "0x0")
 
 
 class TestCSVCell(unittest.TestCase):
@@ -499,14 +664,16 @@ class TestTheFormatsAgree(unittest.TestCase):
             "summary", "tool", "vftables"])
         self.assertEqual(sorted(doc["summary"]), [
             "abstract_classes", "ambiguous_inheritance", "classes", "from_symbols",
-            "hierarchy_from_types", "library_classes", "multiple_inheritance",
+            "hierarchy_from_types", "library_classes", "library_unknown",
+            "multiple_inheritance",
             "no_hierarchy", "pure_virtual", "ref_funcs", "unique_vfuncs",
             "user_classes", "vftables", "vfuncs", "virtual_inheritance"])
         entry = doc["vftables"][0]
         self.assertEqual(sorted(entry), [
             "abstract", "all_hierarchy_paths", "attributes", "cd_offset", "class",
             "class_hierarchy_descriptor", "col", "col_ptr", "flag_names", "flags",
-            "hierarchy", "hierarchy_from_types", "library", "methods",
+            "hierarchy", "hierarchy_from_types", "library", "library_state",
+            "methods",
             "num_base_classes", "offset", "owner", "pure_virtual_methods",
             "refaddrs", "referrers", "rva", "self", "signature", "symbol",
             "type_descriptor", "vftable"])
