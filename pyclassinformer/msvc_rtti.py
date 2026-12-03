@@ -465,32 +465,77 @@ def hierarchy_from_types(col):
     return "{} -> {}".format(name, " -> ".join(bases))
 
 
-def find_symbol_vftables(ranges=None):
-    """``[(vftable ea, class name)]`` of the vftables that a symbol names.
+def looks_like_vftable_symbol(symbol):
+    """Is ``symbol`` meant to name a vftable, readable or not?
+
+    ``class_name_from_vftable_symbol`` answers ``None`` both for a name that is
+    not a vftable name at all (``sub_140001000``) and for one that is but that
+    this parser cannot read.  The two are told apart here, so that a vftable
+    symbol the parser had to skip can be reported instead of being dropped
+    quietly (a name only a demangler can split, for example).
+    """
+    if not symbol:
+        return False
+    text = symbol.strip()
+    if text.startswith(VFTABLE_SYMBOL):
+        return True
+    for prefix in ("const ", "struct ", "class "):
+        if text.startswith(prefix):
+            text = text[len(prefix):]
+            break
+    return len(text) > len("::vftable") and text.endswith("::vftable")
+
+
+def symbol_vftables():
+    """Every vftable symbol of the database, read in one pass.
 
     A database with a PDB has the vftable symbols of the binary, so the class
     of a vftable can be named even when the binary carries no RTTI at all
     (compiled without it) or when the RTTI structures of a class were damaged.
-    Only the named addresses inside ``ranges`` are looked at, and the result is
-    sorted so that two runs give the same list.
+
+    Returns ``(named, unreadable)``: ``named`` is ``[(ea, class name, symbol)]``
+    sorted by address, ``unreadable`` the sorted symbols that look like vftable
+    names but that this parser cannot read -- read once, so that a database with
+    hundreds of thousands of names is not walked twice.
     """
     found = {}
+    unreadable = set()
     try:
         names = list(idautils.Names())
     except Exception:
-        return []
+        names = []
     for ea, symbol in names:
-        if ranges:
-            try:
-                if not any(start <= ea < end for start, end in ranges):
-                    continue
-            except Exception:
-                continue
         name = class_name_from_vftable_symbol(symbol)
-        if not name:
-            continue
-        found[ea] = name
-    return sorted(found.items())
+        if name:
+            found[ea] = (ea, name, symbol)
+        elif looks_like_vftable_symbol(symbol):
+            unreadable.add(symbol)
+    return [found[ea] for ea in sorted(found)], sorted(unreadable)
+
+
+def iter_vftable_symbols():
+    """``[(vftable ea, class name, symbol)]`` of every vftable symbol there is."""
+    return symbol_vftables()[0]
+
+
+def in_ranges(ea, ranges):
+    """Is ``ea`` inside one of the ``(start, end)`` ranges (half open)?"""
+    if not ranges:
+        return True
+    try:
+        return any(start <= ea < end for start, end in ranges)
+    except Exception:
+        return False
+
+
+def find_symbol_vftables(ranges=None):
+    """``[(vftable ea, class name)]`` of the vftables that a symbol names.
+
+    Only the named addresses inside ``ranges`` are looked at; the result is
+    sorted so that two runs give the same list.
+    """
+    return [(ea, name) for ea, name, _symbol in iter_vftable_symbols()
+            if in_ranges(ea, ranges)]
 
 
 def demangle_rtti_name(mangled):
@@ -1749,7 +1794,7 @@ class rtti_parser(object):
         return True
 
     @staticmethod
-    def add_symbol_vftables(result, ranges=None):
+    def add_symbol_vftables(result, ranges=None, limited=False):
         """Add the vftables that a symbol names but no RTTI describes.
 
         A database with a PDB names the vftable of every class, including the
@@ -1758,9 +1803,19 @@ class rtti_parser(object):
         class is known, its methods are there and its constructors reference it.
         A vftable the RTTI describes is never overwritten -- the structures are
         the better source -- so this runs after the RTTI scan.
+
+        What is skipped is said out loud, like every other limit of the parser:
+        ``limited`` means only a part of the data was searched, so a symbol
+        outside it is named; a symbol that looks like a vftable name but cannot
+        be read is named too.
         """
         added = []
-        for vtable, name in find_symbol_vftables(ranges):
+        outside = []
+        named, unreadable = symbol_vftables()
+        for vtable, name, _symbol in named:
+            if not in_ranges(vtable, ranges):
+                outside.append(name)
+                continue
             if vtable in result:
                 continue
             try:
@@ -1779,6 +1834,20 @@ class rtti_parser(object):
                   "describes them); the class names are taken from the symbols: {}."
                   .format(plural(len(added), "vftable"),
                           ", ".join(sorted(col.name for col in added))))
+
+        if limited and outside:
+            print("[PyClassInformer] Note: {} outside the searched area and {} not "
+                  "reported (search \"All data sections\"): {}."
+                  .format(plural(len(outside), "vftable symbol"),
+                          "was" if len(outside) == 1 else "were",
+                          ", ".join(sorted(outside))))
+
+        if unreadable:
+            print("[PyClassInformer] Note: {} could not be read and {} not "
+                  "reported (a name only a demangler can split): {}."
+                  .format(plural(len(unreadable), "vftable symbol"),
+                          "was" if len(unreadable) == 1 else "were",
+                          ", ".join(unreadable)))
         return added
 
     @staticmethod
@@ -1811,5 +1880,6 @@ class rtti_parser(object):
         if config is None:
             config = pci_config.pci_config()
         if getattr(config, "pdbsyms", True):
-            rtti_parser.add_symbol_vftables(result, ranges)
+            rtti_parser.add_symbol_vftables(
+                result, ranges, limited=bool(u.rdata and not alldata))
         return result
