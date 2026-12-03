@@ -116,6 +116,40 @@ def get_offset_fptr(v, force_bitness=False, u=None):
     return target_ea
 
 
+def _note_unexplored_slot(vtable, ea, u):
+    """Report a slot that holds a code address IDA has not analysed as code.
+
+    The walk stops at the first slot that does not point to code, which is the
+    end of the vftable in every layout a compiler produces (the next slot is the
+    locator pointer of the next vftable, or padding).  A slot whose *value* is
+    inside the code segment but that IDA has not turned into code is different:
+    it is a method, and it takes every later method of that vftable with it.
+    Dropping them silently would make a short list look complete.
+    """
+    raw = u.normalize_code_ptr(get_offset_ptr(ea, force_bitness=True))
+    if raw in (0, ida_idaapi.BADADDR) or u.text is None:
+        return
+    if not (u.text.start_ea <= raw < u.text.end_ea):
+        return
+    if ida_bytes.is_code(ida_bytes.get_full_flags(raw)):
+        return
+    slots = getattr(u, "truncated_slots", None)
+    if slots is None:
+        slots = u.truncated_slots = {}
+    slots[vtable] = (ea, raw)
+
+    seen = getattr(u, "_unexplored_notes", None)
+    if seen is None:
+        seen = u._unexplored_notes = set()
+    if ea in seen:
+        return
+    seen.add(ea)
+    print("[PyClassInformer] Note: the method walk of the vftable at {:#x} stopped at "
+          "{:#x}: the slot holds {:#x}, an address inside the code segment that IDA "
+          "has not made code. The methods after it are not reported."
+          .format(vtable, ea, raw))
+
+
 def get_vtbl_methods(target_ea, u=None, max_entries=8192):
     """Yield the addresses of the virtual methods stored in the vftable.
 
@@ -144,6 +178,7 @@ def get_vtbl_methods(target_ea, u=None, max_entries=8192):
         # stop when the slot does not hold a pointer to code anymore
         target = get_offset_fptr(ea, force_bitness=True, u=u)
         if target == ida_idaapi.BADADDR:
+            _note_unexplored_slot(target_ea, ea, u)
             break
 
         yield target
@@ -190,6 +225,15 @@ class utils(object):
     _cols_cache = None
 
     def __init__(self):
+        #: ``{vftable: (slot, value)}``: where a method walk stopped although
+        #: the slot held an address inside the code segment (see
+        #: get_vtbl_methods).  Empty when every list is complete
+        self.truncated_slots = {}
+        #: the ranges the last parse looked at (see rtti_parser.run).  It is not
+        #: ``valid_ranges``: that answers "is this address inside the database"
+        #: and covers every data segment, while the default search area is
+        #: ``.rdata`` only -- a report must not claim more than was read
+        self.scanned_ranges = None
         self.text = ida_segment.get_segm_by_name(".text")
         if self.text is None:
             # some binaries rename sections (packed/protected samples).  Fall

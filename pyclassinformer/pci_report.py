@@ -42,7 +42,9 @@ import pyclassinformer.msvc_rtti as msvc_rtti
 #: to be a boolean that said "no" for a class that was never classified)
 #: 7: ``class_hierarchy_descriptor.problem`` (why a hierarchy was ignored) and
 #:    ``base_class_array_problems`` (the base classes an array could not give)
-FORMAT_VERSION = 7
+#: 8: ``scanned_ranges`` is what the run looked at; it used to list every data
+#:    range, which is more than the default ".rdata only" search reads
+FORMAT_VERSION = 8
 
 #: version of the plugin, reported in the JSON export
 PLUGIN_VERSION = "1.1"
@@ -94,6 +96,9 @@ CSV_EXTRA_COLUMNS = (
     {"key": "hier_from_types", "title": "Hier. From Types", "width": 30},
     {"key": "chd_problem", "title": "CHD Problem", "width": 24},
     {"key": "bca_skipped", "title": "BCA Skipped", "width": 30},
+    #: the slot where the method walk stopped too early (the "Methods" column is
+    #: then short); empty when the list is complete
+    {"key": "walk_stopped", "title": "Walk Stopped At", "width": 14},
 )
 
 #: the header of the CSV export, in order
@@ -240,6 +245,7 @@ def row_values(col, data, u=None, vftable=None, columns=None):
         # the reason -- the row would otherwise list fewer base classes than
         # "Entries" claims without saying why
         "bca_skipped": msvc_rtti.bca_skipped_text(col),
+        "walk_stopped": _addr((msvc_rtti.walk_stopped(vftable, u) or (None,))[0]),
     }
     return [values[c["key"]] for c in columns]
 
@@ -292,6 +298,9 @@ def vftable_to_dict(col, vtable, data, u=None):
         "pure_virtual_methods": col.pure_virtual_count,
         "methods": [{"ea": ea, "name": msvc_rtti.func_name(ea) or "",
                      "pure": msvc_rtti.is_pure_virtual(ea)} for ea in col.vfeas],
+        # null when the list is complete; otherwise where the walk stopped and
+        # what the slot held: "methods" is short and must not look whole
+        "method_walk_stopped_at": _walk_stopped(vtable, u),
         # functions that load the vftable: the possible ctors/dtors
         "referrers": [{"ea": ea, "name": msvc_rtti.func_name(ea) or ""} for ea in col.refeas],
         # every instruction/pointer that loads the vftable (what the comments
@@ -359,15 +368,24 @@ def build_json(result):
         "input_file": _get_input_file_name(),
         "imagebase": _imagebase(),
         "architecture": _architecture(),
-        # the ranges the parser looked at, merged (the text summary prints the
-        # same list): a report that says "no class found" is useless without it
-        "scanned_ranges": [[start, end] for start, end in
-                           msvc_rtti.merge_ranges(getattr(u, "valid_ranges", []))],
+        # the ranges the run looked at, merged (the text summary prints the same
+        # list): a report that says "no class found" is useless without it.  Not
+        # every data range: the default search area is .rdata only, and a report
+        # must not claim more than it read
+        "scanned_ranges": [[start, end] for start, end in msvc_rtti.scanned_ranges(u)],
         "summary": summary,
         "vftables": [vftable_to_dict(result[ea], ea, result, u)
                      for ea in sorted_vftables(result)],
     }
     return json.dumps(doc, indent=2, ensure_ascii=False, sort_keys=False)
+
+
+def _walk_stopped(vtable, utl):
+    """``{"slot": .., "value": ..}`` or ``None`` (see msvc_rtti.walk_stopped)."""
+    stopped = msvc_rtti.walk_stopped(vtable, utl)
+    if stopped is None:
+        return None
+    return {"slot": stopped[0], "value": stopped[1]}
 
 
 def _imagebase():

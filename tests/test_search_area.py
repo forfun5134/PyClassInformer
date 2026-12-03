@@ -109,6 +109,63 @@ class TestRenamedSections(ScanTestCase):
         self.assertIn("{:#x}-{:#x}".format(img.rdata.start_ea, img.data.end_ea), text)
 
 
+class TestWhatTheReportSaysWasScanned(ScanTestCase):
+    """``scanned_ranges`` is what the run read, not every data range (round 45).
+
+    The default run parses ``.rdata`` only, while ``valid_ranges`` (which answers
+    "is this address inside the database") covers ``.rdata`` and ``.data``.  The
+    report used to print the wider range, i.e. it claimed to have read a segment
+    it never read.
+    """
+
+    def test_the_default_area_is_rdata_only(self):
+        import json
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        import pyclassinformer.pci_report as pci_report
+        img = self.build()
+        result = harness.quiet(msvc_rtti.rtti_parser.run)          # alldata=False
+        self.assertTrue(result)
+        doc = json.loads(pci_report.build_json(result))
+        self.assertEqual([tuple(pair) for pair in doc["scanned_ranges"]],
+                         [(img.rdata.start_ea, img.rdata.end_ea)])
+        text = msvc_rtti.rtti_parser.render_summary(result)
+        line = [l for l in text.splitlines() if "scanned ranges" in l][0]
+        # exactly one range, and it ends where .rdata ends (.data starts there)
+        self.assertEqual(line.split()[-1],
+                         "{:#x}-{:#x}".format(img.rdata.start_ea, img.rdata.end_ea))
+
+    def test_the_two_answers_differ_for_the_default_area(self):
+        """``.data`` is a valid pointer target, but the default run did not read it."""
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        import pyclassinformer.pci_utils as pci_utils
+        img = self.build()
+        harness.quiet(msvc_rtti.rtti_parser.run)
+        u = pci_utils.utils.get()
+        self.assertEqual(msvc_rtti.scanned_ranges(u),
+                         [(img.rdata.start_ea, img.rdata.end_ea)])
+        self.assertEqual(msvc_rtti.merge_ranges(u.valid_ranges),
+                         [(img.rdata.start_ea, img.data.end_ea)])
+        self.assertTrue(u.valid_ptr(img.data.start_ea + 0x10))
+
+    def test_a_full_parse_scans_every_data_section(self):
+        import json
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        import pyclassinformer.pci_report as pci_report
+        img = self.build()
+        result = harness.quiet(msvc_rtti.rtti_parser.run, alldata=True)
+        doc = json.loads(pci_report.build_json(result))
+        self.assertEqual([tuple(pair) for pair in doc["scanned_ranges"]],
+                         [(img.rdata.start_ea, img.data.end_ea)])
+
+    def test_nothing_is_claimed_before_a_run(self):
+        """A fresh database has not run the parser: no area may be claimed."""
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        import pyclassinformer.pci_utils as pci_utils
+        self.build()
+        u = pci_utils.utils.get(refresh=True)
+        self.assertEqual(msvc_rtti.scanned_ranges(u), [])
+
+
 class TestTheSearchAreaOfASegment(ScanTestCase):
 
     def test_a_header_segment_is_not_searched(self):

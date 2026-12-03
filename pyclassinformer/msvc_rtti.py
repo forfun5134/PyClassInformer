@@ -205,6 +205,11 @@ def _vftable_facts(col, vtable):
         facts.append("{} pure".format(col.pure_virtual_count))
     if col.refeas:
         facts.append(plural(len(col.refeas), "ctor"))
+    stopped = walk_stopped(vtable)
+    if stopped is not None:
+        # the count above is short: say where the walk ended, or the reader
+        # takes one slot for the whole vftable
+        facts.append("walk stopped at {:#x}".format(stopped[0]))
     return ", ".join(facts)
 
 
@@ -516,6 +521,36 @@ def bca_skipped_text(col):
                         for count, phrase in parts)
     return "{} ({})".format(
         plural(sum(counts.values()), "entry", "entries"), reasons)
+
+
+def scanned_ranges(u=None):
+    """The ranges the last parse looked at, merged: ``[(start, end)]``.
+
+    The report says where it looked, so it must not list a segment it never
+    read: the default search area is ``.rdata`` only, while ``utils.valid_ranges``
+    (which answers "is this address inside the database") covers every data
+    segment.  ``run()`` records the area it searched; the list is empty when no
+    run recorded one (``parse()`` is its inner loop -- called on its own it
+    records nothing, and a report of such a result says so by listing nothing).
+    """
+    if u is None:
+        u = pci_utils.utils.get()
+    ranges = getattr(u, "scanned_ranges", None)
+    if ranges is None:
+        return []
+    return merge_ranges(ranges)
+
+
+def walk_stopped(vtable, u=None):
+    """Where the method walk of ``vtable`` stopped too early, else ``None``.
+
+    ``(slot, value)`` when the slot holds an address inside the code segment
+    that IDA has not made code: the methods after it were not reported, so a
+    list of one method must not look like the whole vftable.
+    """
+    if u is None:
+        u = pci_utils.utils.get()
+    return (getattr(u, "truncated_slots", None) or {}).get(vtable)
 
 
 def library_state(col):
@@ -1959,7 +1994,7 @@ class rtti_parser(object):
             "  {:<42} {}".format("architecture", "x64" if u.x64 else "x86"),
             "  {:<42} {}".format("image base", hex(ida_nalt.get_imagebase())),
             "  {:<42} {}".format("scanned ranges", ", ".join(
-                "{:#x}-{:#x}".format(s, e) for s, e in merge_ranges(u.valid_ranges)) or "-"),
+                "{:#x}-{:#x}".format(s, e) for s, e in scanned_ranges()) or "-"),
             rtti_parser.format_summary(summary),
         ]
         if elapsed is not None:
@@ -2080,6 +2115,10 @@ class rtti_parser(object):
             u.update_valid_ranges()
             ranges = [(seg.start_ea, seg.end_ea)
                       for seg in pci_utils.utils.get_data_segments()]
+
+        # what this run looks at, for the report (which used to print every data
+        # range, i.e. more than the default ".rdata only" search reads)
+        u.scanned_ranges = list(ranges)
 
         for (start, end) in ranges:
             result.update(rtti_parser.parse(start, end))
