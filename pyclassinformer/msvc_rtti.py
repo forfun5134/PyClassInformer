@@ -569,6 +569,21 @@ def walk_stopped(vtable, u=None):
     return (getattr(u, "truncated_slots", None) or {}).get(vtable)
 
 
+def symbol_vftables_skipped(u=None):
+    """``{"no_readable_method": n, "read_failed": n}`` of the last run.
+
+    A vftable that only a symbol names is reported when its slots point to code.
+    One with no readable virtual method, or one that raised while it was built,
+    is dropped; the message channel names it, and this counter lets a report say
+    that the list is short without the output window.
+    """
+    if u is None:
+        u = pci_utils.utils.get()
+    counts = getattr(u, "symbol_vftables_skipped", None) or {}
+    return {"no_readable_method": counts.get("no_readable_method", 0),
+            "read_failed": counts.get("read_failed", 0)}
+
+
 def library_state(col):
     """``lib``, ``user`` or ``unknown``: the one wording of the library state.
 
@@ -2072,6 +2087,8 @@ class rtti_parser(object):
         """
         added = []
         outside = []
+        failed = []
+        empty = []
         named, unreadable = symbol_vftables()
         for vtable, name, _symbol in named:
             if not in_ranges(vtable, ranges):
@@ -2081,14 +2098,21 @@ class rtti_parser(object):
                 continue
             try:
                 col = SymbolVftable(vtable, name)
-            except Exception:
+            except Exception as e:
+                # the symbol names a vftable the parser could not even build:
+                # dropping it quietly would leave the class out of the report
+                failed.append("{} ({}: {})".format(name, type(e).__name__, e))
                 continue
             if not col.vfeas:
-                # a name on something that holds no virtual method: not a
-                # vftable (or not one the parser can read)
+                # a name on something that holds no readable virtual method: not
+                # a vftable, or one whose slots point nowhere.  Either way the
+                # reader has to know that a symbol was left out
+                empty.append(name)
                 continue
             result[vtable] = col
             added.append(col)
+        u.symbol_vftables_skipped = {"no_readable_method": len(empty),
+                                     "read_failed": len(failed)}
 
         if added:
             print("[PyClassInformer] Note: {} named by a symbol only (no RTTI "
@@ -2109,6 +2133,21 @@ class rtti_parser(object):
                   .format(plural(len(unreadable), "vftable symbol"),
                           "was" if len(unreadable) == 1 else "were",
                           ", ".join(unreadable)))
+
+        if empty:
+            print("[PyClassInformer] Note: {} no readable virtual method and {} not "
+                  "reported (no slot points to code): {}."
+                  .format(plural(len(empty), "vftable symbol has",
+                                 "vftable symbols have"),
+                          "was" if len(empty) == 1 else "were",
+                          ", ".join(sorted(empty))))
+
+        if failed:
+            print("[PyClassInformer] Note: {} could not be read and {} not reported "
+                  "(building it raised): {}."
+                  .format(plural(len(failed), "vftable symbol"),
+                          "was" if len(failed) == 1 else "were",
+                          ", ".join(sorted(failed))))
         return added
 
     @staticmethod

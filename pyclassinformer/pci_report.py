@@ -44,7 +44,10 @@ import pyclassinformer.msvc_rtti as msvc_rtti
 #:    ``base_class_array_problems`` (the base classes an array could not give)
 #: 8: ``scanned_ranges`` is what the run looked at; it used to list every data
 #:    range, which is more than the default ".rdata only" search reads
-FORMAT_VERSION = 8
+#: 9: ``symbol_vftables_skipped`` counts the vftables that only a symbol named
+#:    and that the run had to drop (no readable method, or it raised); the
+#:    message channel names them and nothing else said the list was short
+FORMAT_VERSION = 9
 
 #: version of the plugin, reported in the JSON export
 PLUGIN_VERSION = "1.1"
@@ -375,6 +378,10 @@ def build_json(result):
         # every data range: the default search area is .rdata only, and a report
         # must not claim more than it read
         "scanned_ranges": [[start, end] for start, end in msvc_rtti.scanned_ranges(u)],
+        # the vftables that only a symbol named and that were dropped: without
+        # this the report lists fewer classes than the PDB names, and nothing in
+        # the report says why
+        "symbol_vftables_skipped": msvc_rtti.symbol_vftables_skipped(u),
         "summary": summary,
         "vftables": [vftable_to_dict(result[ea], ea, result, u)
                      for ea in sorted_vftables(result)],
