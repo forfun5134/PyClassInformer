@@ -506,9 +506,10 @@ class TestTheFormatsAgree(unittest.TestCase):
         self.assertEqual(sorted(entry), [
             "abstract", "all_hierarchy_paths", "attributes", "cd_offset", "class",
             "class_hierarchy_descriptor", "col", "col_ptr", "flag_names", "flags",
-            "hierarchy", "library", "methods", "num_base_classes", "offset",
-            "owner", "pure_virtual_methods", "refaddrs", "referrers", "rva",
-            "self", "signature", "symbol", "type_descriptor", "vftable"])
+            "hierarchy", "hierarchy_from_types", "library", "methods",
+            "num_base_classes", "offset", "owner", "pure_virtual_methods",
+            "refaddrs", "referrers", "rva", "self", "signature", "symbol",
+            "type_descriptor", "vftable"])
         self.assertEqual(sorted(entry["type_descriptor"]), ["demangled", "ea", "mangled"])
         self.assertEqual(sorted(entry["hierarchy"][0][0]), [
             "attributes", "chd", "class", "contained", "depth", "ea", "flag_names",

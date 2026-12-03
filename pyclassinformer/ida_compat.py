@@ -208,6 +208,51 @@ def get_named_tinfo(name):
     return _tinfo_by_name(name)
 
 
+def base_class_names(tif):
+    """Return ``[(offset, name)]`` of the base classes of ``tif``, best effort.
+
+    IDA keeps inheritance as members of the UDT: ``udm_t.is_baseclass()`` marks
+    them and ``udm.type`` is the base class type.  A PDB brings exactly these
+    types in, so they can name the base classes of a class whose in-binary
+    hierarchy cannot be read.
+
+    Never raises: a type that is not a UDT, an IDA that does not have the API,
+    or a member whose type has no name all just mean "no base class here".
+    """
+    result = []
+    if tif is None:
+        return result
+    try:
+        if not tif.is_struct():
+            return result
+        udt = ida_typeinf.udt_type_data_t()
+        if not tif.get_udt_details(udt):
+            return result
+    except Exception:
+        return result
+
+    for udm in udt:
+        try:
+            is_base = getattr(udm, "is_baseclass", None)
+            if is_base is None or not is_base():
+                continue
+            name = None
+            base = getattr(udm, "type", None)
+            getter = getattr(base, "get_type_name", None)
+            if getter is not None:
+                name = getter()
+            if not name:
+                # a base class member usually has no name of its own
+                name = getattr(udm, "name", "") or None
+            if not name:
+                continue
+            result.append((getattr(udm, "offset", 0) // 8, name))
+        except Exception:
+            continue
+    result.sort(key=lambda item: (item[0], item[1]))
+    return result
+
+
 def _udm_index(tif, member_name):
     udt = ida_typeinf.udt_type_data_t()
     if not tif.get_udt_details(udt):

@@ -254,6 +254,11 @@ class mc_tree_t(ida_kernwin.Choose):
                 if col.chd.bca is not None:
                     self.add_item(dp, col.chd.bcaea, "BCA at {:#x}".format(col.chd.bcaea),
                                   lib=is_lib)
+            # base classes that only the type information knows (a PDB): they
+            # have no address of their own, so the row has none either
+            for base in getattr(col, "type_bases", ()):
+                self.add_item(dp, ida_idaapi.BADADDR,
+                              "base class from types: {}".format(base), lib=is_lib)
 
             # for virtual methods folder
             dp = dirtree_utils.ensure_dir(self.dirtree,

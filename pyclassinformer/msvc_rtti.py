@@ -349,6 +349,31 @@ def strip(name):
     return s
 
 
+def base_names_from_types(class_name):
+    """The base classes of ``class_name`` taken from the type information.
+
+    A database with a PDB has the classes as types, and a class type carries its
+    base classes, so the hierarchy of a class is still known even when the RTTI
+    structures in the binary are damaged or missing.  Returns the bare names, in
+    the order of their subobject offsets; an empty list when there is no such
+    type, or when it has no base class.
+    """
+    if not class_name:
+        return []
+    try:
+        tif = ida_compat.get_named_tinfo(class_name)
+    except Exception:
+        return []
+    if tif is None:
+        return []
+    try:
+        names = [name for _, name in ida_compat.base_class_names(tif)]
+    except Exception:
+        return []
+    # the demangled name of a base class type may still carry "class "
+    return [strip(name) for name in names if name]
+
+
 def demangle_rtti_name(mangled):
     """Demangle the content of an MSVC RTTITypeDescriptor.
 
@@ -901,6 +926,9 @@ class RTTICompleteObjectLocator(RTTIStruc):
         self.refaddrs = []
         self.pure_virtual_count = 0
         self.libflag = self.LIBUNK
+        #: base class names taken from the type information (a PDB) when the
+        #: in-binary hierarchy could not be read; empty otherwise
+        self.type_bases = []
 
         cls = type(self)
 
@@ -954,6 +982,16 @@ class RTTICompleteObjectLocator(RTTIStruc):
 
         # set class name
         self.name = strip(self.td.class_name)
+
+        # The hierarchy of this class could not be read from the binary.  The
+        # type information may know the class (a PDB): then it can still name
+        # the base classes, and the report says where they come from.
+        if self.chd is not None and self.chd.bca is None:
+            self.type_bases = base_names_from_types(self.name)
+            if self.type_bases:
+                print("[PyClassInformer] Note: the base classes of {} are taken from "
+                      "the type information instead: {} -> {}."
+                      .format(self.name, self.name, " -> ".join(self.type_bases)))
 
         # set vftable name
         self.name_vftable(vtable)
@@ -1398,6 +1436,13 @@ class rtti_parser(object):
                 # when the path has a base class in it)
                 if any(len(path) > 1 for path in col.get_paths_by_offset()):
                     add("    hierarchy: " + col.get_hierarchy_order())
+
+                # ... or, when the binary has no hierarchy to show, the base
+                # classes the type information knows
+                type_bases = getattr(col, "type_bases", ())
+                if type_bases:
+                    add("    hierarchy from types: {} -> {}".format(
+                        col.name, " -> ".join(type_bases)))
 
             if not verbose:
                 continue

@@ -102,6 +102,24 @@ analysis settings (see "IDA 9.5 compatibility notes" below). In short:
   and a dialog that cannot open at all (no Qt, a broken layout) is reported as
   `Warning: could not show the options (...). Nothing was done.` instead of
   looking like a crash of the plugin.
+- **The hierarchy the binary cannot give comes from the types**: when the class
+  hierarchy descriptor of a class had to be rejected (a bad signature, an
+  impossible entry count, an unmapped base class array), PyClassInformer asks the
+  type information — a type a PDB brought in has the base classes of the class as
+  members of its UDT — and names them anyway:
+
+  ```
+  [PyClassInformer] Warning: the class hierarchy of Dog at 0x14000301c is ignored (signature 0x1). The vftable at 0x140003070 is still reported.
+  [PyClassInformer] Note: the base classes of Dog are taken from the type information instead: Dog -> Animal.
+  ```
+
+  The list's `Hierarchy` column, the `hierarchy` paths of the JSON and the
+  `BCD` rows of the Method Classifier stay as empty as before: they describe the
+  binary's structures, and the type information has no BCDs and no CHD. What it
+  has is names, so the names appear where names are shown: the `hierarchy from
+  types` line of the dump, the `hierarchy_from_types` key of the JSON, the
+  `base class from types:` row of the Method Classifier and the comment of the
+  rejected descriptor. A readable hierarchy is never replaced by it.
 - **Leaves types that come from somewhere else alone**: with a PDB applied (or a
   type the user created), `RTTICompleteObjectLocator` and friends may already
   exist with another layout. PyClassInformer used to replace such a type, which
@@ -205,7 +223,9 @@ descriptor carries, and the CHD pointer of a descriptor that is not the CHD of
 its class. `attributes` prints the flag names (`MULTINH`) instead of the raw
 value and adds the value only for the bits it has no name for (`0x80`).
 `hierarchy` shows how the vftable sits in the class hierarchy and is left out
-when the class has no base class. Like the list, the dump carries the numbers of
+when the class has no base class; when the binary had no hierarchy to show, a
+`hierarchy from types` line names the base classes the type information knows
+(`hierarchy from types: Dog -> Animal`). Like the list, the dump carries the numbers of
 every vftable, so the two can be read side by side - a test compares them row by
 row.
 
@@ -237,7 +257,7 @@ turned off with the "Add comments ..." option):
 | virtual method | `[PyClassInformer] virtual method of Dog (Dog: Animal)` | pseudocode header, Functions view |
 | complete object locator | `[PyClassInformer] complete object locator of Derived (offset 0x8, flags: MULTINH, hierarchy: Derived, Base1, Base2)`, with `cdOffset` and a foreign `self` pointer when they are unusual | disassembly |
 | type descriptor | `[PyClassInformer] type descriptor of Dog (.?AVDog@@)` - the mangled name is the content of the descriptor, and the only handle on a class IDA could not demangle (a class that cannot be demangled keeps its mangled name, and it is printed once) | disassembly |
-| class hierarchy descriptor / base class array | `[PyClassInformer] class hierarchy descriptor of Derived (3 hierarchy entries, BCA 0x1400030c8, flags: MULTINH)`, `[PyClassInformer] base class array of Derived: Derived, Base1, Base2` | disassembly |
+| class hierarchy descriptor / base class array | `[PyClassInformer] class hierarchy descriptor of Derived (3 hierarchy entries, BCA 0x1400030c8, flags: MULTINH)`, `[PyClassInformer] base class array of Derived: Derived, Base1, Base2`; a descriptor the parser had to reject says why and invents neither a count nor an array: `(ignored, signature 0x1)`, and `(ignored, signature 0x1, base classes from types: Animal)` when the type information knows the base classes | disassembly |
 | base class descriptor | `[PyClassInformer] base class Base2 of Derived (mdisp 8, pdisp -1, vdisp 0)` - the PMD values say where the subobject is; the entry of the class itself carries `2 contained`, and an attribute beyond the usual `HASPCHD` is named | disassembly, the "hierarchy" folder of the Method Classifier (every node has a jumpable `BCD at 0x...` item) |
 | `RTTITypeDescriptor`, `RTTIClassHierarchyDescriptor`, `RTTIBaseClassDescriptor`, `RTTIBaseClassArray`, `RTTICompleteObjectLocator` | description of every field | Local Types view (type comment) |
 
@@ -475,7 +495,8 @@ and every hierarchy path of the class:
                       "type_descriptor": 5368721392, "chd": 5368721472,
                       "contained": 1, "depth": 0, "mdisp": 0, "pdisp": -1,
                       "vdisp": 0, "attributes": 64, "flag_names": ["HASPCHD"]}]],
-      "all_hierarchy_paths": [{"offset": 0, "path": ["Dog", "Animal"]}]
+      "all_hierarchy_paths": [{"offset": 0, "path": ["Dog", "Animal"]}],
+      "hierarchy_from_types": []
     }
   ]
 }
@@ -485,10 +506,13 @@ and every hierarchy path of the class:
 not per vftable): `vftables`, `classes`, `vfuncs`, `unique_vfuncs`,
 `pure_virtual`, `abstract_classes`, `ref_funcs`, `multiple_inheritance`,
 `virtual_inheritance`, `ambiguous_inheritance`, `library_classes`,
-`user_classes` and `no_hierarchy`. `scanned_ranges` is the list of the address
+`user_classes` and `no_hierarchy`. The counters describe the binary's RTTI: a
+hierarchy recovered from the type information does not change `no_hierarchy`. `scanned_ranges` is the list of the address
 ranges the parser looked at (the same list the text summary prints), so a report
 that says "no class found" still shows what was covered.
-`hierarchy` holds the paths of this vftable (the BCDs with their `index` in the
+`hierarchy_from_types` lists the base classes taken from the type information (a
+PDB) when the binary's hierarchy had to be rejected; it is always there and
+always empty when the binary could tell. `hierarchy` holds the paths of this vftable (the BCDs with their `index` in the
 base class array, their `type_descriptor`, their `chd`, the number of
 `contained` base classes and their `mdisp`, `pdisp` and `vdisp`),
 `all_hierarchy_paths` the paths of every vftable of the class. `col_ptr` is the
@@ -658,7 +682,7 @@ images (`tests/fakepe.py`), so the parser, the report writers and the UI
 classes can be exercised on any machine:
 
 ```bash
-python3 tests/run_tests.py        # 366 tests, no IDA required
+python3 tests/run_tests.py        # 382 tests, no IDA required
 python3 tests/run_tests.py -v
 ```
 
