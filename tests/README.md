@@ -204,6 +204,24 @@ Requires nothing but Python 3.8+ (the standard library only).
   unknown` instead of leaving the word out, `library` stays exactly
   `library_state == "lib"` for readers of older reports, and a result whose
   classification did not run is never reported as all user classes
+- that a base class array entry the parser cannot use is counted and named:
+  a pointer that names no descriptor, a descriptor whose type descriptor is not
+  mapped, and a descriptor whose type descriptor names no class are the three
+  reasons (`skipped_base_classes`), each is reported once per array (the third
+  one used to vanish without a word), each is reported once per *array* (the
+  vftables of a class share one, so a second warning would read like a second
+  damaged array) while the counts are stored on every row that reads it, the row
+  keeps the descriptor's claim in
+  `num_base_classes`/`Entries` and says how many it dropped and why (the dump's
+  `skipped:` line, the array comment, the JSON's `base_class_array_problems` and
+  the CSV's `BCA Skipped`), the summary counts the classes
+  (`base_classes_skipped`), a clean array says nothing anywhere, and a
+  symbol-only row has nothing to skip
+- that a hierarchy the parser had to ignore says why on every surface: the
+  warning, the dump's `ignored, ...`, the Method Classifier item, the array
+  comment, the JSON's `class_hierarchy_descriptor.problem` and the CSV's
+  `CHD Problem` all carry the same words (`signature 0x1`, the unmapped array),
+  and nothing invents a count or an array
 - the six columns the CSV appends after the columns of the list: the list's
   columns keep their index (a positional reader keeps working), `RVA` is the
   vftable relative to the image base, `Owner` names the subobject class (the two
@@ -211,8 +229,9 @@ Requires nothing but Python 3.8+ (the standard library only).
   `Mangled` is the type descriptor's mangled name, `Signature` and `CD Offset`
   are the locator fields a script wants as numbers (empty for a symbol-only row,
   which has no locator), `Hier. From Types` is the hierarchy the type
-  information gave, and `Abstract` is deliberately absent because `Pure` > 0
-  already says it -- each cell is checked against the JSON row and against the
+  information gave, `CHD Problem` is why a hierarchy was ignored, `BCA Skipped`
+  is how many array entries could not become a base class, and `Abstract` is
+  deliberately absent because `Pure` > 0 already says it -- each cell is checked against the JSON row and against the
   dump, and a fixture with the two schemes changed proves the test can fail
 - that a type already defined under an RTTI name with a different layout (a
   PDB, or the user) is left untouched: the plugin keeps its own offsets, does not

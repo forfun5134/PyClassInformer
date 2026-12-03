@@ -438,6 +438,10 @@ def class_name_from_vftable_symbol(symbol):
 #: how every surface names the hierarchy taken from the type information
 FROM_TYPES_LABEL = "hierarchy from types"
 
+#: the label of the dump line that says how many base class array entries could
+#: not become a base class, and why
+SKIPPED_LABEL = "skipped"
+
 #: the one wording of "there is no RTTI here, a symbol named the class": a
 #: reader who has seen it in the dump finds it in the text report too, and the
 #: documentation quotes it
@@ -458,6 +462,49 @@ def note_base_classes_from_types(name, bases, instead=False):
     return ("[PyClassInformer] Note: the base classes of {} are taken from the type "
             "information{}: {} -> {}.").format(
                 name, " instead" if instead else "", name, " -> ".join(bases))
+
+
+#: the three ways an entry of a base class array is dropped, with the phrase
+#: every surface uses for it.  The keys are the JSON's, so a report, the dump
+#: and the code cannot drift apart.
+BCA_SKIP_REASONS = (
+    ("invalid", "invalid pointer"),
+    ("unmapped_type_descriptor", "unmapped type descriptor"),
+    ("nameless_type_descriptor", "type descriptor names no class"),
+)
+
+
+def skipped_base_classes(col):
+    """The base class array entries of ``col`` that were dropped, by reason.
+
+    A damaged array can hold pointers that name no descriptor, descriptors
+    whose type descriptor is not mapped, and type descriptors that name no
+    class.  None of them can become a base class, so the parser drops them --
+    and a row that quietly listed fewer base classes than its descriptor claims
+    would look like a class with a smaller hierarchy.  Every surface reads the
+    counts from here: the JSON as a dict, the dump and the CSV as one phrase.
+    """
+    counts = getattr(col, "bca_skipped", None) or {}
+    return {key: counts.get(key, 0) for key, _ in BCA_SKIP_REASONS}
+
+
+def bca_skipped_text(col):
+    """``1 entry (invalid pointer)``, empty when nothing was dropped.
+
+    The word "skipped" is added by whoever prints it (the dump prefixes the
+    line, the CSV column is called ``BCA Skipped``), so the value itself is the
+    count and the reasons.
+    """
+    counts = skipped_base_classes(col)
+    parts = [(counts[key], phrase) for key, phrase in BCA_SKIP_REASONS
+             if counts[key]]
+    if not parts:
+        return ""
+    # one reason needs no second number: "5 entries (invalid pointer)"
+    reasons = ", ".join(phrase if len(parts) == 1 else "{} {}".format(count, phrase)
+                        for count, phrase in parts)
+    return "{} ({})".format(
+        plural(sum(counts.values()), "entry", "entries"), reasons)
 
 
 def library_state(col):
@@ -996,14 +1043,24 @@ class RTTIBaseClassArray(RTTIStruc):
 
         return curr_off
 
-    def parse_bca(self, col, col_offs, vi_offs):
+    def parse_bca(self, col, col_offs, vi_offs, reported=None):
         ea = col.chd.bca.ea
         nb_classes = col.chd.nb_classes
 
         # parse bca.  A damaged array can hold many invalid pointers, so they are
         # counted and reported once instead of flooding the Output window.
+        #
+        # "once" is per array, not per vftable: the two vftables of a class with
+        # several vftables share one array, and a second identical warning would
+        # read like a second damaged array.  ``reported`` is the set of the array
+        # addresses that were already reported in this run.
+        first_time = True
+        if reported is not None:
+            first_time = ea not in reported
+            reported.add(ea)
         invalid_bcds = []
         invalid_tds = []
+        nameless_tds = []
         for i in range(0, nb_classes):
             bcdoff = ea + i * 4
 
@@ -1029,17 +1086,40 @@ class RTTIBaseClassArray(RTTIStruc):
                 bcd.name = strip(td.class_name)
                 bcd.td = td
                 self.bases.append(bcd)
+            else:
+                # the descriptor is mapped but its type descriptor names no
+                # class: without a name the entry cannot be placed in a path,
+                # so it is dropped here -- and counted, or the row would list
+                # fewer base classes than the array claims without a word
+                nameless_tds.append(bcd.tdea)
 
-        if invalid_bcds:
+        if invalid_bcds and first_time:
             print("[PyClassInformer] Warning: {} of the {} in the RTTIBaseClassArray at "
                   "{:#x} {} invalid and {} skipped (first: {:#x}).".format(
                       len(invalid_bcds), plural(nb_classes, "entry", "entries"), ea,
                       "is" if len(invalid_bcds) == 1 else "are",
                       "was" if len(invalid_bcds) == 1 else "were", invalid_bcds[0]))
-        if invalid_tds:
+        if invalid_tds and first_time:
             print("[PyClassInformer] Warning: {} in the RTTIBaseClassArray at {:#x} "
-                  "point at a type descriptor that is not mapped (first: {:#x}).".format(
-                      plural(len(invalid_tds), "entry", "entries"), ea, invalid_tds[0]))
+                  "{} at a type descriptor that is not mapped (first: {:#x}).".format(
+                      plural(len(invalid_tds), "entry", "entries"), ea,
+                      "points" if len(invalid_tds) == 1 else "point",
+                      invalid_tds[0]))
+        if nameless_tds and first_time:
+            print("[PyClassInformer] Warning: {} in the RTTIBaseClassArray at {:#x} "
+                  "{} at a type descriptor that names no class and {} skipped "
+                  "(first: {:#x}).".format(
+                      plural(len(nameless_tds), "entry", "entries"), ea,
+                      "points" if len(nameless_tds) == 1 else "point",
+                      "was" if len(nameless_tds) == 1 else "were", nameless_tds[0]))
+
+        # the counts the surfaces read: a row whose descriptor claims more
+        # entries than it lists must be able to say why
+        col.bca_skipped = {
+            "invalid": len(invalid_bcds),
+            "unmapped_type_descriptor": len(invalid_tds),
+            "nameless_type_descriptor": len(nameless_tds),
+        }
 
         # parse hierarchy
         result_paths = {}
@@ -1136,6 +1216,9 @@ class RTTICompleteObjectLocator(RTTIStruc):
         #: base class names taken from the type information (a PDB) when the
         #: in-binary hierarchy could not be read; empty otherwise
         self.type_bases = []
+        #: entries of the base class array the parser had to drop, by reason
+        #: (see :func:`skipped_base_classes`); zero when the array was clean
+        self.bca_skipped = {}
 
         cls = type(self)
 
@@ -1362,6 +1445,11 @@ class SymbolVftable(object):
         return 0
 
     @property
+    def bca_skipped(self):
+        """There is no base class array here, so nothing was dropped from one."""
+        return {}
+
+    @property
     def bcaea(self):
         return ida_idaapi.BADADDR
 
@@ -1530,6 +1618,9 @@ class rtti_parser(object):
         # vi_offs_for), so it does not matter whether the vftables of a class are
         # next to each other in the scan.
         vi_offs_by_chd = {}
+        #: the base class arrays whose problems were already reported: a class
+        #: with several vftables parses the same array once per vftable
+        reported_bcas = set()
         for vtable in result:
             col = result[vtable]
             try:
@@ -1543,7 +1634,8 @@ class rtti_parser(object):
                 continue
             vi_offs = vi_offs_for(vi_offs_by_chd, col)
             try:
-                for bcd, depth in col.chd.bca.parse_bca(col, col_offs, vi_offs):
+                for bcd, depth in col.chd.bca.parse_bca(col, col_offs, vi_offs,
+                                                       reported_bcas):
                     pass
             except Exception as e:
                 print("[PyClassInformer] Warning: parsing the class hierarchy of {} "
@@ -1642,6 +1734,8 @@ class rtti_parser(object):
             "no_hierarchy": 0,
             #: classes whose base classes came from the type information (a PDB)
             "hierarchy_from_types": 0,
+            #: classes whose base class array dropped entries (a damaged array)
+            "base_classes_skipped": 0,
         }
         names = set()
         vfuncs = set()
@@ -1655,6 +1749,7 @@ class rtti_parser(object):
         unknown_lib = set()
         no_hierarchy = set()
         from_types = set()
+        dropped = set()
         for vtable, col in result.items():
             summary["vftables"] += 1
             if not has_rtti(col):
@@ -1678,6 +1773,9 @@ class rtti_parser(object):
             if getattr(col, "type_bases", None):
                 from_types.add(col.name)
 
+            if sum(skipped_base_classes(col).values()):
+                dropped.add(col.name)
+
             if col.chd is None or not col.bases:
                 no_hierarchy.add(col.name)
                 continue
@@ -1697,6 +1795,7 @@ class rtti_parser(object):
         summary["abstract_classes"] = len(abstract)
         summary["no_hierarchy"] = len(no_hierarchy)
         summary["hierarchy_from_types"] = len(from_types)
+        summary["base_classes_skipped"] = len(dropped)
         summary["classes"] = len(names)
         summary["unique_vfuncs"] = len(vfuncs)
         summary["ref_funcs"] = len(refs)
@@ -1722,6 +1821,7 @@ class rtti_parser(object):
             ("ambiguous_inheritance", "ambiguous inheritance"),
             ("no_hierarchy", "classes without a binary hierarchy"),
             ("hierarchy_from_types", "classes with a hierarchy from the types"),
+            ("base_classes_skipped", "classes whose base class array dropped entries"),
         ]
         return "\n".join("  {:<42} {}".format(label, summary.get(key, 0))
                          for key, label in keys)
@@ -1780,6 +1880,13 @@ class rtti_parser(object):
                 for bcd in col.bases:
                     add("    {}BCD {:#x}: {}, {}".format(
                         " " * bcd.depth * 2, bcd.ea, bcd.name, _bcd_facts(bcd, col)))
+
+                # the entries the array could not use: without this line a
+                # row lists fewer base classes than its descriptor claims and
+                # nothing on the dump says why
+                skipped = bca_skipped_text(col)
+                if skipped:
+                    add("    {}: {}".format(SKIPPED_LABEL, skipped))
 
                 # how this vftable sits in the hierarchy (only worth a line
                 # when the path has a base class in it)

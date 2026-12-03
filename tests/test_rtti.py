@@ -583,6 +583,99 @@ class TestDatabaseSwitch(unittest.TestCase):
         self.assertEqual({c.name for c in result2.values()}, {"Base1", "Base2", "Derived"})
 
 
+class TestSkippedBaseClasses(unittest.TestCase):
+    """An entry the array cannot use is counted and named, never dropped silently.
+
+    A damaged base class array can hold a pointer that names no descriptor, a
+    descriptor whose type descriptor is not mapped, and a type descriptor that
+    names no class.  The first two were already reported; the third vanished
+    without a word and the row listed fewer base classes than the descriptor
+    claims.
+    """
+
+    ONE_BASE = [{"name": "Dog", "bases": ["Animal"], "vftables": [
+        {"offset": 0, "methods": ["Dog::speak"]}]}]
+
+    def _build(self, classes=None):
+        img, _ = harness.build(classes or self.ONE_BASE, x64=True)
+        return img
+
+    def test_a_type_descriptor_that_names_no_class_is_counted_and_named(self):
+        """The type descriptor is mapped but empty: the base class has no name."""
+        img = self._build()
+        img.img.write_string(img.td_eas["Animal"] + 16, "")
+        result, out = harness.capture_stdout(harness.parse, img)
+        col = list(result.values())[0]
+        self.assertIn("1 entry in the RTTIBaseClassArray at {:#x} points at a type "
+                      "descriptor that names no class and was skipped (first: {:#x})"
+                      .format(col.chd.bcaea, img.td_eas["Animal"]), out)
+        self.assertEqual(col.bca_skipped, {"invalid": 0,
+                                           "unmapped_type_descriptor": 0,
+                                           "nameless_type_descriptor": 1})
+        # the descriptor still claims both entries, the list has one
+        self.assertEqual(col.nb_bases, 2)
+        self.assertEqual([b.name for b in col.bases], ["Dog"])
+
+    def test_an_invalid_pointer_is_counted(self):
+        classes = [{"name": "Dog", "bases": ["Animal"], "vftables": [
+            {"offset": 0, "methods": ["Dog::speak"]}], "bca_holes": 1}]
+        result, out = harness.capture_stdout(harness.parse, self._build(classes))
+        col = list(result.values())[0]
+        self.assertIn("is invalid and was skipped", out)
+        self.assertEqual(col.bca_skipped["invalid"], 1)
+        self.assertEqual(col.bca_skipped["nameless_type_descriptor"], 0)
+
+    def test_an_unmapped_type_descriptor_is_counted(self):
+        img = self._build()
+        result = harness.quiet(harness.parse, img)
+        bcd = list(result.values())[0].bases[1]
+        # the descriptor is fine, the type descriptor it points at is not mapped
+        img.img.write_uint(bcd.ea, 0, 4)
+        result, out = harness.capture_stdout(harness.parse, img)
+        col = list(result.values())[0]
+        self.assertIn("1 entry in the RTTIBaseClassArray at {:#x} points at a type "
+                      "descriptor that is not mapped".format(col.chd.bcaea), out)
+        self.assertEqual(col.bca_skipped["unmapped_type_descriptor"], 1)
+        self.assertEqual([b.name for b in col.bases], ["Dog"])
+
+    def test_a_shared_array_is_reported_once(self):
+        """The two vftables of a class share one array: one warning, not two.
+
+        Two identical warnings would read like two damaged arrays.  The counts
+        are still stored on both rows, because both read the same array.
+        """
+        classes = [{"name": "Derived", "bases": ["Base1", "Base2"], "chd_flags": 1,
+                    "bca_holes": 1,
+                    "vftables": [{"offset": 0, "methods": ["Derived::a"]},
+                                 {"offset": 8, "methods": ["Derived::b"]}]}]
+        result, out = harness.capture_stdout(harness.parse, self._build(classes))
+        self.assertEqual(len([l for l in out.splitlines() if "invalid and was skipped" in l]), 1)
+        self.assertEqual(len(result), 2)
+        for col in result.values():
+            self.assertEqual(col.bca_skipped["invalid"], 1)
+
+    def test_a_clean_array_counts_nothing_and_says_nothing(self):
+        result, out = harness.capture_stdout(harness.parse, self._build())
+        col = list(result.values())[0]
+        self.assertEqual(sum(col.bca_skipped.values()), 0)
+        self.assertNotIn("skipped", out)
+        self.assertEqual([b.name for b in col.bases], ["Dog", "Animal"])
+
+    def test_a_row_without_a_hierarchy_has_nothing_to_skip(self):
+        """A symbol-only row has no array at all: no counter, no warning."""
+        img, _ = harness.build([], x64=True)
+        img.add_symbol_vftable("Dog", ["Dog::speak"])
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        result, out = harness.capture_stdout(harness.parse, img)
+        col = list(result.values())[0]
+        self.assertEqual(col.bca_skipped, {})
+        self.assertEqual(msvc_rtti.skipped_base_classes(col),
+                         {"invalid": 0, "unmapped_type_descriptor": 0,
+                          "nameless_type_descriptor": 0})
+        self.assertEqual(msvc_rtti.bca_skipped_text(col), "")
+        self.assertNotIn("skipped", out)
+
+
 class TestHierarchyFromTypes(unittest.TestCase):
     """A hierarchy the binary cannot give is taken from the types (a PDB).
 

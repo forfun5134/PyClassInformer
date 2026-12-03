@@ -90,11 +90,26 @@ analysis settings (see "IDA 9.5 compatibility notes" below). In short:
   The text dump prints the same reason on the `CHD` line
   (`CHD 0x140003020: ignored, signature 0x1`), the Method Classifier names the
   item `CHD at 0x140003020 (ignored, signature 0x1)`, the base class count is
-  reported as 0 instead of the value of the damaged field, and the JSON keeps
-  its shape (an empty `hierarchy` and `all_hierarchy_paths`). A base class array
-  that holds many unmapped pointers is reported in one line
+  reported as 0 instead of the value of the damaged field, the JSON carries the
+  reason as `class_hierarchy_descriptor.problem` (it keeps its shape: an empty
+  `hierarchy` and `all_hierarchy_paths`), and the CSV appends it as
+  `CHD Problem`. A base class array that holds many unmapped pointers is
+  reported in one line
   (`8 of the 9 entries in the RTTIBaseClassArray at 0x... are invalid and were
-  skipped (first: 0x...)`) instead of one line per entry.
+  skipped (first: 0x...)`) instead of one line per entry, and once per array
+  rather than once per vftable: the vftables of a class share one array, so two
+  identical warnings would read like two damaged arrays.
+- **A base class the array cannot give is counted, not lost**: an array entry
+  whose pointer does not name a descriptor, whose type descriptor is not
+  mapped, or whose type descriptor names no class cannot become a base class.
+  All three are counted and reported once per array, and the row says how many
+  it dropped and why -- the dump on a `skipped:` line, the comment on the array
+  (`base class array of Dog: Dog; skipped: 1 entry (type descriptor names no
+  class)`), the JSON as `base_class_array_problems` and the CSV as
+  `BCA Skipped`. `num_base_classes`/`Entries` stay what the descriptor claims,
+  so the two numbers together tell a clean array from a damaged one; the third
+  case (a mapped type descriptor that names no class) used to be dropped without
+  any word at all.
 - **Faster**: type descriptors are parsed once, structures that were already
   applied are not re-applied, and strings are read in one call.
 - **No silent cut-offs**: every place where PyClassInformer stops reading says
@@ -249,7 +264,7 @@ Every column of the list, in order:
 The same words are used by the text dump and by the Method Classifier, so a row
 can be read in any of them. The CSV export writes these columns first and then
 appends the facts that only a file needs (`RVA`, `Owner`, `Mangled`,
-`Signature`, `CD Offset`, `Hier. From Types`; see
+`Signature`, `CD Offset`, `Hier. From Types`, `CHD Problem`, `BCA Skipped`; see
 [JSON / CSV / text reports](#reports-json--csv--text)).
 
 ### RTTI parsed results
@@ -316,7 +331,7 @@ turned off with the "Add comments ..." option):
 | virtual method | `[PyClassInformer] virtual method of Dog (Dog: Animal)` | pseudocode header, Functions view |
 | complete object locator | `[PyClassInformer] complete object locator of Derived (offset 0x8, flags: MULTINH, hierarchy: Derived, Base1, Base2)`, with `cdOffset` and a foreign `self` pointer when they are unusual | disassembly |
 | type descriptor | `[PyClassInformer] type descriptor of Dog (.?AVDog@@)` - the mangled name is the content of the descriptor, and the only handle on a class IDA could not demangle (a class that cannot be demangled keeps its mangled name, and it is printed once) | disassembly |
-| class hierarchy descriptor / base class array | `[PyClassInformer] class hierarchy descriptor of Derived (3 hierarchy entries, BCA 0x1400030c8, flags: MULTINH)`, `[PyClassInformer] base class array of Derived: Derived, Base1, Base2`; a descriptor the parser had to reject says why and invents neither a count nor an array: `(ignored, signature 0x1)`, and `(ignored, signature 0x1, base classes from types: Animal)` when the type information knows the base classes | disassembly |
+| class hierarchy descriptor / base class array | `[PyClassInformer] class hierarchy descriptor of Derived (3 hierarchy entries, BCA 0x1400030c8, flags: MULTINH)`, `[PyClassInformer] base class array of Derived: Derived, Base1, Base2`; a descriptor the parser had to reject says why and invents neither a count nor an array: `(ignored, signature 0x1)`, and `(ignored, signature 0x1, base classes from types: Animal)` when the type information knows the base classes; an array entry that could not become a base class is named on the array comment: `base class array of Dog: Dog; skipped: 1 entry (type descriptor names no class)` | disassembly |
 | base class descriptor | `[PyClassInformer] base class Base2 of Derived (mdisp 8, pdisp -1, vdisp 0)` - the PMD values say where the subobject is; the entry of the class itself carries `2 contained`, and an attribute beyond the usual `HASPCHD` is named | disassembly, the "hierarchy" folder of the Method Classifier (every node has a jumpable `BCD at 0x...` item) |
 | `RTTITypeDescriptor`, `RTTIClassHierarchyDescriptor`, `RTTIBaseClassDescriptor`, `RTTIBaseClassArray`, `RTTICompleteObjectLocator` | description of every field | Local Types view (type comment) |
 
@@ -553,11 +568,12 @@ and every hierarchy path of the class:
       "cd_offset": 0,
       "self": 5368721408,
       "type_descriptor": {"ea": 5368721392, "mangled": ".?AVDog@@", "demangled": "class Dog `RTTI Type Descriptor'"},
-      "class_hierarchy_descriptor": {"ea": 5368721472, "signature": 0, "attributes": 0, "base_class_array": 5368721488},
+      "class_hierarchy_descriptor": {"ea": 5368721472, "signature": 0, "problem": "", "attributes": 0, "base_class_array": 5368721488},
       "flags": "",
       "flag_names": [],
       "attributes": 0,
       "num_base_classes": 2,
+      "base_class_array_problems": {"invalid": 0, "unmapped_type_descriptor": 0, "nameless_type_descriptor": 0},
       "library": false,
       "library_state": "user",
       "abstract": false,
@@ -584,7 +600,8 @@ not per vftable): `vftables`, `classes`, `vfuncs`, `unique_vfuncs`,
 `library_classes + user_classes + library_unknown == classes`),
 `from_symbols` (how many of the `vftables` only a symbol names),
 `hierarchy_from_types` (how many classes got their base classes from the type
-information) and `user_classes`, plus `no_hierarchy`. The counters describe the binary's RTTI: a
+information), `base_classes_skipped` (classes whose base class array dropped
+entries) and `user_classes`, plus `no_hierarchy`. The counters describe the binary's RTTI: a
 hierarchy recovered from the type information does not change `no_hierarchy`,
 which is why the line is labelled "classes without a **binary** hierarchy" -
 those classes still name their base classes in the dump and in the report. `scanned_ranges` is the list of the address
@@ -636,7 +653,15 @@ claim every class was a user class. With the two new keys, `library` is exactly
 `library_state == "lib"`, and `library_classes + user_classes + library_unknown`
 is `classes` -- the same three words are in the `Lib` column of the list and
 the CSV (`lib`, `user`, `unknown`) and in the dump (`lib`, or `library state
-unknown` when the question has no answer).
+unknown` when the question has no answer). Version 7 added
+`class_hierarchy_descriptor.problem` and the row's `base_class_array_problems`
+plus `summary.base_classes_skipped`: a hierarchy the parser had to ignore, and
+base class array entries it had to drop, were only in the warning lines and in
+the dump, so a reader of the JSON or the CSV saw a class whose `num_base_classes`
+was larger than the base classes it listed, with nothing to explain it. The
+`problem` string is the one the dump prints after `ignored, `, the three
+counters are the three reasons an entry is dropped, and the CSV appends them as
+`CHD Problem` and `BCA Skipped`.
 
 The CSV export contains the same rows as the result list, UTF-8 with BOM so
 that spreadsheet applications show the class names correctly. Its first
@@ -652,6 +677,8 @@ otherwise have to recompute or look up in the JSON:
 | `Signature` | the COL's signature field. The dump only prints it when it is not the expected value; a script wants the number either way. Empty for a vftable that only a symbol names (there is no locator). |
 | `CD Offset` | the COL's `cdOffset` (hex). The dump only prints it when it is non-zero, for the same reason. Empty without a locator. |
 | `Hier. From Types` | the base classes that came from the type information, as the dump prints them (`Dog -> Animal`), when the binary has no readable hierarchy. Empty otherwise, so the column never mixes the two sources. |
+| `CHD Problem` | why the binary's class hierarchy descriptor was ignored (`signature 0x1`, `base class array 0x140000000 is not mapped`): the same words the dump prints after `ignored, `. Empty when the descriptor was read. Without the column a rejected hierarchy looks like a class with no base classes (`Entries` is then `0`). |
+| `BCA Skipped` | the base class array entries that could not become a base class and why (`1 entry (type descriptor names no class)`, `2 entries (1 invalid pointer, 1 type descriptor names no class)`). `Entries` is what the descriptor *claims*, this is what could not be used; the two together tell a clean array from a damaged one. |
 
 `Abstract` is *not* a column: it is `Pure > 0` (`msvc_rtti.is_abstract`), and
 the `Pure` column already says that -- one fact, one cell. The columns

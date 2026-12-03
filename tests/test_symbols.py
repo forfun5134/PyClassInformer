@@ -432,11 +432,11 @@ class TestTheReportOfASymbolVftable(unittest.TestCase):
         self.assertEqual(len(entry["methods"]), 2)
         self.assertEqual(len(entry["referrers"]), 1)
 
-    def test_the_json_format_is_version_six(self):
+    def test_the_json_format_is_version_seven(self):
         import pyclassinformer.pci_report as pci_report
         doc = json.loads(pci_report.build_json(self.result))
-        self.assertEqual(doc["format_version"], 6)
-        self.assertEqual(pci_report.FORMAT_VERSION, 6)
+        self.assertEqual(doc["format_version"], 7)
+        self.assertEqual(pci_report.FORMAT_VERSION, 7)
 
     def test_the_summary_counts_the_rows_that_came_from_a_symbol(self):
         import pyclassinformer.msvc_rtti as msvc_rtti
