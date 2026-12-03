@@ -541,6 +541,22 @@ def scanned_ranges(u=None):
     return merge_ranges(ranges)
 
 
+def walk_stopped_text(vtable, u=None):
+    """The Method Classifier item of a method walk that stopped too early.
+
+    ``"method walk stopped at 0x… (the slot holds 0x…, which IDA has not made
+    code)"``, or ``""`` when the walk reached the end of the vftable.  The dump
+    says the short ``walk stopped at 0x…`` (its first line is a list of numbers)
+    and the message channel says the whole sentence; this is the wording of the
+    tree, where a user can read the reason next to the short list.
+    """
+    stopped = walk_stopped(vtable, u)
+    if stopped is None:
+        return ""
+    return ("method walk stopped at {:#x} (the slot holds {:#x}, which IDA has "
+            "not made code)".format(stopped[0], stopped[1]))
+
+
 def walk_stopped(vtable, u=None):
     """Where the method walk of ``vtable`` stopped too early, else ``None``.
 

@@ -74,6 +74,11 @@ COLUMNS = (
     #: BCA -> BCD.  Appended (not inserted) so that the index of every older
     #: column, and therefore every existing CSV reader, stays valid.
     {"key": "bca", "title": "BCA", "width": 10, "chcol": "EA"},
+    #: where the method walk stopped too early: the "Methods" cell is then short
+    #: and this cell is the only thing in the list that says so (empty when the
+    #: list is complete).  Appended after `BCA` -- the index of every older
+    #: column stays valid
+    {"key": "walk_stopped", "title": "Walk Stopped At", "width": 14, "chcol": "EA"},
 )
 
 #: Facts the CSV export adds after the columns of the list.  The list is a
@@ -96,9 +101,6 @@ CSV_EXTRA_COLUMNS = (
     {"key": "hier_from_types", "title": "Hier. From Types", "width": 30},
     {"key": "chd_problem", "title": "CHD Problem", "width": 24},
     {"key": "bca_skipped", "title": "BCA Skipped", "width": 30},
-    #: the slot where the method walk stopped too early (the "Methods" column is
-    #: then short); empty when the list is complete
-    {"key": "walk_stopped", "title": "Walk Stopped At", "width": 14},
 )
 
 #: the header of the CSV export, in order

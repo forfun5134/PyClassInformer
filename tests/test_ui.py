@@ -100,8 +100,8 @@ class TestChooser(unittest.TestCase):
         import pyclassinformer.pci_report as pci_report
         chooser = [c for c in ida_kernwin.CHOSERS if c.title.startswith("[PyClassInformer]")][0]
         titles = [c["title"] for c in pci_report.COLUMNS]
-        self.assertEqual(titles[-1], "BCA")
-        self.assertEqual(chooser.cols[-1][0], "BCA")
+        self.assertEqual(titles[-2], "BCA")
+        self.assertEqual(chooser.cols[-2][0], "BCA")
         for i in range(chooser.OnGetSize()):
             col = chooser.data[chooser.OnGetEA(i)]
             self.assertEqual(chooser.OnGetLine(i)[titles.index("BCA")], hex(col.chd.bcaea))
@@ -1125,6 +1125,81 @@ class TestFolderNames(unittest.TestCase):
         # ... and each of them carries its own vftable item
         names = [tree.OnGetLine(i)[1] for i in range(tree.OnGetSize())]
         self.assertEqual(len([n for n in names if n.startswith("vtable__")]), 2)
+
+
+class TestTheTreeSaysWhereAMethodWalkStopped(unittest.TestCase):
+    """A short method list must say so where it is read (round 46).
+
+    The list has a `Walk Stopped At` column, the dump has `walk stopped at`, the
+    JSON and the CSV carry the slot; the tree is the one place where a user
+    stands in front of the short list itself, so the item belongs in the folder
+    whose list is short.
+    """
+
+    def setUp(self):
+        harness.reset_modules()
+        self.slot = None
+
+    def build(self, patch=True):
+        def unexplored(img):
+            for ea in img.expected["vftables"]:
+                slot = ea + img.ptr_size
+                target = img.text.start_ea + 0x800
+                img.img.write_uint(slot, target, img.ptr_size)
+                img._define_offset(slot, target)
+                if self.slot is None:
+                    self.slot = (ea, slot, target)
+
+        img, expected = harness.build(harness.SI_CLASSES, x64=True,
+                                      extra_setup=unexplored if patch else None)
+        return img, expected
+
+    def tree_of(self, img, result):
+        import pyclassinformer.method_classifier as mc
+        import pyclassinformer.pci_config as pci_config
+        return harness.quiet(mc.method_classifier, result,
+                             config=pci_config.pci_config(rnvm=False, rncd=False))
+
+    def test_the_item_names_the_slot_and_the_reason(self):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        img, expected = self.build()
+        result = harness.quiet(harness.parse, img)
+        tree = self.tree_of(img, result)
+        vtable, slot, target = self.slot
+        names = [tree.OnGetLine(i)[1] for i in range(tree.OnGetSize())]
+        mine = [n for n in names if n.startswith("method walk stopped at")]
+        self.assertTrue(mine, names[:10])
+        self.assertIn(msvc_rtti.walk_stopped_text(vtable), mine)
+
+    def test_the_item_jumps_to_the_slot(self):
+        img, expected = self.build()
+        result = harness.quiet(harness.parse, img)
+        tree = self.tree_of(img, result)
+        index = [i for i in range(tree.OnGetSize())
+                 if tree.OnGetLine(i)[1].startswith("method walk stopped at")][0]
+        vtable, slot, target = self.slot
+        self.assertEqual(tree.OnGetLine(index)[0], hex(slot))
+        self.assertEqual(tree.OnGetEA(index), slot)
+        import idc
+        tree.OnSelectLine(index)
+        self.assertEqual(list(idc.JUMPED)[-1], slot)
+
+    def test_the_item_sits_in_the_folder_whose_list_is_short(self):
+        img, expected = self.build()
+        result = harness.quiet(harness.parse, img)
+        tree = self.tree_of(img, result)
+        index = [i for i in range(tree.OnGetSize())
+                 if tree.OnGetLine(i)[1].startswith("method walk stopped at")][0]
+        dirpath, _ = tree.dirspec.get_name_idx(index)
+        self.assertIn("virtual methods/", dirpath)
+        self.assertIn("Animal", dirpath)
+
+    def test_a_complete_list_has_no_such_item(self):
+        img, expected = self.build(patch=False)
+        result = harness.quiet(harness.parse, img)
+        tree = self.tree_of(img, result)
+        names = [tree.OnGetLine(i)[1] for i in range(tree.OnGetSize())]
+        self.assertFalse([n for n in names if "walk stopped" in n])
 
 
 class TestDirtreeMoves(unittest.TestCase):

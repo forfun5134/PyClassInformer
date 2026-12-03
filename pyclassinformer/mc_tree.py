@@ -311,6 +311,14 @@ class mc_tree_t(ida_kernwin.Choose):
                 pure = 1 if msvc_rtti.is_pure_virtual(vfea) else 0
                 self.add_item(dp, vfea, name, pure=pure, lib=is_lib)
 
+            # the folder lists fewer methods than the vftable has when the walk
+            # stopped at a slot IDA has not made code: say so here, next to the
+            # short list (the item jumps to the slot, which is a real address)
+            stopped = msvc_rtti.walk_stopped_text(vftable_ea)
+            if stopped:
+                self.add_item(dp, msvc_rtti.walk_stopped(vftable_ea)[0], stopped,
+                              lib=is_lib)
+
             # add functions that refer to vftable
             dp = dirtree_utils.ensure_dir(
                 self.dirtree, dirtree_path + "possible ctors or dtors/", self._dirs)
