@@ -46,7 +46,7 @@ class TestChooser(unittest.TestCase):
         row = chooser.OnGetLine(0)
         self.assertEqual(row[0], hex(pci_report.sorted_vftables(chooser.data)[0]))
         # the columns in order: Vftable, Symbol, Methods, Flags, Type, Hierarchy,
-        # Offset, Hierarchy Order, Entries, Pure, Ctors, Lib, COL, TD, CHD
+        # Offset, Hierarchy Order, Entries, Pure, Ctors, Lib, COL, TD, CHD, BCA
         self.assertEqual(len(row), len(pci_report.COLUMNS))
         self.assertEqual(row[1], "off_1400030E0")           # symbol
         self.assertEqual(row[2], "2")                       # methods
@@ -59,6 +59,18 @@ class TestChooser(unittest.TestCase):
         entries = {r[titles.index("Type")]: r[titles.index("Entries")]
                    for r in (chooser.OnGetLine(i) for i in range(chooser.OnGetSize()))}
         self.assertEqual(entries, {"Animal": "1", "Dog": "2"})
+
+    def test_the_base_class_array_is_a_column(self):
+        """The list was the only surface that did not name the BCA."""
+        import ida_kernwin
+        import pyclassinformer.pci_report as pci_report
+        chooser = [c for c in ida_kernwin.CHOSERS if c.title.startswith("[PyClassInformer]")][0]
+        titles = [c["title"] for c in pci_report.COLUMNS]
+        self.assertEqual(titles[-1], "BCA")
+        self.assertEqual(chooser.cols[-1][0], "BCA")
+        for i in range(chooser.OnGetSize()):
+            col = chooser.data[chooser.OnGetEA(i)]
+            self.assertEqual(chooser.OnGetLine(i)[titles.index("BCA")], hex(col.chd.bcaea))
 
     def test_navigation_and_ea(self):
         import ida_kernwin

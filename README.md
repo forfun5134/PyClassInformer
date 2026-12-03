@@ -121,7 +121,8 @@ analysis settings (see "IDA 9.5 compatibility notes" below). In short:
 - Add comments to the vftables, the possible ctors/dtors and the virtual methods - including their base classes and subobject offsets - so they are visible in the pseudocode, and document the RTTI structures
 - Coloring known class names and their methods on the list and the tree widgets (IDA 8.3 or later)
 - Print a summary of the parsed RTTI data (number of classes, vftables, virtual methods, abstract classes, library/user classes, ...)
-- Export the result as JSON, CSV or a plain text report
+- Export the result as JSON, CSV or a plain text report (the CSV has the same
+  columns as the list)
 - Report abstract classes (pure virtual methods) and multiple inheritance flags
 
 ## Features in detail
@@ -156,6 +157,7 @@ Every column of the list, in order:
 | `Ctors` | functions that refer to the vftable, i.e. the possible constructors/destructors |
 | `Lib` | `lib` for a class of a known library, `user` otherwise |
 | `COL` / `TD` / `CHD` | the addresses of the RTTI structures of the row |
+| `BCA` | the address of the base class array (the array itself: the base class descriptors are in the Method Classifier tree); it is shown even when the array turned out not to be mapped, which the warning then says |
 
 The same words are used by the text dump and by the Method Classifier, so a row
 can be read in any of them.
@@ -493,7 +495,9 @@ reader of an older report may look for them.
 
 The CSV export contains the same rows as the result list (identical column
 order, UTF-8 with BOM so that spreadsheet applications show the class names
-correctly). A cell that a spreadsheet would evaluate as a formula is written
+correctly). The `BCA` column was *appended*: every column that existed before
+keeps its index, so a script that reads the CSV by position keeps working and
+only gains one more field at the end. A cell that a spreadsheet would evaluate as a formula is written
 with a leading apostrophe, and the export says how many cells it escaped:
 a class name comes from the file under analysis, so `=?AV...` in a crafted
 binary could otherwise run `=cmd|' /C calc'!A0` when the report is opened.
@@ -641,7 +645,7 @@ images (`tests/fakepe.py`), so the parser, the report writers and the UI
 classes can be exercised on any machine:
 
 ```bash
-python3 tests/run_tests.py        # 356 tests, no IDA required
+python3 tests/run_tests.py        # 362 tests, no IDA required
 python3 tests/run_tests.py -v
 ```
 

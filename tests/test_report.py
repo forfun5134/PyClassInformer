@@ -217,6 +217,73 @@ class TestReport(unittest.TestCase):
         self.assertEqual(names, sorted(names))
 
 
+class TestTheBCAColumn(unittest.TestCase):
+    """The list, the CSV, the dump and the JSON name the same base class array."""
+
+    def setUp(self):
+        self.img, self.expected = harness.build(harness.MI_CLASSES, x64=True)
+        self.result = harness.quiet(harness.parse, self.img)
+        import pyclassinformer.pci_report as pci_report
+        self.report = pci_report
+
+    def _column(self, key):
+        return [c["key"] for c in self.report.COLUMNS].index(key)
+
+    def test_the_column_is_last_so_older_readers_keep_their_indexes(self):
+        self.assertEqual(self.report.COLUMNS[-1]["key"], "bca")
+        self.assertEqual(self.report.COLUMNS[-1]["title"], "BCA")
+        self.assertEqual([c["key"] for c in self.report.COLUMNS[:-1]][-1], "chd")
+
+    def test_the_cell_is_the_address_of_the_base_class_array(self):
+        doc = json.loads(self.report.build_json(self.result))
+        rows = list(csv.reader(io.StringIO(self.report.build_csv(self.result))))
+        u = self.report.get_utils()
+        for ea in self.report.sorted_vftables(self.result):
+            col = self.result[ea]
+            row = rows[1 + self.report.sorted_vftables(self.result).index(ea)]
+            self.assertEqual(row[self._column("bca")], hex(col.chd.bcaea))
+            self.assertEqual(col.chd.bcaea, self.expected["vftables"][ea]["bca"])
+            entry = [e for e in doc["vftables"] if e["vftable"] == ea][0]
+            self.assertEqual(entry["class_hierarchy_descriptor"]["base_class_array"],
+                             col.chd.bcaea)
+            self.assertTrue(row[self._column("bca")])
+        self.assertIsNotNone(u)
+
+    def test_the_dump_prints_the_same_address(self):
+        text = self.report.build_text(self.result, summary=False)
+        for left in self.result.values():
+            self.assertIn("BCA {:#x}".format(left.chd.bcaea), text)
+
+    def test_a_locator_without_the_pointer_is_not_reported_at_all(self):
+        """... which is why the cell is never empty for a reported row."""
+        def no_chd(img):
+            for info in img.expected["vftables"].values():
+                # RTTICompleteObjectLocator::pClassDescriptor follows the
+                # signature (4) and the offset (4) on x86, and one more
+                # dword (the cdOffset) on x64
+                off = 16 if img.x64 else 12
+                img.img.write_uint(info["col"] + off, 0, 4)
+
+        img, expected = harness.build(harness.SI_CLASSES, x64=True, extra_setup=no_chd)
+        result = harness.quiet(harness.parse, img)
+        self.assertEqual(result, {})
+        self.assertEqual(len(expected["vftables"]), 2)
+
+    def test_an_array_that_is_not_mapped_is_still_named(self):
+        """The cell is what the file says, and the warning says what it is."""
+        img, expected = harness.build([{
+            "name": "Animal", "bases": [], "bad_bca_ptr": True,
+            "vftables": [{"offset": 0, "methods": ["Animal::speak"]}]}], x64=True)
+        result, output = harness.capture_stdout(harness.parse, img)
+        col = list(result.values())[0]
+        self.assertIsNone(col.chd.bca)
+        row = list(csv.reader(io.StringIO(self.report.build_csv(result))))[1]
+        self.assertEqual(row[self._column("bca")], hex(col.bcaea))
+        self.assertIn("base class array {:#x} is not mapped".format(col.bcaea), output)
+        text = self.report.build_text(result, summary=False)
+        self.assertIn("ignored, base class array {:#x} is not mapped".format(col.bcaea), text)
+
+
 class TestCSVFormula(unittest.TestCase):
     """A class name is data from the file under analysis, not a formula."""
 

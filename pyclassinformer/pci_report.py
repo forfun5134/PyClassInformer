@@ -57,6 +57,10 @@ COLUMNS = (
     {"key": "col", "title": "COL", "width": 10, "chcol": "EA"},
     {"key": "td", "title": "TD", "width": 10, "chcol": "EA"},
     {"key": "chd", "title": "CHD", "width": 10, "chcol": "EA"},
+    #: the base class array is the last address of the hierarchy: COL -> CHD ->
+    #: BCA -> BCD.  Appended (not inserted) so that the index of every older
+    #: column, and therefore every existing CSV reader, stays valid.
+    {"key": "bca", "title": "BCA", "width": 10, "chcol": "EA"},
 )
 
 
@@ -138,6 +142,12 @@ def row_values(col, data, u=None, vftable=None):
         "col": hex(col.ea),
         "td": hex(col.tdea),
         "chd": hex(col.chdea),
+        # the base class array is the last address of the hierarchy.  A reported
+        # COL always has a hierarchy descriptor, and a CHD always reads a
+        # pBaseClassArray (a COL with a NULL one is not reported at all), so this
+        # is never empty -- like CHD, the address is shown even when the array
+        # itself turned out not to be mapped
+        "bca": hex(col.bcaea),
     }
     return [values[c["key"]] for c in COLUMNS]
 
