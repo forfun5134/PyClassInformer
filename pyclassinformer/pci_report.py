@@ -54,7 +54,13 @@ import pyclassinformer.msvc_rtti as msvc_rtti
 #:    has not made code, or the 8192-slot limit, with ``max_entries``): a capped
 #:    list used to be message-only, so a report could not tell it from a
 #:    complete one
-FORMAT_VERSION = 11
+#: 12: every surface says it: the CSV appends ``Walk Stop Reason`` (the same
+#:    two words as the JSON's ``reason``), and the summary counts the short
+#:    method lists (``method_lists_stopped``, ``method_lists_capped``).  The
+#:    text summary also names the two facts of the run that no counter of the
+#:    result can hold: the vftables a symbol named that were not reported, and
+#:    whether the end of every vftable could be checked against the types
+FORMAT_VERSION = 12
 
 #: version of the plugin, reported in the JSON export
 PLUGIN_VERSION = "1.1"
@@ -111,6 +117,10 @@ CSV_EXTRA_COLUMNS = (
     {"key": "hier_from_types", "title": "Hier. From Types", "width": 30},
     {"key": "chd_problem", "title": "CHD Problem", "width": 24},
     {"key": "bca_skipped", "title": "BCA Skipped", "width": 30},
+    #: why the "Walk Stopped At" cell of the row is filled, in the words of the
+    #: JSON (``no_code`` or ``limit``): the cell is an address either way, so a
+    #: script that reads the file could not tell a cut list from a stopped walk
+    {"key": "walk_stop_reason", "title": "Walk Stop Reason", "width": 8},
 )
 
 #: the header of the CSV export, in order
@@ -258,6 +268,8 @@ def row_values(col, data, u=None, vftable=None, columns=None):
         # "Entries" claims without saying why
         "bca_skipped": msvc_rtti.bca_skipped_text(col),
         "walk_stopped": _addr((msvc_rtti.walk_stopped(vftable, u) or {}).get("slot")),
+        # the same two words as the JSON's reason: "" when the list is complete
+        "walk_stop_reason": (msvc_rtti.walk_stopped(vftable, u) or {}).get("reason") or "",
     }
     return [values[c["key"]] for c in columns]
 
