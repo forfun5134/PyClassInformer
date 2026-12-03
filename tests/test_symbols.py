@@ -151,6 +151,57 @@ class TestSymbolVftables(unittest.TestCase):
         self.assertEqual(result, {})
         self.assertEqual(out.strip(), "")
 
+    def test_a_reference_to_the_slot_in_front_is_not_a_referrer(self):
+        """A vftable without RTTI has no RTTI pointer: the slot in front of it
+        belongs to whatever comes before (the vftable of another class, a
+        padding), and a function that loads it is not a constructor of *this*
+        class."""
+        img, _ = harness.build([], x64=True)
+        vtable = img.add_symbol_vftable("Dog", ["Dog::speak"])
+        neighbour = img.add_function("Neighbour::ctor")
+        img.img.add_xref(neighbour, vtable - 8, 1)
+        result = harness.quiet(harness.parse, img)
+        self.assertEqual(result[vtable].refaddrs,
+                         [img.expected["symbol_vftables"][vtable]["ctor"]])
+        self.assertNotIn(neighbour, result[vtable].refeas)
+
+    def test_a_vftable_with_rtti_still_checks_the_slot_in_front(self):
+        """The rule above must not cost a constructor of a class that *has* an
+        RTTI pointer: compiler generated code loads exactly that address."""
+        img, expected = harness.build(
+            [{"name": "Dog", "bases": [], "vftables": [{"offset": 0,
+                                                        "methods": ["Dog::speak"]}]}],
+            x64=True)
+        vtable = list(expected["vftables"])[0]
+        loader = img.add_function("loads_the_rtti_pointer")
+        img.img.add_xref(loader, vtable - 8, 1)
+        result = harness.quiet(harness.parse, img)
+        self.assertIn(loader, result[vtable].refeas)
+
+    def test_the_search_area_applies_to_the_symbol_pass(self):
+        """The symbol pass looks where the RTTI scan looks (the same option)."""
+        img, _ = harness.build([], x64=True)
+        in_rdata = img.add_symbol_vftable("InRdata", ["InRdata::v1"])
+        in_data = img.add_symbol_vftable("InData", ["InData::v1"], in_data=True)
+        by_default, _ = harness.capture_stdout(harness.parse, img, alldata=False)
+        self.assertEqual(list(by_default), [in_rdata])
+        everything, _ = harness.capture_stdout(harness.parse, img, alldata=True)
+        self.assertEqual(sorted(everything), sorted([in_rdata, in_data]))
+
+    def test_the_summary_calls_the_counter_a_binary_hierarchy(self):
+        """A class whose hierarchy came from the types has one: the summary must
+        not say it has no hierarchy info at all."""
+        harness.define_class_type("Dog", ["Animal"])
+        result, _ = self._parse()
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        summary = msvc_rtti.rtti_parser.summarize(result)
+        self.assertEqual(summary["no_hierarchy"], 1)
+        text = msvc_rtti.rtti_parser.format_summary(summary)
+        self.assertIn("classes without a binary hierarchy", text)
+        self.assertNotIn("classes without hierarchy info", text)
+        # ... and the type information is where the hierarchy came from
+        self.assertEqual(result[self.vtable].type_bases, ["Animal"])
+
     def test_the_types_can_add_the_base_classes(self):
         """A PDB has the class type too: the hierarchy is then known as well."""
         harness.define_class_type("Dog", ["Animal"])
@@ -194,10 +245,12 @@ class TestTheSymbolVftableModel(unittest.TestCase):
         self.assertEqual(self.col.type_bases, [])
 
     def test_the_vftable_itself_is_real(self):
+        import ida_idaapi
         self.assertEqual(self.col.get_owner_name(), "Dog")
         self.assertEqual(self.col.get_owner_name(self.result), "Dog")
         self.assertEqual(self.col.vftable, self.vtable)
-        self.assertEqual(self.col.col_ptr_ea, self.vtable - 8)
+        # nothing in front of the vftable points at a locator
+        self.assertEqual(self.col.col_ptr_ea, ida_idaapi.BADADDR)
         self.assertEqual(len(self.col.vfeas), 1)
 
     def test_a_pure_slot_makes_the_class_abstract(self):
@@ -268,6 +321,7 @@ class TestTheReportOfASymbolVftable(unittest.TestCase):
         self.assertEqual(entry["class"], "Dog")
         self.assertEqual(entry["vftable"], self.vtable)
         self.assertIsNone(entry["col"])
+        self.assertIsNone(entry["col_ptr"])
         self.assertIsNone(entry["signature"])
         self.assertIsNone(entry["type_descriptor"]["ea"])
         self.assertIsNone(entry["class_hierarchy_descriptor"])

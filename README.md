@@ -135,10 +135,14 @@ analysis settings (see "IDA 9.5 compatibility notes" below). In short:
   Such a vftable is reported like any other one - the class name, the RTTI of
   the list, the slots, the possible constructors and the comments are all real -
   and only what is not there is skipped: the `COL`, `TD`, `CHD` and `BCA`
-  columns are empty, the JSON has `null` instead of an invented address, the
-  Method Classifier adds no `COL at`/`TD at` item, and the vftable gets no
-  "vftable of ..." comment because there is no RTTI pointer to hang it on (its
-  slots and its constructors name the class). A vftable that the RTTI describes
+  columns are empty, the JSON has `null` instead of an invented address (for
+  `col`, `col_ptr`, `signature` and `type_descriptor.ea`), the Method Classifier
+  adds no `COL at`/`TD at` item, and the vftable gets no "vftable of ..." comment
+  because there is no RTTI pointer to hang it on (its slots and its constructors
+  name the class). The slot in front of such a vftable is not a locator pointer
+  either, so a function that loads *that* address is not counted as one of its
+  constructors - it belongs to whatever data comes before. The symbol pass looks
+  where the RTTI scan looks: the search area option applies to both. A vftable that the RTTI describes
   is never replaced by a symbol - the structures are the better source. Turn it
   off with `pdbsyms=False` when you only want the classes with RTTI.
 - **Leaves types that come from somewhere else alone**: with a PDB applied (or a
@@ -528,7 +532,9 @@ not per vftable): `vftables`, `classes`, `vfuncs`, `unique_vfuncs`,
 `pure_virtual`, `abstract_classes`, `ref_funcs`, `multiple_inheritance`,
 `virtual_inheritance`, `ambiguous_inheritance`, `library_classes`,
 `user_classes` and `no_hierarchy`. The counters describe the binary's RTTI: a
-hierarchy recovered from the type information does not change `no_hierarchy`. `scanned_ranges` is the list of the address
+hierarchy recovered from the type information does not change `no_hierarchy`,
+which is why the line is labelled "classes without a **binary** hierarchy" -
+those classes still name their base classes in the dump and in the report. `scanned_ranges` is the list of the address
 ranges the parser looked at (the same list the text summary prints), so a report
 that says "no class found" still shows what was covered.
 `hierarchy_from_types` lists the base classes taken from the type information (a
@@ -552,9 +558,9 @@ two names for one number), `scanned_ranges` is new, the misspelled key
 reader of an older report may look for them. Version 3 added
 `hierarchy_from_types` (the base classes a PDB knows when the binary has no
 hierarchy to read, see above) and made the structure addresses of a vftable that
-only a symbol names `null`: `col`, `signature` and `type_descriptor.ea`, plus a
-`class_hierarchy_descriptor` that stays `null` and empty `hierarchy` /
-`all_hierarchy_paths` lists. Every key of every row is still there, so a reader
+only a symbol names `null`: `col`, `col_ptr`, `signature` and
+`type_descriptor.ea`, plus a `class_hierarchy_descriptor` that stays `null` and
+empty `hierarchy` / `all_hierarchy_paths` lists. Every key of every row is still there, so a reader
 that checks `col is null` can tell such a row from a row with structures.
 
 The CSV export contains the same rows as the result list (identical column
@@ -709,7 +715,7 @@ images (`tests/fakepe.py`), so the parser, the report writers and the UI
 classes can be exercised on any machine:
 
 ```bash
-python3 tests/run_tests.py        # 412 tests, no IDA required
+python3 tests/run_tests.py        # 416 tests, no IDA required
 python3 tests/run_tests.py -v
 ```
 
