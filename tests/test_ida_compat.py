@@ -1,0 +1,454 @@
+"""Tests of the compatibility layer: what happens when an IDA API is not there.
+
+`ida_compat` is the module that makes the plugin run on IDA 7.x - 9.5: every
+removed or renamed API has a fallback here.  The mock believes it is IDA 9.5, so
+these tests *remove* the newer API (as an older IDA would not have it) or make it
+fail, and check that the fallback answers instead of the plugin raising.
+"""
+
+import unittest
+
+import harness
+
+
+class CompatTestCase(unittest.TestCase):
+
+    def setUp(self):
+        harness.reset_modules()
+        import pyclassinformer.ida_compat as ida_compat
+        ida_compat.reset_cache()
+        self.ida_compat = ida_compat
+        # signature (dword), a pointer, a full pointer: 4 + 4 + 4 on x86
+        self.members = [
+            {"name": "signature", "kind": ida_compat.MEMBER_DWORD},
+            {"name": "type", "kind": ida_compat.MEMBER_PTR},
+            {"name": "self", "kind": ida_compat.MEMBER_PTR_FULL},
+        ]
+
+
+class TestTheVersion(CompatTestCase):
+    """Which IDA is running, and what to do when nobody says."""
+
+    def setUp(self):
+        CompatTestCase.setUp(self)
+        import ida_idaapi
+        self.saved = ida_idaapi.IDA_SDK_VERSION
+
+    def tearDown(self):
+        import ida_idaapi
+        ida_idaapi.IDA_SDK_VERSION = self.saved
+
+    def test_the_sdk_version_wins(self):
+        import ida_idaapi
+        for reported, expected in ((950, (9, 5)), (900, (9, 0)), (760, (7, 6))):
+            ida_idaapi.IDA_SDK_VERSION = reported
+            self.assertEqual(self.ida_compat.get_ida_version(), expected)
+
+    def test_the_kernel_string_is_the_fallback(self):
+        """Very old builds have no ``IDA_SDK_VERSION``; the string is parsed."""
+        import ida_idaapi
+        import ida_kernwin
+        saved_kernel = ida_kernwin.get_kernel_version
+        try:
+            ida_idaapi.IDA_SDK_VERSION = 0
+            ida_kernwin.get_kernel_version = lambda: "8.4.240320"
+            self.assertEqual(self.ida_compat.get_ida_version(), (8, 4))
+            ida_kernwin.get_kernel_version = lambda: "7.5"
+            self.assertEqual(self.ida_compat.get_ida_version(), (7, 5))
+            ida_kernwin.get_kernel_version = lambda: "8"
+            self.assertEqual(self.ida_compat.get_ida_version(), (8, 0))
+        finally:
+            ida_kernwin.get_kernel_version = saved_kernel
+
+    def test_no_version_at_all(self):
+        import ida_idaapi
+        import ida_kernwin
+        saved_kernel = ida_kernwin.get_kernel_version
+
+        def broken():
+            raise RuntimeError("no version here")
+
+        try:
+            for value in (0, None, "not a version"):
+                ida_idaapi.IDA_SDK_VERSION = value
+                ida_kernwin.get_kernel_version = broken
+                self.assertEqual(self.ida_compat.get_ida_version(), (0, 0), value)
+        finally:
+            ida_kernwin.get_kernel_version = saved_kernel
+
+    def test_a_module_is_there_or_not(self):
+        self.assertTrue(self.ida_compat.has_module("ida_bytes"))
+        self.assertFalse(self.ida_compat.has_module("ida_this_is_not_here"))
+        # the mock models IDA 9.5, where ida_struct is gone (the plugin then
+        # uses the idc structure wrappers, which are still there)
+        self.assertFalse(self.ida_compat.HAS_IDA_STRUCT)
+        self.assertTrue(self.ida_compat.has_module("idc"))
+
+
+class TestTerrOk(CompatTestCase):
+    """``terr_t`` is 0 for success, a bool is a bool."""
+
+    def test_a_bool_is_a_bool(self):
+        self.assertTrue(self.ida_compat.terr_ok(True))
+        self.assertFalse(self.ida_compat.terr_ok(False))
+
+    def test_an_int_is_a_terr(self):
+        self.assertTrue(self.ida_compat.terr_ok(0))
+        self.assertFalse(self.ida_compat.terr_ok(5))
+        self.assertFalse(self.ida_compat.terr_ok(-1))
+
+    def test_anything_else_is_its_truth(self):
+        self.assertFalse(self.ida_compat.terr_ok(None))
+        self.assertTrue(self.ida_compat.terr_ok("TERR_OK is not here"))
+
+
+class TestTheXrefFlags(CompatTestCase):
+    """IDA 9.5 added ``XREF_EXACT``; older versions must still ask for xrefs."""
+
+    def setUp(self):
+        CompatTestCase.setUp(self)
+        self.saved = self.ida_compat.XREF_EXACT
+
+    def tearDown(self):
+        self.ida_compat.XREF_EXACT = self.saved
+
+    def test_the_flag_is_added_when_it_exists(self):
+        self.ida_compat.XREF_EXACT = 0x100
+        self.assertEqual(self.ida_compat.xref_flags(), 0x100)
+        self.assertEqual(self.ida_compat.xref_flags(4), 0x104)
+
+    def test_an_older_ida_has_no_flag(self):
+        self.ida_compat.XREF_EXACT = 0
+        self.assertEqual(self.ida_compat.xref_flags(), 0)
+        self.assertEqual(self.ida_compat.xref_flags(4), 4)
+
+    def test_exact_can_be_turned_off(self):
+        self.ida_compat.XREF_EXACT = 0x100
+        self.assertEqual(self.ida_compat.xref_flags(4, exact=False), 4)
+
+    def test_the_imagebase(self):
+        self.assertEqual(self.ida_compat.get_imagebase(), 0x140000000)
+
+
+class _SavingType(object):
+    """A ``tinfo_t`` whose ``set_named_type`` behaves like an old build."""
+
+    def __init__(self, rc=0, error=None, accepts_flags=True):
+        self.rc = rc
+        self.error = error
+        self.accepts_flags = accepts_flags
+        self.calls = []
+
+    def set_named_type(self, til, name, *args):
+        self.calls.append((til, name) + args)
+        if args and not self.accepts_flags:
+            raise TypeError("set_named_type() takes 3 arguments")
+        if self.error is not None:
+            raise self.error
+        return self.rc
+
+
+class TestSavingAType(CompatTestCase):
+    """Persisting a named type, on the calling convention of the running IDA."""
+
+    def test_a_terr_is_success(self):
+        tif = _SavingType(rc=0)
+        self.assertTrue(self.ida_compat._save_tinfo(tif, "Foo"))
+        self.assertEqual(len(tif.calls), 1)
+
+    def test_a_nonzero_terr_is_a_failure(self):
+        self.assertFalse(self.ida_compat._save_tinfo(_SavingType(rc=5), "Foo"))
+
+    def test_an_older_api_takes_two_arguments(self):
+        tif = _SavingType(accepts_flags=False)
+        self.assertTrue(self.ida_compat._save_tinfo(tif, "Foo"))
+        self.assertEqual(len(tif.calls), 2)          # with flags, then without
+        self.assertEqual(tif.calls[1], (None, "Foo"))
+
+    def test_an_api_that_raises_is_a_failure(self):
+        tif = _SavingType(error=ValueError("boom"), accepts_flags=False)
+        self.assertFalse(self.ida_compat._save_tinfo(tif, "Foo"))
+        tif = _SavingType(error=ValueError("boom"))
+        self.assertFalse(self.ida_compat._save_tinfo(tif, "Foo"))
+
+
+class TestFindingAType(CompatTestCase):
+    """A named type can be reached by name or, on 9.x, by tid."""
+
+    def _create(self, name="TestStruct"):
+        info = self.ida_compat.create_struct(name, self.members, False)
+        self.assertTrue(info.applied)
+        return info
+
+    def test_a_type_is_found_by_its_name(self):
+        self._create()
+        tif = self.ida_compat._tinfo_by_name("TestStruct")
+        self.assertIsNotNone(tif)
+        self.assertTrue(tif.is_struct())
+
+    def test_the_tid_is_the_second_chance(self):
+        """When ``get_named_type()`` refuses, ``get_named_type_tid()`` is asked."""
+        import ida_typeinf
+        self._create()
+        saved = ida_typeinf.tinfo_t.get_named_type
+        ida_typeinf.tinfo_t.get_named_type = lambda self, til, name, flags=0: False
+        try:
+            tif = self.ida_compat._tinfo_by_name("TestStruct")
+        finally:
+            ida_typeinf.tinfo_t.get_named_type = saved
+        self.assertIsNotNone(tif)
+        self.assertTrue(tif.is_struct())
+
+    def test_a_missing_type_is_none(self):
+        self.assertIsNone(self.ida_compat._tinfo_by_name("NoSuchStruct"))
+        self.assertIsNone(self.ida_compat._tinfo_by_name(None))
+
+    def test_the_member_index(self):
+        self._create()
+        tif = self.ida_compat._tinfo_by_name("TestStruct")
+        self.assertEqual(self.ida_compat._udm_index(tif, "type"), 1)
+        self.assertEqual(self.ida_compat._udm_index(tif, "missing"), -1)
+
+
+class TestCreatingAStruct(CompatTestCase):
+    """Which backend creates the RTTI structures, and what a failure means."""
+
+    def setUp(self):
+        CompatTestCase.setUp(self)
+        # the pointer members are typed with the pointer size of the database,
+        # so a database of the same bitness has to be active
+        harness.build([], x64=False)
+        self.ida_compat.reset_cache()
+
+    def test_the_type_is_created_with_the_first_backend(self):
+        for prefer in (True, False):
+            harness.build([], x64=False)
+            self.ida_compat.reset_cache()
+            info = self.ida_compat.create_struct("TestStruct", self.members, False,
+                                                 prefer_legacy=prefer)
+            self.assertTrue(info.applied, prefer)
+            self.assertEqual(info.backend, "legacy" if prefer else "typeinf", prefer)
+            self.assertEqual(info.size, 12)
+            self.assertEqual(info.offsets, {"signature": 0, "type": 4, "self": 8})
+
+    def test_the_pointer_members_follow_the_database(self):
+        """x64: the full pointer is 8 bytes, the RVA member stays 4."""
+        harness.build([], x64=True)
+        self.ida_compat.reset_cache()
+        info = self.ida_compat.create_struct("TestStruct", self.members, True)
+        self.assertTrue(info.applied)
+        self.assertEqual(info.size, 16)
+        tif = self.ida_compat._tinfo_by_name("TestStruct")
+        self.assertEqual(tif.get_size(), 16)
+        # a second call finds what the first one created (no false conflict)
+        again = self.ida_compat.create_struct("TestStruct", self.members, True)
+        self.assertEqual(again.backend, "existing")
+
+    def test_a_compatible_type_is_reused(self):
+        self.ida_compat.create_struct("TestStruct", self.members, False)
+        again = self.ida_compat.create_struct("TestStruct", self.members, False)
+        self.assertTrue(again.applied)
+        self.assertEqual(again.backend, "existing")
+
+    def test_a_foreign_type_is_kept(self):
+        """A same-named type from a PDB: it is not overwritten, and said once."""
+        import structstore
+        structstore.new_struct("TestStruct")
+        structstore.add_member("TestStruct", "only", 4, 0)
+        info, out = harness.capture_stdout(
+            self.ida_compat.create_struct, "TestStruct", self.members, False)
+        self.assertFalse(info.applied)
+        self.assertEqual(info.backend, "conflict")
+        self.assertIn("is already defined in this database with a different layout",
+                      out)
+        # ... once per database, not once per structure
+        _, out2 = harness.capture_stdout(
+            self.ida_compat.create_struct, "TestStruct", self.members, False)
+        self.assertEqual(out2, "")
+
+    def test_no_backend_at_all_still_gives_the_offsets(self):
+        """The parser works from the spec: a type that cannot be created is not fatal."""
+        import ida_typeinf
+        import idc
+        saved_udt = ida_typeinf.udt_type_data_t
+        saved_add = idc.add_struc
+        del ida_typeinf.udt_type_data_t
+        del idc.add_struc
+        try:
+            info = self.ida_compat.create_struct("TestStruct", self.members, False)
+        finally:
+            ida_typeinf.udt_type_data_t = saved_udt
+            idc.add_struc = saved_add
+        self.assertFalse(info.applied)
+        self.assertEqual(info.backend, "none")
+        self.assertEqual(info.size, 12)
+        self.assertEqual(info.offsets["self"], 8)
+
+    def test_a_backend_that_reports_another_size_is_reported(self):
+        saved = self.ida_compat._create_struct_typeinf
+
+        def wrong_size(name, members, x64):
+            return (0x1234, 99)
+
+        self.ida_compat._create_struct_typeinf = wrong_size
+        try:
+            info, out = harness.capture_stdout(
+                self.ida_compat.create_struct, "TestStruct", self.members, False,
+                prefer_legacy=False)
+        finally:
+            self.ida_compat._create_struct_typeinf = saved
+        self.assertIn("was created with size 99 instead of 12", out)
+        # the next backend was tried and did the job
+        self.assertTrue(info.applied)
+        self.assertEqual(info.backend, "legacy")
+
+    def test_a_backend_that_raises_is_reported(self):
+        saved = self.ida_compat._create_struct_legacy
+
+        def broken(name, members, x64):
+            raise ValueError("boom")
+
+        self.ida_compat._create_struct_legacy = broken
+        try:
+            info, out = harness.capture_stdout(
+                self.ida_compat.create_struct, "TestStruct", self.members, False,
+                prefer_legacy=True)
+        finally:
+            self.ida_compat._create_struct_legacy = saved
+        self.assertIn("Warning: creating the type TestStruct failed (boom).", out)
+        self.assertTrue(info.applied)
+        self.assertEqual(info.backend, "typeinf")
+
+    def test_the_same_structure_is_not_applied_twice(self):
+        """The second answer is still True -- it *is* applied -- but nothing is done."""
+        import ida_bytes
+        info = self.ida_compat.create_struct("TestStruct", self.members, False)
+        self.assertTrue(info.applied)
+        calls = []
+        saved = ida_bytes.create_struct
+        ida_bytes.create_struct = lambda ea, size, tid: (calls.append((ea, size, tid)),
+                                                         True)[1]
+        try:
+            self.assertTrue(self.ida_compat.apply_struct(0x1000, info.size, info))
+            self.assertTrue(self.ida_compat.apply_struct(0x1000, info.size, info))
+        finally:
+            ida_bytes.create_struct = saved
+        self.assertEqual(calls, [(0x1000, info.size, info.tid)])
+
+    def test_a_create_struct_that_fails_uses_the_type_api(self):
+        """Some IDA versions refuse ``ida_bytes.create_struct()``; the type API works."""
+        import ida_bytes
+        info = self.ida_compat.create_struct("TestStruct", self.members, False)
+        self.assertTrue(info.applied)
+        saved = ida_bytes.create_struct
+
+        def refusing(ea, size, tid):
+            raise RuntimeError("create_struct is not usable here")
+
+        ida_bytes.create_struct = refusing
+        try:
+            self.assertTrue(self.ida_compat.apply_struct(0x4000, info.size, info))
+        finally:
+            ida_bytes.create_struct = saved
+
+    def test_a_type_that_cannot_be_applied_is_reported_as_not_applied(self):
+        import ida_bytes
+        import ida_typeinf
+        info = self.ida_compat.create_struct("TestStruct", self.members, False)
+        saved_create = ida_bytes.create_struct
+        saved_apply = ida_typeinf.apply_tinfo
+        ida_bytes.create_struct = lambda ea, size, tid: False
+        ida_typeinf.apply_tinfo = lambda ea, tif, flags=0: False
+        try:
+            self.assertFalse(self.ida_compat.apply_struct(0x5000, info.size, info))
+        finally:
+            ida_bytes.create_struct = saved_create
+            ida_typeinf.apply_tinfo = saved_apply
+
+    def test_a_structure_that_was_not_created_is_never_applied(self):
+        info = self.ida_compat.create_struct("TestStruct", self.members, False)
+        info.applied = False
+        self.assertFalse(self.ida_compat.apply_struct(0x2000, info.size, info))
+        info.applied = True
+        self.assertFalse(self.ida_compat.apply_struct(0x3000, 0, info))
+
+
+class TestTheStructureId(CompatTestCase):
+    """``get_struct_tid()`` asks the newest API first and works down."""
+
+    def setUp(self):
+        CompatTestCase.setUp(self)
+        harness.build([], x64=False)
+        self.ida_compat.reset_cache()
+        self.info = self.ida_compat.create_struct("TestStruct", self.members, False)
+        self.assertTrue(self.info.applied)
+
+    def test_the_named_type_tid_is_used(self):
+        self.assertEqual(self.ida_compat.get_struct_tid("TestStruct"), self.info.tid)
+
+    def test_the_idc_wrapper_is_the_first_fallback(self):
+        """The order matters: the answer of the first API that has one wins."""
+        import ida_typeinf
+        import idc
+        saved_named = ida_typeinf.get_named_type_tid
+        saved_id = idc.get_struc_id
+        ida_typeinf.get_named_type_tid = _raise
+        idc.get_struc_id = lambda name: 0x777
+        try:
+            self.assertEqual(self.ida_compat.get_struct_tid("TestStruct"), 0x777)
+        finally:
+            ida_typeinf.get_named_type_tid = saved_named
+            idc.get_struc_id = saved_id
+
+    def test_the_type_itself_is_the_last_resort(self):
+        import ida_typeinf
+        import idc
+        saved_named = ida_typeinf.get_named_type_tid
+        saved_id = idc.get_struc_id
+        ida_typeinf.get_named_type_tid = _raise
+        idc.get_struc_id = _raise
+        try:
+            self.assertEqual(self.ida_compat.get_struct_tid("TestStruct"), self.info.tid)
+        finally:
+            ida_typeinf.get_named_type_tid = saved_named
+            idc.get_struc_id = saved_id
+
+    def test_a_missing_type_has_no_id(self):
+        import ida_idaapi
+        self.assertEqual(self.ida_compat.get_struct_tid("NoSuchStruct"),
+                         ida_idaapi.BADADDR)
+
+    def test_an_older_set_udm_type_takes_no_value_representation(self):
+        """The value representation is a bonus: without it the type still applies.
+
+        The structure is created with the old API patched in, so the fallback is
+        what makes the members pointers -- without it they stay plain integers.
+        """
+        import ida_typeinf
+        saved = ida_typeinf.tinfo_t.set_udm_type
+
+        def old_api(self, idx, mtif, *args):
+            if args and any(arg is not None for arg in args):
+                raise TypeError("set_udm_type() takes 3 arguments")
+            return saved(self, idx, mtif)
+
+        ida_typeinf.tinfo_t.set_udm_type = old_api
+        try:
+            info = self.ida_compat.create_struct("PtrStruct", [
+                {"name": "a", "kind": self.ida_compat.MEMBER_PTR},
+                {"name": "b", "kind": self.ida_compat.MEMBER_PTR_FULL}], False)
+        finally:
+            ida_typeinf.tinfo_t.set_udm_type = saved
+        self.assertTrue(info.applied)
+        tif = self.ida_compat._tinfo_by_name("PtrStruct")
+        udt = ida_typeinf.udt_type_data_t()
+        self.assertTrue(tif.get_udt_details(udt))
+        self.assertEqual([member.type.kind for member in udt], ["ptr", "ptr"])
+
+
+def _raise(*args, **kwargs):
+    raise RuntimeError("this API is not here")
+
+
+if __name__ == "__main__":
+    unittest.main()

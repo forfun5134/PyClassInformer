@@ -742,6 +742,16 @@ names, paths) return `str`. The code compares them through
 that was not updated - can never silently turn into "no `.rdata` section found"
 or "unknown architecture".
 
+The fallbacks themselves are tested by *removing* the newer API from the mock and
+watching the older one answer (`tests/test_ida_compat.py`): no
+`IDA_SDK_VERSION` (the kernel string decides), no `XREF_EXACT` (0), a
+`set_named_type()`/`set_udm_type()` that takes fewer arguments (the call is
+retried without them), no `get_named_type()` (the tid lookup is the second
+chance), a `get_named_type_tid()` that is not there (the `idc` wrapper, then the
+type itself), an `ida_bytes.create_struct()` that refuses (the type API is used
+directly), and neither structure backend at all (the offsets come from the spec,
+so parsing still works and the plugin says so).
+
 `tests/test_apidocs.py` keeps this honest: it walks the syntax tree of every
 plugin module and fails if an `ida_xxx.name` reference does not exist in the
 9.5 model (strings and comments are ignored, so a typo in an API name is
@@ -766,7 +776,7 @@ images (`tests/fakepe.py`), so the parser, the report writers and the UI
 classes can be exercised on any machine:
 
 ```bash
-python3 tests/run_tests.py        # 497 tests, no IDA required
+python3 tests/run_tests.py        # 532 tests, no IDA required
 python3 tests/run_tests.py -v
 ```
 
