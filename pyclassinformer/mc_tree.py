@@ -33,6 +33,9 @@ COLUMNS = [
     ("Entries",     7 | chcol("DEC")),  # entries of the base class array
     ("Pure",        4 | chcol("DEC")),
     ("Ctors",       4 | chcol("DEC")),   # same word as the column of the result list
+    # lib / user / unknown: the tree colored a library class but said nothing
+    # about the third state, which the list, the CSV, the JSON and the dump do
+    ("Lib",         7 | chcol("PLAIN")),
 ]
 
 
@@ -169,7 +172,7 @@ class mc_tree_t(ida_kernwin.Choose):
     # ------------------------------------------------------------------
     def add_item(self, dirtree_path, ea, name, offset=ida_idaapi.BADADDR,
                  cdoffset=ida_idaapi.BADADDR, flags="", bases=0, pure=0, refs=0,
-                 lib=False):
+                 lib=False, library=""):
         r = -1
         inode = self.dirspec.add_entry(dirtree_path, name)
         if inode >= 0:
@@ -183,6 +186,7 @@ class mc_tree_t(ida_kernwin.Choose):
                 "{}".format(bases) if bases else "",
                 "{}".format(pure) if pure else "",
                 "{}".format(refs) if refs else "",
+                library,
                 ea])
             self.dirtree.chdir(dirtree_path)
             r = self.dirtree.link(inode)
@@ -210,8 +214,10 @@ class mc_tree_t(ida_kernwin.Choose):
             dp = dirtree_utils.ensure_dir(self.dirtree, dirtree_path + "vftable/",
                                           self._dirs)
 
-            # every row of a library class is colored like the row of the list
-            is_lib = (col.libflag == col.LIBLIB)
+            # every row of a library class is colored like the row of the list,
+            # and the row carries the three-word state every other surface has
+            library = msvc_rtti.library_state(col)
+            is_lib = library == "lib"
 
             # for vftable with COL info
             # get demangled name (fall back to the name PyClassInformer
@@ -232,7 +238,7 @@ class mc_tree_t(ida_kernwin.Choose):
                 name += " for {} (+{:#x})".format(actual_class_name, col.offset)
             self.add_item(dp, vftable_ea, name, col.offset, col.cdOffset, col.flags,
                           col.nb_bases, col.pure_virtual_count, len(col.refeas),
-                          lib=is_lib)
+                          lib=is_lib, library=library)
 
             # RTTI relevant structures of the vftable (jumpable).  A vftable
             # that only a symbol names has none of them: the folder then holds
@@ -246,8 +252,17 @@ class mc_tree_t(ida_kernwin.Choose):
                 self.add_item(dp, col.ea, "COL at {:#x}{}".format(
                     col.ea, " (+{:#x})".format(col.offset) if col.offset else ""),
                     lib=is_lib)
+            else:
+                # an empty RTTI folder reads like a parse that stopped: say why
+                # it is empty, with the sentence the dump prints
+                self.add_item(dp, ida_idaapi.BADADDR,
+                              msvc_rtti.no_rtti_text(), lib=is_lib)
             if col.tdea != ida_idaapi.BADADDR:
-                self.add_item(dp, col.tdea, "TD at {:#x}".format(col.tdea), lib=is_lib)
+                # the mangled name is the content of the descriptor and the only
+                # searchable handle on it (the quick filter matches item names)
+                mangled = col.td.mangled if col.td is not None else ""
+                self.add_item(dp, col.tdea, "TD at {:#x}{}".format(
+                    col.tdea, " ({})".format(mangled) if mangled else ""), lib=is_lib)
             if col.chd is not None:
                 if getattr(col.chd, "problem", ""):
                     # the descriptor is there, but the parser had to ignore it
@@ -258,8 +273,15 @@ class mc_tree_t(ida_kernwin.Choose):
                         msvc_rtti.plural_word(col.nb_bases, "entry", "entries"))
                 self.add_item(dp, col.chdea, name, lib=is_lib)
                 if col.chd.bca is not None:
-                    self.add_item(dp, col.chd.bcaea, "BCA at {:#x}".format(col.chd.bcaea),
-                                  lib=is_lib)
+                    # the array itself: say which entries it could not give, with
+                    # the words of its comment in the database
+                    skipped = msvc_rtti.bca_skipped_text(col)
+                    self.add_item(
+                        dp, col.chd.bcaea,
+                        "BCA at {:#x}{}".format(
+                            col.chd.bcaea,
+                            "; skipped: " + skipped if skipped else ""),
+                        lib=is_lib)
             # base classes that only the type information knows (a PDB): they
             # have no address of their own, so the row has none either
             for base in getattr(col, "type_bases", ()):
@@ -334,7 +356,12 @@ class mc_tree_t(ida_kernwin.Choose):
 
     # for old versions of IDA
     def OnSelectLine(self, n):
-        idc.jumpto(self.items[n][-1])
+        # some items have no address of their own (the base classes only the
+        # types know, the sentence of a symbol-only class): there is nothing to
+        # jump to, and jumping to BADADDR would report a bad address
+        ea = self.items[n][-1]
+        if ea != ida_idaapi.BADADDR:
+            idc.jumpto(ea)
         return (ida_kernwin.Choose.NOTHING_CHANGED, )
 
     def OnGetEA(self, n):

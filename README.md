@@ -170,8 +170,10 @@ analysis settings (see "IDA 9.5 compatibility notes" below). In short:
   class the binary has no RTTI for. The rest of the skipping is: the `COL`,
   `TD`, `CHD` and `BCA` columns are empty, the JSON has `null` instead of an
   invented address (for `col`, `col_ptr`, `signature` and
-  `type_descriptor.ea`), the Method Classifier adds no `COL at`/`TD at` item
-  (its row is the symbol name itself), and the vftable gets no "vftable of ..."
+  `type_descriptor.ea`), the Method Classifier adds no `COL at`/`TD at` item but
+  does add the same sentence as its `RTTI` folder entry (`no RTTI: the class is
+  named by a symbol only`), so an empty folder cannot read like a parse that
+  stopped, and the vftable gets no "vftable of ..."
   comment because there is no RTTI pointer to hang it on (its slots and its
   constructors name the class). The slot in front of such a vftable is not a locator pointer
   either, so a function that loads *that* address is not counted as one of its
@@ -449,7 +451,18 @@ PyClassInformer also displays a new widget named "Method Classifier". It lists a
 > item jumps to the base class descriptor (which carries a comment describing
 > the base class and its PMD values) and it can be filtered; the type descriptor
 > it points at is in the item name, so the base class' own TD is one reference
-> away. The `CHD at 0x...` item says how many entries the hierarchy has.
+> away. The `CHD at 0x...` item says how many entries the hierarchy has (or why
+> the descriptor was ignored), a `TD at 0x...` item carries the mangled name of
+> its type descriptor (searchable, and the same string the dump prints), and a
+> `BCA at 0x...` item names the entries the array could not give
+> (`BCA at 0x1400030c8; skipped: 1 entry (invalid pointer)`).
+>
+> The rows of the tree are the rows of the list in a folder, with the same
+> numbers (`Offset`, `CdOffset`, `Flags`, `Entries`, `Pure`, `Ctors`) and the
+> same library state in a `Lib` column (`lib`, `user` or `unknown`, the three
+> words of the list and the reports). Items that have no address of their own
+> (a base class only the types know, the sentence of a symbol-only class) do not
+> jump when they are double clicked: there is nothing to jump to.
 >
 > A class with several vftables (multiple inheritance) gets one folder per
 > vftable, named with the offset of the class (`vtable__Derived for Base2

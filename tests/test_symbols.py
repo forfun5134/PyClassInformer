@@ -710,12 +710,28 @@ class TestTheTreeOfASymbolVftable(unittest.TestCase):
         names = self._names()
         self.assertFalse([n for n in names if n.startswith(("COL at", "TD at", "CHD at"))],
                          names)
-        self.assertEqual(names, ["??_7Dog@@6B@", "Dog::speak", "Dog::ctor"])
+        # the RTTI folder is not empty and silent: it holds the sentence that
+        # explains why there is no locator, no type descriptor and no hierarchy
+        self.assertEqual(names, ["??_7Dog@@6B@",
+                                 "no RTTI: the class is named by a symbol only",
+                                 "Dog::speak", "Dog::ctor"])
 
     def test_the_types_can_add_the_base_class(self):
         harness.define_class_type("Dog", ["Animal"])
         result = harness.quiet(harness.parse, self.img)
         self.assertIn("base class from types: Animal", self._names(result))
+
+    def test_the_explaining_item_is_not_jumped_to(self):
+        """The sentence has no address: double-clicking it must not jump."""
+        import idc
+        import pyclassinformer.mc_tree as mc_tree
+        tree = harness.quiet(mc_tree.show_mc_tree_t, self.result, {})
+        index = [i for i in range(tree.OnGetSize())
+                 if tree.items[i][1].startswith("no RTTI")][0]
+        self.assertEqual(tree.OnGetLine(index)[0], "")
+        before = list(idc.JUMPED)
+        tree.OnSelectLine(index)
+        self.assertEqual(list(idc.JUMPED), before)
 
 
 class TestTheCommentsOfASymbolVftable(unittest.TestCase):

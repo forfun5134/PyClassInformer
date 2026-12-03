@@ -65,6 +65,8 @@ report can be turned into a test.
 | 6.2 | The Method Classifier | Expand a class, a vftable without RTTI, a damaged CHD | The folders of `README.md`, no `COL at`/`TD at` item for a symbol-only row, `base class from types:` rows without an address |
 | 6.3 | The dirtree options | Turn `mvvm`/`mvcd` on | Virtual methods and possible ctors/dtors move to `/classes/...`, nothing is lost |
 | 6.4 | The options dialog | Open, cancel, open, OK | The form is disposed on both paths, the options of the dialog are the ones used |
+| 6.5 | The tree says what the list says | Open the Method Classifier, compare a class folder with its row in the list | The same numbers (`Offset`, `CdOffset`, `Flags`, `Entries`, `Pure`, `Ctors`), the same `Lib` word (`lib`/`user`/`unknown`), the `TD at 0x...` item carries the mangled name, and an item without an address (`base class from types:`, the symbol-only sentence) does not jump |
+| 6.6 | The RTTI folder of a symbol-only class | Run on a `/GR-` binary with a PDB | The folder holds the sentence `no RTTI: the class is named by a symbol only` instead of being empty |
 
 ## 7. The exports
 
