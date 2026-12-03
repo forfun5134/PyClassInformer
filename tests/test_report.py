@@ -499,9 +499,9 @@ class TestTheFormatsAgree(unittest.TestCase):
             "summary", "tool", "vftables"])
         self.assertEqual(sorted(doc["summary"]), [
             "abstract_classes", "ambiguous_inheritance", "classes", "from_symbols",
-            "library_classes", "multiple_inheritance", "no_hierarchy",
-            "pure_virtual", "ref_funcs", "unique_vfuncs", "user_classes",
-            "vftables", "vfuncs", "virtual_inheritance"])
+            "hierarchy_from_types", "library_classes", "multiple_inheritance",
+            "no_hierarchy", "pure_virtual", "ref_funcs", "unique_vfuncs",
+            "user_classes", "vftables", "vfuncs", "virtual_inheritance"])
         entry = doc["vftables"][0]
         self.assertEqual(sorted(entry), [
             "abstract", "all_hierarchy_paths", "attributes", "cd_offset", "class",

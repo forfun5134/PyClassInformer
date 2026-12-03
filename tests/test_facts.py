@@ -223,6 +223,15 @@ class TestOneCopyOfTheWording(unittest.TestCase):
             self.assertIsNone(re.search(pattern, source),
                               "pci_annotate.py words {} itself".format(pattern))
 
+    def test_the_hierarchy_from_types_has_one_wording(self):
+        """The label of the type-derived hierarchy lives in `msvc_rtti` only."""
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        self.assertEqual(msvc_rtti.FROM_TYPES_LABEL, "hierarchy from types")
+        for name in ("pci_annotate.py", "pci_report.py", "mc_tree.py"):
+            self.assertNotIn(msvc_rtti.FROM_TYPES_LABEL, self._source(name), name)
+        # ... and it is what the surfaces print
+        self.assertEqual(self._source("msvc_rtti.py").count('FROM_TYPES_LABEL'), 2)
+
     def test_the_dump_has_no_own_copy_either(self):
         source = self._source("msvc_rtti.py")
         # one definition of each wording, no second literal of the same field

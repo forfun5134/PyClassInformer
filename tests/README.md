@@ -54,8 +54,11 @@ Requires nothing but Python 3.8+ (the standard library only).
   name but cannot be read being named too (a name that is not a vftable name at
   all is not), nothing being said at all with the option off, the library rules
   recognizing a class by its symbol (`std::vector<int>`), the summary calling its
-  counter "classes without a binary hierarchy", and the RTTI always winning over
-  a symbol for the same address
+  counter "classes without a binary hierarchy", the summary counting the classes
+  whose hierarchy came from the types (and not counting a class whose binary
+  hierarchy was readable), what a run says when it finds nothing and the symbol
+  pass is off, the one wording of the type-derived hierarchy (`test_facts.py`),
+  and the RTTI always winning over a symbol for the same address
 - that a vftable whose class hierarchy descriptor is damaged is still reported
   (the locator, the class name and the methods are real): the reason names the
   field, the count is reported as 0, the dump and the tree say "ignored", the

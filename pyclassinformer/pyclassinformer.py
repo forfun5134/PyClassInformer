@@ -68,6 +68,12 @@ def run_pci(config=None, icon=-1, export=None):
         pci_report.remember(None)
         print("[PyClassInformer] Nothing found. RTTI might be disabled or it is not a "
               "Windows C++ program.")
+        if not getattr(config, "pdbsyms", True):
+            # a binary without RTTI can still have vftables, and a PDB names
+            # them: say that the option is why nothing was reported
+            print("[PyClassInformer] Note: vftables that only a symbol names are not "
+                  "reported because that option is off (\"Also add vftables that "
+                  "only a symbol names\").")
         print("[PyClassInformer] Done")
         return tree
 

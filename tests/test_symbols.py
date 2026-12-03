@@ -427,11 +427,11 @@ class TestTheReportOfASymbolVftable(unittest.TestCase):
         self.assertEqual(len(entry["methods"]), 2)
         self.assertEqual(len(entry["referrers"]), 1)
 
-    def test_the_json_format_is_version_four(self):
+    def test_the_json_format_is_version_five(self):
         import pyclassinformer.pci_report as pci_report
         doc = json.loads(pci_report.build_json(self.result))
-        self.assertEqual(doc["format_version"], 4)
-        self.assertEqual(pci_report.FORMAT_VERSION, 4)
+        self.assertEqual(doc["format_version"], 5)
+        self.assertEqual(pci_report.FORMAT_VERSION, 5)
 
     def test_the_summary_counts_the_rows_that_came_from_a_symbol(self):
         import pyclassinformer.msvc_rtti as msvc_rtti
@@ -515,6 +515,82 @@ class TestWritingASymbolVftable(unittest.TestCase):
             doc = jsonlib.load(f)
         self.assertEqual(doc["summary"]["from_symbols"], 1)
         self.assertEqual(doc["vftables"][0]["class"], "Dog")
+
+
+class TestTheHierarchyFromTheTypesInTheSummary(unittest.TestCase):
+    """The summary says how many classes got their base classes from the types."""
+
+    def setUp(self):
+        harness.reset_modules()
+
+    def _summary(self, img):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        result = harness.quiet(harness.parse, img)
+        return msvc_rtti.rtti_parser.summarize(result), result
+
+    def test_a_vftable_without_rtti_and_a_type_with_bases(self):
+        img, _ = harness.build([], x64=True)
+        img.add_symbol_vftable("Dog", ["Dog::speak"])
+        harness.define_class_type("Dog", ["Animal"])
+        summary, result = self._summary(img)
+        self.assertEqual(summary["hierarchy_from_types"], 1)
+        self.assertIn("classes with a hierarchy from the types",
+                      __import__("pyclassinformer.msvc_rtti", fromlist=["x"])
+                      .rtti_parser.format_summary(summary))
+        self.assertEqual(result[list(result)[0]].type_bases, ["Animal"])
+
+    def test_a_damaged_hierarchy_counts_too(self):
+        img, _ = harness.build([{"name": "Dog", "bases": [], "vftables": [
+            {"offset": 0, "methods": ["Dog::speak"]}], "bad_chd_signature": True}],
+            x64=True)
+        harness.define_class_type("Dog", ["Animal"])
+        summary, _ = self._summary(img)
+        self.assertEqual(summary["hierarchy_from_types"], 1)
+        self.assertEqual(summary["no_hierarchy"], 1)
+
+    def test_a_readable_hierarchy_is_not_counted(self):
+        """The binary told: the types are not used, so the counter stays zero."""
+        img, _ = harness.build([{"name": "Dog", "bases": ["Animal"], "vftables": [
+            {"offset": 0, "methods": ["Dog::speak"]}]}], x64=True)
+        harness.define_class_type("Dog", ["Animal"])
+        summary, result = self._summary(img)
+        self.assertEqual(summary["hierarchy_from_types"], 0)
+        self.assertEqual(result[list(result)[0]].type_bases, [])
+
+    def test_an_image_without_types_says_zero(self):
+        img, _ = harness.build([{"name": "Dog", "bases": [], "vftables": [
+            {"offset": 0, "methods": ["Dog::speak"]}]}], x64=True)
+        summary, _ = self._summary(img)
+        self.assertEqual(summary["hierarchy_from_types"], 0)
+
+
+class TestNothingFound(unittest.TestCase):
+    """What the plugin says when a run finds nothing."""
+
+    def setUp(self):
+        harness.reset_modules()
+
+    def test_with_the_symbol_pass_off_it_says_why_it_was_off(self):
+        import pyclassinformer.pyclassinformer as pci
+        import pyclassinformer.pci_config as pci_config
+        img, _ = harness.build([], x64=True)
+        img.add_symbol_vftable("Dog", ["Dog::speak"])
+        img.use()
+        _, out = harness.capture_stdout(
+            pci.run_pci, config=pci_config.pci_config(pdbsyms=False, annotate=False))
+        self.assertIn("[PyClassInformer] Nothing found", out)
+        self.assertIn("that option is off", out)
+        self.assertIn("Also add vftables that only a symbol names", out)
+
+    def test_with_the_symbol_pass_on_the_hint_is_not_needed(self):
+        import pyclassinformer.pyclassinformer as pci
+        import pyclassinformer.pci_config as pci_config
+        img, _ = harness.build([], x64=True)          # nothing at all in the image
+        img.use()
+        _, out = harness.capture_stdout(
+            pci.run_pci, config=pci_config.pci_config(annotate=False))
+        self.assertIn("[PyClassInformer] Nothing found", out)
+        self.assertNotIn("that option is off", out)
 
 
 class TestTheTreeOfASymbolVftable(unittest.TestCase):
