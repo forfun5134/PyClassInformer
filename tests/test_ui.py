@@ -1194,6 +1194,27 @@ class TestTheTreeSaysWhereAMethodWalkStopped(unittest.TestCase):
         self.assertIn("virtual methods/", dirpath)
         self.assertIn("Animal", dirpath)
 
+    def test_a_capped_list_has_an_item_of_its_own(self):
+        """The cap and the unanalysed slot are different reasons (round 49)."""
+        import pyclassinformer.pci_utils as pci_utils
+        img, expected = harness.build(harness.SI_CLASSES, x64=True)
+        original = pci_utils.get_vtbl_methods
+
+        def capped(ea, u=None, max_entries=8192):
+            return original(ea, u=u, max_entries=1)
+
+        pci_utils.get_vtbl_methods = capped
+        try:
+            result = harness.quiet(harness.parse, img)
+        finally:
+            pci_utils.get_vtbl_methods = original
+        tree = self.tree_of(img, result)
+        names = [tree.OnGetLine(i)[1] for i in range(tree.OnGetSize())]
+        cut = [n for n in names if n.startswith("method list cut at")]
+        self.assertTrue(cut, names[:10])
+        self.assertEqual(cut[0], "method list cut at 1 slot (the vftable has more)")
+        self.assertFalse([n for n in names if n.startswith("method walk stopped at")])
+
     def test_a_complete_list_has_no_such_item(self):
         img, expected = self.build(patch=False)
         result = harness.quiet(harness.parse, img)

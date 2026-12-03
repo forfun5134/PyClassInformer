@@ -316,7 +316,7 @@ class mc_tree_t(ida_kernwin.Choose):
             # short list (the item jumps to the slot, which is a real address)
             stopped = msvc_rtti.walk_stopped_text(vftable_ea)
             if stopped:
-                self.add_item(dp, msvc_rtti.walk_stopped(vftable_ea)[0], stopped,
+                self.add_item(dp, msvc_rtti.walk_stopped(vftable_ea)["slot"], stopped,
                               lib=is_lib)
 
             # add functions that refer to vftable

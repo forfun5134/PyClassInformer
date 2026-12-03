@@ -1,6 +1,7 @@
 """Tests of the helper modules (ida_compat, pci_utils, qtutils, lib classes)."""
 
 import os
+import types
 import unittest
 
 import harness
@@ -276,7 +277,8 @@ class TestPCIUtils(unittest.TestCase):
         methods, output = harness.capture_stdout(
             lambda: list(self.pci_utils.get_vtbl_methods(ea, u=self.u, max_entries=1)))
         self.assertEqual(len(methods), 1)
-        self.assertIn("the vftable at {:#x} has more than 1 slots".format(ea), output)
+        self.assertIn("the vftable at {:#x} is longer than the method walk "
+                      "reads (max_entries = 1)".format(ea), output)
 
     def test_a_vftable_that_ends_at_the_cap_is_not_reported(self):
         ea = [ea for ea, info in self.expected["vftables"].items()
@@ -284,7 +286,7 @@ class TestPCIUtils(unittest.TestCase):
         methods, output = harness.capture_stdout(
             lambda: list(self.pci_utils.get_vtbl_methods(ea, u=self.u, max_entries=2)))
         self.assertEqual(len(methods), 2)
-        self.assertNotIn("has more than", output)
+        self.assertNotIn("is longer than", output)
 
     def test_utils_instance_is_cached_per_database(self):
         self.assertIs(self.pci_utils.utils.get(), self.u)
@@ -951,6 +953,65 @@ class TestPluginEntry(unittest.TestCase):
             len([m for m in ida_kernwin.MENU_ATTACHMENTS
                  if m[1] == "pyclassinformer:execute"]), 1)
         plugin2.term()
+
+
+class TestAMethodListCutAtTheLimit(unittest.TestCase):
+    """The 8192-slot cap is the other way a list can be short (round 49).
+
+    A method walk that hits the cap used to say so only in the output window:
+    the row's `Methods` cell said 8192 and the reports said nothing.  It is
+    recorded like the slot-that-is-not-code stop, with its own reason, and every
+    surface says which of the two happened.
+    """
+
+    def setUp(self):
+        harness.reset_modules()
+
+    def test_the_cap_is_recorded_and_said(self):
+        import pyclassinformer.pci_utils as pci_utils
+        img, expected = harness.build(harness.SI_CLASSES, x64=True)
+        ea = min(expected["vftables"])
+        u = pci_utils.utils.get(refresh=True)
+        found, out = harness.capture_stdout(
+            lambda: list(pci_utils.get_vtbl_methods(ea, u=u, max_entries=1)))
+        self.assertEqual(len(found), 1)
+        self.assertIn("Warning: the vftable at {:#x} is longer than the method "
+                      "walk reads (max_entries = 1)".format(ea), out)
+        record = u.truncated_slots[ea]
+        self.assertEqual(record["reason"], "limit")
+        self.assertEqual(record["max_entries"], 1)
+        self.assertEqual(record["slot"], ea + img.ptr_size)
+        self.assertEqual(record["value"], expected["vftables"][ea]["methods"][1])
+
+    def test_a_complete_list_records_nothing(self):
+        import pyclassinformer.pci_utils as pci_utils
+        img, expected = harness.build(harness.SI_CLASSES, x64=True)
+        ea = min(expected["vftables"])
+        u = pci_utils.utils.get(refresh=True)
+        found = list(pci_utils.get_vtbl_methods(ea, u=u))
+        self.assertEqual(len(found), 2)
+        self.assertNotIn(ea, u.truncated_slots)
+
+    def test_the_words_of_the_two_reasons_differ(self):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        img, expected = harness.build(harness.SI_CLASSES, x64=True)
+        ea = min(expected["vftables"])
+        fake = types.SimpleNamespace(truncated_slots={
+            ea: {"slot": 0x1400030e8, "value": 0x140001800, "reason": "no_code",
+                 "max_entries": None}})
+        self.assertEqual(msvc_rtti.walk_stopped_short(ea, u=fake),
+                         "walk stopped at 0x1400030e8")
+        self.assertEqual(msvc_rtti.walk_stopped_text(ea, u=fake),
+                         "method walk stopped at 0x1400030e8 (the slot holds "
+                         "0x140001800, which IDA has not made code)")
+        fake.truncated_slots[ea] = {"slot": 0x1400031c0, "value": 0x140001020,
+                                    "reason": "limit", "max_entries": 8192}
+        self.assertEqual(msvc_rtti.walk_stopped_short(ea, u=fake), "cut at 8192 slots")
+        self.assertEqual(msvc_rtti.walk_stopped_text(ea, u=fake),
+                         "method list cut at 8192 slots (the vftable has more)")
+        self.assertIsNone(msvc_rtti.walk_stopped(0xdead, u=fake))
+        self.assertEqual(msvc_rtti.walk_stopped_short(0xdead, u=fake), "")
+        self.assertEqual(msvc_rtti.walk_stopped_text(0xdead, u=fake), "")
 
 
 class TestTheEndOfTheVftableCannotBeChecked(unittest.TestCase):

@@ -117,7 +117,10 @@ analysis settings (see "IDA 9.5 compatibility notes" below). In short:
   but whose region has no code slot, or whose vftable object could not be built
   (both counted in the report), a method list that runs past its vftable because
   the boundary check against the structure types raised, a class name string longer than
-  the 8 KB it reads, a vftable with more than 8192 slots, a class name longer
+  the 8 KB it reads, a vftable longer than the 8192-slot method walk
+  (`Warning: the vftable at 0x... is longer than the method walk reads
+  (max_entries = 8192). The slots after that are not reported.` -- the row and
+  the JSON then say the list was *cut*, not that the vftable ended), a class name longer
   than a folder name may be (it is shortened and tagged with a short hash of the
   full name, so two long names cannot land in the same Method Classifier
   folder), a vftable symbol outside the searched area (only the searched area is
@@ -281,7 +284,7 @@ Every column of the list, in order:
 | `Lib` | `lib` for a class of a known library, `user` for a class of the user's code, `unknown` when the library classification did not run (neither answer is a fact then) |
 | `COL` / `TD` / `CHD` | the addresses of the RTTI structures of the row |
 | `BCA` | the address of the base class array (the array itself: the base class descriptors are in the Method Classifier tree); it is shown even when the array turned out not to be mapped, which the warning then says |
-| `Walk Stopped At` | where the method walk of the row stopped although the slot holds an address inside the code segment that IDA has not made code. Empty when the walk reached the end of the vftable; otherwise `Methods` is *short* (`1` does not mean the vftable has one method), and this cell is the slot to look at. The dump says `walk stopped at 0x...`, the Method Classifier has an item with the reason, the JSON has `method_walk_stopped_at` and the CSV the same column. |
+| `Walk Stopped At` | where the method walk of the row stopped before the end of the vftable. Empty when the walk reached the end; otherwise `Methods` is *short* (`1` does not mean the vftable has one method) or *cut* at the 8192-slot limit, and this cell is the slot to look at. The dump says `walk stopped at 0x...` or `cut at 8192 slots`, the Method Classifier has an item with the reason, the JSON has `method_walk_stopped_at` (`slot`, `value`, `reason`, `max_entries`) and the CSV the same column. |
 
 The same words are used by the text dump and by the Method Classifier, so a row
 can be read in any of them. The CSV export writes these columns first and then
@@ -585,7 +588,7 @@ and every hierarchy path of the class:
 ```json
 {
   "tool": "PyClassInformer",
-  "format_version": 10,
+  "format_version": 11,
   "generated": "2026-11-08T10:30:00",
   "input_file": "C:/samples/sample.exe",
   "imagebase": 5368709120,
@@ -730,7 +733,16 @@ that object into a list of the dropped vftables (`ea`, `class`, `symbol`,
 `reason`, `error`), because a count cannot be looked up in the database, and
 added `structure_check_failed`: when the end of a vftable could not be checked
 against the structure types, the method lists may include slots of the next
-structure, and no row can say that.
+structure, and no row can say that. Version 11 made `method_walk_stopped_at`
+say *why* it stopped: `reason` is `no_code` (the slot holds an address inside
+the code segment that IDA has not made code) or `limit` (the walk hit
+`max_entries`, which the object then carries). The 8192-slot cap used to be
+message-only, so a report could not tell a capped list from a complete one; the
+dump says `cut at 8192 slots` and the Method Classifier
+`method list cut at 8192 slots (the vftable has more)` -- the two reasons never
+share one wording. The cap's own warning lost its broken English on the way
+(`more than 1 slots`, `the 1th one`): it now names the parameter that can be
+raised, `max_entries`.
 
 The CSV export contains the same rows as the result list, UTF-8 with BOM so
 that spreadsheet applications show the class names correctly. Its first
