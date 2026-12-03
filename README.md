@@ -488,6 +488,38 @@ others. `format_counters()` only names what it
 did: a run that wrote no type comments does not mention type comments, and a run
 that skipped nothing does not mention skipped comments. A test walks the syntax
 tree of every module and fails if a printed line does not start with the prefix.
+Not every failure deserves a warning, though: which handlers stay silent, and
+why, is the subject of the next section.
+
+### What the plugin swallows
+
+Not every failure deserves a warning: an optional API that is not there, a
+fallback value, a colour, a toolbar, teardown. Those handlers exist, and they are
+counted rather than trusted: `tests/test_silent_handlers.py` walks the syntax
+tree of every module and finds each `except` whose body only passes, returns,
+breaks or continues -- a handler that says nothing. Each one must be on a list in
+that test with a category that says why silence is right there:
+
+| category | why the handler may say nothing | example |
+| --- | --- | --- |
+| `probe` | an optional API is asked for, and its absence selects another path | `ida_compat.has_module("ida_struct")` |
+| `fallback` | the value is defaulted, and the caller reports it or has nothing to add | `msvc_rtti.func_name()` answers `""` |
+| `cosmetic` | a colour or a toolbar; the plugin works without it | `qtutils.set_toobar_visible()` |
+| `cleanup` | teardown: unhooking, unregistering | `qtutils.enable_toolbar_t.__del__` |
+
+A new silent handler fails the test until it is either given a message or put on
+the list, and the list fails the test when it goes stale. 71 handlers in 52
+functions are on the list today; the test checks those two numbers against the
+scan, so this sentence cannot drift away from the code.
+
+Two of the handlers that used to be silent now speak, because what they hid was
+visible. `pci_chooser.register_export_actions()` names the export action IDA
+refused to register -- an entry missing from *Edit/Plugins* would otherwise have
+no explanation -- one line per action, and it does not repeat itself when the
+plugin registers twice. The context-menu handler says once per session that the
+export entries could not be added to the right-click menu of the list, and that
+they are still in *Edit/Plugins*. Failing to *unregister* at shutdown stays
+silent: nothing the user can see is missing.
 
 ### Virtual method classification (<= IDA 7.7)
 The detected methods are moved to each class folder in Functions and Names subviews.  

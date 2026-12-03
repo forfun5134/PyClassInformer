@@ -12,6 +12,10 @@ import pyclassinformer.msvc_rtti as msvc_rtti
 #: the chooser that is currently displayed (used by the export actions)
 CURRENT = {"chooser": None}
 
+#: whether the context-menu failure has been said (once is enough: the menu is
+#: shown every time the user right-clicks)
+_POPUP_WARNED = {"said": False}
+
 EXPORT_ACTIONS = (
     ("pyclassinformer:export_json", "PyClassInformer: Export RTTI report as JSON...", "json"),
     ("pyclassinformer:export_csv", "PyClassInformer: Export RTTI report as CSV...", "csv"),
@@ -44,8 +48,19 @@ class export_action_t(ida_kernwin.action_handler_t):
         return ida_kernwin.AST_ENABLE_ALWAYS
 
 
+#: the ids whose registration failed, so that a second registration attempt
+#: (the plugin registers again when it is loaded twice) does not repeat itself
+_REGISTER_FAILED = set()
+
+
 def register_export_actions(register=True):
-    """Register (or unregister) the export actions and their menu entries."""
+    """Register (or unregister) the export actions and their menu entries.
+
+    An action that IDA refuses is named: without the warning the export
+    entries would simply not be in the menu, and nothing would say why.  The
+    failure is remembered, so registering twice does not print twice; a failure
+    to *unregister* is not reported (nothing the user can see is missing).
+    """
     for name, label, fmt in EXPORT_ACTIONS:
         try:
             if register:
@@ -53,12 +68,21 @@ def register_export_actions(register=True):
                     name, label, export_action_t(fmt), None, label))
                 ida_kernwin.attach_action_to_menu(
                     "Edit/Plugins/", name, ida_kernwin.SETMENU_APP)
+                _REGISTER_FAILED.discard(name)
             else:
                 ida_kernwin.detach_action_from_menu("Edit/Plugins/", name)
                 ida_kernwin.unregister_action(name)
-        except Exception:
-            # an action with the same name may already be registered; ignore
-            pass
+                _REGISTER_FAILED.discard(name)
+        except Exception as e:
+            if not register:
+                # the action is not there to remove: nothing the user can see
+                continue
+            if name in _REGISTER_FAILED:
+                continue
+            _REGISTER_FAILED.add(name)
+            print("[PyClassInformer] Warning: the export action \"{}\" could not be "
+                  "registered ({}: {}). It is not in the Edit/Plugins menu."
+                  .format(label, type(e).__name__, e))
 
 
 register_export_actions(register=True)
@@ -150,12 +174,25 @@ class pci_chooser_t(ida_kernwin.Choose):
         return (color, 0)
 
     def OnPopup(self, widget, popup_handle):
-        """Add the export actions to the context menu of the chooser."""
+        """Add the export actions to the context menu of the chooser.
+
+        A failure is said once per session: the context menu would otherwise
+        be missing the export entries with nothing to explain it.  The menu of
+        *Edit/Plugins* still has them, so the sentence says where to look.
+        """
+        failed = []
         for name, label, _ in EXPORT_ACTIONS:
             try:
                 ida_kernwin.attach_action_to_popup(widget, popup_handle, name)
-            except Exception:
-                pass
+            except Exception as e:
+                failed.append((label, e))
+        if failed and not _POPUP_WARNED.get("said"):
+            _POPUP_WARNED["said"] = True
+            label, e = failed[0]
+            print("[PyClassInformer] Warning: the export actions could not be added "
+                  "to the context menu of the list ({}: {}). They are still in the "
+                  "Edit/Plugins menu."
+                  .format(type(e).__name__, e))
         return 0
 
     def OnClose(self):
