@@ -44,10 +44,14 @@ Requires nothing but Python 3.8+ (the standard library only).
 - that invalid candidates leave the database untouched
 - that a vftable that only a symbol names is reported without inventing the
   structures it does not have: no address in the list, the CSV or the JSON, no
-  `COL at`/`TD at` item in the tree, no comment on a structure, the class name
-  and the methods from the vftable itself, the base classes from the types when
-  a PDB knows them, and the RTTI always winning over a symbol for the same
-  address
+  `COL at`/`TD at` item in the tree, no comment on a structure, no `col_ptr`
+  (the slot in front of such a vftable is somebody else's data, so a function
+  that loads it is not one of its constructors -- while a class that *has* an
+  RTTI pointer still counts that loader), the class name and the methods from
+  the vftable itself, the base classes from the types when a PDB knows them, the
+  search area of the RTTI scan applying to the symbol pass too, the summary
+  calling its counter "classes without a binary hierarchy", and the RTTI always
+  winning over a symbol for the same address
 - that a vftable whose class hierarchy descriptor is damaged is still reported
   (the locator, the class name and the methods are real): the reason names the
   field, the count is reported as 0, the dump and the tree say "ignored", the

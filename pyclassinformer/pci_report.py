@@ -183,7 +183,7 @@ def vftable_to_dict(col, vtable, data, u=None):
         # ``vtable__ClassName`` when the database has no name for it)
         "symbol": ida_name.get_name(vtable) or None,
         # the slot in front of the vftable that points at the COL
-        "col_ptr": col.col_ptr_ea,
+        "col_ptr": col.col_ptr_ea if col.col_ptr_ea != ida_idaapi.BADADDR else None,
         # null when the binary has no RTTI for this vftable (a symbol named it)
         "col": col.ea if col.ea != ida_idaapi.BADADDR else None,
         "signature": col.sig,

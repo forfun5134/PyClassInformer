@@ -1244,10 +1244,14 @@ class SymbolVftable(object):
         self.struc = None
         self.offsets = {}
         self.libflag = self.LIBUNK
-        self.col_ptr_ea = vtable - u.PTR_SIZE
+        # there is no slot in front of this vftable that points at a locator:
+        # the address would be somebody else's data, so it is not reported
+        self.col_ptr_ea = ida_idaapi.BADADDR
         self.vfeas = list(pci_utils.get_vtbl_methods(vtable, u=u))
         self.pure_virtual_count = len([x for x in self.vfeas if is_pure_virtual(x)])
-        self.refaddrs = rtti_parser.get_ref_addrs(vtable)
+        # there is no RTTI pointer in front of this vftable, so the slot before
+        # it is not ours: a reference to it belongs to another class
+        self.refaddrs = rtti_parser.get_ref_addrs(vtable, rtti_pointer=False)
         self.refeas = rtti_parser.get_refeas(vtable, self.refaddrs)
         # the base classes the type information knows (a PDB): there is no
         # binary hierarchy here at all, so they are the only hierarchy there is
@@ -1330,11 +1334,20 @@ class rtti_parser(object):
         return u
 
     @staticmethod
-    def get_ref_addrs(vtable):
-        """Every address that references the vftable (or its RTTI pointer)."""
+    def get_ref_addrs(vtable, rtti_pointer=True):
+        """Every address that references the vftable (or its RTTI pointer).
+
+        The slot in front of a vftable holds the pointer to the complete object
+        locator, and compiler generated code loads *that* address (it stores the
+        whole vftable pointer), so both are checked.  A vftable that only a
+        symbol names has no RTTI pointer: the slot in front of it belongs to
+        whatever comes before (the vftable of another class, padding), so its
+        references are not references to this class -- pass
+        ``rtti_pointer=False`` and only the vftable itself counts.
+        """
         refaddrs = []
         targets = [vtable]
-        if vtable - u.PTR_SIZE > 0:
+        if rtti_pointer and vtable - u.PTR_SIZE > 0:
             targets.append(vtable - u.PTR_SIZE)
         for target in targets:
             refaddrs.extend(u.get_data_refs_to(target))
@@ -1592,7 +1605,7 @@ class rtti_parser(object):
             ("multiple_inheritance", "multiple inheritance"),
             ("virtual_inheritance", "virtual inheritance"),
             ("ambiguous_inheritance", "ambiguous inheritance"),
-            ("no_hierarchy", "classes without hierarchy info"),
+            ("no_hierarchy", "classes without a binary hierarchy"),
         ]
         return "\n".join("  {:<42} {}".format(label, summary.get(key, 0))
                          for key, label in keys)

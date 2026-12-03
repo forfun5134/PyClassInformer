@@ -310,7 +310,7 @@ class RTTIImage(object):
         return (0, -1, 0)
 
     # ------------------------------------------------------------------
-    def add_symbol_vftable(self, class_name, methods, demangled=False):
+    def add_symbol_vftable(self, class_name, methods, demangled=False, in_data=False):
         """Add a vftable that only a symbol names: it has no RTTI structures.
 
         This is what a binary compiled without RTTI looks like in a database
@@ -319,7 +319,11 @@ class RTTIImage(object):
         locator, no type descriptor and no hierarchy in front of it.
         """
         ptr = self.ptr_size
-        vtable_ea = self.data_alloc.alloc(ptr * (len(methods) + 1), ptr)
+        # a vftable is const data and lives in .rdata; in_data puts it into
+        # .data, which only a scan of every data section finds
+        alloc = Allocator(self.data.start_ea, self.data.end_ea) if in_data \
+            else self.data_alloc
+        vtable_ea = alloc.alloc(ptr * (len(methods) + 1), ptr)
         # the slot in front of the vftable is not a COL: it stays zero
         method_eas = []
         for i, method in enumerate(methods):
