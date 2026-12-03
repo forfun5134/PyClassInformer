@@ -102,12 +102,25 @@ analysis settings (see "IDA 9.5 compatibility notes" below). In short:
   and a dialog that cannot open at all (no Qt, a broken layout) is reported as
   `Warning: could not show the options (...). Nothing was done.` instead of
   looking like a crash of the plugin.
+- **Leaves types that come from somewhere else alone**: with a PDB applied (or a
+  type the user created), `RTTICompleteObjectLocator` and friends may already
+  exist with another layout. PyClassInformer used to replace such a type, which
+  silently changed the members of every address that had been typed with it.
+  Now a same-named type with a different layout is kept as it is and the plugin
+  says so once per database:
+
+  ```
+  [PyClassInformer] Note: the type RTTICompleteObjectLocator is already defined in this database with a different layout (it may come from a PDB), so it was left unchanged. PyClassInformer parses with its own offsets and does not type the RTTI structures.
+  ```
+
+  Parsing never depended on those types (the offsets come from the layout spec),
+  so the result is the same; only the RTTI bytes keep the type they already had.
 - **Closer to the code**: the vftables, the constructors/destructors and the
   virtual methods are commented, so the RTTI information (including the class
   hierarchy and the base class subobject offsets) shows up in the disassembly
   *and* in the Hex-Rays pseudocode (see "Comments and pseudocode annotations"
   below). The five RTTI structures are documented in the Local Types view as
-  well.
+  well -- unless a type with that name is already there (see above).
 
 ## Features (short)
 - Display class names, vftables and class hierarchies as a list
@@ -645,7 +658,7 @@ images (`tests/fakepe.py`), so the parser, the report writers and the UI
 classes can be exercised on any machine:
 
 ```bash
-python3 tests/run_tests.py        # 362 tests, no IDA required
+python3 tests/run_tests.py        # 366 tests, no IDA required
 python3 tests/run_tests.py -v
 ```
 

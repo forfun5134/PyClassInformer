@@ -423,6 +423,11 @@ def _create_struct_typeinf(name, members, x64):
     return tid, size
 
 
+#: Names whose type was found in the database with a different layout, so it was
+#: left alone (the note is printed once per database).
+_KEPT_TYPES = set()
+
+
 #: Which backend creates the RTTI structures.
 #:
 #: ``None`` (default) picks the backend the IDA documentation recommends: the
@@ -432,6 +437,17 @@ def _create_struct_typeinf(name, members, x64):
 #: compatibility shims there (see the "IDAPython porting guide for IDA 9").
 #: Set it to True/False to force one backend (tests do that).
 PREFER_LEGACY_STRUCT_API = None
+
+
+def _type_exists(name):
+    """Is any type (not only a struct) already defined under ``name``?"""
+    if _tinfo_by_name(name) is not None:
+        return True
+    try:
+        return getattr(ida_typeinf, "get_named_type_tid", lambda n: None)(name) \
+            not in (None, ida_idaapi.BADADDR)
+    except Exception:
+        return False
 
 
 def _existing_struct_matches(name, offsets, size):
@@ -483,6 +499,24 @@ def create_struct(name, members, x64, prefer_legacy=None):
         info.backend = "existing"
         apply_member_types(info, members, x64)
         return info
+
+    # A type with our name but another layout is already defined: it comes from
+    # a PDB (the RTTI structures are part of the debug information) or from the
+    # user.  Overwriting it would be rude -- the bytes that were typed with it
+    # would show the wrong members, and the type the user sees would silently
+    # change.  PyClassInformer does not need it: the offsets come from the spec,
+    # so parsing works anyway, the RTTI bytes simply keep their current type.
+    if _type_exists(name):
+        info.backend = "conflict"
+        info.applied = False
+        if name not in _KEPT_TYPES:
+            _KEPT_TYPES.add(name)
+            print("[PyClassInformer] Note: the type {} is already defined in this "
+                  "database with a different layout (it may come from a PDB), so it "
+                  "was left unchanged. PyClassInformer parses with its own offsets and "
+                  "does not type the RTTI structures.".format(name))
+        return info
+
     backends = []
     if prefer_legacy:
         backends = [_create_struct_legacy, _create_struct_typeinf]
@@ -552,6 +586,7 @@ _APPLIED = {}
 def reset_cache():
     """Forget which structures were applied (called for every new database)."""
     _APPLIED.clear()
+    _KEPT_TYPES.clear()
 
 
 def apply_struct(ea, size, info, force=False):

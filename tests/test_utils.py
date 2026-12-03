@@ -104,6 +104,84 @@ class TestIDACompat(unittest.TestCase):
         self.assertEqual(first.tid, second.tid)
         self.assertEqual(second.backend, "existing")
 
+    def test_a_type_with_another_layout_is_left_alone(self):
+        """A PDB (or the user) may already define a type with our name."""
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        import pyclassinformer.ida_compat as ida_compat
+        import structstore
+
+        # a foreign RTTICompleteObjectLocator: four bytes, one member
+        ida_compat.create_struct(msvc_rtti.COL_NAME,
+                                 [{"name": "signature", "kind": ida_compat.MEMBER_DWORD}],
+                                 True)
+        self.assertEqual(structstore.struct_size(msvc_rtti.COL_NAME), 4)
+
+        info, output = harness.capture_stdout(
+            lambda: ida_compat.create_struct(msvc_rtti.COL_NAME,
+                                             msvc_rtti.COL_MEMBERS_X64, True))
+        self.assertEqual(info.backend, "conflict")
+        self.assertFalse(info.applied)
+        # the offsets still come from the spec, so parsing can proceed
+        self.assertEqual(info.size, 24)
+        self.assertEqual(info.offset("pClassDescriptor"), 16)
+        # ... and the foreign type was not replaced
+        self.assertEqual(structstore.struct_size(msvc_rtti.COL_NAME), 4)
+        self.assertIn("the type {} is already defined in this database with a "
+                      "different layout".format(msvc_rtti.COL_NAME), output)
+        self.assertIn("was left unchanged", output)
+
+    def test_the_note_is_printed_once_per_database(self):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        import pyclassinformer.ida_compat as ida_compat
+
+        ida_compat.create_struct(msvc_rtti.CHD_NAME,
+                                 [{"name": "signature", "kind": ida_compat.MEMBER_DWORD}],
+                                 True)
+        _, first = harness.capture_stdout(
+            lambda: ida_compat.create_struct(msvc_rtti.CHD_NAME, msvc_rtti.CHD_MEMBERS, True))
+        _, second = harness.capture_stdout(
+            lambda: ida_compat.create_struct(msvc_rtti.CHD_NAME, msvc_rtti.CHD_MEMBERS, True))
+        self.assertIn("is already defined", first)
+        self.assertEqual(second, "")
+        # a new database is a new situation: say it again
+        ida_compat.reset_cache()
+        _, third = harness.capture_stdout(
+            lambda: ida_compat.create_struct(msvc_rtti.CHD_NAME, msvc_rtti.CHD_MEMBERS, True))
+        self.assertIn("is already defined", third)
+
+    def test_foreign_type_means_the_bytes_are_not_typed(self):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        import pyclassinformer.ida_compat as ida_compat
+
+        ida_compat.create_struct(msvc_rtti.TD_NAME,
+                                 [{"name": "signature", "kind": ida_compat.MEMBER_DWORD}],
+                                 True)
+        info = harness.quiet(ida_compat.create_struct, msvc_rtti.TD_NAME,
+                             msvc_rtti.TD_MEMBERS, True)
+        self.assertFalse(info.applied)
+        self.assertEqual(ida_compat.apply_struct(0x140003000, info.size, info), False)
+
+    def test_the_parser_works_when_the_types_come_from_elsewhere(self):
+        """The scan must not depend on the types it would have created."""
+        import pyclassinformer.ida_compat as ida_compat
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        import structstore
+
+        def foreign_types(img):
+            ida_compat.create_struct(msvc_rtti.COL_NAME,
+                                     [{"name": "signature", "kind": ida_compat.MEMBER_DWORD}],
+                                     True)
+
+        img, expected = harness.build(harness.SI_CLASSES, x64=True,
+                                      extra_setup=foreign_types)
+        self.assertEqual(structstore.struct_size(msvc_rtti.COL_NAME), 4)
+        result, output = harness.capture_stdout(harness.parse, img)
+        self.assertEqual(sorted(col.name for col in result.values()), ["Animal", "Dog"])
+        self.assertEqual(sorted(result), sorted(expected["vftables"]))
+        self.assertIn("was left unchanged", output)
+        # the foreign type is still the one in the database
+        self.assertEqual(structstore.struct_size(msvc_rtti.COL_NAME), 4)
+
     def test_terr_ok(self):
         """terr_t values must not be read as booleans (TERR_OK == 0)."""
         import pyclassinformer.ida_compat as ida_compat
