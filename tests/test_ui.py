@@ -750,6 +750,85 @@ class TestMethodTree(unittest.TestCase):
         for name in dog_rows:
             self.assertEqual(colors_of[name], (0x22, 0), name)
 
+    def test_the_library_state_is_a_column(self):
+        """The tree said "lib" with a color and nothing about "unknown"."""
+        import pyclassinformer.lib_classes_checker as libchk
+        import pyclassinformer.mc_tree as mc_tree
+        import pyclassinformer.pci_chooser as pci_chooser
+        import pyclassinformer.pci_report as pci_report
+        import pyclassinformer.method_classifier as mc
+        import pyclassinformer.pci_config as pci_config
+
+        img, expected = harness.build(classes_mixed(), x64=True)
+        result = harness.quiet(harness.parse, img)
+        lib_column = [title for title, _ in mc_tree.COLUMNS].index("Lib")
+        list_column = {c["key"]: j for j, c in enumerate(pci_report.COLUMNS)}["lib"]
+
+        def compare():
+            tree = harness.quiet(mc.method_classifier, result,
+                                 config=pci_config.pci_config())
+            chooser = pci_chooser.pci_chooser_t("[t]", result)
+            listed = {chooser.OnGetLine(i)[0]: chooser.OnGetLine(i)
+                      for i in range(chooser.OnGetSize())}
+            pairs = []
+            for i in range(tree.OnGetSize()):
+                row = tree.OnGetLine(i)
+                if row[0] in listed and row[1].startswith("vtable__"):
+                    pairs.append((row[lib_column], listed[row[0]][list_column]))
+            return pairs
+
+        # before the classification the answer is "unknown" on both surfaces
+        pairs = compare()
+        self.assertTrue(pairs)
+        for tree_cell, list_cell in pairs:
+            self.assertEqual(tree_cell, "unknown")
+            self.assertEqual(list_cell, "unknown")
+        # after it, the two say the same word for every row
+        libchk.set_libflag(result)
+        pairs = compare()
+        self.assertTrue(pairs)
+        self.assertTrue(all(tree_cell == list_cell for tree_cell, list_cell in pairs),
+                        pairs)
+
+    def test_the_type_descriptor_item_names_the_mangled_name(self):
+        """The mangled name is the only searchable handle on the descriptor."""
+        rows = [r[1] for r in self._rows()]
+        for col in self.result.values():
+            if col.td is not None and col.td.mangled:
+                self.assertIn("TD at {:#x} ({})".format(col.tdea, col.td.mangled),
+                              rows)
+
+    def test_the_base_class_array_item_names_the_dropped_entries(self):
+        """A damaged array says which entries it could not give (round 43)."""
+        img, expected = harness.build(harness.MI_CLASSES, x64=True)
+        bca = expected["classes"]["Derived"]["bca"]
+        img.img.write_uint(bca + 4, 0, 4)        # one entry points nowhere
+        result = harness.quiet(harness.parse, img)
+        import pyclassinformer.method_classifier as mc
+        import pyclassinformer.pci_config as pci_config
+        tree = harness.quiet(mc.method_classifier, result, config=pci_config.pci_config())
+        names = [tree.dirspec.get_name_idx(i)[1] for i in range(tree.OnGetSize())]
+        self.assertIn("BCA at {:#x}; skipped: 1 entry (invalid pointer)".format(bca),
+                      names)
+
+    def test_a_from_types_base_class_is_not_jumped_to(self):
+        """An item without an address (the base class of a PDB) does not jump."""
+        import idc
+        harness.define_class_type("Dog", ["Animal"])
+        img, expected = harness.build([{"name": "Dog", "bases": [], "vftables": [
+            {"offset": 0, "methods": ["Dog::s"]}], "bad_chd_signature": True}], x64=True,
+            extra_setup=lambda i: harness.define_class_type("Dog", ["Animal"]))
+        result = harness.quiet(harness.parse, img)
+        import pyclassinformer.method_classifier as mc
+        import pyclassinformer.pci_config as pci_config
+        tree = harness.quiet(mc.method_classifier, result, config=pci_config.pci_config())
+        index = [i for i in range(tree.OnGetSize())
+                 if tree.items[i][1].startswith("base class from types")]
+        self.assertTrue(index, [tree.items[i][1] for i in range(tree.OnGetSize())])
+        before = list(idc.JUMPED)
+        tree.OnSelectLine(index[0])
+        self.assertEqual(list(idc.JUMPED), before)
+
     def test_an_unnamed_function_still_gets_a_row_name(self):
         """A row without a name cannot be searched for, so it borrows the
         address, the way IDA names a function it has no name for."""

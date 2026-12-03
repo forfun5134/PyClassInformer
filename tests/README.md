@@ -197,6 +197,13 @@ Requires nothing but Python 3.8+ (the standard library only).
   `pClassDescriptor` is NULL is not reported at all (which is why the cell is
   never empty), and an array that is not mapped is still named while the
   warning says so -- on the list, in the CSV, in the dump and on the tree
+- that the Method Classifier repeats the surfaces it sits next to: the same
+  numbers as the list (a blank zero), the `Lib` column with the same three words
+  (`lib`, `user`, `unknown`) and the same coloring decision from one function, a
+  `TD at 0x...` item with the mangled name, a `BCA at 0x...; skipped: ...` item
+  when the array dropped entries, the dump's sentence as the entry of an empty
+  `RTTI` folder of a symbol-only class, and no jump for items that have no
+  address
 - that the library state is a tri-state: `lib`, `user` and `unknown` are the
   same three words in the list/CSV `Lib` cell, in the JSON's `library_state`
   and in the summary (`library_unknown`, so that `library_classes +

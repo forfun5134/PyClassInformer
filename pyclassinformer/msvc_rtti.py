@@ -448,6 +448,17 @@ SKIPPED_LABEL = "skipped"
 NO_RTTI_LABEL = "no RTTI"
 
 
+def no_rtti_text(symbol=None):
+    """The sentence for a vftable that no RTTI describes, with ``symbol``.
+
+    One sentence for the one fact: the dump prints it on the line of the
+    vftable, the Method Classifier as the item that explains why its RTTI
+    folder is empty.  The words themselves are only written here.
+    """
+    return "{}: the class is named by a symbol only{}".format(
+        NO_RTTI_LABEL, " ({})".format(symbol) if symbol else "")
+
+
 def note_base_classes_from_types(name, bases, instead=False):
     """The one note that says the base classes came from the types.
 
@@ -1852,9 +1863,7 @@ class rtti_parser(object):
             # so: without the line the two missing structure blocks read like a
             # parse that stopped, not like a class the binary has no RTTI for
             if not has_rtti(col):
-                symbol = ida_name.get_name(vtable)
-                add("    {}: the class is named by a symbol only{}".format(
-                    NO_RTTI_LABEL, " ({})".format(symbol) if symbol else ""))
+                add("    " + no_rtti_text(ida_name.get_name(vtable)))
             else:
                 parts = []
                 for text in (signature_text(col.sig, 1 if u.x64 else 0),
