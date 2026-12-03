@@ -8,6 +8,7 @@ undemanglable name was repeated in one), so the wording now lives in
 prove that a surface does not keep its own copy again.
 """
 
+import glob
 import os
 import re
 import types
@@ -231,6 +232,22 @@ class TestOneCopyOfTheWording(unittest.TestCase):
             self.assertNotIn(msvc_rtti.FROM_TYPES_LABEL, self._source(name), name)
         # ... and it is what the surfaces print
         self.assertEqual(self._source("msvc_rtti.py").count('FROM_TYPES_LABEL'), 2)
+
+    def test_the_no_rtti_wording_has_one_copy(self):
+        """The line of the dump that says a class came from a symbol."""
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        self.assertEqual(msvc_rtti.NO_RTTI_LABEL, "no RTTI")
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        sentence = "the class is named by a symbol only"
+        files = glob.glob(os.path.join(root, "pyclassinformer", "*.py"))
+        self.assertEqual(
+            sum(open(f).read().count(sentence) for f in files), 1,
+            "only the dump may say this sentence")
+        source = self._source("msvc_rtti.py")
+        # the words are written once (in the label): the line that prints them
+        # and the documentation both use them, neither spells them again
+        self.assertEqual(source.count('"no RTTI"'), 1)
+        self.assertEqual(source.count("NO_RTTI_LABEL"), 2)
 
     def test_the_dump_has_no_own_copy_either(self):
         source = self._source("msvc_rtti.py")

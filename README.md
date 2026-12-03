@@ -141,12 +141,24 @@ analysis settings (see "IDA 9.5 compatibility notes" below). In short:
 
   Such a vftable is reported like any other one - the class name, the RTTI of
   the list, the slots, the possible constructors and the comments are all real -
-  and only what is not there is skipped: the `COL`, `TD`, `CHD` and `BCA`
-  columns are empty, the JSON has `null` instead of an invented address (for
-  `col`, `col_ptr`, `signature` and `type_descriptor.ea`), the Method Classifier
-  adds no `COL at`/`TD at` item, and the vftable gets no "vftable of ..." comment
-  because there is no RTTI pointer to hang it on (its slots and its constructors
-  name the class). The slot in front of such a vftable is not a locator pointer
+  and only what is not there is skipped. The dump and the text report say *why*
+  the structure lines are missing, and which symbol named the class (the name
+  the database has now, i.e. the same string as the `Symbol` column and the
+  JSON's `symbol`):
+
+  ```
+  vftable 0x140003080 (ns::Cat): RVA 0x3080, 2 slots, 1 ctor
+      no RTTI: the class is named by a symbol only (const ns::Cat::vftable)
+  ```
+
+  Without the line an empty block reads like a parse that stopped instead of a
+  class the binary has no RTTI for. The rest of the skipping is: the `COL`,
+  `TD`, `CHD` and `BCA` columns are empty, the JSON has `null` instead of an
+  invented address (for `col`, `col_ptr`, `signature` and
+  `type_descriptor.ea`), the Method Classifier adds no `COL at`/`TD at` item
+  (its row is the symbol name itself), and the vftable gets no "vftable of ..."
+  comment because there is no RTTI pointer to hang it on (its slots and its
+  constructors name the class). The slot in front of such a vftable is not a locator pointer
   either, so a function that loads *that* address is not counted as one of its
   constructors - it belongs to whatever data comes before. The symbol pass looks
   where the RTTI scan looks (the search area option applies to both), and it
@@ -748,7 +760,7 @@ images (`tests/fakepe.py`), so the parser, the report writers and the UI
 classes can be exercised on any machine:
 
 ```bash
-python3 tests/run_tests.py        # 454 tests, no IDA required
+python3 tests/run_tests.py        # 459 tests, no IDA required
 python3 tests/run_tests.py -v
 ```
 

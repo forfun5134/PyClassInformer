@@ -434,6 +434,11 @@ def class_name_from_vftable_symbol(symbol):
 #: how every surface names the hierarchy taken from the type information
 FROM_TYPES_LABEL = "hierarchy from types"
 
+#: the one wording of "there is no RTTI here, a symbol named the class": a
+#: reader who has seen it in the dump finds it in the text report too, and the
+#: documentation quotes it
+NO_RTTI_LABEL = "no RTTI"
+
 
 def note_base_classes_from_types(name, bases, instead=False):
     """The one note that says the base classes came from the types.
@@ -1713,8 +1718,14 @@ class rtti_parser(object):
             add("vftable {:#x} ({}): {}".format(
                 vtable, _vftable_label(col, result), _vftable_facts(col, vtable)))
 
-            # a vftable that only a symbol names has no locator to describe
-            if has_rtti(col):
+            # a vftable that only a symbol names has no locator to describe.  Say
+            # so: without the line the two missing structure blocks read like a
+            # parse that stopped, not like a class the binary has no RTTI for
+            if not has_rtti(col):
+                symbol = ida_name.get_name(vtable)
+                add("    {}: the class is named by a symbol only{}".format(
+                    NO_RTTI_LABEL, " ({})".format(symbol) if symbol else ""))
+            else:
                 parts = []
                 for text in (signature_text(col.sig, 1 if u.x64 else 0),
                              "offset {:#x}".format(col.offset) if col.offset else "",
