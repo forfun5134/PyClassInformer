@@ -260,7 +260,9 @@ class TestOneCopyOfTheWording(unittest.TestCase):
         """
         import pyclassinformer.msvc_rtti as msvc_rtti
         self.assertEqual(msvc_rtti.walk_stopped_text(0xdead), "")
-        fake = types.SimpleNamespace(truncated_slots={0x10: (0x20, 0x140001000)})
+        fake = types.SimpleNamespace(truncated_slots={
+            0x10: {"slot": 0x20, "value": 0x140001000, "reason": "no_code",
+                   "max_entries": None}})
         self.assertEqual(
             msvc_rtti.walk_stopped_text(0x10, u=fake),
             "method walk stopped at 0x20 (the slot holds 0x140001000, which IDA "

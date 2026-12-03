@@ -630,7 +630,8 @@ class TestTheReportSaysWhereAMethodWalkStopped(unittest.TestCase):
         vtable, slot, target = self.slot
         entry = self.entry(doc, vtable)
         self.assertEqual(entry["method_walk_stopped_at"],
-                         {"slot": slot, "value": target})
+                         {"slot": slot, "value": target, "reason": "no_code",
+                          "max_entries": None})
         self.assertEqual(len(entry["methods"]), 1)
 
     def test_a_complete_list_has_null(self):
@@ -715,6 +716,87 @@ class TestTheReportSaysWhereAMethodWalkStopped(unittest.TestCase):
         result = harness.quiet(harness.parse, img)
         text = msvc_rtti.rtti_parser.render(result)
         self.assertNotIn("walk stopped", text)
+
+
+class TestTheReportSaysAListWasCut(unittest.TestCase):
+    """The 8192-slot cap in the file, not only in the output window (round 49).
+
+    The cap and the slot-that-is-not-code stop are two different reasons for a
+    short list; a reader of a report has to be able to tell them apart, and a
+    capped list must not look complete.
+    """
+
+    def setUp(self):
+        harness.reset_modules()
+        import pyclassinformer.pci_report as pci_report
+        self.report = pci_report
+
+    def capped_parse(self, img, limit=1):
+        """Parse with a lower cap (a vftable with 8193 slots is not a fixture)."""
+        import pyclassinformer.pci_utils as pci_utils
+        original = pci_utils.get_vtbl_methods
+
+        def capped(ea, u=None, max_entries=8192):
+            return original(ea, u=u, max_entries=limit)
+
+        pci_utils.get_vtbl_methods = capped
+        try:
+            return harness.quiet(harness.parse, img)
+        finally:
+            pci_utils.get_vtbl_methods = original
+
+    def test_the_json_says_the_list_was_cut(self):
+        img, expected = harness.build(harness.SI_CLASSES, x64=True)
+        result = self.capped_parse(img)
+        doc = json.loads(self.report.build_json(result))
+        vtable = min(expected["vftables"])
+        entry = [e for e in doc["vftables"] if e["vftable"] == vtable][0]
+        self.assertEqual(len(entry["methods"]), 1)
+        self.assertEqual(entry["method_walk_stopped_at"],
+                         {"slot": vtable + img.ptr_size,
+                          "value": expected["vftables"][vtable]["methods"][1],
+                          "reason": "limit", "max_entries": 1})
+
+    def test_the_list_column_and_the_csv_carry_the_slot(self):
+        import pyclassinformer.pci_report as pci_report
+        img, expected = harness.build(harness.SI_CLASSES, x64=True)
+        result = self.capped_parse(img)
+        vtable = min(expected["vftables"])
+        u = pci_report.get_utils()
+        titles = [c["title"] for c in pci_report.COLUMNS]
+        values = pci_report.row_values(result[vtable], result, u, vftable=vtable)
+        self.assertEqual(values[titles.index("Walk Stopped At")],
+                         hex(vtable + img.ptr_size))
+        rows = list(csv.reader(io.StringIO(self.report.build_csv(result))))
+        col = rows[0].index("Walk Stopped At")
+        row = [r for r in rows[1:] if r[0] == hex(vtable)][0]
+        self.assertEqual(row[col], hex(vtable + img.ptr_size))
+
+    def test_the_dump_says_the_list_was_cut(self):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        img, expected = harness.build(harness.SI_CLASSES, x64=True)
+        result = self.capped_parse(img)
+        text = msvc_rtti.rtti_parser.render(result)
+        vtable = min(expected["vftables"])
+        line = [l for l in text.splitlines()
+                if l.startswith("vftable {:#x}".format(vtable))][0]
+        self.assertIn("1 slot", line)
+        self.assertIn("cut at 1 slot", line)
+        self.assertNotIn("walk stopped at", line)
+
+    def test_a_slot_that_is_not_code_still_says_walk_stopped(self):
+        """The two reasons do not blur into one wording."""
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        img, expected = harness.build(harness.SI_CLASSES, x64=True)
+        vtable = min(expected["vftables"])
+        slot = vtable + img.ptr_size
+        img.img.write_uint(slot, img.text.start_ea + 0x800, img.ptr_size)
+        img._define_offset(slot, img.text.start_ea + 0x800)
+        result = harness.quiet(harness.parse, img)
+        line = [l for l in msvc_rtti.rtti_parser.render(result).splitlines()
+                if l.startswith("vftable {:#x}".format(vtable))][0]
+        self.assertIn("walk stopped at", line)
+        self.assertNotIn("cut at", line)
 
 
 class TestCSVColumns(unittest.TestCase):

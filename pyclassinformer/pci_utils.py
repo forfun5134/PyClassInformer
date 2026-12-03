@@ -136,7 +136,7 @@ def _note_unexplored_slot(vtable, ea, u):
     slots = getattr(u, "truncated_slots", None)
     if slots is None:
         slots = u.truncated_slots = {}
-    slots[vtable] = (ea, raw)
+    slots[vtable] = {"slot": ea, "value": raw, "reason": "no_code", "max_entries": None}
 
     seen = getattr(u, "_unexplored_notes", None)
     if seen is None:
@@ -215,14 +215,23 @@ def get_vtbl_methods(target_ea, u=None, max_entries=8192):
             _note_structure_check(nxt, e, u)
         ea = nxt
 
-    # a vftable that did not end but hit the cap is not silently cut short
+    # a vftable that did not end but hit the cap is not silently cut short: it
+    # is said out loud and recorded, so every surface can say that the list is
+    # short (the reason differs from a slot that points nowhere, which is the
+    # normal end of a table)
     if n >= max_entries:
         nxt = target_ea + n * item_diff
         if nxt + item_diff <= seg.end_ea \
                 and get_offset_fptr(nxt, force_bitness=True, u=u) != ida_idaapi.BADADDR:
-            print("[PyClassInformer] Warning: the vftable at {:#x} has more than {} "
-                  "slots. The slots after the {}th one are not reported."
-                  .format(target_ea, max_entries, max_entries))
+            slots = getattr(u, "truncated_slots", None)
+            if slots is None:
+                slots = u.truncated_slots = {}
+            slots[target_ea] = {"slot": nxt, "value": get_offset_fptr(
+                nxt, force_bitness=True, u=u), "reason": "limit",
+                "max_entries": max_entries}
+            print("[PyClassInformer] Warning: the vftable at {:#x} is longer than "
+                  "the method walk reads (max_entries = {}). The slots after that "
+                  "are not reported.".format(target_ea, max_entries))
 
 
 class utils(object):
@@ -250,9 +259,12 @@ class utils(object):
         self.symbol_vftables_skipped = []
         #: True once the end-of-vftable check against the structure types raised
         self.structure_check_failed = False
-        #: ``{vftable: (slot, value)}``: where a method walk stopped although
-        #: the slot held an address inside the code segment (see
-        #: get_vtbl_methods).  Empty when every list is complete
+        #: ``{vftable: {"slot", "value", "reason", "max_entries"}}``: where a
+        #: method walk stopped before the end of the table (see
+        #: get_vtbl_methods).  ``reason`` is ``no_code`` (the slot holds an
+        #: address inside the code segment that IDA has not made code) or
+        #: ``limit`` (the walk hit ``max_entries``); empty when every list is
+        #: complete
         self.truncated_slots = {}
         #: the ranges the last parse looked at (see rtti_parser.run).  It is not
         #: ``valid_ranges``: that answers "is this address inside the database"

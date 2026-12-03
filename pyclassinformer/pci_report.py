@@ -50,7 +50,11 @@ import pyclassinformer.msvc_rtti as msvc_rtti
 #: 10: the same list now carries the address, the class and the symbol of each
 #:    dropped vftable (a count cannot be looked up), and
 #:    ``structure_check_failed`` says that the method lists may be too long
-FORMAT_VERSION = 10
+#: 11: ``method_walk_stopped_at`` says *why* it stopped (``reason``: a slot IDA
+#:    has not made code, or the 8192-slot limit, with ``max_entries``): a capped
+#:    list used to be message-only, so a report could not tell it from a
+#:    complete one
+FORMAT_VERSION = 11
 
 #: version of the plugin, reported in the JSON export
 PLUGIN_VERSION = "1.1"
@@ -253,7 +257,7 @@ def row_values(col, data, u=None, vftable=None, columns=None):
         # the reason -- the row would otherwise list fewer base classes than
         # "Entries" claims without saying why
         "bca_skipped": msvc_rtti.bca_skipped_text(col),
-        "walk_stopped": _addr((msvc_rtti.walk_stopped(vftable, u) or (None,))[0]),
+        "walk_stopped": _addr((msvc_rtti.walk_stopped(vftable, u) or {}).get("slot")),
     }
     return [values[c["key"]] for c in columns]
 
@@ -397,11 +401,16 @@ def build_json(result):
 
 
 def _walk_stopped(vtable, utl):
-    """``{"slot": .., "value": ..}`` or ``None`` (see msvc_rtti.walk_stopped)."""
+    """``{"slot", "value", "reason", "max_entries"}`` or ``None``.
+
+    ``reason`` is ``no_code`` (a method slot IDA has not made code) or ``limit``
+    (the list was cut at ``max_entries``): the two ways a list can be short.
+    """
     stopped = msvc_rtti.walk_stopped(vtable, utl)
     if stopped is None:
         return None
-    return {"slot": stopped[0], "value": stopped[1]}
+    return {"slot": stopped["slot"], "value": stopped["value"],
+            "reason": stopped["reason"], "max_entries": stopped["max_entries"]}
 
 
 def _imagebase():

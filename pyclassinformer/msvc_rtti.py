@@ -205,11 +205,11 @@ def _vftable_facts(col, vtable):
         facts.append("{} pure".format(col.pure_virtual_count))
     if col.refeas:
         facts.append(plural(len(col.refeas), "ctor"))
-    stopped = walk_stopped(vtable)
-    if stopped is not None:
+    stopped = walk_stopped_short(vtable)
+    if stopped:
         # the count above is short: say where the walk ended, or the reader
         # takes one slot for the whole vftable
-        facts.append("walk stopped at {:#x}".format(stopped[0]))
+        facts.append(stopped)
     return ", ".join(facts)
 
 
@@ -553,20 +553,40 @@ def walk_stopped_text(vtable, u=None):
     stopped = walk_stopped(vtable, u)
     if stopped is None:
         return ""
+    if stopped.get("reason") == "limit":
+        return ("method list cut at {} (the vftable has more)".format(
+            plural(stopped["max_entries"], "slot")))
     return ("method walk stopped at {:#x} (the slot holds {:#x}, which IDA has "
-            "not made code)".format(stopped[0], stopped[1]))
+            "not made code)".format(stopped["slot"], stopped["value"]))
 
 
 def walk_stopped(vtable, u=None):
     """Where the method walk of ``vtable`` stopped too early, else ``None``.
 
-    ``(slot, value)`` when the slot holds an address inside the code segment
-    that IDA has not made code: the methods after it were not reported, so a
-    list of one method must not look like the whole vftable.
+    ``{"slot", "value", "reason", "max_entries"}`` (a copy) when the methods
+    after that slot were not reported: the list is then short, and a short list
+    must not look like the whole vftable.  ``reason`` is ``no_code`` (the slot
+    holds an address inside the code segment that IDA has not made code) or
+    ``limit`` (the walk hit ``max_entries``, which is then in the dict).
     """
     if u is None:
         u = pci_utils.utils.get()
-    return (getattr(u, "truncated_slots", None) or {}).get(vtable)
+    stopped = (getattr(u, "truncated_slots", None) or {}).get(vtable)
+    return dict(stopped) if stopped is not None else None
+
+
+def walk_stopped_short(vtable, u=None):
+    """The words of the dump's row: ``walk stopped at 0x...`` or ``""``.
+
+    A capped list is not a stop at an address that cannot be a method: it is a
+    list cut at the limit, so it says that instead.
+    """
+    stopped = walk_stopped(vtable, u)
+    if stopped is None:
+        return ""
+    if stopped.get("reason") == "limit":
+        return "cut at {}".format(plural(stopped["max_entries"], "slot"))
+    return "walk stopped at {:#x}".format(stopped["slot"])
 
 
 def symbol_vftables_skipped(u=None):

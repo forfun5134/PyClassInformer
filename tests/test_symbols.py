@@ -516,13 +516,12 @@ class TestTheReportOfASymbolVftable(unittest.TestCase):
         self.assertEqual(len(entry["methods"]), 2)
         self.assertEqual(len(entry["referrers"]), 1)
 
-    def test_the_json_format_is_version_ten(self):
-        """10: the dropped symbol vftables are named, and the structure check
-        says when it failed."""
+    def test_the_json_format_is_version_eleven(self):
+        """11: ``method_walk_stopped_at`` says why the list is short."""
         import pyclassinformer.pci_report as pci_report
         doc = json.loads(pci_report.build_json(self.result))
-        self.assertEqual(doc["format_version"], 10)
-        self.assertEqual(pci_report.FORMAT_VERSION, 10)
+        self.assertEqual(doc["format_version"], 11)
+        self.assertEqual(pci_report.FORMAT_VERSION, 11)
 
     def test_the_summary_counts_the_rows_that_came_from_a_symbol(self):
         import pyclassinformer.msvc_rtti as msvc_rtti
