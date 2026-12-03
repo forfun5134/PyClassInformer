@@ -906,9 +906,10 @@ class TestTheFormatsAgree(unittest.TestCase):
         self.assertEqual(sorted(doc), [
             "architecture", "format_version", "generated", "ida_version",
             "imagebase", "input_file", "plugin_version", "scanned_ranges",
-            "summary", "symbol_vftables_skipped", "tool", "vftables"])
-        self.assertEqual(sorted(doc["symbol_vftables_skipped"]),
-                         ["no_readable_method", "read_failed"])
+            "structure_check_failed", "summary", "symbol_vftables_skipped",
+            "tool", "vftables"])
+        self.assertEqual(doc["symbol_vftables_skipped"], [])
+        self.assertFalse(doc["structure_check_failed"])
         self.assertEqual(sorted(doc["summary"]), [
             "abstract_classes", "ambiguous_inheritance", "base_classes_skipped",
             "classes", "from_symbols",
