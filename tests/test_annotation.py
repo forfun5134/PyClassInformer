@@ -374,6 +374,181 @@ class TestCounters(AnnotationBase):
         self.assertEqual(text, "added 4 function comments")
 
 
+class TestACommentThatCouldNotBeWritten(AnnotationBase):
+    """A refused write is counted and said (round 52).
+
+    ``annotate()`` returns counters and the run prints them.  A write that
+    raised used to leave the counters alone, so the line said "added 18 data
+    comments" and the comment that was not written looked like one that was
+    never needed.
+    """
+
+    def annotate_with(self, patch, undo):
+        """Run annotate() with one SDK function patched, then undo it."""
+        patch()
+        try:
+            return harness.capture_stdout(self.ann.annotate, self.result)
+        finally:
+            undo()
+
+    def test_a_data_comment_that_ida_refuses_is_counted(self):
+        import ida_bytes
+        saved = ida_bytes.set_cmt
+
+        def boom(*args):
+            raise ValueError("read only database")
+
+        def patch():
+            ida_bytes.set_cmt = boom
+
+        def undo():
+            ida_bytes.set_cmt = saved
+
+        counters, out = self.annotate_with(patch, undo)
+        self.assertGreater(counters["comments_failed"], 0)
+        self.assertNotIn("comments", counters)
+        # one warning, not one per comment
+        self.assertEqual(out.count("could not be written"), 1)
+        self.assertIn("(ValueError: read only database)", out)
+        text = self.ann.format_counters(counters)
+        self.assertIn("{} comments could not be written".format(
+            counters["comments_failed"]), text)
+        # the kinds that did write are still named
+        self.assertIn("function comments", text)
+        self.assertNotIn("data comments", text)
+
+    def test_the_warning_names_the_address_of_the_first_one(self):
+        import ida_bytes
+        saved = ida_bytes.set_cmt
+        slots = []
+
+        def boom(ea, text, rptble):
+            slots.append(ea)
+            raise ValueError("no")
+
+        ida_bytes.set_cmt = boom
+        try:
+            counters, out = harness.capture_stdout(self.ann.annotate, self.result)
+        finally:
+            ida_bytes.set_cmt = saved
+        self.assertIn("the comment at {:#x} could not be written".format(slots[0]), out)
+        self.assertEqual(counters["comments_failed"], len(slots))
+
+    def test_a_comment_is_not_written_over_what_cannot_be_read(self):
+        """An unreadable existing comment may be the analyst's: leave it."""
+        import ida_bytes
+        saved_get, saved_set = ida_bytes.get_cmt, ida_bytes.set_cmt
+        written = []
+
+        def unreadable(ea, rptble):
+            raise ValueError("no comment API")
+
+        ida_bytes.get_cmt = unreadable
+        ida_bytes.set_cmt = lambda ea, text, rptble: written.append(ea)
+        try:
+            counters, out = harness.capture_stdout(self.ann.annotate, self.result)
+        finally:
+            ida_bytes.get_cmt, ida_bytes.set_cmt = saved_get, saved_set
+        self.assertEqual(written, [])
+        self.assertGreater(counters["comments_failed"], 0)
+        self.assertIn("the existing comment could not be read", out)
+
+    def test_a_function_comment_that_ida_refuses_is_counted(self):
+        import ida_funcs
+        saved = ida_funcs.set_func_cmt
+
+        def boom(func, cmt, rptble):
+            raise ValueError("no")
+
+        ida_funcs.set_func_cmt = boom
+        try:
+            counters, out = harness.capture_stdout(self.ann.annotate, self.result)
+        finally:
+            ida_funcs.set_func_cmt = saved
+        self.assertGreater(counters["func_comments_failed"], 0)
+        self.assertIn("function comment of 0x", out)
+        self.assertIn("function comments", self.ann.format_counters(
+            {"func_comments": 4, "func_comments_failed": counters[
+                "func_comments_failed"]}))
+
+    def test_a_type_comment_that_cannot_be_saved_is_counted(self):
+        import pyclassinformer.ida_compat as ida_compat
+        saved = ida_compat.save_type
+        ida_compat.save_type = lambda tif, name: False
+        try:
+            counters, out = harness.capture_stdout(self.ann.annotate, self.result)
+        finally:
+            ida_compat.save_type = saved
+        self.assertGreater(counters["type_comments_failed"], 0)
+        self.assertIn("the type could not be saved (save_type)", out)
+        self.assertIn("could not be written", self.ann.format_counters(counters))
+
+    def test_a_type_that_is_not_there_is_said(self):
+        """No type, no comment -- and the run must not count one it never made."""
+        import pyclassinformer.ida_compat as ida_compat
+        saved = ida_compat.get_named_tinfo
+        ida_compat.get_named_tinfo = lambda name: None
+        try:
+            counters, out = harness.capture_stdout(self.ann.annotate, self.result)
+        finally:
+            ida_compat.get_named_tinfo = saved
+        self.assertEqual(counters["type_comments_failed"], 5)
+        self.assertIn("the type is not in the database", out)
+        # only the first of the five, like the other kinds
+        self.assertIn("the type comment of RTTITypeDescriptor", out)
+        self.assertNotIn("type_comments", counters)
+
+    def test_each_kind_is_named_once(self):
+        """A broken database must not print one warning per comment."""
+        import ida_bytes
+        import ida_funcs
+        saved_cmt, saved_func = ida_bytes.set_cmt, ida_funcs.set_func_cmt
+
+        def boom(*args):
+            raise ValueError("no")
+
+        ida_bytes.set_cmt = boom
+        ida_funcs.set_func_cmt = boom
+        try:
+            counters, out = harness.capture_stdout(self.ann.annotate, self.result)
+        finally:
+            ida_bytes.set_cmt, ida_funcs.set_func_cmt = saved_cmt, saved_func
+        self.assertEqual(out.count("the comment at 0x"), 1)
+        self.assertEqual(out.count("function comment of 0x"), 1)
+        self.assertGreater(counters["comments_failed"], 1)
+        self.assertGreater(counters["func_comments_failed"], 1)
+
+
+class TestTheCounterLineSaysWhatFailed(unittest.TestCase):
+    """The line itself: added, left untouched, not written."""
+
+    def setUp(self):
+        import pyclassinformer.pci_annotate as pci_annotate
+        self.ann = pci_annotate
+
+    def test_all_three_parts_in_one_line(self):
+        text = self.ann.format_counters({"comments": 3, "skipped": 1,
+                                         "comments_failed": 2})
+        self.assertEqual(text, "added 3 data comments; 1 existing comment left "
+                               "untouched; 2 comments could not be written")
+
+    def test_the_singular(self):
+        self.assertEqual(self.ann.format_counters({"comments_failed": 1}),
+                         "1 comment could not be written")
+
+    def test_a_run_that_wrote_nothing_does_not_read_like_a_run_with_nothing_to_do(self):
+        self.assertEqual(self.ann.format_counters({"comments_failed": 2}),
+                         "2 comments could not be written")
+        # ... while a run with nothing to do still says nothing at all
+        self.assertEqual(self.ann.format_counters({"comments": 0}), "")
+
+    def test_the_three_kinds_add_up(self):
+        text = self.ann.format_counters({"comments_failed": 1,
+                                         "func_comments_failed": 2,
+                                         "type_comments_failed": 3})
+        self.assertEqual(text, "6 comments could not be written")
+
+
 class TestIdempotence(AnnotationBase):
 
     def test_running_twice_does_not_duplicate(self):
@@ -655,6 +830,30 @@ class TestRunPCI(unittest.TestCase):
         self.assertIn("added", output)
         self.assertIn("comments", output)
         self.assertTrue(image.IMAGE.cmts)
+
+    def test_the_run_says_a_comment_could_not_be_written(self):
+        """The counters reach the run's own line, not only the test's."""
+        import ida_bytes
+        import pyclassinformer.pyclassinformer as pci
+        import pyclassinformer.pci_config as pci_config
+        img, expected = harness.build(harness.SI_CLASSES, x64=True)
+        saved = ida_bytes.set_cmt
+
+        def boom(*args):
+            raise ValueError("read only database")
+
+        ida_bytes.set_cmt = boom
+        try:
+            _, output = harness.capture_stdout(
+                pci.run_pci, config=pci_config.pci_config(summary=False))
+        finally:
+            ida_bytes.set_cmt = saved
+        self.assertIn("[PyClassInformer] Warning: the comment at 0x", output)
+        # ... and the counter line of the run says it too, in one sentence
+        line = [l for l in output.splitlines()
+                if "comments could not be written." in l][0]
+        self.assertTrue(line.startswith("[PyClassInformer] added "), line)
+        self.assertIn("; 19 comments could not be written.", line)
 
     def test_annotate_can_be_disabled(self):
         img, expected = harness.build(harness.SI_CLASSES, x64=True)
