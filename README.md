@@ -290,7 +290,7 @@ The same words are used by the text dump and by the Method Classifier, so a row
 can be read in any of them. The CSV export writes these columns first and then
 appends the facts that only a file needs (`RVA`, `Owner`, `Mangled`,
 `Signature`, `CD Offset`, `Hier. From Types`, `CHD Problem`, `BCA Skipped`,
-`Walk Stop Reason`; see
+`Walk Stop Reason`, `End Check Problem`; see
 [JSON / CSV / text reports](#reports-json--csv--text)).
 
 #### Where a short method list is visible
@@ -306,6 +306,17 @@ A method list can be short for two reasons (a slot IDA has not made code, or the
 | Method Classifier | an item: `method walk stopped at 0x... (the slot holds 0x..., which IDA has not made code)` or `method list cut at 8192 slots (the vftable has more)` |
 | JSON row, `method_walk_stopped_at` | `slot`, `value`, `reason`, `max_entries` |
 | JSON summary / text summary | `method_lists_stopped`, `method_lists_capped` |
+
+A method list can also be too **long**, and there is one way that happens: the
+end-of-vftable check against the structure types raised, so the walk could not
+tell where the vftable ends and may have run into the next structure. That fact
+has its own surfaces: the vftable line of the dump (`end check failed at
+0x...`), a Method Classifier item, the JSON row's `end_check_failed_at`
+(`slot`, `error`), the CSV's `End Check Problem`, the summary line
+`vftable end check` (`failed (2 vftables could not be checked: ...)`), and one
+`Note:` per run that names the first vftable it met. The note is once per run
+because the cause is one missing API; the records are per row, because the row
+is what a reader checks.
 
 ### RTTI parsed results
 If you check the Output window, you will also see parsed RTTI information such as Complete Object Locator as COL, Class Hierarchy Descriptor as CHD and Base Class Descriptor as BCD with their addresses. They are useful for checking more details and debugging. Every structure is labelled, so the dump can be pasted into a bug report as it is:  
@@ -603,7 +614,7 @@ and every hierarchy path of the class:
 ```json
 {
   "tool": "PyClassInformer",
-  "format_version": 12,
+  "format_version": 13,
   "generated": "2026-11-08T10:30:00",
   "input_file": "C:/samples/sample.exe",
   "imagebase": 5368709120,
@@ -641,6 +652,7 @@ and every hierarchy path of the class:
       "pure_virtual_methods": 0,
       "methods": [{"ea": 5368713264, "name": "Dog::speak", "pure": false}],
       "method_walk_stopped_at": null,
+      "end_check_failed_at": null,
       "referrers": [{"ea": 5368713296, "name": "Dog::Dog"}],
       "refaddrs": [5368713300],
       "hierarchy": [[{"class": "Dog", "ea": 5368721512, "index": 0,
@@ -676,8 +688,8 @@ that says "no class found" still shows what was covered. The text summary also
 prints two facts of the run that no counter of the result can hold, because they
 belong to the run and not to a row: `vftable symbols not reported` (`0`, or a
 count with the reasons, e.g. `1 (1 with no readable virtual method)`) and
-`vftable end check` (`ok`, or `failed (a method list may include slots that
-belong to the next structure)`). It is what the run
+`vftable end check` (`ok`, or `failed (2 vftables could not be checked: a
+method list may include slots that belong to the next structure)`). It is what the run
 *read*, not what the database has: the default search area is `.rdata` only (the
 *Search area* option, `alldata`), so `scanned_ranges` lists `.rdata` and stops
 there -- `.data` is a valid place for a pointer to point at (`valid_ranges`), but
@@ -775,12 +787,18 @@ method list, either reason) and `method_lists_capped` (those cut at the limit).
 The text summary also names two facts that belong to the run and not to a row,
 and were until now only in the JSON or in a note that scrolls away:
 `vftable symbols not reported` (with the reasons) and `vftable end check`
-(`ok` / `failed (...)`).
+(`ok` / `failed (...)`). Version 13 closed the last run-level fact that had no
+per-row answer: `structure_check_failed` (version 10) says that *some* row may
+have a method list that is too long, and until now no row could say which.
+`end_check_failed_at` (`slot`, `error`) is that answer, with the CSV's
+`End Check Problem`, a vftable line in the dump, a Method Classifier item, and a
+summary that counts the vftables instead of only saying "failed". The note of
+the run still prints once: one missing API is not one row.
 
 The CSV export contains the same rows as the result list, UTF-8 with BOM so
 that spreadsheet applications show the class names correctly. Its first
 columns are the columns of the list, in the same order; after them the file
-carries nine facts that the list is too narrow for and that a script would
+carries ten facts that the list is too narrow for and that a script would
 otherwise have to recompute or look up in the JSON:
 
 | column | why it is in the file |
@@ -794,11 +812,12 @@ otherwise have to recompute or look up in the JSON:
 | `CHD Problem` | why the binary's class hierarchy descriptor was ignored (`signature 0x1`, `base class array 0x140000000 is not mapped`): the same words the dump prints after `ignored, `. Empty when the descriptor was read. Without the column a rejected hierarchy looks like a class with no base classes (`Entries` is then `0`). |
 | `BCA Skipped` | the base class array entries that could not become a base class and why (`1 entry (type descriptor names no class)`, `2 entries (1 invalid pointer, 1 type descriptor names no class)`). `Entries` is what the descriptor *claims*, this is what could not be used; the two together tell a clean array from a damaged one. |
 | `Walk Stop Reason` | why the `Walk Stopped At` cell of the row is filled, in the two words of the JSON's `reason`: `no_code` (the slot holds an address IDA has not made code) or `limit` (the walk hit `max_entries`). Empty when the list is complete. The list column is an address in both cases, and a script that reads the file could not tell a cut list from a stopped walk without it. The number behind `limit` is the `Methods` cell (the walk stops exactly at the cap) and `max_entries` in the JSON. |
+| `End Check Problem` | where the end-of-vftable check against the structure types raised for this row (`0x1400030e8 (ValueError: ...)`), empty when the end was checked. This is the one way a method list can be too **long**: the walk could not tell where the vftable ends, so it may have run into the next structure. The run-level `structure_check_failed` says only that one row somewhere may be too long; this says which, and where. |
 
 `Abstract` is *not* a column: it is `Pure > 0` (`msvc_rtti.is_abstract`), and
 the `Pure` column already says that -- one fact, one cell. Two columns were
 appended to the list (both in the table above): `BCA` and `Walk Stopped At`;
-after the list the file carries these nine facts. Every column that existed
+after the list the file carries these ten facts. Every column that existed
 before keeps its index, so a script that reads the CSV by position keeps
 working and only gains fields at the end. (`Walk Stopped At` was first
 appended behind the eight in round 45 and moved into the list block in round 46,

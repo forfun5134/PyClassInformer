@@ -150,7 +150,7 @@ def _note_unexplored_slot(vtable, ea, u):
           .format(vtable, ea, raw))
 
 
-def _note_structure_check(ea, e, u):
+def _note_structure_check(vtable, ea, e, u):
     """One line when the walk cannot check a slot against the structure types.
 
     The walk stops at the beginning of a typed structure: the slot in front of
@@ -158,8 +158,15 @@ def _note_structure_check(ea, e, u):
     that has the structures applied.  If the check itself raises, the walk
     cannot tell and keeps going, so a method list may include slots that belong
     to the next structure -- a list that is too long, which no other surface can
-    see.  Once per run is enough: the cause is one missing API, not one vftable.
+    see.  Once per run is enough for the note: the cause is one missing API, not
+    one vftable.  The record is per vftable (the first slot the check raised on,
+    with the exception), so the row that may be too long can say it itself.
     """
+    unchecked = getattr(u, "unchecked_ends", None)
+    if unchecked is None:
+        unchecked = u.unchecked_ends = {}
+    unchecked.setdefault(vtable, {"slot": ea,
+                                  "error": "{}: {}".format(type(e).__name__, e)})
     if getattr(u, "structure_check_failed", False):
         return
     u.structure_check_failed = True
@@ -212,7 +219,7 @@ def get_vtbl_methods(target_ea, u=None, max_entries=8192):
             if ida_bytes.is_struct(ida_bytes.get_full_flags(nxt)):
                 break
         except Exception as e:
-            _note_structure_check(nxt, e, u)
+            _note_structure_check(target_ea, nxt, e, u)
         ea = nxt
 
     # a vftable that did not end but hit the cap is not silently cut short: it
@@ -259,6 +266,11 @@ class utils(object):
         self.symbol_vftables_skipped = []
         #: True once the end-of-vftable check against the structure types raised
         self.structure_check_failed = False
+        #: ``{vftable: {"slot", "error"}}``: the vftables whose end could not be
+        #: checked against the structure types, with the slot the check raised on
+        #: and the exception.  The flag above says that at least one did; this
+        #: says which, so the row itself can say that its list may be too long
+        self.unchecked_ends = {}
         #: ``{vftable: {"slot", "value", "reason", "max_entries"}}``: where a
         #: method walk stopped before the end of the table (see
         #: get_vtbl_methods).  ``reason`` is ``no_code`` (the slot holds an

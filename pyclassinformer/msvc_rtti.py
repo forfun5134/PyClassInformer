@@ -210,6 +210,11 @@ def _vftable_facts(col, vtable):
         # the count above is short: say where the walk ended, or the reader
         # takes one slot for the whole vftable
         facts.append(stopped)
+    unchecked = end_check_short(vtable)
+    if unchecked:
+        # the count above may be *long*: the walk could not tell where the
+        # vftable ends, so the slots of the next structure may be in the list
+        facts.append(unchecked)
     return ", ".join(facts)
 
 
@@ -595,6 +600,22 @@ STRUCTURE_CHECK_FAILED_TEXT = ("a method list may include slots that belong to "
                                "the next structure")
 
 
+def _end_check_text(u=None):
+    """``"ok"``, or how many vftables whose end could not be checked, and why."""
+    if u is None:
+        u = pci_utils.utils.get()
+    records = unchecked_ends(u)
+    if not records and not getattr(u, "structure_check_failed", False):
+        return "ok"
+    # the flag can be true with no record (a record is per vftable, the flag is
+    # per run): say that rather than "0 vftables"
+    count = len(records)
+    if not count:
+        return "failed (" + STRUCTURE_CHECK_FAILED_TEXT + ")"
+    return "failed ({} could not be checked: {})".format(
+        plural(count, "vftable"), STRUCTURE_CHECK_FAILED_TEXT)
+
+
 def _skipped_symbols_text(u=None):
     """``"0"`` or ``"2 (1 with no readable virtual method, 1 whose build raised)"``.
 
@@ -616,6 +637,67 @@ def _skipped_symbols_text(u=None):
     if reasons["read_failed"]:
         parts.append("{} whose build raised".format(reasons["read_failed"]))
     return "{} ({})".format(len(dropped), ", ".join(parts) or "no reason recorded")
+
+
+def unchecked_ends(u=None):
+    """``[{"vftable", "slot", "error"}]``: the ends the check could not read.
+
+    One entry per vftable whose end-of-vftable check against the structure types
+    raised: that vftable's method list may include slots that belong to the next
+    structure, so the row itself has to be able to say it.  Empty when every end
+    was checked (or when nothing was walked).
+    """
+    if u is None:
+        u = pci_utils.utils.get()
+    records = getattr(u, "unchecked_ends", None) or {}
+    out = []
+    for vtable in sorted(records):
+        record = records[vtable] or {}
+        out.append({"vftable": vtable, "slot": record.get("slot"),
+                    "error": record.get("error") or ""})
+    return out
+
+
+def end_check_unchecked(vtable, u=None):
+    """``{"slot", "error"}`` of ``vtable``, or ``None`` when its end was checked.
+
+    A copy: the record of the run belongs to the run, not to the caller.
+    """
+    if u is None:
+        u = pci_utils.utils.get()
+    record = (getattr(u, "unchecked_ends", None) or {}).get(vtable)
+    if record is None:
+        return None
+    return {"slot": record.get("slot"), "error": record.get("error") or ""}
+
+
+def end_check_text(vtable, u=None):
+    """The Method Classifier item of a vftable whose end was not checked.
+
+    ``"the end of this vftable was not checked (0x…: ValueError: …): the method
+    list may include slots that belong to the next structure"``, or ``""`` when
+    the end was checked.  The dump says the short ``end check failed at 0x…``
+    (its vftable line is a line of numbers) and the note of the run says the
+    whole sentence once.
+    """
+    record = end_check_unchecked(vtable, u)
+    if record is None:
+        return ""
+    slot = record.get("slot")
+    where = "{:#x}".format(slot) if slot else "an unknown slot"
+    return ("the end of this vftable was not checked at {} ({}): the method list "
+            "may include slots that belong to the next structure"
+            .format(where, record.get("error") or "no exception recorded"))
+
+
+def end_check_short(vtable, u=None):
+    """The words of the dump's vftable line: ``end check failed at 0x...`` or ``""``."""
+    record = end_check_unchecked(vtable, u)
+    if record is None:
+        return ""
+    slot = record.get("slot")
+    return ("end check failed at {:#x}".format(slot) if slot
+            else "end check failed")
 
 
 def method_list_counts(result=None, u=None):
@@ -2117,10 +2199,7 @@ class rtti_parser(object):
             # that dropped nothing and checked everything
             "  {:<42} {}".format("vftable symbols not reported",
                                  _skipped_symbols_text()),
-            "  {:<42} {}".format("vftable end check",
-                                 "failed (" + STRUCTURE_CHECK_FAILED_TEXT + ")"
-                                 if getattr(u, "structure_check_failed", False)
-                                 else "ok"),
+            "  {:<42} {}".format("vftable end check", _end_check_text()),
             rtti_parser.format_summary(summary),
         ]
         if elapsed is not None:

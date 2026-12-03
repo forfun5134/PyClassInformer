@@ -953,8 +953,8 @@ class TestEverySurfaceSaysWhyAListIsShort(unittest.TestCase):
             ida_bytes.is_struct = saved
         line = [l for l in msvc_rtti.rtti_parser.render_summary(result).splitlines()
                 if "vftable end check" in l][0]
-        self.assertIn("failed (a method list may include slots that belong to "
-                      "the next structure)", line)
+        self.assertIn("failed (2 vftables could not be checked: a method list may "
+                      "include slots that belong to the next structure)", line)
 
     def test_every_surface_agrees_on_one_capped_list(self):
         """The round's whole point: no surface is quieter than another."""
@@ -979,6 +979,127 @@ class TestEverySurfaceSaysWhyAListIsShort(unittest.TestCase):
             2)
 
 
+class TestAFailedEndCheckCanBeLookedUp(unittest.TestCase):
+    """The one way a method list can be too long, per row (round 51).
+
+    ``structure_check_failed`` is a run-level flag: it says that the end of
+    *some* vftable could not be checked against the structure types, so *some*
+    row may list slots that belong to the next structure.  This test is about
+    the row saying it itself.
+    """
+
+    def setUp(self):
+        harness.reset_modules()
+        import pyclassinformer.pci_report as pci_report
+        self.report = pci_report
+
+    def parse(self, fail=True):
+        import ida_bytes
+        img, expected = harness.build(harness.SI_CLASSES, x64=True)
+        saved = ida_bytes.is_struct
+        if fail:
+            def boom(flags):
+                raise ValueError("no structure information")
+            ida_bytes.is_struct = boom
+        try:
+            result, out = harness.capture_stdout(harness.parse, img)
+        finally:
+            ida_bytes.is_struct = saved
+        return img, expected, result, out
+
+    def row_of(self, result, vtable):
+        rows = list(csv.reader(io.StringIO(self.report.build_csv(result))))
+        titles = [c["title"] for c in self.report.CSV_COLUMNS]
+        line = [r for r in rows[1:] if r[0] == hex(vtable)][0]
+        return dict(zip(titles, line))
+
+    def test_a_checked_end_is_null_in_the_json(self):
+        import json as jsonlib
+        img, expected, result, _ = self.parse(fail=False)
+        doc = jsonlib.loads(self.report.build_json(result))
+        for entry in doc["vftables"]:
+            self.assertIsNone(entry["end_check_failed_at"])
+        self.assertFalse(doc["structure_check_failed"])
+
+    def test_the_row_names_the_slot_and_the_exception(self):
+        import json as jsonlib
+        img, expected, result, _ = self.parse()
+        doc = jsonlib.loads(self.report.build_json(result))
+        self.assertTrue(doc["structure_check_failed"])
+        for entry in doc["vftables"]:
+            record = entry["end_check_failed_at"]
+            self.assertEqual(sorted(record), ["error", "slot"])
+            self.assertTrue(record["error"].startswith("ValueError: "), record)
+            # the slot the check raised on is in the vftable's own segment
+            self.assertGreaterEqual(record["slot"], entry["vftable"])
+
+    def test_the_csv_says_where_and_why(self):
+        img, expected, result, _ = self.parse()
+        vtable = min(expected["vftables"])
+        cell = self.row_of(result, vtable)["End Check Problem"]
+        self.assertTrue(cell.startswith(hex(vtable)) or cell.startswith("0x"), cell)
+        self.assertIn("ValueError: no structure information", cell)
+        # a checked row has an empty cell, not a word that reads like a problem
+        img, expected, result, _ = self.parse(fail=False)
+        self.assertEqual(self.row_of(result, min(expected["vftables"]))
+                         ["End Check Problem"], "")
+
+    def test_the_dump_line_says_it(self):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        img, expected, result, _ = self.parse()
+        vtable = min(expected["vftables"])
+        line = [l for l in msvc_rtti.rtti_parser.render(result).splitlines()
+                if l.startswith("vftable {:#x}".format(vtable))][0]
+        self.assertIn("end check failed at 0x", line)
+
+    def test_the_tree_has_an_item_of_its_own(self):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        img, expected, result, _ = self.parse()
+        vtable = min(expected["vftables"])
+        text = msvc_rtti.end_check_text(vtable)
+        self.assertIn("was not checked at 0x", text)
+        self.assertIn("may include slots that belong to the next structure", text)
+        img, expected, result, _ = self.parse(fail=False)
+        self.assertEqual(msvc_rtti.end_check_text(min(expected["vftables"])), "")
+
+    def test_the_summary_says_how_many(self):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        img, expected, result, _ = self.parse()
+        line = [l for l in msvc_rtti.rtti_parser.render_summary(result).splitlines()
+                if "vftable end check" in l][0]
+        self.assertIn("failed (2 vftables could not be checked", line)
+        # ... and only the first note is printed: one missing API, not one row
+        img, expected, result, out = self.parse()
+        self.assertEqual(out.count("could not be checked against the structure "
+                                   "types"), 1)
+
+    def test_the_record_belongs_to_the_run(self):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        img, expected, result, _ = self.parse()
+        vtable = min(expected["vftables"])
+        records = msvc_rtti.unchecked_ends()
+        self.assertEqual([r["vftable"] for r in records],
+                         sorted(expected["vftables"]))
+        record = msvc_rtti.end_check_unchecked(vtable)
+        record["slot"] = 0
+        self.assertNotEqual(msvc_rtti.end_check_unchecked(vtable)["slot"], 0)
+
+    def test_every_surface_agrees(self):
+        """JSON row, CSV, dump, tree and the summary talk about one slot."""
+        import json as jsonlib
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        img, expected, result, _ = self.parse()
+        vtable = min(expected["vftables"])
+        doc = jsonlib.loads(self.report.build_json(result))
+        entry = [e for e in doc["vftables"] if e["vftable"] == vtable][0]
+        slot = entry["end_check_failed_at"]["slot"]
+        self.assertIn(hex(slot), self.row_of(result, vtable)["End Check Problem"])
+        self.assertIn("end check failed at {:#x}".format(slot),
+                      msvc_rtti.rtti_parser.render(result))
+        self.assertIn("was not checked at {:#x}".format(slot),
+                      msvc_rtti.end_check_text(vtable))
+
+
 class TestCSVColumns(unittest.TestCase):
     """The appended columns are the ones the list cannot hold."""
 
@@ -991,7 +1112,7 @@ class TestCSVColumns(unittest.TestCase):
         self.assertEqual(titles, ["RVA", "Owner", "Mangled", "Signature",
                                   "CD Offset", "Hier. From Types",
                                   "CHD Problem", "BCA Skipped",
-                                  "Walk Stop Reason"])
+                                  "Walk Stop Reason", "End Check Problem"])
 
     def test_every_written_row_has_one_cell_per_column(self):
         """A row shorter than the header shifts every value a script reads."""
@@ -1185,7 +1306,8 @@ class TestTheFormatsAgree(unittest.TestCase):
         self.assertEqual(sorted(entry), [
             "abstract", "all_hierarchy_paths", "attributes",
             "base_class_array_problems", "cd_offset", "class",
-            "class_hierarchy_descriptor", "col", "col_ptr", "flag_names", "flags",
+            "class_hierarchy_descriptor", "col", "col_ptr", "end_check_failed_at",
+            "flag_names", "flags",
             "hierarchy", "hierarchy_from_types",
             "library", "library_state", "method_walk_stopped_at", "methods",
             "num_base_classes", "offset", "owner", "pure_virtual_methods",

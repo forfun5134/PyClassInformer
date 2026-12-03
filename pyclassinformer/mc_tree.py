@@ -318,6 +318,12 @@ class mc_tree_t(ida_kernwin.Choose):
             if stopped:
                 self.add_item(dp, msvc_rtti.walk_stopped(vftable_ea)["slot"], stopped,
                               lib=is_lib)
+            # ... and the list can be too *long* when the end check raised: the
+            # walk could not tell where this vftable ends, so say it here too
+            unchecked = msvc_rtti.end_check_unchecked(vftable_ea)
+            if unchecked is not None:
+                self.add_item(dp, unchecked["slot"] if unchecked["slot"] else vftable_ea,
+                              msvc_rtti.end_check_text(vftable_ea), lib=is_lib)
 
             # add functions that refer to vftable
             dp = dirtree_utils.ensure_dir(
