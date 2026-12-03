@@ -589,6 +589,56 @@ def walk_stopped_short(vtable, u=None):
     return "walk stopped at {:#x}".format(stopped["slot"])
 
 
+#: what a failed end check means, in one line (the summary prints it, the note
+#: of the run says the same thing with the address and the exception)
+STRUCTURE_CHECK_FAILED_TEXT = ("a method list may include slots that belong to "
+                               "the next structure")
+
+
+def _skipped_symbols_text(u=None):
+    """``"0"`` or ``"2 (1 with no readable virtual method, 1 whose build raised)"``.
+
+    The summary counts what the run dropped, with the reasons: the notes name
+    each one, and a summary that says ``0`` is a run that dropped nothing.
+    """
+    dropped = symbol_vftables_skipped(u)
+    if not dropped:
+        return "0"
+    reasons = {"no_readable_method": 0, "read_failed": 0}
+    for item in dropped:
+        reason = item.get("reason")
+        if reason in reasons:
+            reasons[reason] += 1
+    parts = []
+    if reasons["no_readable_method"]:
+        parts.append("{} with no readable virtual method".format(
+            reasons["no_readable_method"]))
+    if reasons["read_failed"]:
+        parts.append("{} whose build raised".format(reasons["read_failed"]))
+    return "{} ({})".format(len(dropped), ", ".join(parts) or "no reason recorded")
+
+
+def method_list_counts(result=None, u=None):
+    """``{"no_code": n, "limit": n}``: the vftables whose method list is short.
+
+    Counted over the records of the run (``utils.truncated_slots``), and -- when
+    ``result`` is given -- only over the vftables it lists, so a count never
+    names a row the report does not have.  The summary prints both numbers: a
+    report that lists a cut list has to say how many it cut.
+    """
+    if u is None:
+        u = pci_utils.utils.get()
+    records = getattr(u, "truncated_slots", None) or {}
+    counts = {"no_code": 0, "limit": 0}
+    for vtable, record in records.items():
+        if result is not None and vtable not in result:
+            continue
+        reason = record.get("reason") if record else None
+        if reason in counts:
+            counts[reason] += 1
+    return counts
+
+
 def symbol_vftables_skipped(u=None):
     """``[{"ea", "class", "symbol", "reason", "error"}]`` of the last run.
 
@@ -1804,11 +1854,14 @@ class rtti_parser(object):
 
     # ------------------------------------------------------------------
     @staticmethod
-    def summarize(result):
+    def summarize(result, u=None):
         """Return a dictionary of statistics about the parsed RTTI data.
 
         The class counters count class *names*, not vftables, so a class with
-        two vftables (one per base subobject) is counted once.
+        two vftables (one per base subobject) is counted once.  The two
+        method-list counters count vftables, because that is what a short list
+        belongs to: how many are short for any reason, and how many of those
+        were cut at the slot limit.
         """
         summary = {
             "vftables": 0,
@@ -1833,6 +1886,12 @@ class rtti_parser(object):
             "hierarchy_from_types": 0,
             #: classes whose base class array dropped entries (a damaged array)
             "base_classes_skipped": 0,
+            #: vftables whose method list is short (a slot IDA has not made
+            #: code, or the slot limit): ``methods`` of such a row is not the
+            #: whole vftable
+            "method_lists_stopped": 0,
+            #: ...of those, the ones cut at the slot limit (a subset)
+            "method_lists_capped": 0,
         }
         names = set()
         vfuncs = set()
@@ -1896,6 +1955,9 @@ class rtti_parser(object):
         summary["classes"] = len(names)
         summary["unique_vfuncs"] = len(vfuncs)
         summary["ref_funcs"] = len(refs)
+        counts = method_list_counts(result, u)
+        summary["method_lists_stopped"] = counts["no_code"] + counts["limit"]
+        summary["method_lists_capped"] = counts["limit"]
         return summary
 
     @staticmethod
@@ -1919,6 +1981,8 @@ class rtti_parser(object):
             ("no_hierarchy", "classes without a binary hierarchy"),
             ("hierarchy_from_types", "classes with a hierarchy from the types"),
             ("base_classes_skipped", "classes whose base class array dropped entries"),
+            ("method_lists_stopped", "vftables with a short method list"),
+            ("method_lists_capped", "vftables cut at the slot limit"),
         ]
         return "\n".join("  {:<42} {}".format(label, summary.get(key, 0))
                          for key, label in keys)
@@ -2046,6 +2110,17 @@ class rtti_parser(object):
             "  {:<42} {}".format("image base", hex(ida_nalt.get_imagebase())),
             "  {:<42} {}".format("scanned ranges", ", ".join(
                 "{:#x}-{:#x}".format(s, e) for s, e in scanned_ranges()) or "-"),
+            # two facts of the run that no counter of the result can hold: the
+            # vftables a symbol named but the parser could not report, and
+            # whether the end of every vftable could be checked against the
+            # structure types.  A summary that leaves them out reads as a run
+            # that dropped nothing and checked everything
+            "  {:<42} {}".format("vftable symbols not reported",
+                                 _skipped_symbols_text()),
+            "  {:<42} {}".format("vftable end check",
+                                 "failed (" + STRUCTURE_CHECK_FAILED_TEXT + ")"
+                                 if getattr(u, "structure_check_failed", False)
+                                 else "ok"),
             rtti_parser.format_summary(summary),
         ]
         if elapsed is not None:

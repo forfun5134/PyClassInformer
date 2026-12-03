@@ -73,7 +73,7 @@ report can be turned into a test.
 
 | # | Check | How | Expected |
 | --- | --- | --- | --- |
-| 7.1 | JSON | Export, validate with `python -m json.tool` | `format_version` 8, every key of the documented schema, `null` where nothing was read |
+| 7.1 | JSON | Export, validate with `python -m json.tool` | `format_version` 12, every key of the documented schema, `null` where nothing was read |
 | 7.2 | CSV | Open in a spreadsheet | Same rows as the list, the class names intact, a formula-looking name escaped with an apostrophe |
 | 7.3 | Text | Open in an editor | Summary, then the dump of every vftable |
 
@@ -91,7 +91,7 @@ report can be turned into a test.
 | 8.8 | A dropped symbol vftable is named | In a database with a PDB, give a `.rdata` address that holds no code a vftable symbol (`??_7Ghost@@6B@`) | One `Note:` names `Ghost`; the JSON's `symbol_vftables_skipped` has one entry with the address, the class, the symbol and `reason: no_readable_method`; `summary.from_symbols` does not count it |
 | 8.9 | The boundary check reports itself | In the console, `import ida_bytes; ida_bytes.is_struct = lambda f: 1/0`, then run the plugin | One `Note:` says the end of the vftable could not be checked against the structure types, and only one per run; `structure_check_failed` is `true` in the JSON; the method lists are otherwise unchanged |
 | 8.10 | A capped method list says so everywhere | Not reachable with a real vftable (8193 slots = 64 KB of pointers); in the console, wrap the walk: `import pyclassinformer.pci_utils as q; f = q.get_vtbl_methods; q.get_vtbl_methods = lambda ea, u=None, max_entries=8192: f(ea, u=u, max_entries=2)`, then run the plugin | The dump says `cut at 2 slots`, the Method Classifier `method list cut at 2 slots (the vftable has more)`, the JSON's `method_walk_stopped_at` has `reason: limit` and `max_entries: 2`, the list column and the CSV carry the slot that comes after the cap |
-
+| 8.11 | The CSV and the summary say why a list is short | The console wrap of 8.10 (`max_entries = 2`), then export the CSV and print the summary | The CSV's `Walk Stop Reason` cell of the cut row is `limit` (and `no_code` for a walk stopped at a slot IDA has not made code); the summary block has `vftables with a short method list` and `vftables cut at the slot limit`, both counting the cut rows; `vftable symbols not reported` and `vftable end check` read `0` / `ok` when nothing was dropped and nothing failed |
 ## How to report
 
 For each failing item, write down: the IDA version, the binary (or PDB) shape,

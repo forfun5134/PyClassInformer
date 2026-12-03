@@ -799,6 +799,186 @@ class TestTheReportSaysAListWasCut(unittest.TestCase):
         self.assertNotIn("cut at", line)
 
 
+class TestEverySurfaceSaysWhyAListIsShort(unittest.TestCase):
+    """One fact, five surfaces, one wording (round 50).
+
+    A report that says a list is short on one surface and not on another is
+    worse than one that never says it: the reader learns to distrust the
+    quieter place.  So the CSV carries the reason in the words of the JSON, the
+    summary counts the short lists, and the text summary names the two facts of
+    the run that no counter of the result can hold.
+    """
+
+    def setUp(self):
+        harness.reset_modules()
+        import pyclassinformer.pci_report as pci_report
+        self.report = pci_report
+
+    def parse(self, cap=None, setup=None):
+        import pyclassinformer.pci_utils as pci_utils
+        img, expected = harness.build(harness.SI_CLASSES, x64=True)
+        if setup is not None:
+            setup(img, expected)
+        original = pci_utils.get_vtbl_methods
+        if cap is not None:
+            pci_utils.get_vtbl_methods = (
+                lambda ea, u=None, max_entries=8192:
+                original(ea, u=u, max_entries=cap))
+        try:
+            result, out = harness.capture_stdout(harness.parse, img)
+        finally:
+            pci_utils.get_vtbl_methods = original
+        return img, expected, result, out
+
+    def row_of(self, result, vtable):
+        rows = list(csv.reader(io.StringIO(self.report.build_csv(result))))
+        titles = [c["title"] for c in self.report.CSV_COLUMNS]
+        line = [r for r in rows[1:] if r[0] == hex(vtable)][0]
+        return dict(zip(titles, line))
+
+    def stop_a_slot(self, img, expected):
+        """Make the slot after the first method hold an address IDA has no code for."""
+        vtable = min(expected["vftables"])
+        slot = vtable + img.ptr_size
+        img.img.write_uint(slot, img.text.start_ea + 0x800, img.ptr_size)
+        img._define_offset(slot, img.text.start_ea + 0x800)
+
+    def test_a_complete_row_has_no_reason(self):
+        img, expected, result, _ = self.parse()
+        row = self.row_of(result, min(expected["vftables"]))
+        self.assertEqual(row["Walk Stop Reason"], "")
+        self.assertEqual(row["Walk Stopped At"], "")
+
+    def test_a_capped_row_says_limit(self):
+        img, expected, result, _ = self.parse(cap=1)
+        vtable = min(expected["vftables"])
+        row = self.row_of(result, vtable)
+        self.assertEqual(row["Walk Stop Reason"], "limit")
+        self.assertEqual(row["Walk Stopped At"], hex(vtable + img.ptr_size))
+        # the walk stops exactly at the cap, so the Methods cell is the number
+        # the README gives as "the number behind limit"
+        self.assertEqual(row["Methods"], "1")
+
+    def test_a_stopped_row_says_no_code(self):
+        img, expected, result, _ = self.parse(setup=self.stop_a_slot)
+        vtable = min(expected["vftables"])
+        row = self.row_of(result, vtable)
+        self.assertEqual(row["Walk Stop Reason"], "no_code")
+        self.assertEqual(row["Walk Stopped At"], hex(vtable + img.ptr_size))
+
+    def test_the_csv_reason_is_the_json_reason(self):
+        """The file and the JSON cannot drift apart: same two words."""
+        import json as jsonlib
+        img, expected, result, _ = self.parse(cap=1)
+        doc = jsonlib.loads(self.report.build_json(result))
+        vtable = min(expected["vftables"])
+        entry = [e for e in doc["vftables"] if e["vftable"] == vtable][0]
+        self.assertEqual(self.row_of(result, vtable)["Walk Stop Reason"],
+                         entry["method_walk_stopped_at"]["reason"])
+
+    def test_the_summary_counts_the_short_lists(self):
+        img, expected, result, _ = self.parse(cap=1)
+        summary = self.report.build_json and None
+        import json as jsonlib
+        summary = jsonlib.loads(self.report.build_json(result))["summary"]
+        self.assertEqual(summary["method_lists_capped"], 2)
+        self.assertEqual(summary["method_lists_stopped"], 2)
+        self.assertLessEqual(summary["method_lists_capped"],
+                             summary["method_lists_stopped"])
+
+        # a walk stopped at a slot IDA has not made code is short, not capped
+        img, expected, result, _ = self.parse(setup=self.stop_a_slot)
+        summary = jsonlib.loads(self.report.build_json(result))["summary"]
+        self.assertEqual(summary["method_lists_stopped"], 1)
+        self.assertEqual(summary["method_lists_capped"], 0)
+
+        # a complete list is counted nowhere
+        img, expected, result, _ = self.parse()
+        summary = jsonlib.loads(self.report.build_json(result))["summary"]
+        self.assertEqual(summary["method_lists_stopped"], 0)
+        self.assertEqual(summary["method_lists_capped"], 0)
+
+    def test_a_count_never_names_a_row_the_report_does_not_have(self):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        img, expected, result, _ = self.parse(cap=1)
+        counts = msvc_rtti.method_list_counts(result)
+        self.assertEqual(counts["limit"], 2)
+        # the same records, but a result that lists one of the two vftables
+        one = {min(expected["vftables"]): result[min(expected["vftables"])]}
+        self.assertEqual(msvc_rtti.method_list_counts(one)["limit"], 1)
+        self.assertEqual(msvc_rtti.method_list_counts({})["limit"], 0)
+
+    def test_the_summary_text_names_the_counters(self):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        img, expected, result, _ = self.parse(cap=1)
+        text = msvc_rtti.rtti_parser.render_summary(result)
+        self.assertIn("vftables with a short method list", text)
+        self.assertIn("vftables cut at the slot limit", text)
+        line = [l for l in text.splitlines()
+                if "with a short method list" in l][0]
+        self.assertTrue(line.rstrip().endswith("2"), line)
+
+    def test_the_summary_text_counts_a_dropped_symbol(self):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        img, expected, result, _ = self.parse()
+        text = msvc_rtti.rtti_parser.render_summary(result)
+        line = [l for l in text.splitlines()
+                if "vftable symbols not reported" in l][0]
+        self.assertTrue(line.rstrip().endswith(" 0"), line)
+
+        img, expected = harness.build(harness.SI_CLASSES, x64=True)
+        img.add_symbol_vftable("Ghost", [])
+        result = harness.quiet(harness.parse, img)
+        text = msvc_rtti.rtti_parser.render_summary(result)
+        self.assertIn("1 (1 with no readable virtual method)", text)
+
+    def test_the_summary_text_says_when_the_end_check_failed(self):
+        import ida_bytes
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        img, expected, result, _ = self.parse()
+        text = msvc_rtti.rtti_parser.render_summary(result)
+        self.assertIn("vftable end check", text)
+        self.assertIn("ok", text.split("vftable end check")[1].split("\n")[0])
+
+        img, expected = harness.build(harness.SI_CLASSES, x64=True)
+
+        def boom(flags):
+            raise ValueError("no structure information")
+
+        saved = ida_bytes.is_struct
+        ida_bytes.is_struct = boom
+        try:
+            result = harness.quiet(harness.parse, img)
+        finally:
+            ida_bytes.is_struct = saved
+        line = [l for l in msvc_rtti.rtti_parser.render_summary(result).splitlines()
+                if "vftable end check" in l][0]
+        self.assertIn("failed (a method list may include slots that belong to "
+                      "the next structure)", line)
+
+    def test_every_surface_agrees_on_one_capped_list(self):
+        """The round's whole point: no surface is quieter than another."""
+        import json as jsonlib
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        img, expected, result, out = self.parse(cap=1)
+        vtable = min(expected["vftables"])
+        entries = jsonlib.loads(self.report.build_json(result))["vftables"]
+        entry = [e for e in entries if e["vftable"] == vtable][0]
+        dump = [l for l in msvc_rtti.rtti_parser.render(result).splitlines()
+                if l.startswith("vftable {:#x}".format(vtable))][0]
+        self.assertIn("cut at 1 slot", dump)
+        self.assertIn("method list cut at 1 slot", msvc_rtti.walk_stopped_text(vtable))
+        self.assertEqual(entry["method_walk_stopped_at"]["reason"], "limit")
+        self.assertEqual(entry["method_walk_stopped_at"]["max_entries"], 1)
+        self.assertEqual(entry["method_walk_stopped_at"]["max_entries"],
+                         len(entry["methods"]))
+        self.assertEqual(self.row_of(result, vtable)["Walk Stop Reason"], "limit")
+        self.assertIn("max_entries = 1", out)
+        self.assertEqual(
+            jsonlib.loads(self.report.build_json(result))["summary"]["method_lists_capped"],
+            2)
+
+
 class TestCSVColumns(unittest.TestCase):
     """The appended columns are the ones the list cannot hold."""
 
@@ -810,7 +990,8 @@ class TestCSVColumns(unittest.TestCase):
         titles = [c["title"] for c in self.report.CSV_EXTRA_COLUMNS]
         self.assertEqual(titles, ["RVA", "Owner", "Mangled", "Signature",
                                   "CD Offset", "Hier. From Types",
-                                  "CHD Problem", "BCA Skipped"])
+                                  "CHD Problem", "BCA Skipped",
+                                  "Walk Stop Reason"])
 
     def test_every_written_row_has_one_cell_per_column(self):
         """A row shorter than the header shifts every value a script reads."""
@@ -996,7 +1177,8 @@ class TestTheFormatsAgree(unittest.TestCase):
             "abstract_classes", "ambiguous_inheritance", "base_classes_skipped",
             "classes", "from_symbols",
             "hierarchy_from_types", "library_classes",
-            "library_unknown", "multiple_inheritance",
+            "library_unknown", "method_lists_capped", "method_lists_stopped",
+            "multiple_inheritance",
             "no_hierarchy", "pure_virtual", "ref_funcs", "unique_vfuncs",
             "user_classes", "vftables", "vfuncs", "virtual_inheritance"])
         entry = doc["vftables"][0]

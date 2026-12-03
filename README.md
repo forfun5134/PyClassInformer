@@ -284,13 +284,28 @@ Every column of the list, in order:
 | `Lib` | `lib` for a class of a known library, `user` for a class of the user's code, `unknown` when the library classification did not run (neither answer is a fact then) |
 | `COL` / `TD` / `CHD` | the addresses of the RTTI structures of the row |
 | `BCA` | the address of the base class array (the array itself: the base class descriptors are in the Method Classifier tree); it is shown even when the array turned out not to be mapped, which the warning then says |
-| `Walk Stopped At` | where the method walk of the row stopped before the end of the vftable. Empty when the walk reached the end; otherwise `Methods` is *short* (`1` does not mean the vftable has one method) or *cut* at the 8192-slot limit, and this cell is the slot to look at. The dump says `walk stopped at 0x...` or `cut at 8192 slots`, the Method Classifier has an item with the reason, the JSON has `method_walk_stopped_at` (`slot`, `value`, `reason`, `max_entries`) and the CSV the same column. |
+| `Walk Stopped At` | where the method walk of the row stopped before the end of the vftable. Empty when the walk reached the end; otherwise `Methods` is *short* (`1` does not mean the vftable has one method) or *cut* at the 8192-slot limit, and this cell is the slot to look at. The dump says `walk stopped at 0x...` or `cut at 8192 slots`, the Method Classifier has an item with the reason, the JSON has `method_walk_stopped_at` (`slot`, `value`, `reason`, `max_entries`), and the CSV carries this column and `Walk Stop Reason` -- the cell is an address either way, so the file needs the word to tell a cut list from a stopped walk. |
 
 The same words are used by the text dump and by the Method Classifier, so a row
 can be read in any of them. The CSV export writes these columns first and then
 appends the facts that only a file needs (`RVA`, `Owner`, `Mangled`,
-`Signature`, `CD Offset`, `Hier. From Types`, `CHD Problem`, `BCA Skipped`; see
+`Signature`, `CD Offset`, `Hier. From Types`, `CHD Problem`, `BCA Skipped`,
+`Walk Stop Reason`; see
 [JSON / CSV / text reports](#reports-json--csv--text)).
+
+#### Where a short method list is visible
+
+A method list can be short for two reasons (a slot IDA has not made code, or the
+8192-slot limit), and every surface says which, in its own size:
+
+| Surface | What it carries |
+|---|---|
+| Output window, one line per vftable | `walk stopped at 0x...` or `cut at 8192 slots`, and a warning line with `max_entries` |
+| Result list, `Walk Stopped At` | the slot (a short `Methods` cell next to it) |
+| CSV, `Walk Stop Reason` | `no_code` / `limit` (empty when complete) |
+| Method Classifier | an item: `method walk stopped at 0x... (the slot holds 0x..., which IDA has not made code)` or `method list cut at 8192 slots (the vftable has more)` |
+| JSON row, `method_walk_stopped_at` | `slot`, `value`, `reason`, `max_entries` |
+| JSON summary / text summary | `method_lists_stopped`, `method_lists_capped` |
 
 ### RTTI parsed results
 If you check the Output window, you will also see parsed RTTI information such as Complete Object Locator as COL, Class Hierarchy Descriptor as CHD and Base Class Descriptor as BCD with their addresses. They are useful for checking more details and debugging. Every structure is labelled, so the dump can be pasted into a bug report as it is:  
@@ -588,7 +603,7 @@ and every hierarchy path of the class:
 ```json
 {
   "tool": "PyClassInformer",
-  "format_version": 11,
+  "format_version": 12,
   "generated": "2026-11-08T10:30:00",
   "input_file": "C:/samples/sample.exe",
   "imagebase": 5368709120,
@@ -648,12 +663,21 @@ not per vftable): `vftables`, `classes`, `vfuncs`, `unique_vfuncs`,
 `from_symbols` (how many of the `vftables` only a symbol names),
 `hierarchy_from_types` (how many classes got their base classes from the type
 information), `base_classes_skipped` (classes whose base class array dropped
-entries) and `user_classes`, plus `no_hierarchy`. The counters describe the binary's RTTI: a
+entries), `method_lists_stopped` (vftables whose method list is short, for
+either reason) and `method_lists_capped` (those of them cut at the slot limit,
+a subset), and `user_classes`, plus `no_hierarchy`. The two method-list counters
+count vftables, not classes: a short list belongs to one vftable, and a class
+with two vftables can have one complete list and one cut list. The counters describe the binary's RTTI: a
 hierarchy recovered from the type information does not change `no_hierarchy`,
 which is why the line is labelled "classes without a **binary** hierarchy" -
 those classes still name their base classes in the dump and in the report. `scanned_ranges` is the list of the address
 ranges the parser looked at (the same list the text summary prints), so a report
-that says "no class found" still shows what was covered. It is what the run
+that says "no class found" still shows what was covered. The text summary also
+prints two facts of the run that no counter of the result can hold, because they
+belong to the run and not to a row: `vftable symbols not reported` (`0`, or a
+count with the reasons, e.g. `1 (1 with no readable virtual method)`) and
+`vftable end check` (`ok`, or `failed (a method list may include slots that
+belong to the next structure)`). It is what the run
 *read*, not what the database has: the default search area is `.rdata` only (the
 *Search area* option, `alldata`), so `scanned_ranges` lists `.rdata` and stops
 there -- `.data` is a valid place for a pointer to point at (`valid_ranges`), but
@@ -742,12 +766,21 @@ dump says `cut at 8192 slots` and the Method Classifier
 `method list cut at 8192 slots (the vftable has more)` -- the two reasons never
 share one wording. The cap's own warning lost its broken English on the way
 (`more than 1 slots`, `the 1th one`): it now names the parameter that can be
-raised, `max_entries`.
+raised, `max_entries`. Version 12 closed the last two surfaces that were still
+quiet. The CSV appends `Walk Stop Reason` (`no_code` / `limit`, the words of the
+JSON's `reason`), because `Walk Stopped At` is an address in both cases and a
+script reading the file could not tell a cut list from a stopped walk. And the
+summary counts what it lists: `method_lists_stopped` (vftables with a short
+method list, either reason) and `method_lists_capped` (those cut at the limit).
+The text summary also names two facts that belong to the run and not to a row,
+and were until now only in the JSON or in a note that scrolls away:
+`vftable symbols not reported` (with the reasons) and `vftable end check`
+(`ok` / `failed (...)`).
 
 The CSV export contains the same rows as the result list, UTF-8 with BOM so
 that spreadsheet applications show the class names correctly. Its first
 columns are the columns of the list, in the same order; after them the file
-carries eight facts that the list is too narrow for and that a script would
+carries nine facts that the list is too narrow for and that a script would
 otherwise have to recompute or look up in the JSON:
 
 | column | why it is in the file |
@@ -760,18 +793,21 @@ otherwise have to recompute or look up in the JSON:
 | `Hier. From Types` | the base classes that came from the type information, as the dump prints them (`Dog -> Animal`), when the binary has no readable hierarchy. Empty otherwise, so the column never mixes the two sources. |
 | `CHD Problem` | why the binary's class hierarchy descriptor was ignored (`signature 0x1`, `base class array 0x140000000 is not mapped`): the same words the dump prints after `ignored, `. Empty when the descriptor was read. Without the column a rejected hierarchy looks like a class with no base classes (`Entries` is then `0`). |
 | `BCA Skipped` | the base class array entries that could not become a base class and why (`1 entry (type descriptor names no class)`, `2 entries (1 invalid pointer, 1 type descriptor names no class)`). `Entries` is what the descriptor *claims*, this is what could not be used; the two together tell a clean array from a damaged one. |
+| `Walk Stop Reason` | why the `Walk Stopped At` cell of the row is filled, in the two words of the JSON's `reason`: `no_code` (the slot holds an address IDA has not made code) or `limit` (the walk hit `max_entries`). Empty when the list is complete. The list column is an address in both cases, and a script that reads the file could not tell a cut list from a stopped walk without it. The number behind `limit` is the `Methods` cell (the walk stops exactly at the cap) and `max_entries` in the JSON. |
 
 `Abstract` is *not* a column: it is `Pure > 0` (`msvc_rtti.is_abstract`), and
 the `Pure` column already says that -- one fact, one cell. Two columns were
 appended to the list (both in the table above): `BCA` and `Walk Stopped At`;
-after the list the file carries these eight facts. Every column that existed
+after the list the file carries these nine facts. Every column that existed
 before keeps its index, so a script that reads the CSV by position keeps
 working and only gains fields at the end. (`Walk Stopped At` was first
 appended behind the eight in round 45 and moved into the list block in round 46,
 before any release: the list is where a reader sees the short `Methods` cell, so
 the two numbers belong side by side. Every column that was in the list before
-kept its index through both changes.) (No `format_version` is involved: that number
-describes the JSON, whose keys did not change.) A cell that a spreadsheet would evaluate as a formula is written
+kept its index through both changes.) (Round 45's move involved no
+`format_version`: `Walk Stopped At` is a list column, and the JSON keys did not
+change. `Walk Stop Reason` is a CSV-only column too, but the summary counters of
+round 50 are JSON keys, so `format_version` is 12.) A cell that a spreadsheet would evaluate as a formula is written
 with a leading apostrophe, and the export says how many cells it escaped:
 a class name comes from the file under analysis, so `=?AV...` in a crafted
 binary could otherwise run `=cmd|' /C calc'!A0` when the report is opened.
