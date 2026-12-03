@@ -93,12 +93,15 @@ analysis settings (see "IDA 9.5 compatibility notes" below). In short:
   skipped (first: 0x...)`) instead of one line per entry.
 - **Faster**: type descriptors are parsed once, structures that were already
   applied are not re-applied, and strings are read in one call.
-- **No silent cut-offs**: there are three places where PyClassInformer stops
-  reading, and each of them says so instead of dropping information quietly:
-  a class name string longer than the 8 KB it reads, a vftable with more than
-  8192 slots, and a class name longer than a folder name may be (it is shortened
-  and tagged with a short hash of the full name, so two long names cannot land
-  in the same Method Classifier folder).
+- **No silent cut-offs**: every place where PyClassInformer stops reading says
+  so instead of dropping information quietly: a class name string longer than
+  the 8 KB it reads, a vftable with more than 8192 slots, a class name longer
+  than a folder name may be (it is shortened and tagged with a short hash of the
+  full name, so two long names cannot land in the same Method Classifier
+  folder), a vftable symbol outside the searched area (only the searched area is
+  searched - the note says what it did not look at and how to look at it), and a
+  vftable symbol this parser cannot read (a name only a demangler can split is
+  not guessed at, but it is named).
 - **The options dialog tidies up**: the form is disposed whether the user
   pressed OK or Cancel (a canceled dialog used to leave the form object behind),
   and a dialog that cannot open at all (no Qt, a broken layout) is reported as
@@ -142,7 +145,17 @@ analysis settings (see "IDA 9.5 compatibility notes" below). In short:
   name the class). The slot in front of such a vftable is not a locator pointer
   either, so a function that loads *that* address is not counted as one of its
   constructors - it belongs to whatever data comes before. The symbol pass looks
-  where the RTTI scan looks: the search area option applies to both. A vftable that the RTTI describes
+  where the RTTI scan looks (the search area option applies to both), and it
+  says what it did not look at:
+
+  ```
+  [PyClassInformer] Note: 2 vftable symbols outside the searched area and were not reported (search "All data sections"): InData, InData2.
+  [PyClassInformer] Note: 1 vftable symbol could not be read and was not reported (a name only a demangler can split): ??_7?$Foo@H@@6B@.
+  ```
+
+  A symbol carries the class name, so the library class rules (`std::vector<int>`,
+  `CWnd`, ...) work for these rows exactly as they do for a class with RTTI: the
+  list colors them and the CSV says `lib`. A vftable that the RTTI describes
   is never replaced by a symbol - the structures are the better source. Turn it
   off with `pdbsyms=False` when you only want the classes with RTTI.
 - **Leaves types that come from somewhere else alone**: with a PDB applied (or a
@@ -715,7 +728,7 @@ images (`tests/fakepe.py`), so the parser, the report writers and the UI
 classes can be exercised on any machine:
 
 ```bash
-python3 tests/run_tests.py        # 416 tests, no IDA required
+python3 tests/run_tests.py        # 423 tests, no IDA required
 python3 tests/run_tests.py -v
 ```
 

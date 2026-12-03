@@ -49,16 +49,21 @@ Requires nothing but Python 3.8+ (the standard library only).
   that loads it is not one of its constructors -- while a class that *has* an
   RTTI pointer still counts that loader), the class name and the methods from
   the vftable itself, the base classes from the types when a PDB knows them, the
-  search area of the RTTI scan applying to the symbol pass too, the summary
-  calling its counter "classes without a binary hierarchy", and the RTTI always
-  winning over a symbol for the same address
+  search area of the RTTI scan applying to the symbol pass too (and a symbol
+  outside it being named instead of dropped), a symbol that looks like a vftable
+  name but cannot be read being named too (a name that is not a vftable name at
+  all is not), nothing being said at all with the option off, the library rules
+  recognizing a class by its symbol (`std::vector<int>`), the summary calling its
+  counter "classes without a binary hierarchy", and the RTTI always winning over
+  a symbol for the same address
 - that a vftable whose class hierarchy descriptor is damaged is still reported
   (the locator, the class name and the methods are real): the reason names the
   field, the count is reported as 0, the dump and the tree say "ignored", the
   JSON keeps its keys, and the report, the comments and the tree still work
 - that a base class array with many unmapped pointers is reported in one line
 - that a limit is not a silent cut-off: a string or a vftable longer than what
-  the plugin reads is reported, and a class name longer than a folder name is
+  the plugin reads is reported, and so is a vftable symbol that was not searched
+  or could not be read, and a class name longer than a folder name is
   shortened with a hash of the full name (two long names do not share a folder)
 - the offset bookkeeping of virtual inheritance: which vftable owns a hierarchy
   path, that a path two vftables need is kept by both, that the state belongs to

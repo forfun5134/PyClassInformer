@@ -56,6 +56,21 @@ class TestVftableSymbols(unittest.TestCase):
         self.assertIsNone(
             self.msvc_rtti.class_name_from_vftable_symbol("??_7?$Foo@H@@6B@"))
 
+    def test_a_name_that_is_meant_to_be_a_vftable_name_is_told_apart(self):
+        """Unreadable vftable names are reported, other names are not."""
+        for symbol in ("??_7Dog@@6B@", "??_7?$Foo@H@@6B@", "const Dog::vftable",
+                       "std::vector<int>::vftable"):
+            self.assertTrue(self.msvc_rtti.looks_like_vftable_symbol(symbol), symbol)
+        for symbol in ("", None, "sub_140001000", "off_140003000",
+                       "??_R0?AVDog@@", "vtable__Dog", "::vftable"):
+            self.assertFalse(self.msvc_rtti.looks_like_vftable_symbol(symbol), symbol)
+
+    def test_a_demangled_template_name_is_read(self):
+        """The demangled spelling carries the whole class name, templates too."""
+        self.assertEqual(
+            self.msvc_rtti.class_name_from_vftable_symbol(
+                "const std::vector<int>::vftable"), "std::vector<int>")
+
 
 class TestFindSymbolVftables(unittest.TestCase):
     """Looking for the named vftables of a database."""
@@ -187,6 +202,68 @@ class TestSymbolVftables(unittest.TestCase):
         self.assertEqual(list(by_default), [in_rdata])
         everything, _ = harness.capture_stdout(harness.parse, img, alldata=True)
         self.assertEqual(sorted(everything), sorted([in_rdata, in_data]))
+
+    def test_a_symbol_outside_the_searched_area_is_named(self):
+        """Not searched must not mean not mentioned: the reader can turn the
+        search area on and get the vftable."""
+        img, _ = harness.build([], x64=True)
+        in_rdata = img.add_symbol_vftable("InRdata", ["InRdata::v1"])
+        img.add_symbol_vftable("InData", ["InData::v1"], in_data=True)
+        result, out = harness.capture_stdout(harness.parse, img, alldata=False)
+        self.assertEqual(list(result), [in_rdata])
+        self.assertIn("[PyClassInformer] Note: 1 vftable symbol outside the searched "
+                      "area and was not reported (search \"All data sections\"): "
+                      "InData.", out)
+        # ... and with the whole data searched there is nothing outside
+        result, out = harness.capture_stdout(harness.parse, img, alldata=True)
+        self.assertNotIn("outside the searched area", out)
+        self.assertEqual(len(result), 2)
+
+    def test_a_symbol_this_parser_cannot_read_is_named(self):
+        """A name only a demangler can split is not guessed at -- but it is not
+        dropped quietly either (no silent cut-off)."""
+        img, _ = harness.build([], x64=True)
+        img.img.set_name(0x140005000, "??_7?$Foo@H@@6B@")
+        result, out = harness.capture_stdout(harness.parse, img)
+        self.assertEqual(result, {})
+        self.assertEqual(out.strip(),
+                         "[PyClassInformer] Note: 1 vftable symbol could not be read "
+                         "and was not reported (a name only a demangler can split): "
+                         "??_7?$Foo@H@@6B@.")
+
+    def test_a_name_that_is_not_a_vftable_name_is_not_mentioned(self):
+        img, _ = harness.build([], x64=True)
+        img.img.set_name(0x140005000, "sub_140005000")
+        img.img.set_name(0x140005008, "??_R0?AVDog@@")
+        result, out = harness.capture_stdout(harness.parse, img)
+        self.assertEqual(result, {})
+        self.assertEqual(out.strip(), "")
+
+    def test_with_the_option_off_nothing_is_said(self):
+        """No notes at all: the user asked for the RTTI only."""
+        import pyclassinformer.pci_config as pci_config
+        img, _ = harness.build([], x64=True)
+        img.add_symbol_vftable("InData", ["InData::v1"], in_data=True)
+        img.img.set_name(0x140005000, "??_7?$Foo@H@@6B@")
+        result, out = harness.capture_stdout(harness.parse, img,
+                                            config=pci_config.pci_config(pdbsyms=False))
+        self.assertEqual(result, {})
+        self.assertEqual(out.strip(), "")
+
+    def test_a_library_class_is_recognized_by_its_symbol(self):
+        """The library rules only need the class name, which the symbol has."""
+        img, _ = harness.build([], x64=True)
+        vtable = img.add_symbol_vftable("std::vector<int>", ["std::vector<int>::size"],
+                                        demangled=True)
+        result = harness.quiet(harness.parse, img)
+        import pyclassinformer.lib_classes_checker as libchk
+        import pyclassinformer.pci_report as pci_report
+        libchk.set_libflag(result)
+        self.assertEqual(result[vtable].libflag, result[vtable].LIBLIB)
+        values = pci_report.row_values(result[vtable], result, vftable=vtable)
+        row = dict(zip([c["key"] for c in pci_report.COLUMNS], values))
+        self.assertEqual(row["lib"], "lib")
+        self.assertEqual(row["type"], "std::vector<int>")
 
     def test_the_summary_calls_the_counter_a_binary_hierarchy(self):
         """A class whose hierarchy came from the types has one: the summary must

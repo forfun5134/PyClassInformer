@@ -70,6 +70,8 @@ class RTTIImage(object):
 
         self.text_alloc = Allocator(self.text.start_ea, self.text.end_ea)
         self.data_alloc = Allocator(self.rdata.start_ea, self.rdata.end_ea)
+        #: for the rare data that lives in .data instead of .rdata
+        self.dseg_alloc = Allocator(self.data.start_ea, self.data.end_ea)
 
         #: when False, functions are left unnamed (IDA would show sub_XXX)
         self.name_functions = True
@@ -321,8 +323,7 @@ class RTTIImage(object):
         ptr = self.ptr_size
         # a vftable is const data and lives in .rdata; in_data puts it into
         # .data, which only a scan of every data section finds
-        alloc = Allocator(self.data.start_ea, self.data.end_ea) if in_data \
-            else self.data_alloc
+        alloc = self.dseg_alloc if in_data else self.data_alloc
         vtable_ea = alloc.alloc(ptr * (len(methods) + 1), ptr)
         # the slot in front of the vftable is not a COL: it stays zero
         method_eas = []
