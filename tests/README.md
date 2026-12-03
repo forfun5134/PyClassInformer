@@ -49,7 +49,9 @@ Requires nothing but Python 3.8+ (the standard library only).
   still opens, the summary still prints, the tree is still built and docked, the
   export still writes)
 - that a vftable that only a symbol names is reported without inventing the
-  structures it does not have: no address in the list, the CSV or the JSON, no
+  structures it does not have -- and that the dump says so, naming the same
+  symbol as the `Symbol` column, for exactly the rows the JSON reports with
+  `col: null`: no address in the list, the CSV or the JSON, no
   `COL at`/`TD at` item in the tree, no comment on a structure, no `col_ptr`
   (the slot in front of such a vftable is somebody else's data, so a function
   that loads it is not one of its constructors -- while a class that *has* an

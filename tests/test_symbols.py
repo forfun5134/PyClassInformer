@@ -442,12 +442,64 @@ class TestTheReportOfASymbolVftable(unittest.TestCase):
         self.assertIn("vftables named by a symbol only",
                       msvc_rtti.rtti_parser.format_summary(summary))
 
-    def test_the_dump_has_the_vftable_and_no_locator_line(self):
+    def test_the_dump_has_the_vftable_and_says_why_there_are_no_structures(self):
+        """Without the line the two missing blocks read like a truncated parse."""
         import pyclassinformer.pci_report as pci_report
         text = pci_report.build_text(self.result, summary=False)
         self.assertEqual(text.strip().splitlines(), [
             "vftable {:#x} (Dog): RVA {:#x}, 2 slots, 1 ctor".format(
-                self.vtable, self.vtable - 0x140000000)])
+                self.vtable, self.vtable - 0x140000000),
+            "    no RTTI: the class is named by a symbol only (??_7Dog@@6B@)"])
+
+    def test_the_dump_names_the_same_symbol_as_the_list(self):
+        """One source for the name: whatever the database calls the vftable."""
+        import pyclassinformer.pci_report as pci_report
+        col = self.result[self.vtable]
+        values = pci_report.row_values(col, self.result, vftable=self.vtable)
+        symbol = dict(zip([c["key"] for c in pci_report.COLUMNS], values))["symbol"]
+        self.assertEqual(symbol, "??_7Dog@@6B@")
+        text = pci_report.build_text(self.result, summary=False)
+        self.assertIn("({})".format(symbol), text)
+
+    def test_a_renamed_vftable_is_named_by_its_current_name(self):
+        import pyclassinformer.pci_report as pci_report
+        self.img.img.set_name(self.vtable, "my_vftable")
+        text = pci_report.build_text(self.result, summary=False)
+        self.assertIn("(my_vftable)", text)
+        self.assertNotIn("??_7Dog@@6B@", text)
+
+    def test_the_dump_and_the_json_agree_on_which_rows_have_no_rtti(self):
+        """The line marks exactly the rows the JSON reports with ``col: null``."""
+        import json as jsonlib
+        import pyclassinformer.pci_report as pci_report
+        img, _ = harness.build(harness.SI_CLASSES, x64=True)
+        img.add_symbol_vftable("Cat", ["Cat::meow"])
+        result = harness.quiet(harness.parse, img)
+
+        doc = jsonlib.loads(pci_report.build_json(result))
+        from_json = set(entry["vftable"] for entry in doc["vftables"]
+                        if entry["col"] is None)
+
+        text = pci_report.build_text(result, summary=False)
+        from_dump = set()
+        current = None
+        for line in text.splitlines():
+            if line.startswith("vftable "):
+                current = int(line.split()[1], 16)
+            elif line.strip().startswith(pci_report.msvc_rtti.NO_RTTI_LABEL):
+                from_dump.add(current)
+        self.assertEqual(from_dump, from_json)
+        self.assertEqual(len(from_dump), 1)      # the whole image has one
+
+    def test_a_vftable_with_rtti_gets_no_such_line(self):
+        """The line is about a missing locator, not about the dump in general."""
+        import pyclassinformer.pci_report as pci_report
+        img, _ = harness.build(harness.SI_CLASSES, x64=True)
+        img.add_symbol_vftable("Cat", ["Cat::meow"])
+        result = harness.quiet(harness.parse, img)
+        text = pci_report.build_text(result, summary=False)
+        self.assertEqual(text.count(pci_report.msvc_rtti.NO_RTTI_LABEL), 1)
+        self.assertIn("no RTTI: the class is named by a symbol only", text)
 
 
 class TestTheSummaryOfAMixedImage(unittest.TestCase):
