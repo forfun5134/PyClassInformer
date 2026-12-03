@@ -3,12 +3,15 @@ import image
 
 BADADDR = 0xFFFFFFFFFFFFFFFF
 
-REF_OFF8 = 0
-REF_OFF16 = 1
-REF_OFF32 = 2
-REF_OFF64 = 3
-REFINFO_RVAOFF = 0x20
-REFINFO_NOBASE = 0x40
+#: reftype_t - see nalt.hpp:997 ("Types of references") in the IDA 9.5 SDK
+REF_OFF16 = 1                 # 16-bit full offset
+REF_OFF32 = 2                 # 32-bit full offset
+REF_OFF64 = 9                 # 64-bit full offset
+REF_OFF8 = 10                 # 8-bit full offset
+#: REFINFO_ flags - see nalt.hpp:1034
+REFINFO_RVAOFF = 0x0010       # based reference (rva); base becomes get_imagebase()
+REFINFO_CUSTOM = 0x0040
+REFINFO_NOBASE = 0x0080
 
 STRTYPE_C = 0
 STRTYPE_C_16 = 1
@@ -24,14 +27,31 @@ def get_input_file_path():
 
 
 class refinfo_t(object):
+    """Mock of ``refinfo_t`` (nalt.hpp:1026).
+
+    ``init(reft_and_flags, base=0, target=BADADDR, tdelta=0)`` - the flags carry
+    the reftype in the low bits plus the ``REFINFO_`` flags.
+    """
+
     def __init__(self):
         self.flags = 0
-        self.target = 0
+        self.target = BADADDR
+        self.base = 0
+        self.tdelta = 0
         self._type = 0
 
-    def init(self, flags):
+    def init(self, flags, base=0, target=BADADDR, tdelta=0):
         self.flags = flags
+        self.base = base
+        self.target = target
+        self.tdelta = tdelta
         return True
+
+    def reftype(self):
+        return self.flags & 0x0F
+
+    def is_rvaoff(self):
+        return bool(self.flags & REFINFO_RVAOFF)
 
     def set_type(self, t):
         self._type = t

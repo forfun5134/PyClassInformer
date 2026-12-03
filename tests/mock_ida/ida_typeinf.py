@@ -5,12 +5,19 @@ create_udt()/add_udm()/set_udm_type()/set_named_type()/get_named_type() and the
 udt/udm containers.  The semantics follow the documented IDAPython behaviour
 (offsets and sizes are expressed in *bits* for udm_t).
 """
+import ida_nalt
 import image
 import structstore
 
 BADADDR = structstore.BADADDR
 
-# type constants (values are arbitrary but unique)
+# ---------------------------------------------------------------------------
+# The values below are the ones in the IDA 9.5 SDK (the header that documents
+# them is named in every comment).  IDAPython returns plain ints for all of
+# them, so a test that pins a call argument is only meaningful with the real
+# values.
+# ---------------------------------------------------------------------------
+#: basic type - typeinf.hpp:152 ("Basic type: unknown & void")
 BT_UNK = 0x00
 BT_VOID = 0x01
 BT_INT8 = 0x02
@@ -18,47 +25,81 @@ BT_INT16 = 0x03
 BT_INT32 = 0x04
 BT_INT64 = 0x05
 BT_INT128 = 0x06
-BTF_INT = BT_INT32
-BTF_INT8 = BT_INT8
-BTF_INT16 = BT_INT16
-BTF_INT32 = BT_INT32
-BTF_INT64 = BT_INT64
-BTF_STRUCT = 0x100
-BTF_UNION = 0x101
+BT_COMPLEX = 0x0D                     # typeinf.hpp:287 "struct/union/enum/typedef"
+BT_STRUCT = BT_COMPLEX
+BT_UNION = BT_COMPLEX
+BTMT_SIGNED = 0x10                     # typeinf.hpp:170
+BTMT_STRUCT = 0x00                     # typeinf.hpp:310
+BTMT_UNION = 0x10
+BTMT_ENUM = 0x20
+BTMT_TYPEDEF = 0x30
+#: "declaration" form of the integers - typeinf.hpp:393
+BTF_INT8 = BT_INT8 | BTMT_SIGNED
+BTF_INT16 = BT_INT16 | BTMT_SIGNED
+BTF_INT32 = BT_INT32 | BTMT_SIGNED
+BTF_INT64 = BT_INT64 | BTMT_SIGNED
+BTF_INT = BT_INT32 | BTMT_SIGNED
+BTF_INT128 = BT_INT128 | BTMT_SIGNED
+BTF_STRUCT = BT_COMPLEX | BTMT_STRUCT    # 0x0D - typeinf.hpp:421
+BTF_UNION = BT_COMPLEX | BTMT_UNION      # 0x1D
+BTF_ENUM = BT_COMPLEX | BTMT_ENUM        # 0x2D
+BTF_TYPEDEF = BT_COMPLEX | BTMT_TYPEDEF  # 0x3D
 
 _RAW_SIZES = {
     BT_VOID: 0,
-    BT_INT8: 8,
-    BT_INT16: 16,
-    BT_INT32: 32,
-    BT_INT64: 64,
-    BT_INT128: 128,
+    BT_INT8: 8, BTF_INT8: 8,
+    BT_INT16: 16, BTF_INT16: 16,
+    BT_INT32: 32, BTF_INT32: 32, BTF_INT: 32,
+    BT_INT64: 64, BTF_INT64: 64,
+    BT_INT128: 128, BTF_INT128: 128,
 }
 
-TAPTR_PTR32 = 0x01
-TAPTR_PTR64 = 0x02
+#: typeinf.hpp:582
+TAPTR_PTR32 = 0x0020
+TAPTR_PTR64 = 0x0040
 
-NTF_REPLACE = 0x0001
-NTF_MAKE_UNIQUE = 0x0002
-NTF_NO_DUP = 0x0004
+#: typeinf.hpp:2335
+NTF_TYPE = 0x00000001
+NTF_REPLACE = 0x00000004
+NTF_MAKE_UNIQUE = 0x00080000
+NTF_NO_DUP = 0x00100000
 
-ETF_MAY_DESTROY = 0x01
-ETF_FORCENAME = 0x02
-ETF_AUTONAME = 0x04
+#: typeinf.hpp:2984 (etf_flag_t)
+ETF_MAY_DESTROY = 0x00000004
+ETF_FORCENAME = 0x00000020
+ETF_AUTONAME = 0x00000040
 
+#: tinfo_code_t - typeinf.hpp:2392 (the error codes are negative)
 TERR_OK = 0
-TERR_BAD_NAME = 1
-TERR_BAD_TYPE = 2
+TERR_STABLE = 1
+TERR_SAVE_ERROR = -1
+TERR_BAD_NAME = -3
+TERR_BAD_ARG = -4
+TERR_BAD_TYPE = -5
 
-TINFO_DEFINITE = 0x01
-TINFO_GUESSED = 0x02
+#: typeinf.hpp:2804
+TINFO_DEFINITE = 0x0001
+TINFO_GUESSED = 0x0000
 
-FRB_OFFSET = 0
-FRB_NUMB = 1
-FRB_NUMO = 2
+#: value_repr_t - typeinf.hpp:5367 ("FRB_MASK 0xF")
+FRB_UNK = 0x0
+FRB_NUMB = 0x1
+FRB_NUMO = 0x2
+FRB_NUMH = 0x3
+FRB_NUMD = 0x4
+FRB_FLOAT = 0x5
+FRB_CHAR = 0x6
+FRB_SEG = 0x7
+FRB_ENUM = 0x8
+FRB_OFFSET = 0x9
+FRB_STRLIT = 0xA
 
-STRMEM_NAME = 0x01
-STRMEM_TYPE = 0x02
+#: find_udm() flags - typeinf.hpp:3730
+STRMEM_OFFSET = 0x0000
+STRMEM_INDEX = 0x0001
+STRMEM_AUTO = 0x0002
+STRMEM_NAME = 0x0003
+STRMEM_TYPE = 0x0004
 
 
 def _ptr_bytes():
@@ -66,9 +107,16 @@ def _ptr_bytes():
 
 
 class value_repr_t(object):
+    """Mock of ``value_repr_t`` (typeinf.hpp:5367).
+
+    A representation is a value type in the low four bits plus an additional
+    record in a union; only the ``refinfo_t`` member is modelled (it is the one
+    an offset member needs).
+    """
+
     def __init__(self):
         self.vtype = -1
-        self.ri = None
+        self.ri = ida_nalt.refinfo_t()
 
     def set_vtype(self, vtype):
         self.vtype = vtype
@@ -76,6 +124,12 @@ class value_repr_t(object):
 
     def get_vtype(self):
         return self.vtype
+
+    def is_offset(self):
+        return self.vtype == FRB_OFFSET
+
+    def __repr__(self):
+        return "<value_repr_t vtype=%d flags=%#x>" % (self.vtype, self.ri.flags)
 
 
 class ptr_type_data_t(object):
@@ -314,6 +368,9 @@ class tinfo_t(object):
             "offset": m["offset"] // 8,
             "size": m["size"] // 8,
             "type": m["type"],
+            # the value representation of a member survives a save/load cycle
+            # (it is a field of udm_t: typeinf.hpp:5473)
+            "repr": m.get("repr"),
             # a base class stays a base class in the database
             "baseclass": bool(m.get("baseclass")),
         } for m in self.members]
@@ -349,7 +406,7 @@ class tinfo_t(object):
                 "offset": member["offset"] * 8,
                 "size": member["size"] * 8,
                 "type": member.get("type"),
-                "repr": None,
+                "repr": member.get("repr"),
                 "baseclass": bool(member.get("baseclass")),
             })
 

@@ -30,8 +30,8 @@ class QtTestCase(unittest.TestCase):
 
     def setUp(self):
         self.saved_modules = dict((name, sys.modules.get(name)) for name in _QT_MODULES)
-        import ida_idaapi
-        self.saved_sdk = ida_idaapi.IDA_SDK_VERSION
+        import ida_pro
+        self.saved_sdk = ida_pro.IDA_SDK_VERSION
 
     def tearDown(self):
         for name, module in self.saved_modules.items():
@@ -39,12 +39,12 @@ class QtTestCase(unittest.TestCase):
                 sys.modules.pop(name, None)
             else:
                 sys.modules[name] = module
-        import ida_idaapi
-        ida_idaapi.IDA_SDK_VERSION = self.saved_sdk
+        import ida_pro
+        ida_pro.IDA_SDK_VERSION = self.saved_sdk
 
     def use_sdk(self, version):
-        import ida_idaapi
-        ida_idaapi.IDA_SDK_VERSION = version
+        import ida_pro
+        ida_pro.IDA_SDK_VERSION = version
 
     def install(self, pyside6=True, pyqt5=True, version="6.12.0"):
         """Make exactly the requested bindings importable.
@@ -110,11 +110,32 @@ class TestTheBindingChoice(QtTestCase):
 
     def test_the_sdk_version_is_a_number_or_zero(self):
         import ida_idaapi
+        import ida_pro
         import pyclassinformer.qtutils as qtutils
         self.assertEqual(qtutils.ida_sdk_version(), 950)
         for broken in ("not a version", None, object()):
-            ida_idaapi.IDA_SDK_VERSION = broken
+            ida_pro.IDA_SDK_VERSION = broken
+            ida_idaapi.IDA_SDK_VERSION = 0
             self.assertEqual(qtutils.ida_sdk_version(), 0)
+
+    def test_the_fallback_when_ida_compat_is_unavailable(self):
+        """An embedding without ida_compat still gets the local lookup."""
+        import ida_idaapi
+        import ida_pro
+        import pyclassinformer.ida_compat as ida_compat
+        import pyclassinformer.qtutils as qtutils
+        ida_pro.IDA_SDK_VERSION = 0
+        ida_idaapi.IDA_SDK_VERSION = 940
+        saved = ida_compat.get_sdk_version
+
+        def broken():
+            raise ImportError("no ida_compat here")
+
+        ida_compat.get_sdk_version = broken
+        try:
+            self.assertEqual(qtutils.ida_sdk_version(), 940)
+        finally:
+            ida_compat.get_sdk_version = saved
 
 
 class TestWithoutQt(QtTestCase):

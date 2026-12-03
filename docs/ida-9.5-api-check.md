@@ -1,0 +1,142 @@
+# Every IDA API this plugin uses, checked against the IDA 9.5 SDK
+
+The offline suite models IDAPython, so on its own it can only prove that the
+plugin is consistent with *our model* of IDA. This document is the other half:
+each IDAPython call, constant and version claim the plugin relies on, compared
+against the official public SDK for **IDA 9.5**.
+
+The reference is `github.com/HexRaysSA/ida-sdk`, commit
+"Updated SDK and IDAPython with IDA 9.5.0 release" (`04c0a98`, 2026-10-26):
+
+| Part of the SDK | What it is used for here |
+| --- | --- |
+| `src/include/*.hpp` | the C++ declarations and their documentation comments — the authority for signatures, argument order and semantics |
+| `src/plugins/idapython/python/idc.py` | the pure-Python `idc` wrappers (`add_struc`, `add_struc_member`, …) |
+| `src/plugins/idapython/api_contents.brief` | the **complete list of names the 9.5 `ida_*` modules export** (18 247 lines) — used to prove that an attribute exists |
+| `src/plugins/idapython/examples/` | the official examples — used to confirm the *intended* usage of an API |
+| `src/plugins/idapython/pywraps/` | the SWIG layer (`#define`s that only exist there, e.g. `FF_0OFF`) |
+| the same repository at `7acfc0f` (9.2) and `2348615` (9.4) | the version claims ("9.0 removed…", "9.5 added…") |
+
+How to repeat the existence check:
+
+```python
+# every "ida_xxx.name" the plugin references, against the 9.5 export list
+import re, os
+brief = set(open("api_contents.brief").read().split())
+names = set()
+for path in os.listdir("pyclassinformer"):
+    if path.endswith(".py"):
+        source = open(os.path.join("pyclassinformer", path)).read()
+        names.update(m.group(0) for m in re.finditer(r"\b(ida_[a-z_0-9]+)\.[A-Za-z_][A-Za-z_0-9]*", source))
+print(sorted(n for n in names if n not in brief))
+```
+
+`idc` is a plain Python module and is not in that list, so its functions were
+checked against `python/idc.py` directly. Constants that only exist in
+`pywraps/*.py` or that are enum members (`DIRTREE_FUNCS`) are not in
+`api_contents.brief` either — those were checked in the headers.
+
+## 1. The calls
+
+| Plugin | 9.5 declaration | Verdict |
+| --- | --- | --- |
+| `ida_typeinf.apply_tinfo(ea, tif, TINFO_DEFINITE)` | `apply_tinfo(ea_t ea, const tinfo_t &tif, uint32 flags)` — typeinf.hpp:2795; example `types/create_user_shared_data.py:55` | ✅ order is (address, type, flags) |
+| `tif.set_udm_type(idx, type, 0, repr)` | `set_udm_type(size_t index, const tinfo_t &tif, uint etf_flags=0, const value_repr_t *repr=nullptr)` — typeinf.hpp:4335; 9.2 and 9.4: identical | ✅ four arguments, `etf_flags` before `repr` |
+| `tif.create_udt(udt, BTF_STRUCT)` | `create_udt(udt_type_data_t &p, type_t decl_type)` — typeinf.hpp:4028 | ✅ |
+| `tif.add_udm(udm, ETF_MAY_DESTROY \| ETF_FORCENAME)` | `add_udm(const udm_t &, uint etf_flags, size_t times, ssize_t idx)` — typeinf.hpp:4231 | ✅ |
+| `udm.offset = byte * 8`, `udm.size = bytes * 8` | `uint64 offset` "member offset in **bits**", `uint64 size` "size in **bits**" — typeinf.hpp:5468-5469 | ✅ |
+| `tif.get_udt_details(udt)` | typeinf.hpp:3628 (default `GTD_CALC_LAYOUT`) | ✅ |
+| `tif.find_udm(udm, STRMEM_NAME)` | typeinf.hpp:3725; "**return** the index of the found member or -1"; the member is passed as `udm_t *` | ⚠️ only the index is promised — see §4.4 |
+| `tif.set_named_type(None, name, NTF_REPLACE)` | `set_named_type(til_t *, const char *, int ntf_flags=0)` — typeinf.hpp:4075 | ✅ |
+| `ida_typeinf.get_named_type_tid(name)` | typeinf.hpp:6488 | ✅ |
+| `tif.create_ptr(target)`, `create_ptr(ptd)` | typeinf.hpp:3992/4002 | ✅ |
+| `arr.create_array(result)` | `create_array(const tinfo_t &tif, uint32 nelems=0, …)` — typeinf.hpp:4003 | ✅ `nelems` defaults to 0 |
+| `vrepr.set_vtype(FRB_OFFSET)`; `vrepr.ri.init(REF_OFF64\|REFINFO_RVAOFF)` | `set_vtype(uint64)` — typeinf.hpp:5422; `refinfo_t::init(reft_and_flags, base=0, target=BADADDR, tdelta=0)` — nalt.hpp:1094 | ✅ and it is exactly what `examples/types/modify_struct_member.py` does for `RTTICompleteObjectLocator` |
+| `ida_bytes.create_struct(ea, size, tid)` | `create_struct(ea_t, asize_t, tid_t, bool force=false)` → `create_data(FF_STRUCT…)` — bytes.hpp:1678 | ✅ |
+| `ida_bytes.del_items(ea, DELIT_SIMPLE, size)` | bytes.hpp:822 (`DELIT_SIMPLE 0x0000`) | ✅ |
+| `ida_bytes.get_strlit_contents(ea, -1, STRTYPE_C)` | bytes.hpp:1814; "if `len` is `size_t(-1)` it is computed from the item" | ✅ |
+| `idc.add_struc(-1, name, False)` | `add_struc(index, name, is_union)` — idc.py:4130, "index: -1" | ⚠️ see §4.2 |
+| `idc.add_struc_member(sid, name, -1, flag, base, 4, -1, 0, REF_OFF32)` | idc.py:4184; "offset: -1 means to add at the end"; "if is_off0(flag) then typeid specifies the offset base" | ⚠️ see §4.2 |
+| `idc.get_struc_id` / `del_struc` / `get_struc_size` | idc.py:3883 / 4152 / 3901 | ✅ still there in 9.5 |
+| `ida_kernwin.get_chooser_rows(cri, caption, what)` + `row.texts` / `row.attrs.color` | kernwin.hpp:7462 (out parameter first) and `chooser_row_info_t{texts, attrs, icon}` — kernwin.hpp:3379, exported at api_contents.brief:11242-11251 | ✅ |
+| `ida_idp.ph.id == PLFM_ARM` | `processor_t ph`; example `disassembler/ana_emu_out.py:50` does the same | ✅ |
+| `ida_dirtree.DIRTREE_FUNCS` / `DIRTREE_NAMES` | `dirtype_t` — dirtree.hpp:681-682 | ✅ |
+| `idc.jumpto(ea)` | `idc.py:573 — jumpto = ida_kernwin.jumpto` | ✅ |
+| `ida_idaapi.PLUGIN_DRAW` / `PLUGIN_MULTI` | py_idaapi.py:335 / 342 (+ loader.hpp:624) | ✅ |
+
+## 2. The constants
+
+The mock (`tests/mock_ida/`) had invented values for several of these. It now
+carries the real ones, so a test that pins an argument pins what IDA would
+receive:
+
+| Constant | 9.5 value | Evidence |
+| --- | --- | --- |
+| `ida_xref.XREF_EXACT` | `0x20` | xref.hpp:217 |
+| `ida_typeinf.TAPTR_PTR32` / `TAPTR_PTR64` | `0x20` / `0x40` | typeinf.hpp:582-583 |
+| `ida_typeinf.FRB_OFFSET` … `FRB_STRLIT` | `0x9` … `0xA` | typeinf.hpp:5381 |
+| `ida_typeinf.NTF_REPLACE` / `NTF_TYPE` | `0x4` / `0x1` | typeinf.hpp:2335-2340 |
+| `ida_typeinf.ETF_MAY_DESTROY` / `ETF_FORCENAME` / `ETF_AUTONAME` | `0x4` / `0x20` / `0x40` | typeinf.hpp:2986-2991 |
+| `ida_typeinf.STRMEM_NAME` | `0x3` | typeinf.hpp:3737 |
+| `ida_typeinf.TERR_*` | `0`, and **negative** error codes (`-1` … `-9`) | typeinf.hpp:2392 |
+| `ida_typeinf.BT_*` / `BTF_*` | `BT_COMPLEX 0x0D`; `BTF_INT32 = BT_INT32\|BTMT_SIGNED` | typeinf.hpp:287, 401 |
+| `ida_nalt.REF_OFF8/16/32/64` | `10` / `1` / `2` / `9` | nalt.hpp:1001-1011 |
+| `ida_nalt.REFINFO_RVAOFF` / `REFINFO_NOBASE` | `0x10` / `0x80` | nalt.hpp:1038-1048 |
+| `ida_bytes.FF_0OFF` / `FF_STRLIT` | `0x00500000` / `0x50000000` | pywraps/py_bytes.hpp:102, bytes.hpp:1503 |
+| `ida_bytes.BADADDR` | **does not exist** (only `ida_idaapi.BADADDR`) | absent from api_contents.brief; 99 official uses of `ida_idaapi.BADADDR` |
+
+## 3. The version claims
+
+| Claim in the code | Check | Verdict |
+| --- | --- | --- |
+| "IDA 9.0 removed `ida_struct`/`ida_enum`" | `git ls-tree` at 9.2, 9.4, 9.5: no `idapython/apidoc/ida_struct.py` or `ida_enum.py` | ✅ |
+| "IDA 9.5 added `ida_xref.XREF_EXACT`" | absent in the 9.2 and 9.4 `xref.hpp`, present in 9.5 | ✅ |
+| "9.2 switched to PySide6" | the 9.5 IDAPython ships a `PyQt5-shims/` directory (a compatibility layer) | ✅ (the shim exists *because* PySide6 is native) |
+| "the 9.x `idc` structure wrappers are compatibility shims" | 9.5 `idc.add_struc()` is implemented in Python over `ida_typeinf` (idc.py:4130) | ✅ |
+| "`add_struc_member()` returns `TERR_*` codes" | idc.py:4227 "0 - ok, otherwise error code (one of typeinf.TERR_*)" | ✅ |
+| "IDA 9.5 ships Qt 6.12" | not part of the SDK | ❓ removed from the comment |
+| "9.3 `get_chooser_rows(GCRF_ALL)` may crash" | not part of the SDK (`GCRF_ALL` itself is documented, kernwin.hpp:3408) | ❓ kept as a defensive comment |
+
+## 4. What the comparison changed
+
+1. **`ida_pro.IDA_SDK_VERSION`, not `ida_idaapi`.** `pro.h:36` defines the macro;
+   the 9.5 export list has it in `ida_pro` only. The old code therefore never
+   read the integer and always parsed the kernel version string.
+   `ida_compat.get_sdk_version()` now asks `ida_pro` first, then `ida_idaapi`,
+   then the string.
+2. **`idc.add_struc()`'s two failure conventions.** The docstring promises `-1`
+   (idc.py:4138) but the implementation returns `BADADDR` (idc.py:4150). Both are
+   treated as a failure now, and the documented `-1` index is passed.
+3. **`add_struc_member()` arguments.** The offset is the documented `-1` ("add at
+   the end"), and for an `FF_0OFF` member the `typeid` argument is the offset
+   *base* — `0`, not `-1` ("the stored value is the target", which is what
+   `REF_OFF32` with `refinfo_t::init()`'s default base of 0 means).
+4. **`find_udm()` only promises the index.** `get_member_by_name()` now looks the
+   index up in `get_udt_details()` and returns a copy, instead of returning the
+   search key and hoping the kernel filled it in (it also removes any doubt about
+   a member that outlives its `udt_type_data_t`).
+5. **`ida_bytes.BADADDR` does not exist.** The byte-wise string fallback compared
+   against it, which raises `AttributeError` on the first non-zero byte in a real
+   IDA — i.e. every class name that needed the fallback was lost. It compares
+   against `ida_idaapi.BADADDR` now.
+6. **The mock dropped the value representation.** `set_named_type()` saved a
+   member's name/offset/size/type but not `udm_t.repr`, so the
+   `FRB_OFFSET`/`REF_OFF64|REFINFO_RVAOFF` that `build_val_repr()` produces was
+   never observable. The mock now keeps it, and the tests assert the exact
+   combination the official example uses.
+
+All six are covered by `tests/test_ida_9_5_api.py` (15 tests).
+
+## 5. What still needs a real IDA
+
+* that `ida_pro.IDA_SDK_VERSION` is really `950` in a shipping 9.5 (the SDK says
+  so; the export list says so; only an installed IDA proves it);
+* that `add_struc_member(…, 0, 4, -1, 0, REF_OFF32)` really produces an
+  "offset" member whose base is 0 on IDA 8.x, where that function is the C
+  implementation rather than the 9.x Python wrapper;
+* that the kernel fills in the `udm_t` that `find_udm()` was given (the plugin no
+  longer depends on it, but it is worth knowing);
+* that IDA stores `udm_t.repr` across a save/load of the database (the type
+  library serialises it — `TA_VALUE_REPR`, typeinf.hpp:678);
+* that IDA 9.3's `get_chooser_rows(GCRF_ALL)` crash still exists (the workaround
+  in `get_func_colors.py` is harmless either way).

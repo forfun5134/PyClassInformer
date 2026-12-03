@@ -1,7 +1,7 @@
 """Mock of ida_bytes."""
 import image
 
-BADADDR = image.BADADDR
+_BADADDR = image.BADADDR   # not exported: real ida_bytes has no _BADADDR
 
 FF_BYTE = 0x00000000
 FF_WORD = 0x10000000
@@ -9,10 +9,11 @@ FF_DWORD = 0x20000000
 FF_QWORD = 0x30000000
 FF_DATA = 0x00000400
 FF_CODE = 0x00000600
-FF_0OFF = 0x00002000
-FF_STRLIT = 0x00004000
-FF_0NUMD = 0x00000000
-FF_0NUMH = 0x00008000
+#: py_bytes.hpp:102 (the operand representation fields)
+FF_0OFF = 0x00500000
+FF_STRLIT = 0x50000000        # bytes.hpp:1503
+FF_0NUMD = 0x00200000
+FF_0NUMH = 0x00100000
 
 DELIT_SIMPLE = 0
 DELIT_EXPAND = 0x01
@@ -165,14 +166,14 @@ def next_that(ea, maxea, testf):
         if item_ea > ea:
             if testf(get_full_flags(item_ea)):
                 return item_ea
-    return BADADDR
+    return _BADADDR
 
 
 def prev_head(ea, minea=0):
     candidates = [x for x in image.IMAGE.items if x < ea]
-    return max(candidates) if candidates else BADADDR
+    return max(candidates) if candidates else _BADADDR
 
 
-def next_head(ea, maxea=BADADDR):
+def next_head(ea, maxea=_BADADDR):
     candidates = [x for x in image.IMAGE.items if x > ea]
-    return min(candidates) if candidates else BADADDR
+    return min(candidates) if candidates else _BADADDR
