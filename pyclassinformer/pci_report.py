@@ -40,7 +40,9 @@ import pyclassinformer.msvc_rtti as msvc_rtti
 #:    came from the type information
 #: 6: ``library_state`` (the JSON's answer to "is this a library class?" used
 #: to be a boolean that said "no" for a class that was never classified)
-FORMAT_VERSION = 6
+#: 7: ``class_hierarchy_descriptor.problem`` (why a hierarchy was ignored) and
+#:    ``base_class_array_problems`` (the base classes an array could not give)
+FORMAT_VERSION = 7
 
 #: version of the plugin, reported in the JSON export
 PLUGIN_VERSION = "1.1"
@@ -90,6 +92,8 @@ CSV_EXTRA_COLUMNS = (
     {"key": "signature", "title": "Signature", "width": 4},
     {"key": "cd_offset", "title": "CD Offset", "width": 8},
     {"key": "hier_from_types", "title": "Hier. From Types", "width": 30},
+    {"key": "chd_problem", "title": "CHD Problem", "width": 24},
+    {"key": "bca_skipped", "title": "BCA Skipped", "width": 30},
 )
 
 #: the header of the CSV export, in order
@@ -229,6 +233,13 @@ def row_values(col, data, u=None, vftable=None, columns=None):
         # the base classes the type information (a PDB) knows, when the binary
         # has no readable hierarchy: the same string the dump prints
         "hier_from_types": msvc_rtti.hierarchy_from_types(col),
+        # why the binary's class hierarchy descriptor was ignored ("" when it
+        # was read): the dump prints the same words after "ignored, "
+        "chd_problem": getattr(col.chd, "problem", "") if col.chd else "",
+        # the base class array entries that could not become a base class, with
+        # the reason -- the row would otherwise list fewer base classes than
+        # "Entries" claims without saying why
+        "bca_skipped": msvc_rtti.bca_skipped_text(col),
     }
     return [values[c["key"]] for c in columns]
 
@@ -269,6 +280,10 @@ def vftable_to_dict(col, vtable, data, u=None):
                                   msvc_rtti.CHD_FLAGS),
         "attributes": col.chd.attribute if col.chd else 0,
         "num_base_classes": col.nb_bases,
+        # the entries of the array that could not become a base class, by
+        # reason (zero when the array was clean); "num_base_classes" is what the
+        # descriptor claims, this is what could not be used
+        "base_class_array_problems": msvc_rtti.skipped_base_classes(col),
         # "lib", "user" or "unknown": the complete answer.  "library" is kept
         # for readers of older reports and is exactly `library_state == "lib"`
         "library": col.libflag == col.LIBLIB,
@@ -292,6 +307,9 @@ def vftable_to_dict(col, vtable, data, u=None):
         d["class_hierarchy_descriptor"] = {
             "ea": col.chd.ea,
             "signature": col.chd.sig,
+            # why the descriptor was ignored ("" when it was read): the same
+            # words the dump prints after "ignored, " and the CSV's CHD Problem
+            "problem": getattr(col.chd, "problem", ""),
             "attributes": col.chd.attribute,
             "base_class_array": col.chd.bcaea,
         }

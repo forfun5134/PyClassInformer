@@ -212,6 +212,9 @@ class TestReport(unittest.TestCase):
                              "" if want["col"] is None else hex(want["cd_offset"]))
             self.assertEqual(row["Hier. From Types"],
                              msvc_rtti.hierarchy_from_types(col))
+            self.assertEqual(row["CHD Problem"], chd["problem"] if chd else "")
+            self.assertEqual(row["BCA Skipped"],
+                             msvc_rtti.bca_skipped_text(col))
             # the one fact that is deliberately not a column: it is pure > 0
             self.assertEqual(want["abstract"], want["pure_virtual_methods"] > 0)
 
@@ -473,6 +476,118 @@ class TestCSVFormula(unittest.TestCase):
         self.assertNotIn("'=calc", text)
 
 
+class TestSkippedBaseClassesInTheReports(unittest.TestCase):
+    """A base class the array cannot give is a fact, so every surface says it."""
+
+    ONE_BASE = [{"name": "Dog", "bases": ["Animal"], "vftables": [
+        {"offset": 0, "methods": ["Dog::speak"]}]}]
+
+    def setUp(self):
+        import pyclassinformer.pci_report as pci_report
+        self.report = pci_report
+
+    def _result(self, classes=None, damage=None):
+        img, _ = harness.build(classes or self.ONE_BASE, x64=True)
+        if damage == "nameless":
+            img.img.write_string(img.td_eas["Animal"] + 16, "")
+        return harness.quiet(harness.parse, img)
+
+    def _cells(self, result):
+        ea = list(result)[0]
+        return dict(zip([c["title"] for c in self.report.CSV_COLUMNS],
+                        self.report.row_values(result[ea], result, vftable=ea,
+                                               columns=self.report.CSV_COLUMNS)))
+
+    def test_the_three_surfaces_name_the_dropped_entries(self):
+        result = self._result(damage="nameless")
+        cells = self._cells(result)
+        self.assertEqual(cells["BCA Skipped"], "1 entry (type descriptor names no class)")
+        # the descriptor still claims two entries: the two facts stay separate
+        self.assertEqual(cells["Entries"], "2")
+        self.assertEqual(cells["Hierarchy"], "Dog")
+        entry = json.loads(self.report.build_json(result))["vftables"][0]
+        self.assertEqual(entry["base_class_array_problems"],
+                         {"invalid": 0, "unmapped_type_descriptor": 0,
+                          "nameless_type_descriptor": 1})
+        self.assertEqual(entry["num_base_classes"], 2)
+        self.assertIn("    skipped: 1 entry (type descriptor names no class)",
+                      self.report.build_text(result, summary=False))
+        # the summary counts the classes, not the entries
+        doc = json.loads(self.report.build_json(result))
+        self.assertEqual(doc["summary"]["base_classes_skipped"], 1)
+        self.assertIn("classes whose base class array dropped entries", 
+                      self.report.build_text(result))
+
+    def test_a_clean_row_says_nothing_anywhere(self):
+        result = self._result()
+        cells = self._cells(result)
+        self.assertEqual(cells["BCA Skipped"], "")
+        self.assertEqual(cells["CHD Problem"], "")
+        entry = json.loads(self.report.build_json(result))["vftables"][0]
+        self.assertEqual(sum(entry["base_class_array_problems"].values()), 0)
+        self.assertEqual(entry["class_hierarchy_descriptor"]["problem"], "")
+        text = self.report.build_text(result, summary=False)
+        self.assertNotIn("skipped", text)
+        self.assertEqual(json.loads(self.report.build_json(result))["summary"]
+                         ["base_classes_skipped"], 0)
+
+    def test_a_rejected_hierarchy_says_why_on_every_surface(self):
+        """The dump always said it; the JSON and the CSV lost the reason."""
+        classes = [{"name": "Dog", "bases": ["Animal"], "vftables": [
+            {"offset": 0, "methods": ["Dog::speak"]}], "bad_chd_signature": True}]
+        result = self._result(classes)
+        cells = self._cells(result)
+        self.assertEqual(cells["CHD Problem"], "signature 0x1")
+        self.assertEqual(cells["Entries"], "0")
+        self.assertEqual(cells["Hierarchy"], "Dog")
+        entry = json.loads(self.report.build_json(result))["vftables"][0]
+        self.assertEqual(entry["class_hierarchy_descriptor"]["problem"], "signature 0x1")
+        self.assertEqual(entry["num_base_classes"], 0)
+        self.assertEqual(entry["base_class_array_problems"],
+                         {"invalid": 0, "unmapped_type_descriptor": 0,
+                          "nameless_type_descriptor": 0})
+        self.assertIn("CHD {:#x}: ignored, signature 0x1".format(
+            entry["class_hierarchy_descriptor"]["ea"]),
+            self.report.build_text(result, summary=False))
+
+    def test_an_unmapped_array_says_that_instead(self):
+        classes = [{"name": "Dog", "bases": ["Animal"], "vftables": [
+            {"offset": 0, "methods": ["Dog::speak"]}], "bad_bca_ptr": True}]
+        result = self._result(classes)
+        problem = self._cells(result)["CHD Problem"]
+        self.assertIn("is not mapped", problem)
+        self.assertEqual(json.loads(self.report.build_json(result))["vftables"][0]
+                         ["class_hierarchy_descriptor"]["problem"], problem)
+
+    def test_a_symbol_only_row_has_no_problem_to_report(self):
+        img, _ = harness.build([], x64=True)
+        img.add_symbol_vftable("Dog", ["Dog::speak"])
+        result = harness.quiet(harness.parse, img)
+        cells = self._cells(result)
+        self.assertEqual(cells["CHD Problem"], "")
+        self.assertEqual(cells["BCA Skipped"], "")
+        entry = json.loads(self.report.build_json(result))["vftables"][0]
+        self.assertIsNone(entry["class_hierarchy_descriptor"])
+        self.assertEqual(entry["base_class_array_problems"],
+                         {"invalid": 0, "unmapped_type_descriptor": 0,
+                          "nameless_type_descriptor": 0})
+
+    def test_two_reasons_are_named_with_their_counts(self):
+        """A damaged array can drop entries for different reasons at once."""
+        classes = [{"name": "Dog", "bases": ["Animal"], "vftables": [
+            {"offset": 0, "methods": ["Dog::speak"]}], "bca_holes": 1}]
+        img, _ = harness.build(classes, x64=True)
+        img.img.write_string(img.td_eas["Animal"] + 16, "")
+        result = harness.quiet(harness.parse, img)
+        text = self._cells(result)["BCA Skipped"]
+        self.assertTrue(text.startswith("2 entries ("), text)
+        self.assertIn("1 invalid pointer", text)
+        self.assertIn("1 type descriptor names no class", text)
+        # the summary counts the class once, not its two dropped entries
+        self.assertEqual(json.loads(self.report.build_json(result))["summary"]
+                         ["base_classes_skipped"], 1)
+
+
 class TestCSVColumns(unittest.TestCase):
     """The appended columns are the ones the list cannot hold."""
 
@@ -483,7 +598,8 @@ class TestCSVColumns(unittest.TestCase):
     def test_the_appended_columns_are_documented(self):
         titles = [c["title"] for c in self.report.CSV_EXTRA_COLUMNS]
         self.assertEqual(titles, ["RVA", "Owner", "Mangled", "Signature",
-                                  "CD Offset", "Hier. From Types"])
+                                  "CD Offset", "Hier. From Types",
+                                  "CHD Problem", "BCA Skipped"])
 
     def test_every_written_row_has_one_cell_per_column(self):
         """A row shorter than the header shifts every value a script reads."""
@@ -663,21 +779,27 @@ class TestTheFormatsAgree(unittest.TestCase):
             "imagebase", "input_file", "plugin_version", "scanned_ranges",
             "summary", "tool", "vftables"])
         self.assertEqual(sorted(doc["summary"]), [
-            "abstract_classes", "ambiguous_inheritance", "classes", "from_symbols",
-            "hierarchy_from_types", "library_classes", "library_unknown",
-            "multiple_inheritance",
+            "abstract_classes", "ambiguous_inheritance", "base_classes_skipped",
+            "classes", "from_symbols",
+            "hierarchy_from_types", "library_classes",
+            "library_unknown", "multiple_inheritance",
             "no_hierarchy", "pure_virtual", "ref_funcs", "unique_vfuncs",
             "user_classes", "vftables", "vfuncs", "virtual_inheritance"])
         entry = doc["vftables"][0]
         self.assertEqual(sorted(entry), [
-            "abstract", "all_hierarchy_paths", "attributes", "cd_offset", "class",
+            "abstract", "all_hierarchy_paths", "attributes",
+            "base_class_array_problems", "cd_offset", "class",
             "class_hierarchy_descriptor", "col", "col_ptr", "flag_names", "flags",
-            "hierarchy", "hierarchy_from_types", "library", "library_state",
-            "methods",
+            "hierarchy", "hierarchy_from_types",
+            "library", "library_state", "methods",
             "num_base_classes", "offset", "owner", "pure_virtual_methods",
             "refaddrs", "referrers", "rva", "self", "signature", "symbol",
             "type_descriptor", "vftable"])
         self.assertEqual(sorted(entry["type_descriptor"]), ["demangled", "ea", "mangled"])
+        self.assertEqual(sorted(entry["base_class_array_problems"]),
+                         ["invalid", "nameless_type_descriptor", "unmapped_type_descriptor"])
+        self.assertEqual(sorted(entry["class_hierarchy_descriptor"]),
+                         ["attributes", "base_class_array", "ea", "problem", "signature"])
         self.assertEqual(sorted(entry["hierarchy"][0][0]), [
             "attributes", "chd", "class", "contained", "depth", "ea", "flag_names",
             "index", "mdisp", "pdisp", "type_descriptor", "vdisp"])

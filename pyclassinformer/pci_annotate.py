@@ -326,8 +326,15 @@ def comment_rtti_structures(col, counters=None):
                              owner, ", ".join(details)), counters)
     if col.bcaea != ida_idaapi.BADADDR and not problem:
         # the array has one entry per subobject: keep the duplicates
-        set_code_comment(col.bcaea, "base class array of {}: {}".format(
-            owner, ", ".join(hierarchy_names(col, unique=False))), counters)
+        text = "base class array of {}: {}".format(
+            owner, ", ".join(hierarchy_names(col, unique=False)))
+        # the entries the array could not give belong to this comment: the
+        # names above are fewer than the descriptor's count, and nothing else in
+        # the database says why
+        skipped = msvc_rtti.bca_skipped_text(col)
+        if skipped:
+            text += "; skipped: " + skipped
+        set_code_comment(col.bcaea, text, counters)
     try:
         bcds = list(col.bases)
     except Exception:

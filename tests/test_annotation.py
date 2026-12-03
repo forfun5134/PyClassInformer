@@ -516,6 +516,18 @@ class TestDiamond(unittest.TestCase):
                          ["D", "B", "A", "C", "A"])
         self.assertEqual(pci_annotate.hierarchy_text(col), "D: B, A, C")
 
+    def test_the_base_class_array_comment_names_the_dropped_entries(self):
+        """The names are fewer than the count: the comment says why."""
+        import image
+        import pyclassinformer.pci_annotate as pci_annotate
+        col = self._col()
+        col.bca_skipped = {"invalid": 0, "unmapped_type_descriptor": 0,
+                           "nameless_type_descriptor": 1}
+        pci_annotate.annotate({0x2000: col}, funcs=False, slots=False, types=False)
+        self.assertEqual(image.IMAGE.cmts[(0x1020, False)],
+                         "[PyClassInformer] base class array of D: D, B, A, C, A; "
+                         "skipped: 1 entry (type descriptor names no class)")
+
     def test_hierarchy_entry_count_is_the_array_size(self):
         import image
         import pyclassinformer.pci_annotate as pci_annotate
