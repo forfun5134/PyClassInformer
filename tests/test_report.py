@@ -498,7 +498,7 @@ class TestTheFormatsAgree(unittest.TestCase):
             "imagebase", "input_file", "plugin_version", "scanned_ranges",
             "summary", "tool", "vftables"])
         self.assertEqual(sorted(doc["summary"]), [
-            "abstract_classes", "ambiguous_inheritance", "classes",
+            "abstract_classes", "ambiguous_inheritance", "classes", "from_symbols",
             "library_classes", "multiple_inheritance", "no_hierarchy",
             "pure_virtual", "ref_funcs", "unique_vfuncs", "user_classes",
             "vftables", "vfuncs", "virtual_inheritance"])

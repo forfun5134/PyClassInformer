@@ -262,7 +262,7 @@ def comment_locator(col, counters=None):
     same rule as the text dump.  A vftable that only a symbol names has no
     locator and no type descriptor: there is nothing to comment.
     """
-    if getattr(col, "ea", ida_idaapi.BADADDR) == ida_idaapi.BADADDR:
+    if not msvc_rtti.has_rtti(col):
         return
     names = hierarchy_names(col)
     hierarchy = ", ".join(names) if len(names) > 1 else ""
@@ -374,7 +374,7 @@ def comment_vftable(col, counters=None):
     # a vftable that only a symbol names has no RTTI pointer in front of it:
     # the address would either be something else or the first slot, whose own
     # comment names the class already -- so nothing is invented here
-    if getattr(col, "ea", ida_idaapi.BADADDR) != ida_idaapi.BADADDR:
+    if msvc_rtti.has_rtti(col):
         set_code_comment(col.col_ptr_ea, "vftable of {}{}".format(
             col.name, _note(col, methods)), counters)
 
