@@ -2,4 +2,6 @@
 
 
 def get_file_type_name():
-    return "Portable executable for 80386 (PE)"
+    """The name IDA shows for the file type of the current database."""
+    import image
+    return getattr(image.IMAGE, "filetype_name", "Portable executable for 80386 (PE)")

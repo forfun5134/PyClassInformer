@@ -6,6 +6,80 @@ import unittest
 import harness
 
 
+class TestUnsupportedBinaries(unittest.TestCase):
+    """A database the parser cannot read: one warning, no work, no changes."""
+
+    def setUp(self):
+        harness.reset_modules()
+
+    @staticmethod
+    def _image(procname="metapc", filetype=None, filetype_name=None):
+        img, _ = harness.build(harness.SI_CLASSES, x64=True, procname=procname)
+        if filetype is not None:
+            img.filetype = filetype
+            img.filetype_name = filetype_name
+            img.use()                    # the database is built before it is used
+        return img
+
+    def test_a_platform_it_does_not_know(self):
+        result, out = harness.capture_stdout(harness.parse, self._image("mipsr"))
+        self.assertEqual(result, {})
+        self.assertEqual(out.strip(),
+                         "[PyClassInformer] Warning: The platform is not supported (0x6). "
+                         "This only supports x86/x64, ARM/ARM64.")
+
+    def test_a_format_it_does_not_know(self):
+        result, out = harness.capture_stdout(
+            harness.parse, self._image(filetype=0x12,
+                                       filetype_name="Executable file for x86-64 (ELF)"))
+        self.assertEqual(result, {})
+        self.assertEqual(out.strip(),
+                         "[PyClassInformer] Warning: The binary format is not supported "
+                         "(Executable file for x86-64 (ELF)). This only supports PE.")
+
+    def test_nothing_is_written_to_an_unsupported_database(self):
+        """The structures are not registered for a database nothing is read from."""
+        import pyclassinformer.ida_compat as ida_compat
+        harness.quiet(harness.parse, self._image("mipsr"))
+        self.assertIsNone(ida_compat.get_named_tinfo("RTTICompleteObjectLocator"))
+        # ... while a supported database gets them
+        harness.quiet(harness.parse, self._image())
+        self.assertIsNotNone(ida_compat.get_named_tinfo("RTTICompleteObjectLocator"))
+
+    def test_arm_and_arm64_are_supported(self):
+        for procname in ("ARM", "arm64", "ARMv7"):
+            result = harness.quiet(harness.parse, self._image(procname))
+            self.assertTrue(result, procname)
+
+    def test_the_sentence_lists_what_the_lists_hold(self):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        parser = msvc_rtti.rtti_parser
+        for platform in parser.platforms:
+            self.assertIn(platform, parser.PLATFORM_NAMES, hex(platform))
+        for form in parser.formats:
+            self.assertIn(form, parser.FORMAT_NAMES, hex(form))
+        self.assertEqual(parser.supported_names(parser.PLATFORM_NAMES, parser.platforms),
+                         "x86/x64, ARM/ARM64")
+        self.assertEqual(parser.supported_names(parser.FORMAT_NAMES, parser.formats), "PE")
+
+    def test_the_sentence_comes_from_the_lists(self):
+        """Changing what is supported changes the warning (no stale sentence)."""
+        import ida_idp
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        parser = msvc_rtti.rtti_parser
+        original = (list(parser.platforms), dict(parser.PLATFORM_NAMES))
+        try:
+            parser.platforms = [ida_idp.PLFM_MIPS]
+            parser.PLATFORM_NAMES = {ida_idp.PLFM_MIPS: "MIPS"}
+            result, out = harness.capture_stdout(harness.parse, self._image())
+            self.assertEqual(result, {})
+            self.assertEqual(out.strip(),
+                             "[PyClassInformer] Warning: The platform is not supported "
+                             "(0x0). This only supports MIPS.")
+        finally:
+            parser.platforms, parser.PLATFORM_NAMES = original
+
+
 class TestSingleInheritance(unittest.TestCase):
 
     def setUp(self):

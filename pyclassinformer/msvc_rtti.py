@@ -1372,6 +1372,12 @@ class rtti_parser(object):
     #: PE only (ida_ida.f_PE)
     formats = [ida_ida.f_PE]
 
+    #: how a supported platform/file format is spelled in a message; the text
+    #: below is built from the two lists, so adding a platform cannot leave a
+    #: sentence behind that does not mention it
+    PLATFORM_NAMES = {ida_idp.PLFM_386: "x86/x64", ida_idp.PLFM_ARM: "ARM/ARM64"}
+    FORMAT_NAMES = {ida_ida.f_PE: "PE"}
+
     # ------------------------------------------------------------------
     @staticmethod
     def prepare(force=False):
@@ -1811,15 +1817,32 @@ class rtti_parser(object):
         return text
 
     @staticmethod
+    def supported_names(mapping, ids):
+        """``x86/x64, ARM/ARM64`` -- the names of what the parser accepts."""
+        return ", ".join(mapping.get(item, hex(item)) for item in ids)
+
+    @staticmethod
     def is_binary_allowed():
+        """Does this database hold something the parser can read at all?
+
+        The message is built from :attr:`platforms` and :attr:`formats`, so the
+        sentence and the check cannot disagree: adding a platform to the list
+        changes what the warning says.
+        """
         if ida_idp.ph.id not in rtti_parser.platforms:
             print("[PyClassInformer] Warning: The platform is not supported ({:#x}). "
-                  "This only supports x86, x64, ARM and ARM64.".format(ida_idp.ph.id))
+                  "This only supports {}.".format(
+                      ida_idp.ph.id,
+                      rtti_parser.supported_names(rtti_parser.PLATFORM_NAMES,
+                                                  rtti_parser.platforms)))
             return False
         if ida_ida.inf_get_filetype() not in rtti_parser.formats:
             import ida_loader
             print("[PyClassInformer] Warning: The binary format is not supported ({}). "
-                  "This only supports PE.".format(ida_loader.get_file_type_name()))
+                  "This only supports {}.".format(
+                      ida_loader.get_file_type_name(),
+                      rtti_parser.supported_names(rtti_parser.FORMAT_NAMES,
+                                                  rtti_parser.formats)))
             return False
         return True
 

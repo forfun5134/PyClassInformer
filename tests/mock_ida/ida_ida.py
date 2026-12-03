@@ -9,7 +9,8 @@ BADADDR = image.BADADDR
 
 
 def inf_get_filetype():
-    return f_PE
+    # the image builder can pretend to be another format (an ELF file, say)
+    return getattr(image.IMAGE, "filetype", f_PE)
 
 
 def inf_get_max_ea():
