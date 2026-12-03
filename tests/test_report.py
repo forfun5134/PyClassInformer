@@ -517,7 +517,7 @@ class TestSkippedBaseClassesInTheReports(unittest.TestCase):
         # the summary counts the classes, not the entries
         doc = json.loads(self.report.build_json(result))
         self.assertEqual(doc["summary"]["base_classes_skipped"], 1)
-        self.assertIn("classes whose base class array dropped entries", 
+        self.assertIn("classes with a dropped base class entry", 
                       self.report.build_text(result))
 
     def test_a_clean_row_says_nothing_anywhere(self):

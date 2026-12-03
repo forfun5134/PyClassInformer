@@ -24,9 +24,9 @@ report can be turned into a test.
 | --- | --- | --- | --- |
 | 2.1 | Every vftable is found | Compare the list with *Names* (`??_7*`), the Functions view and IDA's own vftable type | No class missing; the addresses match the symbols |
 | 2.2 | Damaged RTTI is reported, not dropped | Use a binary with a corrupted CHD (or patch one in the database) | The warning names the field, the vftable is still listed, the JSON keeps its keys plus `class_hierarchy_descriptor.problem`, the CSV says `CHD Problem`, and the array comment/dump say `skipped: ...` when entries had to be dropped |
-| 2.5 | An array entry that names no class is counted | Point a base class descriptor's `pTypeDescriptor` at a type descriptor whose name bytes are zeroed (patch the string in the database) | One warning names the entry, the dump prints a `skipped:` line, the JSON's `base_class_array_problems.nameless_type_descriptor` is 1, the CSV's `BCA Skipped` names it, `num_base_classes` still holds the descriptor's claim, and the summary counts the class under `base_classes_skipped` |
 | 2.3 | The comments are where the table says | Look at a vftable, its slots, a ctor/dtor, the pseudocode header, the COL/TD/CHD/BCA addresses | The exact texts of `README.md`, no comment on a structure the parser did not read |
 | 2.4 | A second run changes nothing | Run twice, compare the comment counters | The second run adds nothing |
+| 2.5 | An array entry that names no class is counted | Point a base class descriptor's `pTypeDescriptor` at a type descriptor whose name bytes are zeroed (patch the string in the database) | One warning names the entry, the dump prints a `skipped:` line, the JSON's `base_class_array_problems.nameless_type_descriptor` is 1, the CSV's `BCA Skipped` names it, `num_base_classes` still holds the descriptor's claim, and the summary counts the class under `base_classes_skipped` |
 
 ## 3. A PDB that brings types (round A)
 
