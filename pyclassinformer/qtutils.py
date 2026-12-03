@@ -54,10 +54,6 @@ def _import_qt():
     return None
 
 
-def _qt():
-    return _import_qt()
-
-
 def can_use_qt():
     return _import_qt() is not None
 
@@ -196,12 +192,19 @@ class dark_mode_checker_t(object):
 
     @staticmethod
     def _is_dark_mode(bgcolor, threshold=128):
+        """True when every channel of ``bgcolor`` (a Qt QRgb) is dark.
+
+        ``QRgb`` is ``0xAARRGGBB``: the red channel is the high byte, the blue
+        one the low byte.  The alpha byte is dropped, so a fully transparent
+        black (``0xff000000``) counts as black, which is what a widget that was
+        not painted yet looks like.
+        """
         if bgcolor >= 0:
             bgcolor &= 0xffffff
-            green = bgcolor >> 16
-            blue = (bgcolor >> 8) & 0xff
-            red = bgcolor & 0xff
-            if green < threshold and blue < threshold and red < threshold:
+            red = bgcolor >> 16
+            green = (bgcolor >> 8) & 0xff
+            blue = bgcolor & 0xff
+            if red < threshold and green < threshold and blue < threshold:
                 return True
         return False
 
@@ -235,7 +238,8 @@ class dark_mode_checker_t(object):
             else:
                 widget = w
 
-            pixmap = widget.grab(QtCore.QRect(x, y, x + 1, y + 1))
+            # one pixel: the width/height are not positions
+            pixmap = widget.grab(QtCore.QRect(x, y, 1, 1))
             image = QtGui.QImage(pixmap.toImage())
             bgcolor = image.pixel(0, 0)
         except Exception:
