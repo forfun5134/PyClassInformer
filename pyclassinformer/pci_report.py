@@ -47,7 +47,10 @@ import pyclassinformer.msvc_rtti as msvc_rtti
 #: 9: ``symbol_vftables_skipped`` counts the vftables that only a symbol named
 #:    and that the run had to drop (no readable method, or it raised); the
 #:    message channel names them and nothing else said the list was short
-FORMAT_VERSION = 9
+#: 10: the same list now carries the address, the class and the symbol of each
+#:    dropped vftable (a count cannot be looked up), and
+#:    ``structure_check_failed`` says that the method lists may be too long
+FORMAT_VERSION = 10
 
 #: version of the plugin, reported in the JSON export
 PLUGIN_VERSION = "1.1"
@@ -382,6 +385,10 @@ def build_json(result):
         # this the report lists fewer classes than the PDB names, and nothing in
         # the report says why
         "symbol_vftables_skipped": msvc_rtti.symbol_vftables_skipped(u),
+        # true when the end of a vftable could not be checked against the
+        # structure types: the method lists above may then include slots of the
+        # next structure, which no row can say
+        "structure_check_failed": bool(getattr(u, "structure_check_failed", False)),
         "summary": summary,
         "vftables": [vftable_to_dict(result[ea], ea, result, u)
                      for ea in sorted_vftables(result)],

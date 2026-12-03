@@ -1013,6 +1013,25 @@ class TestTheEndOfTheVftableCannotBeChecked(unittest.TestCase):
         self.assertEqual(first.count("could not be checked"), 1)
         self.assertEqual(second.count("could not be checked"), 1)
 
+    def test_the_report_says_the_check_failed(self):
+        """A file on its own has to say that the method lists may be too long."""
+        import json
+        import ida_bytes
+        import pyclassinformer.pci_report as pci_report
+        img, _ = harness.build(harness.SI_CLASSES, x64=True)
+        saved = ida_bytes.is_struct
+
+        def boom(flags):
+            raise ValueError("no structure information")
+
+        ida_bytes.is_struct = boom
+        try:
+            result = harness.quiet(harness.parse, img)
+        finally:
+            ida_bytes.is_struct = saved
+        doc = json.loads(pci_report.build_json(result))
+        self.assertTrue(doc["structure_check_failed"])
+
     def test_a_working_check_says_nothing(self):
         img, _ = harness.build(harness.SI_CLASSES, x64=True)
         result, out = harness.capture_stdout(harness.parse, img)

@@ -244,9 +244,10 @@ class utils(object):
     _cols_cache = None
 
     def __init__(self):
-        #: the vftables that only a symbol named and that were dropped, by
-        #: reason (see msvc_rtti.add_symbol_vftables): the report says how many
-        self.symbol_vftables_skipped = {"no_readable_method": 0, "read_failed": 0}
+        #: the vftables that only a symbol named and that were dropped (see
+        #: msvc_rtti.add_symbol_vftables): the report names them, with the
+        #: address and the symbol, and says why
+        self.symbol_vftables_skipped = []
         #: True once the end-of-vftable check against the structure types raised
         self.structure_check_failed = False
         #: ``{vftable: (slot, value)}``: where a method walk stopped although

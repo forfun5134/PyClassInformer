@@ -198,10 +198,12 @@ analysis settings (see "IDA 9.5 compatibility notes" below). In short:
   the JSON: a symbol that names a region without a single code slot (a stripped
   or zeroed vftable, an alignment), and a symbol whose vftable could not even be
   built. `summary.from_symbols` counts what was reported; the top-level
-  `symbol_vftables_skipped` counts what was dropped and why
-  (`no_readable_method`, `read_failed`), so a report says that the list is short.
-  A JSON report is the only record a user keeps, and "the PDB had no such class"
-  must not look like "PyClassInformer could not use it".
+  `symbol_vftables_skipped` lists what was dropped, with the address, the class,
+  the symbol and the reason (`no_readable_method`, or `read_failed` with the
+  error), so a reader of the file can look each of them up in the database. A
+  JSON report is the only record a user keeps, and "the PDB had no such class"
+  must not look like "PyClassInformer could not use it" -- nor may the reader
+  have to run the plugin again in an IDA to find out which class it was.
 
   A symbol carries the class name, so the library class rules (`std::vector<int>`,
   `CWnd`, ...) work for these rows exactly as they do for a class with RTTI: the
@@ -583,7 +585,7 @@ and every hierarchy path of the class:
 ```json
 {
   "tool": "PyClassInformer",
-  "format_version": 9,
+  "format_version": 10,
   "generated": "2026-11-08T10:30:00",
   "input_file": "C:/samples/sample.exe",
   "imagebase": 5368709120,
@@ -591,7 +593,8 @@ and every hierarchy path of the class:
   "ida_version": "9.5",
   "architecture": "x64",
   "scanned_ranges": [[5368721408, 5368750080]],
-  "symbol_vftables_skipped": {"no_readable_method": 0, "read_failed": 0},
+  "symbol_vftables_skipped": [],
+  "structure_check_failed": false,
   "summary": {"vftables": 812, "from_symbols": 0, "classes": 640,
               "hierarchy_from_types": 0, "vfuncs": 4210, "...": "..."},
   "vftables": [
@@ -722,8 +725,12 @@ in the folder whose list is short. Version 9 added the top-level `symbol_vftable
 (`{"no_readable_method": n, "read_failed": n}`): a vftable that only a symbol
 names is dropped when it has no readable virtual method or when building it
 raised, and until now only the warning line said so -- a report then listed
-fewer classes than the PDB names with nothing to explain it. The message names
-each dropped symbol, the JSON counts them by reason.
+fewer classes than the PDB names with nothing to explain it. Version 10 turned
+that object into a list of the dropped vftables (`ea`, `class`, `symbol`,
+`reason`, `error`), because a count cannot be looked up in the database, and
+added `structure_check_failed`: when the end of a vftable could not be checked
+against the structure types, the method lists may include slots of the next
+structure, and no row can say that.
 
 The CSV export contains the same rows as the result list, UTF-8 with BOM so
 that spreadsheet applications show the class names correctly. Its first

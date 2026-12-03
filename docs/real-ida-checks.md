@@ -88,8 +88,8 @@ report can be turned into a test.
 | 8.5 | A normal end stays quiet | A binary with clean vftables | No note at all, `method_walk_stopped_at` is `null` everywhere |
 | 8.6 | The search area is the one that ran | With *Only .rdata section*, then with *All data sections* | The summary's `scanned ranges` and the JSON's `scanned_ranges` list `.rdata` for the first and `.rdata`+`.data` for the second -- never a segment that was not read |
 | 8.7 | A failure is findable | Force a failure (rename a structure type so the plugin meets a type it cannot extend, or patch a CHD into something that makes a step raise), look at the Output window | The `Warning:` line, its `Type: message` line and an `at msvc_rtti.py:1234 in parse()` line carry the prefix; the raw traceback follows, and the frame the prefixed line names is the one in it |
-| 8.8 | A dropped symbol vftable is named | In a database with a PDB, give a `.rdata` address that holds no code a vftable symbol (`??_7Ghost@@6B@`) | One `Note:` names `Ghost`, the JSON's `symbol_vftables_skipped.no_readable_method` is 1 and `summary.from_symbols` does not count it |
-| 8.9 | The boundary check reports itself | In the console, `import ida_bytes; ida_bytes.is_struct = lambda f: 1/0`, then run the plugin | One `Note:` says the end of the vftable could not be checked against the structure types, and only one per run; the method lists are otherwise unchanged |
+| 8.8 | A dropped symbol vftable is named | In a database with a PDB, give a `.rdata` address that holds no code a vftable symbol (`??_7Ghost@@6B@`) | One `Note:` names `Ghost`; the JSON's `symbol_vftables_skipped` has one entry with the address, the class, the symbol and `reason: no_readable_method`; `summary.from_symbols` does not count it |
+| 8.9 | The boundary check reports itself | In the console, `import ida_bytes; ida_bytes.is_struct = lambda f: 1/0`, then run the plugin | One `Note:` says the end of the vftable could not be checked against the structure types, and only one per run; `structure_check_failed` is `true` in the JSON; the method lists are otherwise unchanged |
 
 ## How to report
 

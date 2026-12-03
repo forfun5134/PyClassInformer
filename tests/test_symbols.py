@@ -262,8 +262,8 @@ class TestSymbolVftables(unittest.TestCase):
                          "and was not reported (a name only a demangler can split): "
                          "??_7?$Foo@H@@6B@.")
 
-    def test_the_dropped_symbols_are_counted_in_the_report(self):
-        """The report has to say that a symbol was left out (round 47).
+    def test_the_dropped_symbols_are_named_in_the_report(self):
+        """The report has to say which symbol was left out, and where (round 47-48).
 
         `from_symbols` counts what was added; without the second number a
         reader of the JSON cannot tell a database with no such class from one
@@ -274,8 +274,15 @@ class TestSymbolVftables(unittest.TestCase):
         img.img.set_name(0x140003000, "??_7NotAVftable@@6B@")
         result = harness.quiet(harness.parse, img)
         doc = json.loads(pci_report.build_json(result))
-        self.assertEqual(doc["symbol_vftables_skipped"],
-                         {"no_readable_method": 1, "read_failed": 0})
+        self.assertEqual(len(doc["symbol_vftables_skipped"]), 1)
+        dropped = doc["symbol_vftables_skipped"][0]
+        self.assertEqual(sorted(dropped),
+                         ["class", "ea", "error", "reason", "symbol"])
+        self.assertEqual(dropped["class"], "NotAVftable")
+        self.assertEqual(dropped["ea"], 0x140003000)
+        self.assertEqual(dropped["symbol"], "??_7NotAVftable@@6B@")
+        self.assertEqual(dropped["reason"], "no_readable_method")
+        self.assertEqual(dropped["error"], "")
         self.assertEqual(doc["summary"]["from_symbols"], 0)
 
     def test_a_clean_run_counts_nothing(self):
@@ -284,12 +291,11 @@ class TestSymbolVftables(unittest.TestCase):
         vtable = img.add_symbol_vftable("Dog", ["Dog::speak"])
         result = harness.quiet(harness.parse, img)
         doc = json.loads(pci_report.build_json(result))
-        self.assertEqual(doc["symbol_vftables_skipped"],
-                         {"no_readable_method": 0, "read_failed": 0})
+        self.assertEqual(doc["symbol_vftables_skipped"], [])
         self.assertEqual(doc["summary"]["from_symbols"], 1)
         self.assertEqual(list(result), [vtable])
 
-    def test_a_vftable_that_cannot_be_built_is_named_and_counted(self):
+    def test_a_vftable_that_cannot_be_built_is_named_and_in_the_report(self):
         """An exception while reading a named vftable must not vanish."""
         import pyclassinformer.msvc_rtti as msvc_rtti
         import pyclassinformer.pci_report as pci_report
@@ -302,8 +308,12 @@ class TestSymbolVftables(unittest.TestCase):
                       "and was not reported (building it raised): "
                       "Dog (ValueError: cannot read it).", out)
         doc = json.loads(pci_report.build_json(result))
-        self.assertEqual(doc["symbol_vftables_skipped"],
-                         {"no_readable_method": 0, "read_failed": 1})
+        self.assertEqual(len(doc["symbol_vftables_skipped"]), 1)
+        dropped = doc["symbol_vftables_skipped"][0]
+        self.assertEqual(dropped["reason"], "read_failed")
+        self.assertEqual(dropped["class"], "Dog")
+        self.assertEqual(dropped["error"], "ValueError: cannot read it")
+        self.assertEqual(dropped["ea"], 0x140003000)
 
     def test_a_name_that_is_not_a_vftable_name_is_not_mentioned(self):
         img, _ = harness.build([], x64=True)
@@ -506,12 +516,13 @@ class TestTheReportOfASymbolVftable(unittest.TestCase):
         self.assertEqual(len(entry["methods"]), 2)
         self.assertEqual(len(entry["referrers"]), 1)
 
-    def test_the_json_format_is_version_nine(self):
-        """9: the report counts the symbol vftables the run had to drop."""
+    def test_the_json_format_is_version_ten(self):
+        """10: the dropped symbol vftables are named, and the structure check
+        says when it failed."""
         import pyclassinformer.pci_report as pci_report
         doc = json.loads(pci_report.build_json(self.result))
-        self.assertEqual(doc["format_version"], 9)
-        self.assertEqual(pci_report.FORMAT_VERSION, 9)
+        self.assertEqual(doc["format_version"], 10)
+        self.assertEqual(pci_report.FORMAT_VERSION, 10)
 
     def test_the_summary_counts_the_rows_that_came_from_a_symbol(self):
         import pyclassinformer.msvc_rtti as msvc_rtti
