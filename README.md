@@ -95,8 +95,8 @@ analysis settings (see "IDA 9.5 compatibility notes" below). In short:
   `hierarchy` and `all_hierarchy_paths`), and the CSV appends it as
   `CHD Problem`. A base class array that holds many unmapped pointers is
   reported in one line
-  (`8 of the 9 entries in the RTTIBaseClassArray at 0x... are invalid and were
-  skipped (first: 0x...)`) instead of one line per entry, and once per array
+  (`8 of the 9 entries in the RTTIBaseClassArray at 0x... are invalid and were skipped (first: 0x...)`)
+  instead of one line per entry, and once per array
   rather than once per vftable: the vftables of a class share one array, so two
   identical warnings would read like two damaged arrays.
 - **A base class the array cannot give is counted, not lost**: an array entry
@@ -104,8 +104,8 @@ analysis settings (see "IDA 9.5 compatibility notes" below). In short:
   mapped, or whose type descriptor names no class cannot become a base class.
   All three are counted and reported once per array, and the row says how many
   it dropped and why -- the dump on a `skipped:` line, the comment on the array
-  (`base class array of Dog: Dog; skipped: 1 entry (type descriptor names no
-  class)`), the JSON as `base_class_array_problems` and the CSV as
+  (`base class array of Dog: Dog; skipped: 1 entry (type descriptor names no class)`),
+  the JSON as `base_class_array_problems` and the CSV as
   `BCA Skipped`. `num_base_classes`/`Entries` stay what the descriptor claims,
   so the two numbers together tell a clean array from a damaged one; the third
   case (a mapped type descriptor that names no class) used to be dropped without
@@ -120,9 +120,9 @@ analysis settings (see "IDA 9.5 compatibility notes" below). In short:
   not be built (both counted in the report), a method list that runs past its vftable because
   the boundary check against the structure types raised, a class name string longer than
   the 8 KB it reads, a vftable longer than the 8192-slot method walk
-  (`Warning: the vftable at 0x... is longer than the method walk reads
-  (max_entries = 8192). The slots after that are not reported.` -- the row and
-  the JSON then say the list was *cut*, not that the vftable ended), a class name longer
+  (`Warning: the vftable at 0x... is longer than the method walk reads (max_entries = 8192). The slots after that are not reported.`
+  -- the row and the JSON then say the list was *cut*, not that the vftable
+  ended), a class name longer
   than a folder name may be (it is shortened and tagged with a short hash of the
   full name, so two long names cannot land in the same Method Classifier
   folder), a vftable symbol outside the searched area (only the searched area is
@@ -151,8 +151,8 @@ analysis settings (see "IDA 9.5 compatibility notes" below). In short:
   The list's `Hierarchy` column, the `hierarchy` paths of the JSON and the
   `BCD` rows of the Method Classifier stay as empty as before: they describe the
   binary's structures, and the type information has no BCDs and no CHD. What it
-  has is names, so the names appear where names are shown: the `hierarchy from
-  types` line of the dump, the `hierarchy_from_types` key of the JSON, the
+  has is names, so the names appear where names are shown: the `hierarchy from types`
+  line of the dump, the `hierarchy_from_types` key of the JSON, the
   `base class from types:` row of the Method Classifier and the comment of the
   rejected descriptor. A readable hierarchy is never replaced by it.
 - **Reports the vftables a PDB names when the binary has no RTTI at all**: a
@@ -182,8 +182,8 @@ analysis settings (see "IDA 9.5 compatibility notes" below). In short:
   `TD`, `CHD` and `BCA` columns are empty, the JSON has `null` instead of an
   invented address (for `col`, `col_ptr`, `signature` and
   `type_descriptor.ea`), the Method Classifier adds no `COL at`/`TD at` item but
-  does add the same sentence as its `RTTI` folder entry (`no RTTI: the class is
-  named by a symbol only`), so an empty folder cannot read like a parse that
+  does add the same sentence as its `RTTI` folder entry (`no RTTI: the class is named by a symbol only`),
+  so an empty folder cannot read like a parse that
   stopped, and the vftable gets no "vftable of ..."
   comment because there is no RTTI pointer to hang it on (its slots and its
   constructors name the class). The slot in front of such a vftable is not a locator pointer
@@ -312,11 +312,12 @@ A method list can be short for two reasons (a slot IDA has not made code, or the
 A method list can also be too **long**, and there is one way that happens: the
 end-of-vftable check against the structure types raised, so the walk could not
 tell where the vftable ends and may have run into the next structure. That fact
-has its own surfaces: the vftable line of the dump (`end check failed at
-0x...`), a Method Classifier item, the JSON row's `end_check_failed_at`
-(`slot`, `error`), the CSV's `End Check Problem`, the summary line
-`vftable end check` (`failed (2 vftables could not be checked: ...)`), and one
-`Note:` per run that names the first vftable it met. The note is once per run
+has its own surfaces: the vftable line of the dump (`end check failed at 0x...`),
+a Method Classifier item (`the end of this vftable was not checked at 0x...`),
+the JSON row's `end_check_failed_at` (`slot`, `error`), the CSV's
+`End Check Problem`, the summary line `vftable end check`
+(`failed (2 vftables could not be checked: ...)`), and one `Note:` per run that
+names the first vftable it met. The note is once per run
 because the cause is one missing API; the records are per row, because the row
 is what a reader checks.
 
@@ -469,15 +470,20 @@ vftable 0x1400031c8 (Derived +0x8, vftable of Base2): RVA 0x31c8, 1 slot, 1 ctor
 
 A warning says so in the second word (`[PyClassInformer] Warning: ...`) and the
 exception that caused it on the next line. The comment counters say what the run
-*wrote*: a comment that IDA refused is named (`...; 2 comments could not be
-written`), the first refusal of each kind is printed with the address and the
-exception, and a comment is not written at all when the existing one cannot be
+*wrote*: a comment that IDA refused is named (`...; 2 comments could not be written`),
+the first refusal of each kind is printed with the address and the
+exception (`Warning: the comment at 0x... could not be written (...)`), and a
+comment is not written at all when the existing one cannot be
 read -- an unreadable comment may be the analyst's, and overwriting it would be
-worse than leaving the address without a comment. Every step of a run is wrapped on its
+worse than leaving the address without a comment. The counters are the return
+value of `pci_annotate.annotate()`: `comments`, `func_comments`,
+`type_comments` (what was written), `skipped` (a comment of the analyst's was in
+the way) and `comments_failed`, `func_comments_failed`,
+`type_comments_failed` (what IDA refused, with the reason in the warning). Every step of a run is wrapped on its
 own -- the parsing, the library classification, the printed list, the summary,
 the result list, the extra analysis, both docking calls, the comments and the
-export -- and a step that fails names itself (`Warning: printing the summary
-failed.`) while the run finishes the rest: one broken step does not cost you the
+export -- and a step that fails names itself (`Warning: printing the summary failed.`)
+while the run finishes the rest: one broken step does not cost you the
 others. `format_counters()` only names what it
 did: a run that wrote no type comments does not mention type comments, and a run
 that skipped nothing does not mention skipped comments. A test walks the syntax
@@ -516,8 +522,8 @@ PyClassInformer also displays a new widget named "Method Classifier". It lists a
 > When the method walk of a vftable stopped too early (a slot holds an address
 > inside the code segment that IDA has not made code), the `virtual methods`
 > folder lists fewer methods than the vftable has: a
-> `method walk stopped at 0x... (the slot holds 0x..., which IDA has not made
-> code)` item then says where the walk ended, and it jumps to that slot. The
+> `method walk stopped at 0x... (the slot holds 0x..., which IDA has not made code)`
+> item then says where the walk ended, and it jumps to that slot. The
 > list's `Walk Stopped At` column, the dump and the reports carry the same
 > address.
 >
@@ -529,8 +535,8 @@ PyClassInformer also displays a new widget named "Method Classifier". It lists a
 > jump when they are double clicked: there is nothing to jump to.
 >
 > A class with several vftables (multiple inheritance) gets one folder per
-> vftable, named with the offset of the class (`vtable__Derived for Base2
-> (+0x8)`, `virtual methods/for Base2 (+0x8)/`), and its second locator is
+> vftable, named with the offset of the class (`vtable__Derived for Base2 (+0x8)`,
+> `virtual methods/for Base2 (+0x8)/`), and its second locator is
 > listed as `COL at 0x... (+0x8)`, so the items of the primary vftable and of a
 > base subobject can be told apart.
 
@@ -681,10 +687,11 @@ not per vftable): `vftables`, `classes`, `vfuncs`, `unique_vfuncs`,
 `library_classes + user_classes + library_unknown == classes`),
 `from_symbols` (how many of the `vftables` only a symbol names),
 `hierarchy_from_types` (how many classes got their base classes from the type
-information), `base_classes_skipped` (classes whose base class array dropped
-entries), `method_lists_stopped` (vftables whose method list is short, for
-either reason) and `method_lists_capped` (those of them cut at the slot limit,
-a subset), and `user_classes`, plus `no_hierarchy`. The two method-list counters
+information), `base_classes_skipped` (classes with a dropped base class entry; every label
+of the block is at most 42 characters, so one long name cannot push its number
+out of the column), `method_lists_stopped` (the line `vftables with a short method list`: a
+short list for either reason) and `method_lists_capped` (the line
+`vftables cut at the slot limit`: those of them cut at the limit, a subset), and `user_classes`, plus `no_hierarchy`. The two method-list counters
 count vftables, not classes: a short list belongs to one vftable, and a class
 with two vftables can have one complete list and one cut list. The counters describe the binary's RTTI: a
 hierarchy recovered from the type information does not change `no_hierarchy`,
@@ -695,8 +702,8 @@ that says "no class found" still shows what was covered. The text summary also
 prints two facts of the run that no counter of the result can hold, because they
 belong to the run and not to a row: `vftable symbols not reported` (`0`, or a
 count with the reasons, e.g. `1 (1 with no readable virtual method)`) and
-`vftable end check` (`ok`, or `failed (2 vftables could not be checked: a
-method list may include slots that belong to the next structure)`). It is what the run
+`vftable end check` (`ok`, or `failed (2 vftables could not be checked: a method list may include slots that belong to the next structure)`).
+It is what the run
 *read*, not what the database has: the default search area is `.rdata` only (the
 *Search area* option, `alldata`), so `scanned_ranges` lists `.rdata` and stops
 there -- `.data` is a valid place for a pointer to point at (`valid_ranges`), but
@@ -747,8 +754,8 @@ that run does not happen (the plugin warns when it fails) the report used to
 claim every class was a user class. With the two new keys, `library` is exactly
 `library_state == "lib"`, and `library_classes + user_classes + library_unknown`
 is `classes` -- the same three words are in the `Lib` column of the list and
-the CSV (`lib`, `user`, `unknown`) and in the dump (`lib`, or `library state
-unknown` when the question has no answer). Version 7 added
+the CSV (`lib`, `user`, `unknown`) and in the dump (`lib`, or `library state unknown`
+when the question has no answer). Version 7 added
 `class_hierarchy_descriptor.problem` and the row's `base_class_array_problems`
 plus `summary.base_classes_skipped`: a hierarchy the parser had to ignore, and
 base class array entries it had to drop, were only in the warning lines and in
@@ -984,8 +991,8 @@ Four regressions were found this way and fixed: a `del_items()` call that used
 `DELIT_DELNAMES` (it deleted IDA's own `??_R0?AVFoo@@` type-descriptor names),
 a `set_named_type()` return value that was read as a boolean although it is a
 `tinfo_code_t` (this made the plugin silently fall back to the legacy structure
-backend), the same mistake in the other direction - `if not
-tif.set_type_cmt(...)` treats the success of `set_type_cmt()` (`TERR_OK`, i.e.
+backend), the same mistake in the other direction - `if not tif.set_type_cmt(...)`
+treats the success of `set_type_cmt()` (`TERR_OK`, i.e.
 `0`) as a failure - and a stale-state bug found by the new dirtree model: the
 Functions/Names trees are per database, so the harness has to drop them between
 two databases (the plugin itself was fine). All of it is covered by tests now.
@@ -997,7 +1004,7 @@ images (`tests/fakepe.py`), so the parser, the report writers and the UI
 classes can be exercised on any machine:
 
 ```bash
-python3 tests/run_tests.py        # 568 tests, no IDA required
+python3 tests/run_tests.py        # the whole suite, no IDA required
 python3 tests/run_tests.py -v
 ```
 

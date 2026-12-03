@@ -2062,7 +2062,9 @@ class rtti_parser(object):
             ("ambiguous_inheritance", "ambiguous inheritance"),
             ("no_hierarchy", "classes without a binary hierarchy"),
             ("hierarchy_from_types", "classes with a hierarchy from the types"),
-            ("base_classes_skipped", "classes whose base class array dropped entries"),
+            # 39 characters: the labels are padded to 42, so a longer one
+            # would push its number out of the column (see the summary block)
+            ("base_classes_skipped", "classes with a dropped base class entry"),
             ("method_lists_stopped", "vftables with a short method list"),
             ("method_lists_capped", "vftables cut at the slot limit"),
         ]

@@ -1,0 +1,186 @@
+"""The words the README quotes are the words the code prints.
+
+A report is only as good as the promise that what it says and what it does are
+the same.  Rounds 45-52 added a chain of facts (a short method list, a capped
+one, an unchecked end, a refused comment), and each of them is described in the
+README with the exact sentence the plugin prints.  A test cannot read prose, but
+it can check the two things that go wrong:
+
+- the sentence in the README drifts from the sentence in the code (a rename, a
+  re-worded warning), so the documentation teaches words the user will never
+  see;
+- the sentence is wrapped across two lines inside its backticks, so it cannot
+  be copied out of the README and no string check can find it.
+
+The pairs below are the documented sentence and the source fragment that
+produces it.  ``%s`` in the source fragment is the value the sentence shows.
+"""
+
+import os
+import re
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+README = os.path.join(ROOT, "README.md")
+PLUGIN_DIR = os.path.join(ROOT, "pyclassinformer")
+
+#: (the sentence the README quotes, the module, the source fragment)
+DOCUMENTED = (
+    # a method walk that stopped at a slot IDA has not made code (round 45)
+    ("method walk stopped at 0x... (the slot holds 0x..., which IDA has not made code)",
+     "msvc_rtti.py", "method walk stopped at {:#x} (the slot holds {:#x}, which IDA has"),
+    ("walk stopped at 0x...",
+     "msvc_rtti.py", 'return "walk stopped at {:#x}".format(stopped["slot"])'),
+    # the 8192-slot cap (rounds 49, 50)
+    ("cut at 8192 slots",
+     "msvc_rtti.py", 'return "cut at {}".format(plural(stopped["max_entries"], "slot"))'),
+    ("method list cut at 8192 slots (the vftable has more)",
+     "msvc_rtti.py", 'method list cut at {} (the vftable has more)'),
+    ("is longer than the method walk reads (max_entries = 8192)",
+     "pci_utils.py", "the method walk reads (max_entries = {})"),
+    ("vftables with a short method list",
+     "msvc_rtti.py", '"vftables with a short method list"'),
+    ("vftables cut at the slot limit",
+     "msvc_rtti.py", '"vftables cut at the slot limit"'),
+    # the end check that failed (round 51)
+    ("end check failed at 0x...",
+     "msvc_rtti.py", 'return ("end check failed at {:#x}".format(slot) if slot'),
+    ("the end of this vftable was not checked at 0x...",
+     "msvc_rtti.py", "the end of this vftable was not checked at {}"),
+    ("failed (2 vftables could not be checked: a method list may include slots "
+     "that belong to the next structure)",
+     "msvc_rtti.py", '"failed ({} could not be checked: {})"'),
+    ("vftable symbols not reported",
+     "msvc_rtti.py", '"vftable symbols not reported"'),
+    ("vftable end check",
+     "msvc_rtti.py", '"vftable end check"'),
+    # a comment IDA refused (round 52)
+    ("2 comments could not be written",
+     "pci_annotate.py", '"{} could not be written"'),
+    ("the comment at 0x",
+     "pci_annotate.py", '"comment at {:#x}"'),
+    # the key names, which are the API of the reports
+    ("method_walk_stopped_at", "pci_report.py", '"method_walk_stopped_at"'),
+    ("end_check_failed_at", "pci_report.py", '"end_check_failed_at"'),
+    ("method_lists_stopped", "msvc_rtti.py", '"method_lists_stopped"'),
+    ("method_lists_capped", "msvc_rtti.py", '"method_lists_capped"'),
+    ("Walk Stop Reason", "pci_report.py", '"Walk Stop Reason"'),
+    ("End Check Problem", "pci_report.py", '"End Check Problem"'),
+)
+
+#: the counters of annotate(), which the README lists for the same reason
+COUNTERS = ("comments", "func_comments", "type_comments", "skipped",
+            "comments_failed", "func_comments_failed", "type_comments_failed")
+
+
+def read(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+class TestTheDocumentedWording(unittest.TestCase):
+    """Every quoted sentence is in the README, on one line, and in the code."""
+
+    def setUp(self):
+        self.readme = read(README)
+
+    def test_the_sentence_is_in_the_readme_on_one_line(self):
+        for sentence, _, _ in DOCUMENTED:
+            self.assertTrue(sentence in self.readme,
+                            "not in the README (or wrapped across lines): "
+                            + sentence)
+
+    def test_the_source_produces_the_sentence(self):
+        for sentence, module, fragment in DOCUMENTED:
+            source = read(os.path.join(PLUGIN_DIR, module))
+            self.assertTrue(fragment in source,
+                            "{} no longer produces {!r}".format(module, sentence))
+
+    def test_the_counters_of_annotate_are_documented(self):
+        self.assertIn("`pci_annotate.annotate()`", self.readme)
+        for key in COUNTERS:
+            self.assertIn("`{}`".format(key), self.readme)
+
+    def test_the_counters_are_the_ones_annotate_can_return(self):
+        """Nothing is documented that a run cannot put in the counters."""
+        import harness
+        img, expected = harness.build(harness.SI_CLASSES, x64=True)
+        import pyclassinformer.pci_annotate as pci_annotate
+        result = harness.quiet(harness.parse, img)
+        counters = pci_annotate.annotate(result)
+        unknown = set(counters) - set(COUNTERS)
+        self.assertEqual(unknown, set(), counters)
+
+    def test_a_quoted_sentence_is_quoted_whole(self):
+        """A backtick span that starts on one line and ends on the next cannot
+        be copied out of the README, and no test can look for it."""
+        fenced = False
+        for number, line in enumerate(self.readme.split("\n"), 1):
+            if line.strip().startswith("```"):
+                fenced = not fenced
+                continue
+            if fenced:
+                continue
+            self.assertEqual(line.count("`") % 2, 0,
+                             "an unbalanced code span on README line {}: {}"
+                             .format(number, line[:80]))
+
+
+class TestTheDocsAreWellFormed(unittest.TestCase):
+    """Numbering, alignment and order: the things a reader notices first."""
+
+    def test_the_checks_of_the_ida_document_are_numbered_in_order(self):
+        doc = read(os.path.join(ROOT, "docs", "real-ida-checks.md"))
+        sections = [int(n) for n in re.findall(r"^## (\d+)\.", doc, re.M)]
+        self.assertEqual(sections, list(range(1, len(sections) + 1)))
+        seen = {}
+        for section, item in re.findall(r"^\| (\d+)\.(\d+) \|", doc, re.M):
+            seen.setdefault(int(section), []).append(int(item))
+        for section, items in sorted(seen.items()):
+            self.assertEqual(items, list(range(1, len(items) + 1)),
+                             "section {} is out of order: {}".format(section, items))
+
+    def test_the_summary_labels_fit_the_column(self):
+        """Every label is padded to 42 characters: a longer one moves the
+        number of that line, and only that line, out of the block."""
+        import harness
+        img, expected = harness.build(harness.SI_CLASSES, x64=True)
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        result = harness.quiet(harness.parse, img)
+        text = msvc_rtti.rtti_parser.render_summary(result)
+        for line in text.splitlines():
+            if not line.startswith("  ") or line.startswith("  ="):
+                continue
+            label = line[2:].split("  ")[0].rstrip()
+            self.assertLessEqual(len(label), 42, line)
+
+    def test_the_columns_of_the_csv_are_the_ones_the_readme_lists(self):
+        import harness
+        harness.reset_modules()      # also puts the plugin package on sys.path
+        doc = read(README)
+        block = doc[doc.index("carries ten facts"):]
+        block = block[:block.index("`Abstract` is *not* a column")]
+        titles = re.findall(r"^\| `([^`]+)`", block, re.M)
+        import pyclassinformer.pci_report as pci_report
+        self.assertEqual(titles, [c["title"] for c in pci_report.CSV_EXTRA_COLUMNS])
+
+
+class TestTheNumbersInTheDocs(unittest.TestCase):
+    """A count in a document that nobody updates is a lie waiting to happen."""
+
+    def test_the_readme_claims_no_test_count(self):
+        self.assertNotRegex(read(README), r"\b\d+ tests\b")
+
+    def test_the_api_check_counts_its_own_tests(self):
+        doc = read(os.path.join(ROOT, "docs", "ida-9.5-api-check.md"))
+        claimed = re.search(r"test_ida_9_5_api\.py` \((\d+) tests\)", doc)
+        self.assertIsNotNone(claimed, "the doc no longer states the number")
+        import unittest as unittest_module
+        suite = unittest_module.defaultTestLoader.discover(
+            HERE, pattern="test_ida_9_5_api.py")
+        self.assertEqual(int(claimed.group(1)), suite.countTestCases())
+
+
+if __name__ == "__main__":
+    unittest.main()
