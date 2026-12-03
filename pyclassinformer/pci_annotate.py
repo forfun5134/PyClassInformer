@@ -137,11 +137,21 @@ def subobject_name(col):
 
 
 def hierarchy_text(col):
-    """``'Derived: Base1, Base2'`` or ``''`` when the class has no base class."""
+    """``'Derived: Base1, Base2'``, or what the type information knows.
+
+    A class whose binary hierarchy cannot be read (a symbol named the vftable,
+    the descriptor was damaged) still has a hierarchy when a PDB brought the
+    type in; the text then says where it comes from instead of saying nothing.
+    """
     names = hierarchy_names(col)
     head = names[0] if names else getattr(col, "name", "")
     rest = names[1:]
-    return "{}: {}".format(head, ", ".join(rest)) if rest else ""
+    if rest:
+        return "{}: {}".format(head, ", ".join(rest))
+    from_types = msvc_rtti.hierarchy_from_types(col)
+    if from_types:
+        return "{}: {}".format(msvc_rtti.FROM_TYPES_LABEL, from_types)
+    return ""
 
 
 def _note(col, *prefixes):
@@ -249,8 +259,11 @@ def comment_locator(col, counters=None):
 
     The fields MSVC always writes (``sig``, a ``cdOffset`` of zero, a self
     pointer that points at the locator) are only named when they deviate, the
-    same rule as the text dump.
+    same rule as the text dump.  A vftable that only a symbol names has no
+    locator and no type descriptor: there is nothing to comment.
     """
+    if getattr(col, "ea", ida_idaapi.BADADDR) == ida_idaapi.BADADDR:
+        return
     names = hierarchy_names(col)
     hierarchy = ", ".join(names) if len(names) > 1 else ""
     parts = [text for text in (
@@ -293,7 +306,6 @@ def comment_rtti_structures(col, counters=None):
     # count nor a base class array (the array was not read, so its address may
     # not be a structure at all)
     problem = getattr(getattr(col, "chd", None), "problem", "") or ""
-    type_bases = list(getattr(col, "type_bases", ()) or ())
     if col.chdea != ida_idaapi.BADADDR:
         if problem:
             details = ["ignored, " + problem]
@@ -306,8 +318,9 @@ def comment_rtti_structures(col, counters=None):
                 details.append("BCA {:#x}".format(col.bcaea))
             if flags:
                 details.append("flags: " + flags)
-        if type_bases:
-            details.append("base classes from types: " + " -> ".join(type_bases))
+        from_types = msvc_rtti.hierarchy_from_types(col)
+        if from_types:
+            details.append("{}: {}".format(msvc_rtti.FROM_TYPES_LABEL, from_types))
         set_code_comment(col.chdea,
                          "class hierarchy descriptor of {} ({})".format(
                              owner, ", ".join(details)), counters)
@@ -358,8 +371,12 @@ def comment_vftable(col, counters=None):
     pure = getattr(col, "pure_virtual_count", 0) or 0
     if pure:
         methods += ", {} pure".format(pure)
-    set_code_comment(col.col_ptr_ea, "vftable of {}{}".format(
-        col.name, _note(col, methods)), counters)
+    # a vftable that only a symbol names has no RTTI pointer in front of it:
+    # the address would either be something else or the first slot, whose own
+    # comment names the class already -- so nothing is invented here
+    if getattr(col, "ea", ida_idaapi.BADADDR) != ida_idaapi.BADADDR:
+        set_code_comment(col.col_ptr_ea, "vftable of {}{}".format(
+            col.name, _note(col, methods)), counters)
 
     # the addresses of this class' own structures: a reference comment must not
     # replace the description of a structure

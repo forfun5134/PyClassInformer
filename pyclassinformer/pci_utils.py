@@ -402,6 +402,10 @@ class utils(object):
         """
         tdea = getattr(col, "tdea", None)
         chdea = getattr(col, "chdea", None)
+        if tdea in (None, ida_idaapi.BADADDR) and chdea in (None, ida_idaapi.BADADDR):
+            # a vftable that only a symbol names has no RTTI structures: there
+            # is nothing to group by, and the class is the one of this vftable
+            return [col]
 
         cols = None
         if tdea is not None and chdea is not None:
@@ -462,6 +466,9 @@ class utils(object):
     def get_col_offs_by_cols(self, cols):
         col_offs = []
         for col in cols:
+            if getattr(col, "ea", ida_idaapi.BADADDR) in (None, ida_idaapi.BADADDR):
+                # no locator to read an offset from (a symbol named the vftable)
+                continue
             # the offset of the "offset" member is known from the layout spec
             # (see pyclassinformer.msvc_rtti), so prefer it over the database
             off = None

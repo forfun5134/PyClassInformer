@@ -234,14 +234,20 @@ class mc_tree_t(ida_kernwin.Choose):
                           col.nb_bases, col.pure_virtual_count, len(col.refeas),
                           lib=is_lib)
 
-            # RTTI relevant structures of the vftable (jumpable)
+            # RTTI relevant structures of the vftable (jumpable).  A vftable
+            # that only a symbol names has none of them: the folder then holds
+            # what the types know, and nothing is invented for it.
             dp = dirtree_utils.ensure_dir(self.dirtree, dirtree_path + "RTTI/",
                                           self._dirs)
-            # a class with several vftables has one locator per vftable: name
-            # the class offset so that the two COL items can be told apart
-            self.add_item(dp, col.ea, "COL at {:#x}{}".format(
-                col.ea, " (+{:#x})".format(col.offset) if col.offset else ""), lib=is_lib)
-            self.add_item(dp, col.tdea, "TD at {:#x}".format(col.tdea), lib=is_lib)
+            if col.ea != ida_idaapi.BADADDR:
+                # a class with several vftables has one locator per vftable:
+                # name the class offset so that the two COL items can be told
+                # apart
+                self.add_item(dp, col.ea, "COL at {:#x}{}".format(
+                    col.ea, " (+{:#x})".format(col.offset) if col.offset else ""),
+                    lib=is_lib)
+            if col.tdea != ida_idaapi.BADADDR:
+                self.add_item(dp, col.tdea, "TD at {:#x}".format(col.tdea), lib=is_lib)
             if col.chd is not None:
                 if getattr(col.chd, "problem", ""):
                     # the descriptor is there, but the parser had to ignore it

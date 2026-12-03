@@ -37,7 +37,7 @@ def parse_rtti(config=None):
     """
     if config is None:
         config = pci_config.pci_config()
-    return msvc_rtti.rtti_parser.run(alldata=config.alldata)
+    return msvc_rtti.rtti_parser.run(alldata=config.alldata, config=config)
 
 
 def run_pci(config=None, icon=-1, export=None):
@@ -56,7 +56,8 @@ def run_pci(config=None, icon=-1, export=None):
     # find vftables with relevant structures
     result = {}
     try:
-        result = msvc_rtti.rtti_parser.run(alldata=config.alldata, icon=icon)
+        result = msvc_rtti.rtti_parser.run(alldata=config.alldata, icon=icon,
+                                          config=config)
     except Exception as e:
         _warn("RTTI parsing failed.", e)
 

@@ -85,7 +85,7 @@ def build(classes, x64=True, extra_setup=None, use=True, input_file=None,
     return img, expected
 
 
-def parse(img, alldata=True, force_typeinf=False):
+def parse(img, alldata=True, force_typeinf=False, config=None):
     """Run the RTTI parser on the active image."""
     import pyclassinformer.ida_compat as ida_compat
     import pyclassinformer.msvc_rtti as msvc_rtti
@@ -94,7 +94,7 @@ def parse(img, alldata=True, force_typeinf=False):
     ida_compat.PREFER_LEGACY_STRUCT_API = None if not force_typeinf else False
     if img is not None:
         img.use()
-    return msvc_rtti.rtti_parser.run(alldata=alldata)
+    return msvc_rtti.rtti_parser.run(alldata=alldata, config=config)
 
 
 def define_class_type(name, bases=()):

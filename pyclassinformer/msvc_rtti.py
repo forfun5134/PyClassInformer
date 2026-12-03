@@ -21,11 +21,14 @@ import ida_idaapi
 import ida_idp
 import ida_name
 import ida_nalt
+import idautils
 
 ida_idaapi.require("pyclassinformer")
 ida_idaapi.require("pyclassinformer.ida_compat")
+ida_idaapi.require("pyclassinformer.pci_config")
 ida_idaapi.require("pyclassinformer.pci_utils")
 import pyclassinformer.ida_compat as ida_compat
+import pyclassinformer.pci_config as pci_config
 import pyclassinformer.pci_utils as pci_utils
 
 u = pci_utils.utils.get()
@@ -372,6 +375,122 @@ def base_names_from_types(class_name):
         return []
     # the demangled name of a base class type may still carry "class "
     return [strip(name) for name in names if name]
+
+
+#: what MSVC puts in front of the mangled name of a vftable symbol
+VFTABLE_SYMBOL = "??_7"
+
+
+def class_name_from_vftable_symbol(symbol):
+    """The class whose vftable ``symbol`` names, or ``None``.
+
+    Two spellings name a vftable: the mangled ``??_7Dog@@6B@`` (the symbol a
+    PDB gives the address) and the demangled ``const Dog::vftable`` (what IDA
+    shows once the name is demangled).  A symbol that is not a vftable name,
+    or one this parser cannot read (a template name that only a real demangler
+    can split), is not guessed at.
+    """
+    if not symbol:
+        return None
+
+    def from_demangled(text):
+        text = (text or "").strip()
+        for prefix in ("const ", "struct ", "class "):
+            if text.startswith(prefix):
+                text = text[len(prefix):]
+                break
+        if text.endswith("::vftable"):
+            return text[:-len("::vftable")] or None
+        return None
+
+    # already demangled (IDA shows the demangled name when the demangler is on)
+    name = from_demangled(symbol)
+    if name:
+        return name
+    if not symbol.startswith(VFTABLE_SYMBOL):
+        return None
+
+    # let IDA demangle it: template and nested names need a real demangler
+    try:
+        name = from_demangled(ida_name.demangle_name(symbol, 0))
+    except Exception:
+        name = None
+    if name:
+        return name
+
+    # the mangled form: "??_7" + "@"-separated reversed components + "@@6B@"
+    body = symbol[len(VFTABLE_SYMBOL):]
+    marker = body.find("@@")
+    if marker <= 0 or not body[marker + 2:].startswith("6"):
+        return None
+    parts = [part for part in body[:marker].split("@") if part]
+    if not parts or any(part.startswith("?") for part in parts):
+        # a name only a demangler can read (templates, operator names...)
+        return None
+    parts.reverse()
+    return "::".join(parts)
+
+
+#: how every surface names the hierarchy taken from the type information
+FROM_TYPES_LABEL = "hierarchy from types"
+
+
+def note_base_classes_from_types(name, bases, instead=False):
+    """The one note that says the base classes came from the types.
+
+    ``instead`` is for a class the binary *describes* but with a hierarchy that
+    cannot be read: there the types replace something.  A vftable that only a
+    symbol names has no binary hierarchy at all, so nothing is replaced.
+    Returns ``''`` when the types know no base class.
+    """
+    bases = list(bases or ())
+    if not bases:
+        return ""
+    return ("[PyClassInformer] Note: the base classes of {} are taken from the type "
+            "information{}: {} -> {}.").format(
+                name, " instead" if instead else "", name, " -> ".join(bases))
+
+
+def hierarchy_from_types(col):
+    """``Dog -> Animal``: the base classes the types know, or ``''``.
+
+    One function for the one fact: the dump, the vftable comment and the
+    comment of a rejected hierarchy descriptor all print this string, so they
+    cannot drift apart.
+    """
+    bases = list(getattr(col, "type_bases", ()) or ())
+    if not bases:
+        return ""
+    name = getattr(col, "name", "") or ""
+    return "{} -> {}".format(name, " -> ".join(bases))
+
+
+def find_symbol_vftables(ranges=None):
+    """``[(vftable ea, class name)]`` of the vftables that a symbol names.
+
+    A database with a PDB has the vftable symbols of the binary, so the class
+    of a vftable can be named even when the binary carries no RTTI at all
+    (compiled without it) or when the RTTI structures of a class were damaged.
+    Only the named addresses inside ``ranges`` are looked at, and the result is
+    sorted so that two runs give the same list.
+    """
+    found = {}
+    try:
+        names = list(idautils.Names())
+    except Exception:
+        return []
+    for ea, symbol in names:
+        if ranges:
+            try:
+                if not any(start <= ea < end for start, end in ranges):
+                    continue
+            except Exception:
+                continue
+        name = class_name_from_vftable_symbol(symbol)
+        if not name:
+            continue
+        found[ea] = name
+    return sorted(found.items())
 
 
 def demangle_rtti_name(mangled):
@@ -988,10 +1107,9 @@ class RTTICompleteObjectLocator(RTTIStruc):
         # the base classes, and the report says where they come from.
         if self.chd is not None and self.chd.bca is None:
             self.type_bases = base_names_from_types(self.name)
-            if self.type_bases:
-                print("[PyClassInformer] Note: the base classes of {} are taken from "
-                      "the type information instead: {} -> {}."
-                      .format(self.name, self.name, " -> ".join(self.type_bases)))
+            note = note_base_classes_from_types(self.name, self.type_bases, instead=True)
+            if note:
+                print(note)
 
         # set vftable name
         self.name_vftable(vtable)
@@ -1086,6 +1204,100 @@ class RTTICompleteObjectLocator(RTTIStruc):
         if self.refeas:
             return list(self.refeas)
         return []
+
+
+class SymbolVftable(object):
+    """A vftable of which only a symbol knows the class (no RTTI for it).
+
+    A binary compiled without RTTI still has vftables, and a PDB still names
+    them (``??_7Dog@@6B@``).  The name is on the address of the vftable, so the
+    class is known, but there is no complete object locator, no type descriptor
+    and no hierarchy in front of it: the addresses of those structures are
+    ``BADADDR``, :attr:`td` and :attr:`chd` are ``None`` and the hierarchy is
+    empty (except for what the type information can add, see :attr:`type_bases`).
+
+    Everything that describes the vftable itself -- its slots, the functions
+    that load it -- is real, so the list, the reports and the comments handle
+    this object like any other row and only skip what is not there.
+    """
+
+    LIBUNK = 0
+    LIBLIB = 1
+    LIBNOTLIB = 2
+
+    #: tells the surfaces that there are no RTTI structures to show
+    has_rtti = False
+
+    def __init__(self, vtable, name):
+        self.vftable = vtable
+        self.name = name
+        self.ea = ida_idaapi.BADADDR            # no complete object locator
+        self.tdea = ida_idaapi.BADADDR          # no type descriptor
+        self.chdea = ida_idaapi.BADADDR         # no class hierarchy descriptor
+        self.td = None
+        self.chd = None
+        self.sig = None
+        self.offset = 0
+        self.cdOffset = 0
+        self.selfea = ida_idaapi.BADADDR
+        self.tid = ida_idaapi.BADADDR
+        self.struc = None
+        self.offsets = {}
+        self.libflag = self.LIBUNK
+        self.col_ptr_ea = vtable - u.PTR_SIZE
+        self.vfeas = list(pci_utils.get_vtbl_methods(vtable, u=u))
+        self.pure_virtual_count = len([x for x in self.vfeas if is_pure_virtual(x)])
+        self.refaddrs = rtti_parser.get_ref_addrs(vtable)
+        self.refeas = rtti_parser.get_refeas(vtable, self.refaddrs)
+        # the base classes the type information knows (a PDB): there is no
+        # binary hierarchy here at all, so they are the only hierarchy there is
+        self.type_bases = base_names_from_types(name)
+        note = note_base_classes_from_types(name, self.type_bases)
+        if note:
+            print(note)
+
+    # -- what the surfaces read ------------------------------------------
+    @property
+    def flags(self):
+        return ""
+
+    @property
+    def flag_names(self):
+        return ""
+
+    @property
+    def nb_bases(self):
+        return 0
+
+    @property
+    def bcaea(self):
+        return ida_idaapi.BADADDR
+
+    @property
+    def bases(self):
+        return []
+
+    @property
+    def paths(self):
+        return {}
+
+    @property
+    def is_abstract(self):
+        return self.pure_virtual_count > 0
+
+    def get_paths_by_offset(self, offset=None):
+        return []
+
+    def get_hierarchy_order(self):
+        return ""
+
+    def get_owner_name(self, vftables=None):
+        """The class that owns the vftable: the one the symbol names.
+
+        A symbol names the vftable of a class, not of a base subobject; there is
+        no locator to read an offset from, so there is nothing to work out.
+        """
+        return self.name
 
 
 class rtti_parser(object):
@@ -1407,17 +1619,19 @@ class rtti_parser(object):
             add("vftable {:#x} ({}): {}".format(
                 vtable, _vftable_label(col, result), _vftable_facts(col, vtable)))
 
-            parts = []
-            for text in (signature_text(col.sig, 1 if u.x64 else 0),
-                         "offset {:#x}".format(col.offset) if col.offset else "",
-                         cd_offset_text(col),
-                         "TD {:#x}".format(col.tdea),
-                         "CHD {:#x}".format(col.chdea)
-                         if col.chdea != ida_idaapi.BADADDR else "",
-                         self_text(col)):
-                if text:
-                    parts.append(text)
-            add("  COL {:#x}: {}".format(col.ea, ", ".join(parts)))
+            # a vftable that only a symbol names has no locator to describe
+            if col.ea != ida_idaapi.BADADDR:
+                parts = []
+                for text in (signature_text(col.sig, 1 if u.x64 else 0),
+                             "offset {:#x}".format(col.offset) if col.offset else "",
+                             cd_offset_text(col),
+                             "TD {:#x}".format(col.tdea),
+                             "CHD {:#x}".format(col.chdea)
+                             if col.chdea != ida_idaapi.BADADDR else "",
+                             self_text(col)):
+                    if text:
+                        parts.append(text)
+                add("  COL {:#x}: {}".format(col.ea, ", ".join(parts)))
 
             if col.td is not None:
                 name = col.td.class_name or col.td.demangled
@@ -1437,12 +1651,11 @@ class rtti_parser(object):
                 if any(len(path) > 1 for path in col.get_paths_by_offset()):
                     add("    hierarchy: " + col.get_hierarchy_order())
 
-                # ... or, when the binary has no hierarchy to show, the base
-                # classes the type information knows
-                type_bases = getattr(col, "type_bases", ())
-                if type_bases:
-                    add("    hierarchy from types: {} -> {}".format(
-                        col.name, " -> ".join(type_bases)))
+            # the base classes the type information knows (a PDB), when the
+            # binary has no hierarchy to show
+            from_types = hierarchy_from_types(col)
+            if from_types:
+                add("    {}: {}".format(FROM_TYPES_LABEL, from_types))
 
             if not verbose:
                 continue
@@ -1523,7 +1736,40 @@ class rtti_parser(object):
         return True
 
     @staticmethod
-    def run(alldata=False, icon=-1):
+    def add_symbol_vftables(result, ranges=None):
+        """Add the vftables that a symbol names but no RTTI describes.
+
+        A database with a PDB names the vftable of every class, including the
+        classes of a binary that was compiled without RTTI and the classes whose
+        locator the parser had to skip.  Such a vftable is worth reporting: its
+        class is known, its methods are there and its constructors reference it.
+        A vftable the RTTI describes is never overwritten -- the structures are
+        the better source -- so this runs after the RTTI scan.
+        """
+        added = []
+        for vtable, name in find_symbol_vftables(ranges):
+            if vtable in result:
+                continue
+            try:
+                col = SymbolVftable(vtable, name)
+            except Exception:
+                continue
+            if not col.vfeas:
+                # a name on something that holds no virtual method: not a
+                # vftable (or not one the parser can read)
+                continue
+            result[vtable] = col
+            added.append(col)
+
+        if added:
+            print("[PyClassInformer] Note: {} named by a symbol only (no RTTI "
+                  "describes them); the class names are taken from the symbols: {}."
+                  .format(plural(len(added), "vftable"),
+                          ", ".join(sorted(col.name for col in added))))
+        return added
+
+    @staticmethod
+    def run(alldata=False, icon=-1, config=None):
         result = {}
 
         # check if the binary you loaded is valid or not.
@@ -1535,13 +1781,22 @@ class rtti_parser(object):
 
         # find vftables with relevant structures
         if u.rdata and not alldata:
-            result = rtti_parser.parse(u.rdata.start_ea, u.rdata.end_ea)
+            ranges = [(u.rdata.start_ea, u.rdata.end_ea)]
         # if .rdata was not found, try multiple data segments
         else:
             # expand ranges to check to all data
             u.update_valid_ranges()
+            ranges = [(seg.start_ea, seg.end_ea)
+                      for seg in pci_utils.utils.get_data_segments()]
 
-            # get all data segments' results
-            for seg in pci_utils.utils.get_data_segments():
-                result.update(rtti_parser.parse(seg.start_ea, seg.end_ea))
+        for (start, end) in ranges:
+            result.update(rtti_parser.parse(start, end))
+
+        # vftables that only a symbol describes (a PDB, RTTI disabled at compile
+        # time, or a locator the parser had to skip): added last, so that the
+        # RTTI structures always win over a name
+        if config is None:
+            config = pci_config.pci_config()
+        if getattr(config, "pdbsyms", True):
+            rtti_parser.add_symbol_vftables(result, ranges)
         return result
