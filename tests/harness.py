@@ -97,6 +97,45 @@ def parse(img, alldata=True, force_typeinf=False):
     return msvc_rtti.rtti_parser.run(alldata=alldata)
 
 
+def define_class_type(name, bases=()):
+    """Define the local type ``name`` with the base classes ``bases``.
+
+    IDA keeps inheritance as members of a UDT (``udm_t.is_baseclass()``), so this
+    is what ``get_udt_details()`` returns for a type a PDB brought in.  A base is
+    either a name or ``(name, offset)``; the offset is the subobject offset.
+    """
+    import ida_typeinf
+
+    def named(struct_name):
+        tif = ida_typeinf.tinfo_t()
+        if tif.get_named_type(None, struct_name):
+            return tif
+        return None
+
+    def new_struct(struct_name):
+        tif = named(struct_name)
+        if tif is not None:
+            return tif
+        tif = ida_typeinf.tinfo_t()
+        tif.create_udt(ida_typeinf.udt_type_data_t(), ida_typeinf.BTF_STRUCT)
+        tif.set_named_type(None, struct_name, ida_typeinf.NTF_REPLACE)
+        return named(struct_name)
+
+    tif = new_struct(name)
+    for item in bases:
+        base, offset = item if isinstance(item, tuple) else (item, 0)
+        base_tif = new_struct(base)
+        udm = ida_typeinf.udm_t()
+        udm.name = ""                       # a base class member has no name
+        udm.offset = offset * 8             # IDA counts in bits
+        udm.size = base_tif.get_size() * 8
+        udm.type = base_tif
+        udm.baseclass = True
+        tif.add_udm(udm)
+    tif.set_named_type(None, name, ida_typeinf.NTF_REPLACE)
+    return tif
+
+
 def capture_stdout(func, *args, **kwargs):
     """Run ``func`` and return (result, output)."""
     buf = io.StringIO()

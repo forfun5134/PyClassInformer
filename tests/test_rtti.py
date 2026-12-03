@@ -509,5 +509,174 @@ class TestDatabaseSwitch(unittest.TestCase):
         self.assertEqual({c.name for c in result2.values()}, {"Base1", "Base2", "Derived"})
 
 
+class TestHierarchyFromTypes(unittest.TestCase):
+    """A hierarchy the binary cannot give is taken from the types (a PDB).
+
+    IDA keeps the base classes of a class type as members of the UDT, so a type
+    a PDB brought in still names the inheritance of a class whose RTTI class
+    hierarchy descriptor had to be rejected.
+    """
+
+    DAMAGED = [{"name": "Dog", "bases": [], "vftables": [
+        {"offset": 0, "methods": ["Dog::speak", "Dog::eat"]}],
+        "bad_chd_signature": True}]
+
+    def _parse(self, bases=None, classes=None, type_name="Dog"):
+        def setup(img):
+            if bases is not None:
+                harness.define_class_type(type_name, bases)
+
+        img, expected = harness.build(classes or self.DAMAGED, x64=True, extra_setup=setup)
+        return harness.capture_stdout(harness.parse, img)
+
+    def _only(self, result):
+        self.assertEqual(len(result), 1)
+        return list(result.values())[0]
+
+    def test_the_base_classes_come_from_the_types(self):
+        result, output = self._parse(["Animal"])
+        col = self._only(result)
+        self.assertEqual(col.type_bases, ["Animal"])
+        # the binary still says why it could not tell, and the note says where
+        # the base classes came from
+        self.assertIn("is ignored (signature 0x1)", output)
+        self.assertIn("the base classes of Dog are taken from the type information "
+                      "instead: Dog -> Animal", output)
+
+    def test_the_dump_names_them(self):
+        result, _ = self._parse(["Animal"])
+        text = self.report_dump(result)
+        self.assertIn("CHD {:#x}: ignored, signature 0x1".format(self._only(result).chdea), text)
+        self.assertIn("hierarchy from types: Dog -> Animal", text)
+
+    def test_the_json_names_them(self):
+        import json as jsonlib
+        import pyclassinformer.pci_report as pci_report
+
+        result, _ = self._parse(["Animal"])
+        doc = jsonlib.loads(pci_report.build_json(result))
+        self.assertEqual(doc["vftables"][0]["hierarchy_from_types"], ["Animal"])
+        # the binary's own hierarchy stays empty: the two are never mixed
+        self.assertEqual(doc["vftables"][0]["hierarchy"], [])
+        self.assertEqual(doc["vftables"][0]["all_hierarchy_paths"], [])
+        self.assertEqual(doc["vftables"][0]["num_base_classes"], 0)
+
+    def test_without_a_type_nothing_is_invented(self):
+        result, output = self._parse(None)
+        col = self._only(result)
+        self.assertEqual(col.type_bases, [])
+        self.assertNotIn("type information", output)
+        self.assertNotIn("hierarchy from types", self.report_dump(result))
+
+    def test_a_type_without_base_classes_says_nothing(self):
+        result, output = self._parse([])
+        self.assertEqual(self._only(result).type_bases, [])
+        self.assertNotIn("type information", output)
+
+    def test_the_order_is_the_subobject_offset(self):
+        result, output = self._parse([("Base2", 8), ("Animal", 0)])
+        self.assertEqual(self._only(result).type_bases, ["Animal", "Base2"])
+        self.assertIn("Dog -> Animal -> Base2", output)
+
+    def test_the_class_prefix_of_a_base_name_is_stripped(self):
+        result, _ = self._parse(["class Animal"])
+        self.assertEqual(self._only(result).type_bases, ["Animal"])
+
+    def test_a_readable_hierarchy_is_never_replaced(self):
+        """The binary wins: the types are only a fallback."""
+        def setup(img):
+            harness.define_class_type("Dog", ["Something"])
+
+        img, expected = harness.build(harness.SI_CLASSES, x64=True, extra_setup=setup)
+        result, output = harness.capture_stdout(harness.parse, img)
+        self.assertEqual(sorted(col.name for col in result.values()), ["Animal", "Dog"])
+        for col in result.values():
+            self.assertEqual(col.type_bases, [], col.name)
+        self.assertNotIn("type information", output)
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        self.assertEqual([b.name for b in dog.bases], ["Dog", "Animal"])
+        self.assertEqual(self.report_dump(result).count("hierarchy from types"), 0)
+
+    def report_dump(self, result):
+        import pyclassinformer.pci_report as pci_report
+        return pci_report.build_text(result, summary=False)
+
+
+class TestBaseClassNames(unittest.TestCase):
+    """The helper that reads the base classes out of a type."""
+
+    def test_an_api_that_raises_is_not_fatal(self):
+        import pyclassinformer.ida_compat as ida_compat
+
+        class BrokenTif(object):
+            def is_struct(self):
+                return True
+
+            def get_udt_details(self, udt):
+                raise RuntimeError("no type details today")
+
+        self.assertEqual(ida_compat.base_class_names(BrokenTif()), [])
+
+    def test_a_type_without_the_api_is_not_a_base_class_list(self):
+        import pyclassinformer.ida_compat as ida_compat
+
+        class OldTif(object):
+            def is_struct(self):
+                return True
+
+            def get_udt_details(self, udt):
+                udt.append(type("Udm", (object,), {"name": "x", "offset": 0})())
+                return True
+
+        # a member without is_baseclass() is a plain member, not a base class
+        self.assertEqual(ida_compat.base_class_names(OldTif()), [])
+
+    def test_a_base_without_a_name_is_skipped(self):
+        import pyclassinformer.ida_compat as ida_compat
+
+        class Anonymous(object):
+            def get_type_name(self):
+                return None
+
+        class Udm(object):
+            name = ""
+            offset = 0
+            type = Anonymous()
+
+            def is_baseclass(self):
+                return True
+
+        class Tif(object):
+            def is_struct(self):
+                return True
+
+            def get_udt_details(self, udt):
+                udt.append(Udm())
+                return True
+
+        self.assertEqual(ida_compat.base_class_names(Tif()), [])
+
+    def test_the_member_name_is_the_fallback(self):
+        import pyclassinformer.ida_compat as ida_compat
+
+        class Udm(object):
+            name = "Animal"
+            offset = 16
+            type = None
+
+            def is_baseclass(self):
+                return True
+
+        class Tif(object):
+            def is_struct(self):
+                return True
+
+            def get_udt_details(self, udt):
+                udt.append(Udm())
+                return True
+
+        self.assertEqual(ida_compat.base_class_names(Tif()), [(2, "Animal")])
+
+
 if __name__ == "__main__":
     unittest.main()

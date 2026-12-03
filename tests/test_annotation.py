@@ -31,6 +31,41 @@ class AnnotationBase(unittest.TestCase):
         return [self.func_cmts[key] for key in sorted(self.func_cmts)]
 
 
+class TestARejectedHierarchy(unittest.TestCase):
+    """What the comments say when the class hierarchy had to be ignored."""
+
+    DAMAGED = [{"name": "Dog", "bases": [], "vftables": [
+        {"offset": 0, "methods": ["Dog::speak"]}], "bad_chd_signature": True}]
+
+    def _annotated(self, bases=None):
+        def setup(img):
+            if bases is not None:
+                harness.define_class_type("Dog", bases)
+
+        img, expected = harness.build(self.DAMAGED, x64=True, extra_setup=setup)
+        result = harness.quiet(harness.parse, img)
+        import image
+        import pyclassinformer.pci_annotate as pci_annotate
+        harness.quiet(pci_annotate.annotate, result)
+        col = list(result.values())[0]
+        return col, image.IMAGE
+
+    def test_no_count_and_no_array_are_invented(self):
+        """The parser refused the descriptor: nothing may suggest otherwise."""
+        col, db = self._annotated()
+        text = db.cmts[(col.chdea, False)]
+        self.assertEqual(text, "[PyClassInformer] class hierarchy descriptor of Dog "
+                               "(ignored, signature 0x1)")
+        # the base class array was not read, so it is not described either
+        self.assertNotIn((col.bcaea, False), db.cmts)
+
+    def test_the_types_that_know_the_bases_are_named(self):
+        col, db = self._annotated(["Animal"])
+        self.assertEqual(db.cmts[(col.chdea, False)],
+                         "[PyClassInformer] class hierarchy descriptor of Dog "
+                         "(ignored, signature 0x1, base classes from types: Animal)")
+
+
 class TestComments(AnnotationBase):
 
     def test_all_comment_kinds_are_created(self):

@@ -410,6 +410,45 @@ class TestOptionsEntry(unittest.TestCase):
         self.assertIn("Nothing was done", self.output)
 
 
+class TestHierarchyFromTypesTree(unittest.TestCase):
+    """The Method Classifier shows a base class only the types know."""
+
+    DAMAGED = [{"name": "Dog", "bases": [], "vftables": [
+        {"offset": 0, "methods": ["Dog::speak"]}], "bad_chd_signature": True}]
+
+    def _tree(self, bases=None):
+        def setup(img):
+            if bases is not None:
+                harness.define_class_type("Dog", bases)
+
+        img, expected = harness.build(self.DAMAGED, x64=True, extra_setup=setup)
+        result = harness.quiet(harness.parse, img)
+        import pyclassinformer.method_classifier as mc
+        import pyclassinformer.pci_config as pci_config
+        return harness.quiet(mc.method_classifier, result,
+                             config=pci_config.pci_config(rnvm=False, rncd=False))
+
+    def _names(self, tree):
+        return [tree.items[i][1] for i in range(tree.OnGetSize())]
+
+    def test_the_base_class_gets_a_row(self):
+        import ida_idaapi
+        tree = self._tree(["Animal"])
+        names = self._names(tree)
+        self.assertIn("base class from types: Animal", names)
+        index = names.index("base class from types: Animal")
+        # a type has no address: the row says so instead of inventing one
+        self.assertEqual(tree.items[index][0], "")
+        self.assertEqual(tree.OnGetEA(index), ida_idaapi.BADADDR)
+        # the descriptor still says why it was ignored
+        self.assertTrue([n for n in names
+                         if n.startswith("CHD at") and "ignored, signature 0x1" in n], names)
+
+    def test_without_a_type_there_is_no_such_row(self):
+        tree = self._tree(None)
+        self.assertFalse([n for n in self._names(tree) if "from types" in n])
+
+
 class TestMethodClassifier(unittest.TestCase):
 
     def test_renaming(self):

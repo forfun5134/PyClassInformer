@@ -91,6 +91,10 @@ class udm_t(object):
         self.size = 0       # in bits
         self.type = None
         self.repr = value_repr_t()
+        #: set by add_base()/get_udt_details(); real IDA keeps this in the
+        #: member properties (TDF_BASE)
+        self.baseclass = False
+        self.vftable = False
 
     def set_value_repr(self, vrepr):
         self.repr = vrepr
@@ -99,8 +103,17 @@ class udm_t(object):
     def is_varmember(self):
         return False
 
+    #: a base class is a member too: IDA stores inheritance that way, so
+    #: ``get_udt_details()`` returns the base classes together with the fields
+    def is_baseclass(self):
+        return bool(getattr(self, "baseclass", False))
+
+    def is_vftable(self):
+        return bool(getattr(self, "vftable", False))
+
     def __repr__(self):
-        return "<udm_t %s @%d size=%d>" % (self.name, self.offset, self.size)
+        return "<udm_t %s @%d size=%d%s>" % (
+            self.name, self.offset, self.size, " baseclass" if self.is_baseclass() else "")
 
 
 class udt_type_data_t(object):
@@ -171,13 +184,15 @@ class tinfo_t(object):
         if isinstance(udt, udt_type_data_t):
             for udm in udt:
                 self.members.append({"name": udm.name, "offset": udm.offset,
-                                     "size": udm.size, "type": udm.type, "repr": None})
+                                     "size": udm.size, "type": udm.type, "repr": None,
+                                     "baseclass": udm.is_baseclass()})
         return True
 
     def add_udm(self, udm, etf_flags=0):
         self.members.append({"name": udm.name, "offset": udm.offset,
                              "size": udm.size, "type": udm.type,
-                             "repr": getattr(udm, "repr", None)})
+                             "repr": getattr(udm, "repr", None),
+                             "baseclass": bool(getattr(udm, "baseclass", False))})
         return True
 
     def set_udm_type(self, idx, mtif, etf_flags=0, repr=None):
@@ -209,10 +224,15 @@ class tinfo_t(object):
             udm.offset = member["offset"]
             udm.size = member["size"]
             udm.type = member["type"]
+            udm.baseclass = bool(member.get("baseclass"))
             if member.get("repr") is not None:
                 udm.repr = member["repr"]
             udt.append(udm)
         return True
+
+    def get_type_name(self):
+        """Name of a named type (``None`` when the type is anonymous)."""
+        return self.name or None
 
     def find_udm(self, udm, strmem_flags=0):
         for i, member in enumerate(self.members):
@@ -294,6 +314,8 @@ class tinfo_t(object):
             "offset": m["offset"] // 8,
             "size": m["size"] // 8,
             "type": m["type"],
+            # a base class stays a base class in the database
+            "baseclass": bool(m.get("baseclass")),
         } for m in self.members]
         self.name = name
         self._tid = tid
@@ -328,6 +350,7 @@ class tinfo_t(object):
                 "size": member["size"] * 8,
                 "type": member.get("type"),
                 "repr": None,
+                "baseclass": bool(member.get("baseclass")),
             })
 
     def rename_type(self, name):

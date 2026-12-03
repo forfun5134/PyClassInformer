@@ -289,19 +289,29 @@ def comment_rtti_structures(col, counters=None):
     # describe (the parser skips such candidates)
     if getattr(col, "chd", None) is None:
         return
+    # a descriptor the parser had to reject: say why, and invent neither a
+    # count nor a base class array (the array was not read, so its address may
+    # not be a structure at all)
+    problem = getattr(getattr(col, "chd", None), "problem", "") or ""
+    type_bases = list(getattr(col, "type_bases", ()) or ())
     if col.chdea != ida_idaapi.BADADDR:
-        # numBaseClasses counts the entries of the base class array (the class
-        # itself included), which is what the tree shows
-        count = getattr(col, "nb_bases", 0) or len(names)
-        details = [_plural(count, "hierarchy entry", "hierarchy entries")]
-        if col.bcaea != ida_idaapi.BADADDR:
-            details.append("BCA {:#x}".format(col.bcaea))
-        if flags:
-            details.append("flags: " + flags)
+        if problem:
+            details = ["ignored, " + problem]
+        else:
+            # numBaseClasses counts the entries of the base class array (the
+            # class itself included), which is what the tree shows
+            count = getattr(col, "nb_bases", 0) or len(names)
+            details = [_plural(count, "hierarchy entry", "hierarchy entries")]
+            if col.bcaea != ida_idaapi.BADADDR:
+                details.append("BCA {:#x}".format(col.bcaea))
+            if flags:
+                details.append("flags: " + flags)
+        if type_bases:
+            details.append("base classes from types: " + " -> ".join(type_bases))
         set_code_comment(col.chdea,
                          "class hierarchy descriptor of {} ({})".format(
                              owner, ", ".join(details)), counters)
-    if col.bcaea != ida_idaapi.BADADDR:
+    if col.bcaea != ida_idaapi.BADADDR and not problem:
         # the array has one entry per subobject: keep the duplicates
         set_code_comment(col.bcaea, "base class array of {}: {}".format(
             owner, ", ".join(hierarchy_names(col, unique=False))), counters)
