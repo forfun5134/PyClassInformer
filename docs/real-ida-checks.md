@@ -67,6 +67,7 @@ report can be turned into a test.
 | 6.4 | The options dialog | Open, cancel, open, OK | The form is disposed on both paths, the options of the dialog are the ones used |
 | 6.5 | The tree says what the list says | Open the Method Classifier, compare a class folder with its row in the list | The same numbers (`Offset`, `CdOffset`, `Flags`, `Entries`, `Pure`, `Ctors`), the same `Lib` word (`lib`/`user`/`unknown`), the `TD at 0x...` item carries the mangled name, and an item without an address (`base class from types:`, the symbol-only sentence) does not jump |
 | 6.6 | The RTTI folder of a symbol-only class | Run on a `/GR-` binary with a PDB | The folder holds the sentence `no RTTI: the class is named by a symbol only` instead of being empty |
+| 6.7 | The folder of a short method list | Patch a vftable slot to an unanalysed `.text` address (see 8.3) | The `virtual methods` folder holds the `method walk stopped at ...` item next to the methods it could read, and the item jumps to the slot |
 
 ## 7. The exports
 
@@ -82,7 +83,7 @@ report can be turned into a test.
 | --- | --- | --- | --- |
 | 8.1 | The notes reach the user | Run the plugin on a binary with a damaged structure, watch the Output window | The `[PyClassInformer]` lines appear there (the SDK redirects `sys.stdout` to the output window, see `docs/ida-9.5-api-check.md` §5) |
 | 8.2 | The notes can be kept | Start IDA with `IDALOG=idalog.txt`, run the plugin | The same lines are in the file (documented behaviour of the output window) |
-| 8.3 | A short method list says so | Patch a vftable slot to an address inside `.text` that IDA has not analysed (undefine it first), run the plugin | One note names the vftable, the slot and the value; the dump adds `walk stopped at 0x...` to the row; the JSON's `method_walk_stopped_at` and the CSV's `Walk Stopped At` carry the slot; the list shows the methods before it |
+| 8.3 | A short method list says so | Patch a vftable slot to an address inside `.text` that IDA has not analysed (undefine it first), run the plugin | One note names the vftable, the slot and the value; the dump adds `walk stopped at 0x...` to the row; the list's `Walk Stopped At` column and the JSON's `method_walk_stopped_at` carry the slot (the CSV carries the column); the Method Classifier's `virtual methods` folder holds the `method walk stopped at 0x... (the slot holds 0x..., which IDA has not made code)` item, which jumps to the slot |
 | 8.4 | The note is written once | Run the plugin, open the list and the dump (each walks the vftable again) | One note per vftable, not one per view |
 | 8.5 | A normal end stays quiet | A binary with clean vftables | No note at all, `method_walk_stopped_at` is `null` everywhere |
 | 8.6 | The search area is the one that ran | With *Only .rdata section*, then with *All data sections* | The summary's `scanned ranges` and the JSON's `scanned_ranges` list `.rdata` for the first and `.rdata`+`.data` for the second -- never a segment that was not read |

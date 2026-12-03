@@ -359,10 +359,12 @@ class TestTheBCAColumn(unittest.TestCase):
     def _column(self, key):
         return [c["key"] for c in self.report.COLUMNS].index(key)
 
-    def test_the_column_is_last_so_older_readers_keep_their_indexes(self):
-        self.assertEqual(self.report.COLUMNS[-1]["key"], "bca")
-        self.assertEqual(self.report.COLUMNS[-1]["title"], "BCA")
-        self.assertEqual([c["key"] for c in self.report.COLUMNS[:-1]][-1], "chd")
+    def test_new_columns_are_appended_so_older_readers_keep_their_indexes(self):
+        """`BCA` kept its index when `Walk Stopped At` was added after it."""
+        keys = [c["key"] for c in self.report.COLUMNS]
+        self.assertEqual(keys[keys.index("bca") - 1], "chd")
+        self.assertEqual(keys.index("bca"), len(keys) - 2)
+        self.assertEqual(keys[-1], "walk_stopped")
 
     def test_the_cell_is_the_address_of_the_base_class_array(self):
         doc = json.loads(self.report.build_json(self.result))
@@ -605,13 +607,14 @@ class TestTheReportSaysWhereAMethodWalkStopped(unittest.TestCase):
 
     def build(self, patch=True):
         def unexplored(img):
-            for ea in img.expected["vftables"]:
-                slot = ea + img.ptr_size
-                target = img.text.start_ea + 0x800
-                img.img.write_uint(slot, target, img.ptr_size)
-                img._define_offset(slot, target)
-                if self.slot is None:
-                    self.slot = (ea, slot, target)
+            # one vftable only: the other rows stay clean, so a test can tell
+            # a row that says nothing from a row that says "here"
+            ea = min(img.expected["vftables"])
+            slot = ea + img.ptr_size
+            target = img.text.start_ea + 0x800
+            img.img.write_uint(slot, target, img.ptr_size)
+            img._define_offset(slot, target)
+            self.slot = (ea, slot, target)
 
         img, expected = harness.build(harness.SI_CLASSES, x64=True,
                                       extra_setup=unexplored if patch else None)
@@ -637,6 +640,43 @@ class TestTheReportSaysWhereAMethodWalkStopped(unittest.TestCase):
         for entry in doc["vftables"]:
             self.assertIsNone(entry["method_walk_stopped_at"])
             self.assertEqual(len(entry["methods"]), 2)
+
+    def test_the_list_has_the_column_and_the_slot_in_it(self):
+        """The list is the narrow view: `Methods 1` there needs the address."""
+        import pyclassinformer.pci_report as pci_report
+        titles = [c["title"] for c in pci_report.COLUMNS]
+        self.assertEqual(titles[-1], "Walk Stopped At")
+        img, expected = self.build()
+        result = harness.quiet(harness.parse, img)
+        u = pci_report.get_utils()
+        vtable, slot, target = self.slot
+        col = result[vtable]
+        values = pci_report.row_values(col, result, u, vftable=vtable)
+        self.assertEqual(values[titles.index("Walk Stopped At")], hex(slot))
+        self.assertEqual(values[titles.index("Methods")], "1")
+        # a complete row has an empty cell, not a zero
+        for ea in result:
+            if ea == vtable:
+                continue
+            values = pci_report.row_values(result[ea], result, u, vftable=ea)
+            self.assertEqual(values[titles.index("Walk Stopped At")], "")
+
+    def test_the_chooser_shows_the_column(self):
+        import ida_kernwin
+        import pyclassinformer.pci_chooser as pci_chooser
+        import pyclassinformer.pci_report as pci_report
+        img, expected = self.build()
+        result = harness.quiet(harness.parse, img)
+        harness.quiet(pci_chooser.show_pci_chooser_t, result)
+        chooser = [c for c in ida_kernwin.CHOSERS
+                   if c.title.startswith("[PyClassInformer]")][-1]
+        titles = [c["title"] for c in pci_report.COLUMNS]
+        self.assertEqual(chooser.cols[-1][0], "Walk Stopped At")
+        vtable, slot, target = self.slot
+        for i in range(chooser.OnGetSize()):
+            if chooser.OnGetEA(i) == vtable:
+                self.assertEqual(chooser.OnGetLine(i)[titles.index("Walk Stopped At")],
+                                 hex(slot))
 
     def test_the_csv_names_the_slot(self):
         img, expected = self.build()
@@ -688,8 +728,7 @@ class TestCSVColumns(unittest.TestCase):
         titles = [c["title"] for c in self.report.CSV_EXTRA_COLUMNS]
         self.assertEqual(titles, ["RVA", "Owner", "Mangled", "Signature",
                                   "CD Offset", "Hier. From Types",
-                                  "CHD Problem", "BCA Skipped",
-                                  "Walk Stopped At"])
+                                  "CHD Problem", "BCA Skipped"])
 
     def test_every_written_row_has_one_cell_per_column(self):
         """A row shorter than the header shifts every value a script reads."""

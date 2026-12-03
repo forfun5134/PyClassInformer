@@ -8,6 +8,7 @@ undemanglable name was repeated in one), so the wording now lives in
 prove that a surface does not keep its own copy again.
 """
 
+import ast
 import glob
 import os
 import re
@@ -249,6 +250,30 @@ class TestOneCopyOfTheWording(unittest.TestCase):
         self.assertEqual(source.count('"no RTTI"'), 1)
         self.assertEqual(source.count("NO_RTTI_LABEL"), 2)
 
+    def test_the_walk_stopped_wording_has_one_copy(self):
+        """The tree names the slot and the reason; the dump only the address.
+
+        The reason (a value in the code segment that IDA has not made code) is
+        a long sentence: it is written once, in ``walk_stopped_text()``, and the
+        message channel says its own version of it for the reader of the output
+        window.  A second copy in the tree would drift.
+        """
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        self.assertEqual(msvc_rtti.walk_stopped_text(0xdead), "")
+        fake = types.SimpleNamespace(truncated_slots={0x10: (0x20, 0x140001000)})
+        self.assertEqual(
+            msvc_rtti.walk_stopped_text(0x10, u=fake),
+            "method walk stopped at 0x20 (the slot holds 0x140001000, which IDA "
+            "has not made code)")
+        # no surface spells it again
+        files = glob.glob(os.path.join(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__))), "pyclassinformer", "*.py"))
+        for phrase in ("method walk stopped at", "walk stopped at"):
+            outside = {os.path.basename(f) for f in files
+                       if os.path.basename(f) != "msvc_rtti.py"
+                       and phrase in open(f).read()}
+            self.assertEqual(outside, set(), phrase)
+
     def test_the_dump_has_no_own_copy_either(self):
         source = self._source("msvc_rtti.py")
         # one definition of each wording, no second literal of the same field
@@ -256,6 +281,99 @@ class TestOneCopyOfTheWording(unittest.TestCase):
         self.assertEqual(source.count("contained".join(("{} ", ""))), 1)
         self.assertEqual(source.count('"cdOffset {'), 1)
         self.assertEqual(source.count('"self {'), 1)
+
+
+class TestEveryMessageIsFindable(unittest.TestCase):
+    """Every message the plugin prints carries the ``[PyClassInformer]`` prefix.
+
+    In a real IDA the output window is shared with the kernel and other
+    plugins (and ``IDALOG`` collects the same lines), so a message without the
+    prefix cannot be found again.  A message is either a literal (the prefix is
+    in the printed text) or the return value of a helper of the same module
+    (``print(note)``), which is then checked for the prefix.
+    """
+
+    PREFIX = "[PyClassInformer]"
+
+    def setUp(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        self.paths = sorted(glob.glob(os.path.join(root, "pyclassinformer", "*.py")))
+        self.assertTrue(self.paths)
+
+    @staticmethod
+    def source(path):
+        with open(path) as f:
+            return f.read()
+
+    @staticmethod
+    def constants(node):
+        """Every string constant of an expression."""
+        return [n.value for n in ast.walk(node)
+                if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+
+    @staticmethod
+    def functions(tree):
+        return {node.name: node for node in ast.walk(tree)
+                if isinstance(node, ast.FunctionDef)}
+
+    def test_every_print_has_the_prefix(self):
+        missing = []
+        for path in self.paths:
+            tree = ast.parse(self.source(path))
+            defined = self.functions(tree)
+            for node in ast.walk(tree):
+                if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                        and node.func.id == "print"):
+                    continue
+                texts = []
+                for arg in node.args:
+                    texts.extend(self.constants(arg))
+                if not any(t.startswith(self.PREFIX) for t in texts):
+                    # print(<name>) where <name> came from a helper of this module
+                    helper = None
+                    for arg in node.args:
+                        if isinstance(arg, ast.Name):
+                            helper = self.helper_of(tree, defined, arg.id)
+                    if helper is None or not any(
+                            t.startswith(self.PREFIX)
+                            for t in self.constants(defined[helper])):
+                        missing.append("{}:{}".format(os.path.basename(path),
+                                                      node.lineno))
+        self.assertEqual(missing, [], "a message without the prefix cannot be found")
+
+    def helper_of(self, tree, defined, name):
+        """The function whose return value ``name`` holds (same module)."""
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Assign):
+                continue
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id == name \
+                        and isinstance(node.value, ast.Call) \
+                        and isinstance(node.value.func, ast.Name) \
+                        and node.value.func.id in defined:
+                    return node.value.func.id
+        return None
+
+    def test_both_routes_of_the_prefix_are_used(self):
+        """Most messages spell it; `print(note)` goes through a helper.
+
+        If every message spelled the prefix the helper route would be dead
+        code; if none did the check above would not have anything to resolve.
+        """
+        spelled = helpers = 0
+        for path in self.paths:
+            tree = ast.parse(self.source(path))
+            for node in ast.walk(tree):
+                if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                        and node.func.id == "print"):
+                    continue
+                texts = [t for arg in node.args for t in self.constants(arg)]
+                if any(t.startswith(self.PREFIX) for t in texts):
+                    spelled += 1
+                else:
+                    helpers += 1
+        self.assertGreaterEqual(spelled, 30)
+        self.assertEqual(helpers, 2, "the helper route is print(note) in msvc_rtti")
 
 
 if __name__ == "__main__":

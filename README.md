@@ -265,6 +265,7 @@ Every column of the list, in order:
 | `Lib` | `lib` for a class of a known library, `user` for a class of the user's code, `unknown` when the library classification did not run (neither answer is a fact then) |
 | `COL` / `TD` / `CHD` | the addresses of the RTTI structures of the row |
 | `BCA` | the address of the base class array (the array itself: the base class descriptors are in the Method Classifier tree); it is shown even when the array turned out not to be mapped, which the warning then says |
+| `Walk Stopped At` | where the method walk of the row stopped although the slot holds an address inside the code segment that IDA has not made code. Empty when the walk reached the end of the vftable; otherwise `Methods` is *short* (`1` does not mean the vftable has one method), and this cell is the slot to look at. The dump says `walk stopped at 0x...`, the Method Classifier has an item with the reason, the JSON has `method_walk_stopped_at` and the CSV the same column. |
 
 The same words are used by the text dump and by the Method Classifier, so a row
 can be read in any of them. The CSV export writes these columns first and then
@@ -459,6 +460,14 @@ PyClassInformer also displays a new widget named "Method Classifier". It lists a
 > its type descriptor (searchable, and the same string the dump prints), and a
 > `BCA at 0x...` item names the entries the array could not give
 > (`BCA at 0x1400030c8; skipped: 1 entry (invalid pointer)`).
+>
+> When the method walk of a vftable stopped too early (a slot holds an address
+> inside the code segment that IDA has not made code), the `virtual methods`
+> folder lists fewer methods than the vftable has: a
+> `method walk stopped at 0x... (the slot holds 0x..., which IDA has not made
+> code)` item then says where the walk ended, and it jumps to that slot. The
+> list's `Walk Stopped At` column, the dump and the reports carry the same
+> address.
 >
 > The rows of the tree are the rows of the list in a folder, with the same
 > numbers (`Offset`, `CdOffset`, `Flags`, `Entries`, `Pure`, `Ctors`) and the
@@ -691,13 +700,15 @@ corrected list. And the row's `method_walk_stopped_at` (`null` when the list is
 complete, else `{"slot", "value"}`) records a method walk that stopped at a slot
 holding an address inside the code segment that IDA has not made code: the
 `methods` list is then short, and until now only the warning line said so. The
-dump prints it as `walk stopped at 0x...` in the numbers of the row, and the CSV
-appends `Walk Stopped At`.
+dump prints it as `walk stopped at 0x...` in the numbers of the row, and the list
+has it as the `Walk Stopped At` column (the CSV carries every list column, in
+order, so the file has it in the same place); the Method Classifier has an item
+in the folder whose list is short.
 
 The CSV export contains the same rows as the result list, UTF-8 with BOM so
 that spreadsheet applications show the class names correctly. Its first
 columns are the columns of the list, in the same order; after them the file
-carries nine facts that the list is too narrow for and that a script would
+carries eight facts that the list is too narrow for and that a script would
 otherwise have to recompute or look up in the JSON:
 
 | column | why it is in the file |
@@ -710,13 +721,17 @@ otherwise have to recompute or look up in the JSON:
 | `Hier. From Types` | the base classes that came from the type information, as the dump prints them (`Dog -> Animal`), when the binary has no readable hierarchy. Empty otherwise, so the column never mixes the two sources. |
 | `CHD Problem` | why the binary's class hierarchy descriptor was ignored (`signature 0x1`, `base class array 0x140000000 is not mapped`): the same words the dump prints after `ignored, `. Empty when the descriptor was read. Without the column a rejected hierarchy looks like a class with no base classes (`Entries` is then `0`). |
 | `BCA Skipped` | the base class array entries that could not become a base class and why (`1 entry (type descriptor names no class)`, `2 entries (1 invalid pointer, 1 type descriptor names no class)`). `Entries` is what the descriptor *claims*, this is what could not be used; the two together tell a clean array from a damaged one. |
-| `Walk Stopped At` | where the method walk of the row stopped although the slot held an address inside the code segment (the slot; empty when the walk reached the end). `Methods` is then short: `1` does not mean the vftable has one method. The same address is in the dump (`walk stopped at 0x...`) and in the JSON's `method_walk_stopped_at`. |
 
 `Abstract` is *not* a column: it is `Pure > 0` (`msvc_rtti.is_abstract`), and
-the `Pure` column already says that -- one fact, one cell. The columns
-appended so far are `BCA` and then these nine: every column that existed before
-keeps its index, so a script that reads the CSV by position keeps working and
-only gains fields at the end. (No `format_version` is involved: that number
+the `Pure` column already says that -- one fact, one cell. Two columns were
+appended to the list (both in the table above): `BCA` and `Walk Stopped At`;
+after the list the file carries these eight facts. Every column that existed
+before keeps its index, so a script that reads the CSV by position keeps
+working and only gains fields at the end. (`Walk Stopped At` was first
+appended behind the eight in round 45 and moved into the list block in round 46,
+before any release: the list is where a reader sees the short `Methods` cell, so
+the two numbers belong side by side. Every column that was in the list before
+kept its index through both changes.) (No `format_version` is involved: that number
 describes the JSON, whose keys did not change.) A cell that a spreadsheet would evaluate as a formula is written
 with a leading apostrophe, and the export says how many cells it escaped:
 a class name comes from the file under analysis, so `=?AV...` in a crafted
