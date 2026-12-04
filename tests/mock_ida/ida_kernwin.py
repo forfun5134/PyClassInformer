@@ -326,9 +326,10 @@ CHCOL_CHECKBOX = 0x00800000
 #: The callback table of the SWIG chooser wrapper (py_kernwin_choose.hpp:280-306):
 #: (callback, feature bit the wrapper derives from it, flag bits it then adds,
 #: "is this callback mandatory?").  A feature of 0 marks a mandatory callback
-#: (:289-290); the wrapper raises "Missing or invalid mandatory '%s' callback"
-#: (:327) for one of those, and ORs the flag bits into the chooser flags itself
-#: (:320) -- which is why a 9.5 chooser shows a tree without being asked to.
+#: (:289-290).  py_kernwin_choose.hpp:327 raises
+#: "Missing or invalid mandatory '%s' callback" for one of those, and :320 ORs
+#: the flag bits into the chooser flags itself -- which is why a 9.5 chooser
+#: shows a tree without being asked to.
 _CHOOSER_CALLBACKS = (
     ("OnInit", 0x0001, 0, False),
     ("OnGetSize", 0, 0, True),

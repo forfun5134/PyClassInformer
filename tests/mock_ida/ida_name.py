@@ -46,7 +46,7 @@ VNT_IDENT = UCDR_NAME | UCDR_MANGLED
 VNT_TYPE = UCDR_TYPE
 VNT_UDTMEM = UCDR_NAME
 
-#: ``name.hpp:26`` -- "the maximum length of a name"
+#: ``name.hpp:26`` -- "Maximum length of a name in IDA"
 MAXNAMELEN = 512
 
 #: a model of the default ``ida.cfg``: ASCII letters, digits, ``_``, and the

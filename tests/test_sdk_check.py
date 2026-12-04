@@ -158,6 +158,53 @@ class TestWhatACitationLandsOn(unittest.TestCase):
         self.assertNotIn("ida_funcs", exports)
 
 
+class TestTheWordsInQuotationMarks(unittest.TestCase):
+    """`quoted_phrases`/`normalise`/`table_cells`: is the quotation the SDK's (§4.34)?
+
+    About half the citations in the documentation come with the header's
+    sentence that settles the question.  A quotation is the one kind of citation
+    a machine can check, and the check found five places where the words were
+    this file's own -- a reader could not tell them apart.
+    """
+
+    def test_a_quotation_is_broken_at_an_ellipsis(self):
+        line = "x \"Replace invalid characters silently ... will be replaced by '_'\" y"
+        self.assertEqual([(2, ["replace invalid characters silently",
+                               "will be replaced by '_'"])],
+                         sdk_check.quoted_phrases(line))
+
+    def test_emphasis_backticks_and_comment_markers_are_not_part_of_it(self):
+        self.assertEqual("return the index of the found member or -1",
+                         sdk_check.normalise("/// \\return **the index** of the `found` member or -1"))
+        self.assertEqual("by '_'", sdk_check.normalise("///< by \'_\'"))
+
+    def test_a_docstring_quote_is_not_a_quotation(self):
+        """Three quotes in a row open a docstring; they are not two quotations."""
+        self.assertEqual([], sdk_check.quoted_phrases(
+            'x = """``name.hpp:56-86`` -- the SN_* bits, and the maximum length."""'))
+
+    def test_code_in_quotes_is_not_a_quotation(self):
+        for line in ('x "get_func_start()" y', 'x "idc.add_struc(-1, name, False)" y',
+                     'x "FUNC_TAIL 0x8000" y'):
+            self.assertEqual([], sdk_check.quoted_phrases(line), line)
+
+    def test_a_two_word_quotation_is_not_checked(self):
+        self.assertEqual([], sdk_check.quoted_phrases('x "the end" y'))
+
+    def test_a_table_row_is_split_into_its_cells(self):
+        cells = sdk_check.table_cells("| a | b \\| c | d |")
+        self.assertEqual(["a", "b \\| c", "d"],
+                         ["| a | b \\| c | d |"[start:stop].strip() for start, stop in cells])
+        self.assertEqual([(0, 3)], sdk_check.table_cells("abc"))
+
+    def test_a_quotation_is_checked_against_its_own_cell(self):
+        cells = sdk_check.table_cells("| q | cite | other |")
+        inside = sdk_check.same_cell(cells, 2, 2)
+        outside = sdk_check.same_cell(cells, 2, 15)
+        self.assertTrue(inside)
+        self.assertFalse(outside)
+
+
 class TestTheNumbersTheDocumentationQuotes(unittest.TestCase):
     """`counts` (§4.33): the doc holds the checks' own output, verbatim.
 

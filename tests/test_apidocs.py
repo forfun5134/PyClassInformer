@@ -880,7 +880,8 @@ class TestDocumentedConstants(unittest.TestCase):
         self.assertTrue(tif.add_udm("b", ida_typeinf.tinfo_t(), 32))
         self.assertEqual(len(tif.members), 2)
         # times=3 adds three, idx=0 puts them at the front ("how many times to
-        # add the new member" / "the index in the udm array", apidoc :320-324)
+        # add the new member" / "the index in the udm array",
+        # apidoc/ida_typeinf.py:315-317)
         self.assertTrue(tif.add_udm(udm, 0, 3, 0))
         self.assertEqual(len(tif.members), 5)
         self.assertEqual([m["name"] for m in tif.members], ["a", "a", "a", "a", "b"])
