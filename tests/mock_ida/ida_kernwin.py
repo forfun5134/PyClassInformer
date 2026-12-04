@@ -1,19 +1,37 @@
 """Mock of ida_kernwin (UI helpers are recorded, never displayed)."""
 import image
 
-DP_FLOATING = 0x0001
-DP_TAB = 0x0002
-DP_INSIDE = 0x0004
+# Docking positions, the `orient` of set_dock_pos(): kernwin.hpp:220-235.
+DP_LEFT = 0x0001
+DP_TOP = 0x0002
+DP_RIGHT = 0x0004
+DP_BOTTOM = 0x0008
+DP_INSIDE = 0x0010
+DP_BEFORE = 0x0020
+DP_TAB = 0x0040
+DP_FLOATING = 0x0080
+DP_SZHINT = 0x0100
 
-SETMENU_APP = 0x01
-SETMENU_POSMASK = 0x0F
-SETMENU_FIRST = 0x10
+# The `flags` of attach_action_to_menu(): kernwin.hpp:137-142.
+SETMENU_POSMASK = 0x3
+SETMENU_INS = 0x0
+SETMENU_APP = 0x1
+SETMENU_FIRST = 0x2
+SETMENU_UNUSED = 0x4
+SETMENU_ENSURE_SEP = 0x8
 
+# action_state_t, what action_handler_t.update() returns: kernwin.hpp:3169-3188.
 AST_ENABLE_ALWAYS = 0
-AST_ENABLE = 1
-AST_DISABLE = 2
+AST_ENABLE_FOR_IDB = 1
+AST_ENABLE_FOR_WIDGET = 2
+AST_ENABLE = 3
+AST_DISABLE_ALWAYS = 4
+AST_DISABLE_FOR_IDB = 5
+AST_DISABLE_FOR_WIDGET = 6
+AST_DISABLE = 7
 
-BWN_DISASM = 1
+# The id of the disassembly view: kernwin.hpp:2875.
+BWN_DISASM = 27
 
 MESSAGES = []
 ACTIONS = {}
@@ -214,51 +232,80 @@ class UI_Hooks(object):
         return True
 
 
-CH_MULTI = 0x0001
-CH_ATTRS = 0x0002
-CH_HAS_DIRTREE = 0x0200
-CH_TM_FULL_TREE = 0x0004
-CH_NON_PERSISTED_TREE = 0x0008
-CH_RENAME_IS_EDIT = 0x0010
-CH_CAN_INS = 0x0020
-CH_NO_SORT = 0x0040
-CH_KEEP = 0x0080
+# Chooser flags, the `flags` of Choose.__init__(): kernwin.hpp:3202-3274.
+CH_MODAL = 0x00000001
+CH_KEEP = 0x00000002
+CH_MULTI = 0x00000004
+CH_MULTI_EDIT = 0x00000008
+CH_NOBTNS = 0x00000010
+CH_ATTRS = 0x00000020
+CH_UNUSED = 0x00000040
+CH_FORCE_DEFAULT = 0x00000080
+CH_CAN_INS = 0x00000100
+CH_CAN_DEL = 0x00000200
+CH_CAN_EDIT = 0x00000400
+CH_RENAME_IS_EDIT = 0x00040000
+CH_NO_SORT = 0x20000000
 
-GCRF_HEADER = 0x00000001
-GCRF_SELECTION = 0x00000002
-GCRF_CURRENT = 0x00000004
-GCRF_ALL = 0x00000008
+# The dirtree bits are "obsolete" in 9.5 (kernwin.hpp:3258-3274) but the Python
+# layer re-exports them under their historical names
+# (pywraps/py_kernwin_choose.py:443-451), which is how this plugin reaches them.
+OBSOLETE_CH_HAS_DIRTREE = 0x02000000
+OBSOLETE_CH_TM_FULL_TREE = 0x08000000
+OBSOLETE_CH_NON_PERSISTED_TREE = 0x80000000
+OBSOLETE_CHCOL_INODENAME = 0x00400000
+CH_HAS_DIRTREE = OBSOLETE_CH_HAS_DIRTREE
+CH_TM_FULL_TREE = OBSOLETE_CH_TM_FULL_TREE
+CH_NON_PERSISTED_TREE = OBSOLETE_CH_NON_PERSISTED_TREE
+CHCOL_INODENAME = OBSOLETE_CHCOL_INODENAME
 
+# The `flags` of get_chooser_rows(): kernwin.hpp:3400-3412.
+GCRF_HIGH_BIT = 0x8000000000000000
+GCRF_HEADER = GCRF_HIGH_BIT | 0
+GCRF_SELECTION = GCRF_HIGH_BIT | 1
+GCRF_CURRENT = GCRF_HIGH_BIT | 2
+GCRF_ALL = GCRF_HIGH_BIT | 3
+
+# Column types; the low bits are a format mask: kernwin.hpp:3287-3318.
 CHCOL_PLAIN = 0x00000000
-CHCOL_EA = 0x00000001
-CHCOL_DEC = 0x00000002
-CHCOL_HEX = 0x00000003
-CHCOL_FNAME = 0x00000004
-CHCOL_INODENAME = 0x00000008
+CHCOL_PATH = 0x00010000
+CHCOL_HEX = 0x00020000
+CHCOL_DEC = 0x00030000
+CHCOL_EA = 0x00040000
+CHCOL_FNAME = 0x00050000
+CHCOL_SIZE = 0x00060000
+CHCOL_TIMESTAMP = 0x00070000
+CHCOL_FORMAT = 0x000F0000
+CHCOL_DEFHIDDEN = 0x00100000
+CHCOL_DRAGHINT = 0x00200000
+CHCOL_CHECKBOX = 0x00800000
 
 
 class Choose(object):
+    # what the 9.5 chooser exposes as class attributes (py_kernwin_choose.py)
+    CH_MODAL = CH_MODAL
+    CH_KEEP = CH_KEEP
     CH_MULTI = CH_MULTI
     CH_ATTRS = CH_ATTRS
+    CH_CAN_INS = CH_CAN_INS
+    CH_CAN_DEL = CH_CAN_DEL
+    CH_CAN_EDIT = CH_CAN_EDIT
+    CH_NO_SORT = CH_NO_SORT
+    CH_RENAME_IS_EDIT = CH_RENAME_IS_EDIT
     CH_HAS_DIRTREE = CH_HAS_DIRTREE
     CH_TM_FULL_TREE = CH_TM_FULL_TREE
     CH_NON_PERSISTED_TREE = CH_NON_PERSISTED_TREE
-    CH_RENAME_IS_EDIT = CH_RENAME_IS_EDIT
+    OBSOLETE_CHCOL_INODENAME = OBSOLETE_CHCOL_INODENAME
     CHCOL_PLAIN = CHCOL_PLAIN
-    CHCOL_EA = CHCOL_EA
-    CHCOL_DEC = CHCOL_DEC
+    CHCOL_PATH = CHCOL_PATH
     CHCOL_HEX = CHCOL_HEX
+    CHCOL_DEC = CHCOL_DEC
+    CHCOL_EA = CHCOL_EA
     CHCOL_FNAME = CHCOL_FNAME
+    CHCOL_FORMAT = CHCOL_FORMAT
+    CHCOL_DEFHIDDEN = CHCOL_DEFHIDDEN
+    CHCOL_DRAGHINT = CHCOL_DRAGHINT
     CHCOL_INODENAME = CHCOL_INODENAME
-
-    CH_MULTI = 0x0001
-    CH_ATTRS = 0x0002
-    CH_HAS_DIRTREE = 0x0200
-    CH_TM_FULL_TREE = 0x0004
-    CH_NON_PERSISTED_TREE = 0x0008
-    CH_RENAME_IS_EDIT = 0x0010
-    CH_CAN_INS = 0x0020
-    CH_NO_SORT = 0x0040
 
     NOTHING_CHANGED = (0,)
     ALL_CHANGED = (1,)
@@ -289,9 +336,10 @@ class Choose(object):
 
 
 class Form(object):
-    #: what Execute() returns (0 = canceled, 1 = OK), and what happened to the
-    #: forms, so a test can check that a dialog is disposed on every path
-    EXECUTE_RESULT = 0
+    #: Execute() answers 1 for OK and 0 for cancel
+    #: (py_kernwin_askform.py:1228-1240); IDA has no constant for it, so this
+    #: mock knob is named after the mock, not after the SDK.
+    MOCK_EXECUTE_RESULT = 0
     EXECUTED = []
     FREED = []
 
@@ -328,7 +376,7 @@ class Form(object):
 
     def Execute(self):
         Form.EXECUTED.append(self)
-        return Form.EXECUTE_RESULT
+        return Form.MOCK_EXECUTE_RESULT
 
     def Free(self):
         Form.FREED.append(self)

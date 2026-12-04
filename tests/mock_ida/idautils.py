@@ -10,9 +10,15 @@ class Xref(object):
         self.type = xref_type
 
 
+#: the XREF_ bits that choose *which* references come back (xref.hpp:209-218);
+#: XREF_EXACT is not one of them -- it only asks for the exact address
+_XREF_TYPE_MASK = (ida_xref.XREF_NOFLOW | ida_xref.XREF_DATA | ida_xref.XREF_CODE
+                   | ida_xref.XREF_EA | ida_xref.XREF_TID)
+
+
 def XrefsTo(ea, flags=0):
     exact = bool(flags & ida_xref.XREF_EXACT)
-    data_only = bool(flags & ida_xref.XREF_DATA) and not (flags & 0x1F)
+    data_only = (flags & _XREF_TYPE_MASK) == ida_xref.XREF_DATA
     for xref in image.IMAGE.get_xrefs_to(ea):
         if exact and xref.to != ea:
             continue

@@ -348,6 +348,107 @@ class TestDocumentedConstants(unittest.TestCase):
             self.assertNotIn(".flags |=", source,
                              "{}: use ida_funcs.set_func_flags()".format(filename))
 
+    def test_chooser_flags_are_the_documented_bits(self):
+        """``kernwin.hpp:3202-3274`` -- the numbers, not just the names.
+
+        The plugin only ever passes these by name, so a wrong number cannot
+        break it today; it can however make the model agree with a mistake, so
+        the values are pinned like ``SN_*`` and ``FUNC_*`` are.
+        """
+        import ida_kernwin
+        for name, value in (("CH_MODAL", 0x1), ("CH_KEEP", 0x2), ("CH_MULTI", 0x4),
+                            ("CH_ATTRS", 0x20), ("CH_CAN_INS", 0x100),
+                            ("CH_RENAME_IS_EDIT", 0x00040000),
+                            ("CH_NO_SORT", 0x20000000)):
+            self.assertEqual(getattr(ida_kernwin, name), value, name)
+            self.assertEqual(getattr(ida_kernwin.Choose, name, value), value, name)
+
+    def test_the_dirtree_bits_keep_their_historical_names(self):
+        """``kernwin.hpp:3258-3274`` calls them obsolete, Python re-exports them.
+
+        ``pywraps/py_kernwin_choose.py:443-451`` maps ``CH_HAS_DIRTREE`` and
+        friends back onto the ``OBSOLETE_`` bits, which is the only way the
+        plugin can reach them; ``mc_tree._kernwin_flag()`` reads both names.
+        """
+        import ida_kernwin
+        self.assertEqual(ida_kernwin.OBSOLETE_CH_HAS_DIRTREE, 0x02000000)
+        self.assertEqual(ida_kernwin.OBSOLETE_CH_TM_FULL_TREE, 0x08000000)
+        self.assertEqual(ida_kernwin.OBSOLETE_CH_NON_PERSISTED_TREE, 0x80000000)
+        self.assertEqual(ida_kernwin.CH_HAS_DIRTREE,
+                         ida_kernwin.OBSOLETE_CH_HAS_DIRTREE)
+        self.assertEqual(ida_kernwin.CH_TM_FULL_TREE,
+                         ida_kernwin.OBSOLETE_CH_TM_FULL_TREE)
+        self.assertEqual(ida_kernwin.CH_NON_PERSISTED_TREE,
+                         ida_kernwin.OBSOLETE_CH_NON_PERSISTED_TREE)
+
+    def test_chooser_row_and_column_flags(self):
+        """``kernwin.hpp:3287-3318`` (columns) and ``:3400-3412`` (rows)."""
+        import ida_kernwin
+        high = 0x8000000000000000
+        self.assertEqual(ida_kernwin.GCRF_HEADER, high | 0)
+        self.assertEqual(ida_kernwin.GCRF_SELECTION, high | 1)
+        self.assertEqual(ida_kernwin.GCRF_CURRENT, high | 2)
+        self.assertEqual(ida_kernwin.GCRF_ALL, high | 3)
+        for name, value in (("CHCOL_PLAIN", 0x0), ("CHCOL_HEX", 0x00020000),
+                            ("CHCOL_DEC", 0x00030000), ("CHCOL_EA", 0x00040000),
+                            ("CHCOL_FNAME", 0x00050000),
+                            ("CHCOL_DEFHIDDEN", 0x00100000)):
+            self.assertEqual(getattr(ida_kernwin, name), value, name)
+        self.assertEqual(ida_kernwin.CHCOL_FORMAT, 0x000F0000)
+        # the column *types* share one field; DEFHIDDEN is a separate bit on top
+        for name in ("CHCOL_HEX", "CHCOL_DEC", "CHCOL_EA", "CHCOL_FNAME"):
+            value = getattr(ida_kernwin, name)
+            self.assertEqual(value & ~ida_kernwin.CHCOL_FORMAT, 0, name)
+        self.assertEqual(ida_kernwin.CHCOL_DEFHIDDEN & ida_kernwin.CHCOL_FORMAT, 0)
+
+    def test_docking_and_menu_flags(self):
+        """``kernwin.hpp:220-235`` (docking) and ``:137-142`` (menus)."""
+        import ida_kernwin
+        self.assertEqual(ida_kernwin.DP_INSIDE, 0x10)
+        self.assertEqual(ida_kernwin.DP_TAB, 0x40)
+        self.assertEqual(ida_kernwin.DP_FLOATING, 0x80)
+        self.assertEqual(ida_kernwin.SETMENU_POSMASK, 0x3)
+        self.assertEqual(ida_kernwin.SETMENU_APP, 0x1)
+        self.assertEqual(ida_kernwin.SETMENU_FIRST, 0x2)
+        self.assertEqual(ida_kernwin.AST_ENABLE_ALWAYS, 0)
+        self.assertEqual(ida_kernwin.AST_ENABLE, 3)     # after the FOR_* states
+        self.assertEqual(ida_kernwin.AST_DISABLE, 7)
+        self.assertEqual(ida_kernwin.BWN_DISASM, 27)    # not 1, that is BWN_IMPORTS
+
+    def test_the_model_does_not_invent_sdk_names(self):
+        """A name that looks like SDK API has to be API the SDK really has.
+
+        ``VNT_DEMANGLED`` and ``NTF_MAKE_UNIQUE``/``NTF_NO_DUP`` were invented
+        by the mock and are in neither header; ``Form.EXECUTE_RESULT`` too --
+        ``Execute()`` just answers 1 for OK and 0 for cancel
+        (``pywraps/py_kernwin_askform.py:1228-1240``), so the mock's knob is
+        named ``MOCK_*`` instead.
+        """
+        import ida_kernwin
+        import ida_name
+        import ida_typeinf
+        # name.hpp:147-154 -- an identifier is UCDR_NAME|UCDR_MANGLED, not 0x1
+        self.assertEqual(ida_name.VNT_IDENT, ida_name.UCDR_NAME | ida_name.UCDR_MANGLED)
+        self.assertEqual(ida_name.VNT_IDENT, 0x06)
+        self.assertFalse(hasattr(ida_name, "VNT_DEMANGLED"))
+        for name in ("NTF_MAKE_UNIQUE", "NTF_NO_DUP"):
+            self.assertFalse(hasattr(ida_typeinf, name), name)
+        self.assertFalse(hasattr(ida_kernwin.Form, "EXECUTE_RESULT"))
+        self.assertEqual(ida_kernwin.Form.MOCK_EXECUTE_RESULT, 0)
+
+    def test_processor_ids_and_dirtrees(self):
+        """``idp.hpp:459-474`` and ``dirtree.hpp:677-689``."""
+        import ida_dirtree
+        import ida_idp
+        self.assertEqual(ida_idp.PLFM_386, 0)
+        self.assertEqual(ida_idp.PLFM_MIPS, 12)
+        self.assertEqual(ida_idp.PLFM_ARM, 13)          # 9 is PLFM_6800
+        self.assertEqual(ida_idp.PLFM_PPC, 15)
+        self.assertEqual(ida_dirtree.DIRTREE_LOCAL_TYPES, 0)
+        self.assertEqual(ida_dirtree.DIRTREE_FUNCS, 1)
+        self.assertEqual(ida_dirtree.DIRTREE_NAMES, 2)
+        self.assertEqual(ida_dirtree.BADIDX, 0xFFFFFFFFFFFFFFFF)   # uval_t(-1)
+
     def test_ida_version(self):
         """The macro is exported by ida_pro, not by ida_idaapi (9.5 export list)."""
         import ida_idaapi

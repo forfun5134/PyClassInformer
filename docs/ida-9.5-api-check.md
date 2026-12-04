@@ -36,6 +36,12 @@ checked against `python/idc.py` directly. Constants that only exist in
 `pywraps/*.py` or that are enum members (`DIRTREE_FUNCS`) are not in
 `api_contents.brief` either — those were checked in the headers.
 
+Absence from the brief proves nothing on its own, in either direction: the
+Python layer adds names the headers do not have under that spelling
+(`CH_HAS_DIRTREE`, see §4.14), and it is where `Form.Execute()`'s "1 = OK"
+comes from (§4.15). A name is only checked when it was found in the headers
+*or* in `pywraps/` / `python/`.
+
 ## 1. The calls
 
 | Plugin | 9.5 declaration | Verdict |
@@ -78,7 +84,10 @@ checked against `python/idc.py` directly. Constants that only exist in
 
 The mock (`tests/mock_ida/`) had invented values for several of these. It now
 carries the real ones, so a test that pins an argument pins what IDA would
-receive:
+receive. Since round 62 the whole table is compared by a script rather than by
+eye: every integer constant the mock defines, against every `#define`,
+`const` and `enum` in the 60 headers of `src/include/` (169 constants, 0
+disagreements). The rows below are the ones the plugin itself reads.
 
 | Constant | 9.5 value | Evidence |
 | --- | --- | --- |
@@ -97,6 +106,17 @@ receive:
 | `ida_name.SN_*` | `SN_CHECK 0x00`, `SN_NOCHECK 0x01`, `SN_PUBLIC 0x02`, `SN_NON_PUBLIC 0x04`, `SN_WEAK 0x08`, `SN_NON_WEAK 0x10`, `SN_AUTO 0x20`, `SN_NON_AUTO 0x40`, `SN_NOLIST 0x80`, `SN_NOWARN 0x100`, `SN_LOCAL 0x200`, `SN_IDBENC 0x400`, `SN_FORCE 0x800`, `SN_NODUMMY 0x1000`, `SN_DELTAIL 0x2000`, `SN_MULTI 0x4000`, `SN_MULTI_FORCE 0x8000` | name.hpp:56-86 (round 60: the mock carried a pre-9.0 numbering — `SN_NOCHECK 0x02`, `SN_FORCE 0x04`, `SN_NOWARN 0x01`, and `SN_NON_PERSISTENT`/`SN_AUTO_OK`, which 9.5 does not have) |
 | `ida_name.MAXNAMELEN` | `512` | name.hpp:26 |
 | `ida_funcs.FUNC_*` | `FUNC_NORET 0x1`, `FUNC_FAR 0x2`, `FUNC_LIB 0x4`, `FUNC_STATICDEF 0x8`, `FUNC_FRAME 0x10`, `FUNC_USERFAR 0x20`, `FUNC_HIDDEN 0x40`, `FUNC_THUNK 0x80`, `FUNC_BOTTOMBP 0x100`, `FUNC_NORET_PENDING 0x200`, `FUNC_SP_READY 0x400`, `FUNC_FUZZY_SP 0x800`, `FUNC_PROLOG_OK 0x1000`, `FUNC_PURGED_OK 0x4000`, `FUNC_TAIL 0x8000`, `FUNC_LUMINA 0x10000`, `FUNC_OUTLINE 0x20000`, `FUNC_REANALYZE 0x40000`, `FUNC_UNWIND 0x80000`, `FUNC_CATCH 0x100000`, `FUNC_OVERSIZED 0x200000`, `FUNC_RESERVED 0x8000000000000000` | funcs.hpp:112-153 (round 60: the mock had `FUNC_LUMINA 0x8000`, which is `FUNC_TAIL`, and a `FUNC_STATIC` the SDK does not define — `get_func_colors.py` compares `FUNC_LUMINA`, so the wrong bit modelled a Lumina function as a tail chunk) |
+| `ida_kernwin.CH_*` (chooser flags) | `CH_MODAL 0x1`, `CH_KEEP 0x2`, `CH_MULTI 0x4`, `CH_ATTRS 0x20`, `CH_CAN_INS 0x100`, `CH_RENAME_IS_EDIT 0x40000`, `CH_NO_SORT 0x20000000` | kernwin.hpp:3202-3269 |
+| `ida_kernwin.CH_HAS_DIRTREE` / `CH_TM_FULL_TREE` / `CH_NON_PERSISTED_TREE` | `0x02000000` / `0x08000000` / `0x80000000` — the `OBSOLETE_*` bits | kernwin.hpp:3258-3274 for the bits, `pywraps/py_kernwin_choose.py:443-451` for the names (see §4.14) |
+| `ida_kernwin.GCRF_*` (rows of `get_chooser_rows()`) | high bit `0x8000000000000000`; `HEADER` `\|0`, `SELECTION` `\|1`, `CURRENT` `\|2`, `ALL` `\|3` | kernwin.hpp:3402-3412 |
+| `ida_kernwin.CHCOL_*` (column types) | `PLAIN 0x0`, `HEX 0x20000`, `DEC 0x30000`, `EA 0x40000`, `FNAME 0x50000`, `FORMAT 0xF0000`, `DEFHIDDEN 0x100000` (a separate bit, not part of the mask) | kernwin.hpp:3287-3312 |
+| `ida_kernwin.DP_*` (`set_dock_pos()`'s `orient`) | `INSIDE 0x10`, `TAB 0x40`, `FLOATING 0x80` (also `LEFT 0x1`, `TOP 0x2`, `RIGHT 0x4`, `BOTTOM 0x8`, `BEFORE 0x20`, `SZHINT 0x100`) | kernwin.hpp:220-235 |
+| `ida_kernwin.SETMENU_*` (`attach_action_to_menu()`) | `POSMASK 0x3`, `INS 0x0`, `APP 0x1`, `FIRST 0x2`, `ENSURE_SEP 0x8` | kernwin.hpp:137-142 |
+| `ida_kernwin.AST_*` (`action_handler_t.update()`) | `ENABLE_ALWAYS 0`, `ENABLE_FOR_IDB 1`, `ENABLE_FOR_WIDGET 2`, `ENABLE 3`, `DISABLE_ALWAYS 4`, `DISABLE_FOR_IDB 5`, `DISABLE_FOR_WIDGET 6`, `DISABLE 7` | kernwin.hpp:3169-3188 (`AST_ENABLE_ALWAYS` is the plain `0`, which is what every handler here returns) |
+| `ida_kernwin.BWN_DISASM` | `27` (not `1`, which is `BWN_IMPORTS`) | kernwin.hpp:2875 |
+| `ida_idp.PLFM_386` / `PLFM_MIPS` / `PLFM_ARM` / `PLFM_PPC` | `0` / `12` / `13` / `15` (`9` is `PLFM_6800`) | idp.hpp:459-474 |
+| `ida_dirtree.DIRTREE_*` / `direntry_t.BADIDX` | `LOCAL_TYPES 0`, `FUNCS 1`, `NAMES 2`, `IMPORTS 3`, `END 8`; `BADIDX = uval_t(-1)` = `0xFFFFFFFFFFFFFFFF` | dirtree.hpp:677-689, :52 |
+| `ida_name.VNT_IDENT` / `UCDR_*` | `UCDR_STRLIT 0x1`, `UCDR_NAME 0x2`, `UCDR_MANGLED 0x4`, `UCDR_TYPE 0x8`; `VNT_IDENT = 0x6` (there is **no** `VNT_DEMANGLED`) | name.hpp:139-154 |
 
 ## 3. The version claims
 
@@ -183,6 +203,48 @@ The audit of that round itself (a second pass over the same headers) added two:
    explanation. The line now has its own "said once" flag, and a test builds a
    plan with one of each kind to prove the second is still said.
 
+The audit of *that* audit (a third pass, over the headers the first two had not
+opened -- `bytes.hpp`, `kernwin.hpp`, `typeinf.hpp`, `dirtree.hpp`, `xref.hpp`,
+`nalt.hpp`) added four more, all in the model rather than in the plugin:
+
+13. **The `ida_kernwin`, `ida_idp` and `ida_dirtree` numbers were invented.**
+    Comparing every integer constant the mock defines against `#define`,
+    `const` and `enum` in all 60 headers found 31 that disagreed:
+    `CH_MULTI 0x1` vs `0x4`, `CH_ATTRS 0x2` vs `0x20`, `CHCOL_EA 1` vs
+    `0x40000`, `GCRF_ALL 0x8` vs `0x8000000000000003`, `DP_TAB 0x2` vs `0x40`,
+    `SETMENU_FIRST 0x10` vs `0x2`, `AST_ENABLE 1` vs `3`, `BWN_DISASM 1` vs
+    `27`, `PLFM_ARM 9` vs `13`, `PLFM_MIPS 6` vs `12`, `PLFM_PPC 4` vs `15`,
+    `DIRTREE_LOCAL_TYPES 3` vs `0`, `BADIDX` 32-bit vs `uval_t(-1)`, and the
+    `Choose` class repeating them. All are the documented values now (§2) and
+    five tests pin them. One of them had also been *encoded in a test*:
+    `test_rtti` expected the unsupported-platform warning to print `0x6`, which
+    is `PLFM_PDP`; with the real `PLFM_MIPS` it prints `0xc`.
+14. **`api_contents.brief` is not the whole Python surface.** In the headers
+    `CH_HAS_DIRTREE`, `CH_TM_FULL_TREE` and `CH_NON_PERSISTED_TREE` exist only
+    as `OBSOLETE_*`, and the brief lists none of the six names -- but
+    `pywraps/py_kernwin_choose.py:443-451` re-exports them under the historical
+    names, so `ida_kernwin.CH_HAS_DIRTREE` *does* answer at runtime. The same
+    file maps `CHCOL_INODENAME` onto `OBSOLETE_CHCOL_INODENAME`. `mc_tree`'s
+    `_kernwin_flag()` tries both spellings, which is what makes it work; the
+    mock now models the alias rather than a name that never existed.
+15. **Three names the model invented are not IDA API at all.**
+    `ida_name.VNT_DEMANGLED` (9.5 has `VNT_IDENT = UCDR_NAME|UCDR_MANGLED`),
+    `ida_typeinf.NTF_MAKE_UNIQUE` / `NTF_NO_DUP` (in no header) and
+    `ida_kernwin.Form.EXECUTE_RESULT` (`Form.Execute()` just answers `1` for OK
+    and `0` for cancel -- `pywraps/py_kernwin_askform.py:1228-1240`). The first
+    two are gone; the mock's knob is `Form.MOCK_EXECUTE_RESULT` now, so it
+    cannot be mistaken for SDK API, and a test refuses all three names.
+16. **The model's "data references only" test was a dead branch.** `XREF_EXACT`
+    is `0x20` (xref.hpp:217) and `XREF_DATA` is `0x02` (xref.hpp:211); the mock
+    tested `flags & XREF_DATA and not flags & 0x1F`, which can never be true --
+    `XREF_DATA` is inside `0x1F`. So the model handed code references to
+    `utils.get_data_refs_to()` too, and a plugin that filtered wrongly would
+    have looked right. `XREF_EXACT` is not a *type* flag (xref/types are
+    `XREF_NOFLOW|DATA|CODE|EA|TID`, xref.hpp:209-218), so the test is
+    `(flags & type_mask) == XREF_DATA` now, and a new test builds an image with
+    one `dr_R` and one `fl_CF` reference and checks that only the first comes
+    back from `get_data_refs_to()`.
+
 ## 5. The message channel (`print`)
 
 The plugin writes every warning and note with `print()`. That is a deliberate
@@ -231,4 +293,8 @@ header what "a name" is:
 * that `set_func_flags()` sticks the way `func_t.flags |= …` used to (the header
   promises it; only an installed IDA shows it in the Functions window);
 * what `is_ident()` says about the *composed* names (`Puppy::speak`,
-  `?speak@Puppy@@UEAAXXZ`) in a real database -- the model says yes for both.
+  `?speak@Puppy@@UEAAXXZ`) in a real database -- the model says yes for both;
+* that a 9.5 chooser built with `CH_HAS_DIRTREE` (`0x02000000`, the
+  `OBSOLETE_` bit) really shows the class tree -- the Python shim re-exports
+  the name, the header calls the bit deprecated, and only an installed IDA
+  shows whether the tree appears.

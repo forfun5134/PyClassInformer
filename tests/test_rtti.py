@@ -22,10 +22,13 @@ class TestUnsupportedBinaries(unittest.TestCase):
         return img
 
     def test_a_platform_it_does_not_know(self):
+        import ida_idp
         result, out = harness.capture_stdout(harness.parse, self._image("mipsr"))
         self.assertEqual(result, {})
+        # the number in the warning is the processor id IDA itself reports
+        self.assertEqual(ida_idp.PLFM_MIPS, 0xc)                 # idp.hpp:471
         self.assertEqual(out.strip(),
-                         "[PyClassInformer] Warning: The platform is not supported (0x6). "
+                         "[PyClassInformer] Warning: The platform is not supported (0xc). "
                          "This only supports x86/x64, ARM/ARM64.")
 
     def test_a_format_it_does_not_know(self):
