@@ -55,7 +55,7 @@ round does not have to trust this file. It has seven checks, and an eighth
 | `signatures` | every callable the mock defines (241) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (109) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 25 compared directly and **18 through their `idc` name** (§4.37), 195 undocumented (149 names the Python layer never mentions, 34 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 109 module-level functions exists** (94 in the export list, 15 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (67, in 40 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- 61 were found by the round-70 sweep, 5 arrived with round 71's `idc.set_member_type()` signature (§4.31), 1 with round 77's `gtn_flags` (§4.37) |
 | `coverage` | every IDAPython name the plugin calls (75) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (571 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **458 name a symbol their module exports**, 11 are the `\param` comment for the parameter the sentence names, 102 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **31 quoted phrases, all of them in the file they cite** (§4.34) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (596 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **465 name a symbol their module exports**, 11 are the `\param` comment for the parameter the sentence names, 120 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **32 quoted phrases, all of them in the file they cite** (§4.34) |
 
 The block below is what the seven checks print on this tree, verbatim -- the
 column above is the same numbers in prose, and this is the copy `counts`
@@ -72,7 +72,7 @@ constants: 246 in the model, 238 compared (4 through their OBSOLETE_* original),
 coverage: 75 IDAPython names are called, 75 of them are named in the documentation, 0 are not
 signatures: 241 callables in the model: 25 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 195 not resolvable (149 names the Python layer never mentions, 34 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 109 module-level functions the model defines, 94 are in the export list, 15 only in the SDK's Python source, 0 nowhere: 
-citations: 571 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 458 name a symbol their module exports, 11 are the comment for the parameter the sentence names, 102 point into code (behaviour, not a name); 31 quoted phrases, 31 of them in the cited file; 0 worth a look
+citations: 596 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 465 name a symbol their module exports, 11 are the comment for the parameter the sentence names, 120 point into code (behaviour, not a name); 32 quoted phrases, 32 of them in the cited file; 0 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -680,7 +680,7 @@ them was a wrong *explanation* rather than a wrong call.
 | `ida_kernwin.create_toolbar(hotkey)` | The model keeps `name -> label`; a hotkey is a GUI detail. | harmless |
 | `ida_kernwin.delete_toolbar(name)` | The model's toolbar test reads `TOOLBARS`, and the plugin's teardown asserts nothing about it. | harmless |
 | `ida_kernwin.open_navband_window(ea, zoom)` | There is no navband in the model, and the plugin opens one only for effect (`qtutils.py:176`). | harmless |
-| `ida_kernwin.ask_file(for_saving, defval, prompt)` | The answer is set by the test (`ASK_FILE_ANSWER`), so the question -- save or open, which name, which filter -- is not modelled. | harmless for the plugin's paths; a test cannot tell a save dialog from an open one |
+| `ida_kernwin.ask_file(for_saving, defval, prompt)` | The answer is set by the test (`ASK_FILE_ANSWER`), so the question -- save or open, which name, which title, which filter -- is not modelled. | harmless for the plugin's paths, because a test can read the three arguments instead of the answer (`test_port.TestTheMenu`, `test_report.TestReport`, round 79): a test that only looked at the answer could not tell a save dialog from an open one |
 | `ida_kernwin.ask_yn(deflt)` | The answer comes from `ASK_YN_ANSWER`; the default is not what decides. | harmless |
 | `ida_kernwin.action_handler_t.activate(ctx)` | The model's handlers are the plugin's own subclasses; the base method is a stub. | harmless |
 | `ida_kernwin.action_handler_t.update(ctx)` | Same as `activate`. | harmless |
@@ -1030,6 +1030,40 @@ them was a wrong *explanation* rather than a wrong call.
     | 34 Python protocol methods (`__init__`, `__repr__`, `__len__`, `__iter__`, `__getitem__`) | the SDK's Python layer documents no signature for any of them: they are SWIG-generated, and `apidoc/` documents the class, not its protocol |
     | 12 a name that belongs elsewhere with another signature | `ida_funcs.set_func_cmt(f, cmt, rptble)` against `idc.set_func_cmt(ea, cmt, repeatable)`: the first parameter is a pointer in one and an address in the other, so the two are not interchangeable at the call site and are not compared |
     | 149 names the Python layer never mentions | the honest remainder (§4.35) |
+
+38. **The third argument of `ask_file()` is a title, not a mask (round 79).**
+    All three file dialogs of the plugin -- saving a port file, reading one, and
+    exporting a report -- passed a bare wildcard as the third argument:
+    `ask_file(1, default, "*.json")`. That argument is the dialog's **title**:
+
+    | Evidence | |
+    | --- | --- |
+    | `:param prompt: The dialog title, optionally prefixed with a filter` | apidoc/ida_kernwin.py:248 |
+    | "The prompt can start with `FILTER ` followed by a filter description, a newline, and the dialog title." | apidoc/ida_kernwin.py:236 |
+    | the official example, `ask_file(False, None, "FILTER Text files\|*.txt\|Programs\|*.exe;*.dll\nSelect a file")` | apidoc/ida_kernwin.py:241-244 |
+    | "The 'format' parameter can contain a 'FILTER' description" | kernwin.hpp:8639-8650 |
+    | `\param format` "printf-style format string with the dialog title, possibly including a filter" | kernwin.hpp:8650 |
+
+    So the dialog was **titled `*.json`** and listed **every** file: no filter
+    reached the user, and the title read like a leftover. The fix puts the
+    documented form in the argument -- a `FILTER ` description, a newline, a
+    sentence (`READ_PROMPT` and `SAVE_PROMPT` in `pci_port.py`, the same in
+    `pci_report.export()`) -- and this is what a real IDA shows for it.
+
+    Two consequences of the same header, both now tested:
+
+    | The header says | So |
+    | --- | --- |
+    | `AS_PRINTF(3, 4) inline char *ask_file(bool, const char *defval, const char *format, ...)` (kernwin.hpp:8654) | the title is a **printf format string**: a `%` in it is a directive, not text. No title of the plugin has one, and the two tests assert it |
+    | `defval` "may be nullptr may be or a wildcard file name" (kernwin.hpp:8648) | a bare name is a legal `defval`, which is what the remembered name of the port dialogs passes (§9, round 78) |
+
+    What hid it for eighteen rounds: the model's `ask_file` answers with
+    `ASK_FILE_ANSWER` and **never looks at its arguments**
+    (`tests/mock_ida/ida_kernwin.py`, line 113, and the §4.30 row that says so), so no
+    test could see a title where a mask was meant. The two new tests read the
+    three arguments instead of the answer:
+    `test_port.TestTheMenu.test_the_dialogs_have_a_title_and_a_json_filter` and
+    `test_report.TestReport.test_the_export_dialog_has_a_title_and_a_filter`.
 
 ## 5. The message channel (`print`)
 

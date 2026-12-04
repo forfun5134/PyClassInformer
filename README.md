@@ -926,7 +926,11 @@ its own RTTI is what the match is checked against.)
 
 Both reading entries take a **port file or a report**, and the file dialog offers
 the name of the file used last (the preview is usually followed by the apply); a
-first run offers `<input file>_pci_port.json`.
+first run offers `<input file>_pci_port.json`. Both dialogs are titled and
+filter the list to `*.json`: the third argument of `ask_file()` is the dialog's
+*title*, with a `FILTER ` description in front of a newline
+(apidoc/ida_kernwin.py:236), so a bare mask there is a dialog *called* `*.json`
+with no filter at all, which is what the plugin passed until round 79.
 
 **A report is a source too.** The database that had the names may be gone, and
 the JSON report it exported (*Export RTTI report as JSON...*, `*_pci.json`) is
@@ -1174,7 +1178,9 @@ The changes above were checked against Hex-Rays' documentation for 9.5:
   manifests, the removed `ida_struct`/`ida_enum`, the new class API (Dalvik is
   its first backend, so it does not replace an MSVC RTTI parser), the new
   `export_listing` API, the reworked quick filter (see the tip above), the
-  `ask_file("","")` crash fix (the plugin always passes a name and a filter),
+  `ask_file("","")` crash fix (the plugin always passes a `defval` and a title
+  with a `FILTER ` description, which is what the third argument is:
+  apidoc/ida_kernwin.py:236),
   "filtering and selecting in large folder trees is much faster" (what the
   Method Classifier does), and the plugin directory ordering fix. The 9.5 notes
   do **not** announce a `Choose` callback change.
@@ -1327,7 +1333,7 @@ rounds, the widgets and the exports.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 37 things that comparison fixed.
+each one — and the 38 things that comparison fixed.
 
 ## Note
 - I **WILL NOT** support parsing GCC's RTTI. **DO NOT** open an issue about it.

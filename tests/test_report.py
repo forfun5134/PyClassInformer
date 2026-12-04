@@ -330,6 +330,35 @@ class TestReport(unittest.TestCase):
         with open(path, "rb") as f:
             self.assertEqual(json.loads(f.read().decode("utf-8"))["tool"], "PyClassInformer")
 
+    def test_the_export_dialog_has_a_title_and_a_filter(self):
+        """The third argument of ask_file() is the title, and the filter is in it.
+
+        A bare ``*.json`` there is a dialog called ``*.json`` and no filter at
+        all (apidoc/ida_kernwin.py:236), and the model cannot tell: it ignores
+        the three arguments and answers with ``ASK_FILE_ANSWER``.
+        """
+        import ida_kernwin
+        asked = []
+        saved = ida_kernwin.ask_file
+        try:
+            ida_kernwin.ask_file = lambda *args: (asked.append(args), None)[1]
+            self.assertIsNone(self.port_export(self.result))
+        finally:
+            ida_kernwin.ask_file = saved
+        self.assertEqual(len(asked), 1)
+        for_saving, default, prompt = asked[0]
+        self.assertEqual(for_saving, 1)
+        self.assertTrue(default.endswith(".json"), default)
+        self.assertTrue(prompt.startswith("FILTER "), prompt)
+        description, title = prompt[len("FILTER "):].split("\n", 1)
+        self.assertIn("*.json", description)
+        self.assertIn("*.csv", description)
+        self.assertTrue(title.startswith("Export "), title)
+        self.assertNotIn("%", prompt)
+
+    def port_export(self, result):
+        return self.report.export(result)
+
     def test_export_unsupported_format(self):
         path = os.path.join(self.tmpdir, "x.bin")
         self.assertIsNone(self.report.export(self.result, path=path))

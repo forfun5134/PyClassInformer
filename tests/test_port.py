@@ -2172,6 +2172,36 @@ class TestTheMenu(unittest.TestCase):
         self.assertTrue(all(name.startswith("sub_")
                             for names in names_of(result).values() for name in names))
 
+    def test_the_dialogs_have_a_title_and_a_json_filter(self):
+        """The third argument of ask_file() is a title that carries the filter.
+
+        A bare ``*.json`` there is a dialog *called* ``*.json`` with no filter at
+        all (apidoc/ida_kernwin.py:236, kernwin.hpp:8640), which is what both
+        dialogs passed until round 79 -- and the model cannot tell, because it
+        ignores the three arguments.
+        """
+        import ida_kernwin
+        asked = []
+        saved = ida_kernwin.ask_file
+        _img, result, _document = port_of()
+        try:
+            ida_kernwin.ask_file = lambda *args: (asked.append(args), None)[1]
+            harness.capture_stdout(self.port.save_port, result)
+            harness.capture_stdout(self.port.import_port)
+        finally:
+            ida_kernwin.ask_file = saved
+        self.assertEqual([args[0] for args in asked], [1, 0])
+        for _saving, default, prompt in asked:
+            self.assertTrue(default.endswith(".json"), default)
+            self.assertTrue(prompt.startswith("FILTER "), prompt)
+            description, title = prompt[len("FILTER "):].split("\n", 1)
+            self.assertIn("*.json", description)
+            self.assertTrue(title and "*" not in title, title)
+            # the C++ parameter is a printf format string (kernwin.hpp:8654)
+            self.assertNotIn("%", prompt)
+        self.assertEqual(asked[0][2], self.port.SAVE_PROMPT)
+        self.assertEqual(asked[1][2], self.port.READ_PROMPT)
+
     def test_the_file_used_last_is_offered_again(self):
         """The preview is followed by the apply; the dialog should not ask twice."""
         import ida_kernwin

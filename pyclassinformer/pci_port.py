@@ -134,6 +134,17 @@ _SIGNATURE_CHARS = " \t()"
 #: hundreds of classes does not flood the output window
 MAX_WARNINGS = 5
 
+#: what the two file dialogs say.  The third argument of
+#: ``ida_kernwin.ask_file()`` is the dialog's *title*, and a filter is put in it
+#: after a ``FILTER `` prefix and before a newline (apidoc/ida_kernwin.py:236);
+#: on the C++ side the parameter is a printf-style title -- "The 'format'
+#: parameter can contain a 'FILTER' description" (kernwin.hpp:8639-8650) -- so a
+#: ``*.json`` there is a dialog called ``*.json`` and no filter at all.
+READ_PROMPT = ("FILTER Port files|*.json\n"
+               "Select a PyClassInformer port file (or a report of this plugin)")
+SAVE_PROMPT = ("FILTER Port files|*.json\n"
+               "Save the RTTI names for another database")
+
 PORT_ACTIONS = (
     ("pyclassinformer:port_save",
      "PyClassInformer: Save the RTTI names for another database...", "save"),
@@ -735,7 +746,7 @@ def save_port(result=None, path=None):
         print("[PyClassInformer] Nothing to export: no RTTI data.")
         return None
     if path is None:
-        path = ida_kernwin.ask_file(1, _default_name(), "*.json")
+        path = ida_kernwin.ask_file(1, _default_name(), SAVE_PROMPT)
         if not path:
             return None
     try:
@@ -1443,7 +1454,7 @@ def import_port(path=None, result=None, options=None, dry_run=False):
     it would do).
     """
     if path is None:
-        path = ida_kernwin.ask_file(0, _ask_default(), "*.json")
+        path = ida_kernwin.ask_file(0, _ask_default(), READ_PROMPT)
         if not path:
             return None
     document = read_document(path)

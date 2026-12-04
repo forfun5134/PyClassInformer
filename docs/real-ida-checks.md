@@ -76,6 +76,7 @@ report can be turned into a test.
 | 7.1 | JSON | Export, validate with `python -m json.tool` | `format_version` 13, every key of the documented schema, `null` where nothing was read |
 | 7.2 | CSV | Open in a spreadsheet | Same rows as the list, the class names intact, a formula-looking name escaped with an apostrophe |
 | 7.3 | Text | Open in an editor | Summary, then the dump of every vftable |
+| 7.4 | The export dialog names itself and filters its format | *Export RTTI report as JSON...* (and the CSV/text entries) | The window's title is `Export the RTTI report`, and the file list is filtered to `*.json` (or `*.csv`/`*.txt`); round 79: the third argument of `ask_file()` is the dialog *title* with a `FILTER ` description in front of a newline (apidoc/ida_kernwin.py:236), and a bare mask there was a dialog titled `*.json` with no filter at all |
 
 ## 8. The messages (round 45)
 
@@ -145,6 +146,7 @@ program, one with names and one without.
 | 9.42 | A converted file says so | Any of the two reading entries on a report | The header ends `... on <date>, converted from a report.` |
 | 9.43 | A short list of a report stays short | The report of the database of 9.3 (a slot points into `.text` at an address IDA has not analysed) | That vftable is in the cannot list with its reason: the conversion marks a row complete only when neither the walk nor the end check stopped (the tail of a list whose end check raised may belong to the next structure) |
 | 9.44 | The name of the file you picked last is offered again | Preview a port file, then open the apply entry; then apply a file and open the preview entry | The file dialog proposes the *name* of the file just used (`defval` is "The initial file name or wildcard, or None", apidoc/ida_kernwin.py:246, so the directory is IDA's to remember); a first run proposes `<input file>_pci_port.json` |
+| 9.45 | The port dialogs name themselves and filter JSON | *Save the RTTI names...* and *Apply the RTTI names...* | The title is `Save the RTTI names for another database` / `Select a PyClassInformer port file (or a report of this plugin)`, and both file lists are filtered to `*.json` -- the `FILTER ` description is in front of a newline of the same argument (apidoc/ida_kernwin.py:236); a title that reads `*.json` and a list of every file is the round-79 defect |
 
 ## How to report
 
