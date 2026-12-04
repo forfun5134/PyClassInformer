@@ -225,6 +225,46 @@ class TestDeprecatedCallsOnlyRunInFallbacks(unittest.TestCase):
             self.assertIn("`%s`" % key, section, key)
 
 
+class TestWhichSignatureBelongsToWhichName(unittest.TestCase):
+    """`resolve_signature`: the one cross-module match the SDK allows (§4.31).
+
+    `py_idaapi.require` is `ida_idaapi.require` -- the SWIG fragment is named
+    `py_` plus the header's stem.  `idc.demangle_name(name, disable_mask)` is
+    *not* `ida_name.demangle_name(name, disable_mask, demangle)`: it is a
+    wrapper with its own two-argument signature.  Matching any module with the
+    same short name reported both cases as mismatches.
+    """
+
+    SIGNATURES = {
+        "py_idaapi.require": (["modulename", "package"], 1, False),
+        "idc.demangle_name": (["name", "disable_mask"], 2, False),
+        "ida_funcs.func_t.get_name": ([], 0, False),
+    }
+
+    def test_the_key_itself(self):
+        self.assertEqual((["modulename", "package"], 1, False),
+                         sdk_check.resolve_signature("py_idaapi.require",
+                                                     self.SIGNATURES))
+
+    def test_a_py_fragment_belongs_to_its_ida_module(self):
+        self.assertEqual((["modulename", "package"], 1, False),
+                         sdk_check.resolve_signature("ida_idaapi.require",
+                                                     self.SIGNATURES))
+
+    def test_a_wrapper_in_another_module_is_not_the_same_function(self):
+        self.assertIsNone(sdk_check.resolve_signature("ida_name.demangle_name",
+                                                      self.SIGNATURES))
+
+    def test_a_method_matches_by_class_and_name(self):
+        signatures = {"py_dirtree.dirtree_t.get_name": ([], 0, False)}
+        self.assertEqual(([], 0, False),
+                         sdk_check.resolve_signature("ida_dirtree.dirtree_t.get_name",
+                                                     signatures))
+        # a different class with the same method name is a different function
+        self.assertIsNone(sdk_check.resolve_signature(
+            "ida_dirtree.other_t.get_name", signatures))
+
+
 class TestTheModelReadsItsParameters(unittest.TestCase):
     """`docs/ida-9.5-api-check.md` §4.30 decides every parameter the model ignores.
 

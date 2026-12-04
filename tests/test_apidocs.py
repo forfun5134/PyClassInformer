@@ -650,6 +650,33 @@ class TestDocumentedConstants(unittest.TestCase):
         finally:
             image.IMAGE.clear_items(0x7000, 0x300)
 
+    def test_the_idc_wrappers_have_the_documented_signatures(self):
+        """``plugins/idapython/python/idc.py`` -- the wrapper's own arity.
+
+        ``add_struc`` has three required arguments (idc.py:4130) and
+        ``add_struc_member`` six plus three defaults (idc.py:4184).  The model made
+        them optional, so a call that IDA would refuse passed here (§4.31).
+        """
+        import inspect
+        import idc
+
+        def required(func):
+            params = list(inspect.signature(func).parameters.values())
+            return sum(1 for p in params
+                       if p.default is p.empty and p.kind in (p.POSITIONAL_ONLY,
+                                                             p.POSITIONAL_OR_KEYWORD))
+
+        self.assertEqual(3, required(idc.add_struc))
+        self.assertEqual(list(inspect.signature(idc.add_struc).parameters),
+                         ["index", "name", "is_union"])
+        self.assertEqual(6, required(idc.add_struc_member))
+        self.assertEqual(
+            ["sid", "name", "offset", "flag", "typeid", "nbytes",
+             "target", "tdelta", "reftype"],
+            list(inspect.signature(idc.add_struc_member).parameters))
+        self.assertEqual(["tid"], list(inspect.signature(idc.get_struc_size).parameters))
+        self.assertEqual(["tid"], list(inspect.signature(idc.get_struc_name).parameters))
+
     def test_get_chooser_rows_what_is_a_flag_or_a_row_index(self):
         """``kernwin.hpp:7458`` -- ``what`` is "either one of the GCRF_ flags, or
         a row index"; ``GCRF_HIGH_BIT`` (:3402) is what tells them apart.
