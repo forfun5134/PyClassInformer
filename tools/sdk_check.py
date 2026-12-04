@@ -106,12 +106,35 @@ class Sdk(object):
         return self._files[path]
 
     def by_name(self, name):
-        """Find a file of the SDK by its base name (cached index)."""
+        """Find a file of the SDK: by relative path when one is given, else by base name.
+
+        A citation may name the directory (``apidoc/ida_typeinf.py:298``), and it
+        has to be resolved to *that* file: ``ida_typeinf.py`` exists in both
+        ``apidoc/`` and ``python/``, and they are different files (round 74).
+        """
         if self._by_name is None:
             self._by_name = {}
+            self._by_path = {}
             for base, _dirs, files in os.walk(self.root):
                 for filename in files:
-                    self._by_name.setdefault(filename, os.path.join(base, filename))
+                    path = os.path.join(base, filename)
+                    self._by_name.setdefault(filename, path)
+                    relative = os.path.relpath(path, self.root).replace(os.sep, "/")
+                    self._by_path[relative] = path
+        if "/" in name:
+            # The citation may name the path from the SDK root or from above it
+            # (`src/plugins/idapython/python/init.py`), so the longest suffix
+            # that exists in the tree wins.
+            parts = name.split("/")
+            for index in range(len(parts) - 1):
+                suffix = "/".join(parts[index:])
+                if suffix in self._by_path:
+                    return self._by_path[suffix]
+                matches = [path for relative, path in self._by_path.items()
+                           if relative.endswith("/" + suffix)]
+                if matches:
+                    return sorted(matches, key=len)[0]
+            return None
         return self._by_name.get(name)
 
     def headers(self):
@@ -961,7 +984,8 @@ def check_arguments(sdk, verbose=False):
 # --------------------------------------------------------------------------
 # citations
 # --------------------------------------------------------------------------
-CITATION = re.compile(r"(?:([A-Za-z_0-9]+\.(?:hpp|h|py|cpp|i|brief)))?:(\d+)")
+CITATION = re.compile(r"(?:((?:[A-Za-z_0-9.-]+/)*[A-Za-z_0-9]+\.(?:hpp|h|py|cpp|i|brief)))?"
+                      r":(\d+)")
 #: the tail of a range citation: ``name.hpp:56-86``, ``idp.hpp:459-474``.
 RANGE = re.compile(r"\s*-\s*(\d+)")
 
@@ -1013,14 +1037,77 @@ def citation_kind(span, vocabulary):
     return "nothing"
 
 
+#: a phrase the text puts in quotation marks, but not the ``"""`` of a docstring
+#: and not a piece of code (a signature, a comparison, a flagged value).
+QUOTED = re.compile(r'(?<!")"([^"\n]{12,})"(?!")|\u201c([^\u201d\n]{12,})\u201d')
+
+#: how far above and below a citation its doc comment may be: IDA writes the
+#: comment above the declaration, the Python layer writes it below.
+COMMENT_ABOVE, COMMENT_BELOW = 16, 25
+
+
+def normalise(text):
+    """Whitespace, emphasis, comment markers and ``\\return`` do not change a quote.
+
+    A sentence in a header runs over three ``///<`` lines and the markers are
+    inside the join: ``replace invalid characters silently ... will be replaced
+    by '_'`` is one sentence in name.hpp:57-60.
+    """
+    text = text.replace("**", "").replace("`", "").replace("\\", " ")
+    text = re.sub(r"//+[<!]?", " ", text)
+    return re.sub(r"\s+", " ", text).strip().lower()
+
+
+def table_cells(line):
+    """The spans a Markdown table row is divided into (``|`` not ``\\|``)."""
+    if not line.lstrip().startswith("|"):
+        return [(0, len(line))]
+    bounds = [match.start() for match in re.finditer(r"(?<!\\)\|", line)]
+    cells = list(zip([0] + [bound + 1 for bound in bounds], bounds + [len(line)]))
+    # the empty stretches before the leading `|` and after the trailing one
+    return [cell for cell in cells if line[cell[0]:cell[1]].strip()]
+
+
+def same_cell(cells, position, other):
+    """Is ``other`` in the same table cell as ``position``? (Same line otherwise.)"""
+    for start, stop in cells:
+        if start <= position < stop:
+            return start <= other < stop
+    return False
+
+
+def quoted_phrases(line):
+    """The phrases a line quotes, as lists of fragments.
+
+    An ellipsis splits a quote into fragments, and every fragment has to be
+    found: ``"Replace invalid characters silently … all invalid chars"`` is two
+    quotations of the same comment.  Fragments under three words are dropped --
+    a two-word quotation cannot be told from emphasis.
+    """
+    quotes = []
+    for match in QUOTED.finditer(line):
+        text = match.group(1) or match.group(2)
+        if any(ch in text for ch in "()=<>{}|"):
+            continue                        # a call, a comparison, a flag
+        parts = [part.strip(" ,;:") for part in
+                 re.split(r"\s*(?:\.\.\.|\u2026)\s*", text)]
+        parts = [part for part in parts if len(part.split()) >= 3]
+        if parts:
+            quotes.append((match.start(), [normalise(part) for part in parts]))
+    return quotes
+
+
 def check_citations(sdk, verbose=False):
-    hard, soft, blank, code, total = [], [], [], [], 0
-    named = param_ok = 0
+    hard, soft, blank, code, quotes = [], [], [], [], []
+    total = named = param_ok = quoted = 0
     exports = citation_vocabulary(sdk)
     model_names = {n.lower() for n in _mock_names()}
     for path, lines in _cited_files():
         current = None
         for lineno, line in enumerate(lines, 1):
+            # what each citation on this line points at, for the quotation check
+            windows = []
+            cells = table_cells(line)
             for match in CITATION.finditer(line):
                 name, start = match.group(1), int(match.group(2))
                 if name:
@@ -1029,7 +1116,7 @@ def check_citations(sdk, verbose=False):
                     continue
                 source = sdk.by_name(current)
                 if source is None:
-                    if current.endswith((".hpp", ".h", ".brief", ".i")):
+                    if current.endswith((".hpp", ".h", ".brief", ".i", ".py", ".cpp")):
                         hard.append((path, lineno, current, start, "no such file in the SDK"))
                         current = None
                     continue
@@ -1037,10 +1124,6 @@ def check_citations(sdk, verbose=False):
                 total += 1
                 if text is None or start > len(text):
                     hard.append((path, lineno, current, start, "line past the end"))
-                    continue
-                if BLANKISH.match(text[start - 1]):
-                    # a citation to an empty or brace-only line is off by N
-                    blank.append((path, lineno, current, start, text[start - 1].strip()[:20]))
                     continue
                 # A range has to be judged as a range: the point of `:56-86` is
                 # that the first line need not name the symbol (`idp.hpp:459-474`
@@ -1052,14 +1135,24 @@ def check_citations(sdk, verbose=False):
                                  "the range ends at %d, the file has %d lines"
                                  % (end, len(text))))
                     continue
-                span = text[start - 1:end if end is not None and end >= start else start]
+                stop = end if end is not None and end >= start else start
+                span = text[start - 1:stop]
+                # The comment that belongs to a cited line: IDA writes it above
+                # the declaration, the Python layer writes it below.
+                windows.append((match.start(), normalise(" ".join(
+                    text[max(0, start - 1 - COMMENT_ABOVE):min(len(text), stop + COMMENT_BELOW)]))))
+                if BLANKISH.match(text[start - 1]):
+                    # a citation to an empty or brace-only line is off by N
+                    blank.append((path, lineno, current, start, text[start - 1].strip()[:20]))
+                    continue
                 # A citation into code (a pywrap, the Python layer) documents
                 # behaviour -- "the adapter forces CFEAT_* on" -- and names no
                 # symbol by design, so only headers are judged by name (§4.32).
-                if not current.endswith((".hpp", ".h")) or current.startswith("py_"):
+                base = current.rsplit("/", 1)[-1]
+                if not base.endswith((".hpp", ".h")) or base.startswith("py_"):
                     code.append((path, lineno, current, start, span[0].strip()[:60]))
                     continue
-                stem = current.rsplit(".", 1)[0]
+                stem = base.rsplit(".", 1)[0]
                 vocabulary = model_names | exports.get("ida_" + stem, set())
                 kind = citation_kind(span, vocabulary)
                 if kind == "definition":
@@ -1087,22 +1180,54 @@ def check_citations(sdk, verbose=False):
                                      current, start,
                                      "" if end is None else "-%d" % end,
                                      span[0].strip()[:60])))
+            # A phrase in quotation marks next to a citation is the SDK's words,
+            # and has to be in the file it cites, near the line it cites (§4.34).
+            for position, fragments in quoted_phrases(line):
+                if not windows:
+                    continue
+                # Any of the places the sentence cites will do: it may cite a
+                # declaration, the comment above it and the Python wrapper in
+                # one breath, and the quotation belongs to one of them.  In a
+                # table only the row's own cell counts, because the other cells
+                # quote something else -- the claims §3 reviews are quotations
+                # of the *code*, verified by the cell beside them.
+                nearby = [window for position_of, window in windows
+                          if same_cell(cells, position, position_of)]
+                if not nearby:
+                    # The first cell of a table row states the claim and the
+                    # cells after it cite the source, so a quotation there is
+                    # the claim under review and not a quotation of the SDK
+                    # (§3).  Anywhere else the whole line is the sentence.
+                    first = cells[0]
+                    if len(cells) > 1 and first[0] <= position < first[1]:
+                        continue
+                    nearby = [window for _position, window in windows]
+                missing = [fragment for fragment in fragments
+                           if not any(fragment in window for window in nearby)]
+                if missing:
+                    quotes.append((path, lineno, missing[0], fragments))
+                else:
+                    quoted += 1
     print("citations: %d resolved, %d hard errors, %d at a blank/brace line; "
           "of the header citations %d name a symbol their module exports, %d are "
           "the comment for the parameter the sentence names, %d point into code "
-          "(behaviour, not a name); %d worth a look"
+          "(behaviour, not a name); %d quoted phrases, %d of them in the cited "
+          "file; %d worth a look"
           % (total - len(hard) - len(blank), len(hard), len(blank), named,
-             param_ok, len(code), len(soft)))
+             param_ok, len(code), quoted + len(quotes), quoted, len(soft)))
     for path, lineno, name, start, why in hard:
         print("  %-30s:%-5d %s:%d  %s" % (os.path.relpath(path, REPO), lineno, name, start, why))
     for path, lineno, name, start, cited in blank:
         print("  ! %-30s:%-5d %s:%-6d %s"
               % (os.path.relpath(path, REPO), lineno, name, start, cited))
     # The list is short enough to print every time: these are citations a reader
-    # cannot check, so each one is either fixed or explained (§4.32).
+    # cannot check, so each one is either fixed or explained (§4.32, §4.34).
     for path, lineno, name, start, cited in soft:
         print("  ? %-30s:%-5d %s:%-6d %s"
               % (os.path.relpath(path, REPO), lineno, name, start, cited))
+    for path, lineno, missing, fragments in quotes:
+        print("  q %-30s:%-5d %-38s %r not in the cited file"
+              % (os.path.relpath(path, REPO), lineno, " | ".join(fragments)[:38], missing))
     if verbose:
         for path, lineno, name, start, cited in code:
             print("  c %-30s:%-5d %s:%-6d %s"

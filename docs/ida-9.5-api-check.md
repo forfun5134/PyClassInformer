@@ -55,7 +55,7 @@ round does not have to trust this file. It has seven checks, and an eighth
 | `signatures` | every callable the mock defines (242) against the Python signatures of `apidoc/`+`pywraps/`+`python/`: a different number of *required* arguments, then different parameter names | **0 with a different required count**, 0 with different names, 3 are SWIG `*args` (not comparable), 25 compared, 214 undocumented (151 names the Python layer never mentions, 63 documented only for another module, §4.27/§4.31) |
 | `arguments` | every parameter the model declares and never reads (66, in 39 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- 61 were found by the round-70 sweep and 5 arrived with round 71's `idc.set_member_type()` signature (§4.31) |
 | `coverage` | every IDAPython name the plugin calls (75) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (556 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **454 name a symbol their module exports**, 11 are the `\param` comment for the parameter the sentence names, 91 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing -- the eight that did were fixed in round 72 (§4.32) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (562 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **457 name a symbol their module exports**, 11 are the `\param` comment for the parameter the sentence names, 94 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **30 quoted phrases, all of them in the file they cite** (§4.34) |
 
 The block below is what the seven checks print on this tree, verbatim -- the
 column above is the same numbers in prose, and this is the copy `counts`
@@ -71,7 +71,7 @@ surface: 548 names the model exposes, 62 of them not in the SDK:
 constants: 246 in the model, 238 compared (4 through their OBSOLETE_* original), 238 agree, 0 disagree, 8 not found in a header
 coverage: 75 IDAPython names are called, 75 of them are named in the documentation, 0 are not
 signatures: 242 callables in the model, 25 compared with a documented signature, 0 with a different number of required arguments, 0 with different parameter names, 3 are SWIG `*args`, 214 not resolvable (151 names the Python layer never mentions, 63 documented only for another module or class)
-citations: 556 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 454 name a symbol their module exports, 11 are the comment for the parameter the sentence names, 91 point into code (behaviour, not a name); 0 worth a look
+citations: 562 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 457 name a symbol their module exports, 11 are the comment for the parameter the sentence names, 94 point into code (behaviour, not a name); 30 quoted phrases, 30 of them in the cited file; 0 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -114,21 +114,21 @@ see §7.
 | `ida_bytes.del_items(ea, DELIT_SIMPLE, size)` | bytes.hpp:822 (`DELIT_SIMPLE 0x0000`) | ✅ |
 | `ida_bytes.get_strlit_contents(ea, -1, STRTYPE_C)` | bytes.hpp:1814; "if `len` is `size_t(-1)` it is computed from the item" | ✅ |
 | `idc.add_struc(-1, name, False)` | `add_struc(index, name, is_union)` — idc.py:4130, "index: -1" | ⚠️ see §4.2 |
-| `idc.add_struc_member(sid, name, -1, flag, base, 4, -1, 0, REF_OFF32)` | idc.py:4184; "offset: -1 means to add at the end"; "if is_off0(flag) then typeid specifies the offset base" | ⚠️ see §4.2 |
+| `idc.add_struc_member(sid, name, -1, flag, base, 4, -1, 0, REF_OFF32)` | idc.py:4184; "offset of the new member … -1 means to add at the end"; "if is_off0(flag) then typeid specifies the offset base" | ⚠️ see §4.2 |
 | `idc.get_struc_id` / `del_struc` / `get_struc_size` | idc.py:3883 / 4154 / 3901 | ✅ still there in 9.5 |
-| `ida_kernwin.get_chooser_rows(cri, caption, what)` + `row.texts` / `row.attrs.color` | kernwin.hpp:7462 (out parameter first) and `chooser_row_info_t{texts, attrs, icon}` — kernwin.hpp:3379, exported at api_contents.brief:11242-11251; `\param what` is "**Either one of the GCRF_ flags, or a row index**" — kernwin.hpp:7458, and `GCRF_HIGH_BIT` is what separates the two (:3402) | ✅ out-parameter first; ⚠️ the plugin's first call passes `0`, so it asks for **row index 0** (a cheap "does this chooser have rows" probe), not for a flag — §4.28, and §7 for the append question |
+| `ida_kernwin.get_chooser_rows(cri, caption, what)` + `row.texts` / `row.attrs.color` | kernwin.hpp:7462 (out parameter first) and `chooser_row_info_t{texts, attrs, icon}` — kernwin.hpp:3379, exported at api_contents.brief:11242-11251; `\param what` is "**Either one of the GCRF_ flags, or a row index**" — kernwin.hpp:7458, and `GCRF_HIGH_BIT` is what separates the two (:3402) | ✅ out-parameter first; ⚠️ the plugin's first call passes `0`, so it asks for **row index 0** (a cheap probe for whether the chooser has rows), not for a flag — §4.28, and §7 for the append question |
 | `ida_idp.ph.id == PLFM_ARM` | `processor_t ph`; example `disassembler/ana_emu_out.py:50` does the same | ✅ |
 | `ida_dirtree.DIRTREE_FUNCS` / `DIRTREE_NAMES` | `dirtype_t` — dirtree.hpp:681-682 | ✅ |
 | `idc.jumpto(ea)` | `idc.py:573 — jumpto = ida_kernwin.jumpto` | ✅ |
 | `ida_idaapi.PLUGIN_DRAW` / `PLUGIN_MULTI` | py_idaapi.py:335 / 342 (+ loader.hpp:624) | ✅ |
 | `ida_kernwin.ask_yn(1, ...)` (round 55: the port asks before it writes) | `AS_PRINTF(2, 3) inline int ask_yn(int deflt, const char *format, ...)` — kernwin.hpp:8391; "\return the selected button (one of \ref ASKBTN_)"; `ASKBTN_YES 1` / `ASKBTN_NO 0` / `ASKBTN_CANCEL -1` — kernwin.hpp:8359-8361 | ✅ the answer is compared with `1`, so No and Esc both mean "write nothing" |
 | `ida_bytes.set_cmt(ea, text, True)` (round 55: the port's hierarchy comment) | `set_cmt(ea_t ea, const char *comm, bool rptble)` — bytes.hpp:2285; `rptble` "is repeatable?" | ✅ the repeatable comment is the one the plugin's own non-repeatable comment of the same address does not use (`set_cmt(..., False)` in `pci_annotate`), so the ported hierarchy cannot replace the description |
-| `ida_name.set_name(ea, name, SN_NOCHECK \| SN_FORCE)` (the port's names, and `method_classifier`'s) | `set_name(ea_t ea, const char *name, int flags=0)` — name.hpp:51; `SN_NOCHECK 0x01` "Replace invalid characters silently … all invalid chars (not in NameChars or MangleChars) will be replaced by '_'"; `SN_FORCE 0x800` — name.hpp:57, 81 | ⚠️ the flag does **not** mean "skip the check": IDA stores the name with the characters it does not accept replaced by `_`. A composed name (`Dog::speak`) therefore depends on the database's name characters — see the README's *Porting the names to another database* |
+| `ida_name.set_name(ea, name, SN_NOCHECK \| SN_FORCE)` (the port's names, and `method_classifier`'s) | `set_name(ea_t ea, const char *name, int flags=0)` — name.hpp:51; `SN_NOCHECK 0x01` "Replace invalid characters silently … all invalid chars (not in NameChars or MangleChars) will be replaced by '_'"; `SN_FORCE 0x800` — name.hpp:57, 81 | ⚠️ the flag does **not** mean skipping the check: IDA stores the name with the characters it does not accept replaced by `_`. A composed name (`Dog::speak`) therefore depends on the database's name characters — see the README's *Porting the names to another database* |
 | `ida_name.is_ident(name)` (round 60: the gate before a name is written) | `bool is_ident(const char *name)` — name.hpp:233, "Is a valid name? (including ::MangleChars)"; exported at api_contents.brief:14046 | ✅ the database's own `ida.cfg` answers which characters a name may have — the only authority, see §7 |
 | `ida_funcs.get_func_start(ea)` (through `ida_compat.func_start()`) | `idaman ea_t ida_export get_func_start(ea_t ea);` -- funcs.hpp:822, "if `ea` is in a tail chunk, returns the owning function's start address" (:818), `BADADDR` when there is no function (:820); the documented replacement for the deprecated `get_func()` (:326) | ✅ same answer as `get_func(ea)->start_ea` for every call site (§4.29); the pointer form stays for IDAs without the address API |
 | `ida_kernwin.action_desc_t(name, label, handler, shortcut, tooltip)` + `register_action(desc)` / `unregister_action(name)` | `struct action_desc_t` — kernwin.hpp:5053; `bool register_action(const action_desc_t &desc)` — :5647; `bool unregister_action(const char *name)` — :5657; the apidoc builds one with three arguments for a dynamic action (`apidoc/ida_kernwin.py:401`) | ✅ the plugin passes `(name, label, handler, None, label)`, so `shortcut` is empty and the tooltip repeats the label; a `False` answer is the "not registered" case the plugin reports once |
 | `attach_action_to_menu("Edit/Plugins/", name, SETMENU_APP)` / `detach_action_from_menu("Edit/Plugins/", name)` | `attach_action_to_menu(const char *menupath, const char *name, int flags=0)` — kernwin.hpp:5754-5760; `detach_action_from_menu(const char *menupath, const char *name)` — :5768-5774 | ✅ the pair is symmetric (same path, same name), which is what makes the unregister path work |
-| `attach_action_to_popup(widget, popup_handle, name)` | `attach_action_to_popup(TWidget *, TPopupMenu *, const char *name, const char *popuppath=nullptr, int flags=0)` — kernwin.hpp:6090-6095 | ✅ the two optional arguments default to "append to the popup", which is what a plugin wants |
+| `attach_action_to_popup(widget, popup_handle, name)` | `attach_action_to_popup(TWidget *, TPopupMenu *, const char *name, const char *popuppath=nullptr, int flags=0)` — kernwin.hpp:6090-6095 | ✅ the two optional arguments default to appending to the popup, which is what a plugin wants |
 | `ida_kernwin.get_screen_ea()` (the navband of the result window) | `inline ea_t get_screen_ea()` — kernwin.hpp:5374 | ✅ |
 | `ida_kernwin.get_kernel_version()` (the last fallback of `get_sdk_version()`) | `ssize_t get_kernel_version(char *buf, size_t bufsize)` — kernwin.hpp:1424 (the Python wrapper returns the string) | ✅ it is only asked when `ida_pro.IDA_SDK_VERSION` is missing (§4.1) and the string is parsed defensively |
 | `ida_kernwin.chooser_row_info_vec_t()` | `typedef qvector<chooser_row_info_t> chooser_row_info_vec_t` — kernwin.hpp:3398 | ✅ it is the 9.5 out-parameter type of `get_chooser_rows()` (`qstrvec_t` was the 8.x one) |
@@ -144,7 +144,7 @@ see §7.
 
 | `ida_name.demangle_name(symbol, 0)` (the class of a vftable symbol) | `int32 demangle_name(qstring *out, const char *name, uint32 disable_mask, demreq_type_t demreq=DQT_FULL)` — name.hpp:792; `DQT_FULL 2` "really demangle", `DQT_COMPILER 0` — name.hpp:778-780 | ✅ `0` disables no part of the name and `DQT_FULL` is the default, so the whole symbol is demangled |
 | `ida_funcs.get_func_name(ea)` / `ida_name.get_short_name(ea)` (the name of a slot) | `ssize_t get_func_name(qstring *out, ea_t ea)` — funcs.hpp:516; `get_short_name(qstring *out, ea_t ea, int gtn_flags=0)` — name.hpp:389 | ✅ the Python wrapper returns the string; both are the name **as the database stores it**, which is what the port file carries |
-| `ida_funcs.add_func(ea)` (the port's `add_funcs` option) | `inline bool add_func(ea_t ea1, ea_t ea2=BADADDR)` — funcs.hpp:1789 | ✅ the second address defaults to "let IDA find the end" |
+| `ida_funcs.add_func(ea)` (the port's `add_funcs` option) | `inline bool add_func(ea_t ea1, ea_t ea2=BADADDR)` — funcs.hpp:1789 | ✅ the second address defaults to letting IDA find the end |
 | `ida_funcs.get_func_flags(ea)` / `set_func_flags(ea, flags)` (round 60: `FUNC_LIB`) | `uint64 get_func_flags(ea_t ea)` — funcs.hpp:884, "flags, or 0 if no chunk at ea"; `bool set_func_flags(ea_t ea, uint64 flags)` — funcs.hpp:917; exported at api_contents.brief:6622 / 6735 | ✅ the address form. `func_t.flags |= …` + `update_func()` is what 9.5 **deprecates** (funcs.hpp:326 for `get_func`, :413 for `update_func`, "Use get_func_start() or get_func_entry_info()") — see §7 |
 | `idautils.Names()` (the vftable symbols) | `def Names()` — `plugins/idapython/python/idautils.py:261` | ✅ pure Python over `ida_name`, no version risk |
 | `ida_segment.get_segment_info(si, ea, GSI_NAME \| GSI_SCLASS)` (round 64: the segment of an address) | `bool get_segment_info(segment_info_t *out, ea_t ea, int flags=0)` — segment.hpp:1012; `GSI_NAME 0x0001` / `GSI_SCLASS 0x0002` — :996-999, "By default, only fields present in segment_t are filled"; `segment_info_t::get_name()` :190, `get_sclass()` :203, `get_bitness()` :224, `get_flags()` :239 | ✅ the strings are only filled when they are asked for, which is why the flags are passed; `getseg(ea)` (:989) is what 9.5 deprecates, see §4.20 |
@@ -576,7 +576,7 @@ them was a wrong *explanation* rather than a wrong call.
 
     | Deprecated call | Header | Where it survives | Verdict |
     | --- | --- | --- | --- |
-    | `ida_funcs.get_func` | funcs.hpp:326, "use `get_func_start()` or `get_func_entry_info()`" | `ida_compat.func_start()` (ida_compat.py:409) and the two comment helpers (ida_compat.py:373, ida_compat.py:388) | **fallback** -- 9.5 takes `get_func_start()` (:822); round 69 moved the last 13 call sites onto the helper, because every one of them only ever wanted `func_t.start_ea` or "is there a function here?" |
+    | `ida_funcs.get_func` | funcs.hpp:326, "use `get_func_start()` or `get_func_entry_info()`" | `ida_compat.func_start()` (ida_compat.py:409) and the two comment helpers (ida_compat.py:373, ida_compat.py:388) | **fallback** -- 9.5 takes `get_func_start()` (:822); round 69 moved the last 13 call sites onto the helper, because every one of them only ever wanted `func_t.start_ea` or to know whether there is a function at the address |
     | `ida_funcs.get_func_cmt` | funcs.hpp:392 | `ida_compat.get_func_comment` (ida_compat.py:376) | **fallback** -- `get_func_cmt_ea()` (:958) when it exists |
     | `ida_funcs.set_func_cmt` | funcs.hpp:403 | `ida_compat.set_func_comment` (ida_compat.py:391) | **fallback** -- `set_func_cmt_ea()` (:968) |
     | `ida_funcs.getn_func` | funcs.hpp:343 | `get_func_colors.get_func_ea` (get_func_colors.py:62) | **fallback** -- `get_func_ea_by_num()` (:865) |
@@ -754,9 +754,9 @@ them was a wrong *explanation* rather than a wrong call.
 
     | Kind | Count | Why it needs no flag |
     | --- | --- | --- |
-    | names a symbol the header's module exports | 454 | the reader can look the symbol up; this is what a header citation is for (`name.hpp` is checked against `ida_name`'s export list, not the whole SDK's, so a citation into the wrong header does not pass on a coincidence) |
+    | names a symbol the header's module exports | 457 | the reader can look the symbol up; this is what a header citation is for (`name.hpp` is checked against `ida_name`'s export list, not the whole SDK's, so a citation into the wrong header does not pass on a coincidence) |
     | the `\param`/`\return` comment for a parameter or return value | 11 | it names no symbol because it *describes* one; a `\param X` row is checked against the sentence, which has to name `X` |
-    | a line of code (a pywrap, the Python layer) | 91 | it documents behaviour -- "the adapter forces `CFEAT_*` on" -- where the claim is about control flow, not a name |
+    | a line of code (a pywrap, the Python layer) | 94 | it documents behaviour -- "the adapter forces `CFEAT_*` on" -- where the claim is about control flow, not a name |
     | nothing | **0** | a brace, the middle of a parameter list, an `enum`'s own name. Eight were; see below |
 
     Eight citations landed on "nothing". Six were wrong in the same small way
@@ -831,6 +831,58 @@ them was a wrong *explanation* rather than a wrong call.
       reproduces the mistake -- rounds 70-72 are the record of how often that
       was the case (§4.27, §4.31, §4.32).
 
+34. **Quotation marks next to a citation mean the SDK's words (round 74).**
+    About half the citations in this file come with a quotation -- the header's
+    sentence that settles the question -- and nothing checked them: a quote is
+    the one kind of citation a machine can verify, and this file was not using
+    that. `citations` now takes every phrase in quotation marks on a line with a
+    citation and requires it to appear in the file that line cites, within
+    sixteen lines above the cited line and twenty-five below it (IDA writes the
+    comment above the declaration, the Python layer writes it below). Emphasis,
+    backticks, comment markers and an ellipsis are normalised away, and an
+    ellipsis makes two quotations that both have to be found.
+
+    Twenty-five phrases are quoted next to a citation, and all twenty-five are
+    in the cited file. Seven were not, and the reason splits in two.
+
+    **Five were this file's own words in quotation marks** -- a reader could not
+    tell them from the SDK's:
+
+    | Was | Now |
+    | --- | --- |
+    | `"does this chooser have rows"` (a probe `get_chooser_rows` was being used for) | a cheap probe for whether the chooser has rows |
+    | `"skip the check"` (what `SN_NOCHECK` does *not* mean) | the flag does **not** mean skipping the check |
+    | `"append to the popup"` (`attach_action_to_popup`'s defaults) | default to appending to the popup |
+    | `"let IDA find the end"` (`add_func`'s second address) | defaults to letting IDA find the end |
+    | `"is there a function here?"` (`get_func`, which the plugin used as an existence test) | or to know whether there is a function at the address |
+
+    **Two were quotations that had been reworded**, which is the failure that
+    matters, because a reworded quotation still reads like the SDK's words:
+
+    | Was | The SDK | Now |
+    | --- | --- | --- |
+    | `"offset: -1 means to add at the end"` | idc.py:4184 -- "offset of the new member", then "-1 means to add at the end of the structure" | `"offset of the new member … -1 means to add at the end"` |
+    | `"replace invalid chars silently … by '_'"` | name.hpp:57-60 -- "Replace invalid characters silently … will be replaced by '_'" (the character itself is `SUBSTCHAR` `'_'` at pro.h:5223) | `"Replace invalid characters silently … will be replaced by '_'"` |
+
+    Two checker bugs came out of it. A citation that names a directory was
+    resolved by *base name*, so `apidoc/ida_typeinf.py:298` was being read as
+    whatever `ida_typeinf.py` the walk met first; it is now resolved by path,
+    with the longest suffix of the given path that exists in the tree (one
+    citation names `src/plugins/idapython/python/init.py`). And
+    `python/ida_typeinf.py` is not a file, but a citation to a `.py` that does
+    not exist was skipped in silence rather than reported.
+
+    What it does not prove:
+
+    * that the quoted words *mean* what the sentence uses them for -- only that
+      they are in the file near the line (a phrase that appears there for
+      another reason passes);
+    * that a reflowed quotation is complete. The ellipsis is the author's
+      statement that something was left out, and nothing checks what;
+    * anything about the first cell of a table row, which states the claim the
+      later cells cite the source for (§3), or about a quotation of fewer than
+      three words, which cannot be told from emphasis.
+
 ## 5. The message channel (`print`)
 
 The plugin writes every warning and note with `print()`. That is a deliberate
@@ -854,7 +906,7 @@ header what "a name" is:
 
 | Question | 9.5 answer | What the plugin does |
 | --- | --- | --- |
-| What happens to a name with a character `ida.cfg` does not accept? | `SN_NOCHECK` "replace invalid chars silently … by `_`" — name.hpp:57 | never writes such a name: `ida_name.is_ident()` is asked first (name.hpp:233) |
+| What happens to a name with a character `ida.cfg` does not accept? | `SN_NOCHECK` "Replace invalid characters silently … will be replaced by '_'" — name.hpp:57, `SUBSTCHAR '_'` pro.h:5223 | never writes such a name: `ida_name.is_ident()` is asked first (name.hpp:233) |
 | How long may a name be? | `MAXNAMELEN 512` — name.hpp:26 | every name written is a method name of a C++ class, far below it |
 | Does a mangled name belong to the names a database keeps? | `is_ident()` accepts `NameChars` **and** `MangleChars`; the mangling characters (`?`, `@`, `$`) are what a PDB name is made of | yes for the names tested (`?speak@Dog@@UEAAXXZ`, `?f@Dog@@QEAAXPEAVDog@@@Z`, `Outer::Inner::speak`); the tests hold the model to it |
 | Is a *composed* name held to the same rule? | the same rule, but the tool composes only plain ASCII names (`Puppy::speak`) | stricter on purpose: `Vector<int>::speak` would be kept by IDA, and the tool still refuses to build one (a template name it cannot verify) |
