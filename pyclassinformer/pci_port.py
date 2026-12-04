@@ -80,9 +80,17 @@ carry them, so a later version cannot apply them by accident either.
 The port file
 -------------
 ``{"format": "pyclassinformer-port", "format_version": 1, ...}`` -- see
-:func:`collect`.  A file that is not a port file (a report of this plugin, a
-truncated download, another tool's JSON) is refused with a sentence that says
+:func:`collect`.  A file that is neither a port file nor a report of this plugin
+(a truncated download, another tool's JSON) is refused with a sentence that says
 why: applying names out of the wrong file is worse than doing nothing.
+
+A *report* -- the JSON the plugin already exports for a person or a script
+("Export RTTI report as JSON...") -- carries the same per-slot names, so it is a
+source too, converted by :func:`document_from_report`.  It carries less, and the
+difference is said before the plan: no comments of the analyst's (a report never
+had them), and a method list counts as complete only when neither the walk nor
+the end check stopped.  Using the report the old database already exported is
+what makes the tool usable after that database is gone.
 """
 
 import json
@@ -548,8 +556,111 @@ def document_problem(document):
     return ""
 
 
+#: the tool a report names itself with, and the highest report version this
+#: module knows how to read (the report is converted, not trusted field by field)
+REPORT_TOOL = "PyClassInformer"
+
+
+def _report_paths(row):
+    """The class and its base classes, from the hierarchy paths of a report.
+
+    The first path of a vftable is its own chain (the report files the paths by
+    the offset of the subobject), and its first entry is the class itself, which
+    is the shape :func:`base_names` gives a port file.  A vftable only the types
+    know has no path; there the names of ``hierarchy_from_types`` are used as
+    they are, again mirroring :func:`base_names`.
+    """
+    names = []
+    for path in row.get("hierarchy") or ():
+        if not isinstance(path, list):
+            continue
+        for entry in path:
+            name = (entry or {}).get("class") if isinstance(entry, dict) else ""
+            if name and name not in names:
+                names.append(name)
+        if names:
+            return names
+    return [name for name in (row.get("hierarchy_from_types") or ()) if name]
+
+
+def document_from_report(report):
+    """``(a port document, why not)`` from a JSON report of this plugin.
+
+    The report carries the names of the slots, which is the whole point of a
+    port, so it can stand in for a port file when the database that wrote it is
+    gone.  It does not carry the comments of the analyst's (a report never had
+    them), so those are empty here, and its method list is only *complete* when
+    neither the walk nor the end check stopped -- a short list is then refused
+    by the match like any other.
+
+    A report from a newer version is refused: its fields may mean something
+    else, and this conversion does not re-read the file field by field.
+    """
+    if not isinstance(report, dict):
+        return (None, "it is not a JSON object")
+    if report.get("tool") != REPORT_TOOL:
+        return (None, "it is not a report of this plugin")
+    version = report.get("format_version")
+    if not isinstance(version, int):
+        return (None, "the report has no format_version")
+    if version > pci_report.FORMAT_VERSION:
+        return (None, "the report was written by a newer version (format_version "
+                      "{}, this version reads {})".format(version,
+                                                          pci_report.FORMAT_VERSION))
+    rows = report.get("vftables")
+    if not isinstance(rows, list):
+        return (None, "the report has no list of vftables")
+
+    entries = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        # a vftable that only a symbol names may have no class: it is carried
+        # like the port file carries it, and the match reports the reason
+        class_name = row.get("class") or ""
+        methods = []
+        for slot in row.get("methods") or ():
+            if not isinstance(slot, dict):
+                continue
+            name = slot.get("name") or ""
+            methods.append({"name": name, "method": split_name(name)[1],
+                            "pure": bool(slot.get("pure"))})
+        stopped = row.get("method_walk_stopped_at") or {}
+        entries.append({
+            "vftable": row.get("vftable"),
+            "class": class_name,
+            "offset": row.get("offset") or 0,
+            "slots": len(methods),
+            # a report can be short for two reasons: the walk stopped before a
+            # slot IDA has not made code, or the end check raised and the tail
+            # may belong to the next structure.  A port file knows the first
+            "complete": not stopped and not row.get("end_check_failed_at"),
+            "walk_stopped_at": stopped.get("slot") if stopped else None,
+            "library": row.get("library_state") == "lib",
+            "mangled": (row.get("type_descriptor") or {}).get("mangled") or "",
+            "bases": _report_paths(row),
+            "methods": methods,
+        })
+    if not entries:
+        return (None, "the report has no vftable")
+    return ({
+        "format": KIND,
+        "format_version": FORMAT_VERSION,
+        # what this document is, for the header and for anyone reading the file:
+        # it was not written by collect(), and the two facts below are why
+        "converted_from": "report",
+        "converted_from_format_version": version,
+        "generated": report.get("generated") or "",
+        "plugin_version": report.get("plugin_version") or "",
+        "input_file": report.get("input_file") or "",
+        "imagebase": report.get("imagebase") or 0,
+        "architecture": report.get("architecture") or "",
+        "vftables": entries,
+    }, "")
+
+
 def read_document(path):
-    """Read a port file; ``None`` (and a warning) when it is not one."""
+    """Read a port file, or convert a report; ``None`` (and a warning) else."""
     try:
         with open(path, "r", encoding="utf-8") as handle:
             document = json.load(handle)
@@ -558,11 +669,35 @@ def read_document(path):
               "({}: {}).".format(path, type(e).__name__, e))
         return None
     problem = document_problem(document)
-    if problem:
+    if not problem:
+        return document
+    converted, why_not = document_from_report(document)
+    if converted is None:
         print("[PyClassInformer] Warning: {} is not a port file this version can "
-              "apply: {}.".format(path, problem))
+              "apply: {} (and it is not a report of this plugin either: {})."
+              .format(path, problem, why_not))
         return None
-    return document
+    print("[PyClassInformer] {} is a report of this plugin, not a port file: its "
+          "names are used.  A report carries no comment of the analyst's, and a "
+          "method list counts as complete only when neither the walk nor the end "
+          "check stopped.".format(os.path.basename(path) or path))
+    return converted
+
+
+#: the file the user picked last (the preview entry and the apply entry are used
+#: one after the other, and the second one should not have to find it again)
+LAST_PATH = {"path": ""}
+
+
+def _ask_default():
+    """The name to offer in the file dialog: the last one used, else a new one.
+
+    The ``defval`` of ``ida_kernwin.ask_file()`` is "The initial file name or
+    wildcard, or None" (apidoc/ida_kernwin.py:246), so the *name* is what is
+    offered and the directory the user picked last stays IDA's to remember.
+    """
+    path = LAST_PATH.get("path") or ""
+    return os.path.basename(path) if path else _default_name()
 
 
 def _default_name():
@@ -1237,6 +1372,10 @@ def header_text(document):
     generated = document.get("generated") or ""
     if generated:
         text += " on {}".format(generated)
+    if document.get("converted_from") == "report":
+        # the reader has to know that this is not a port file: what a report
+        # cannot carry (the analyst's comments) is why
+        text += ", converted from a report"
     return text + "."
 
 
@@ -1304,12 +1443,13 @@ def import_port(path=None, result=None, options=None, dry_run=False):
     it would do).
     """
     if path is None:
-        path = ida_kernwin.ask_file(0, _default_name(), "*.json")
+        path = ida_kernwin.ask_file(0, _ask_default(), "*.json")
         if not path:
             return None
     document = read_document(path)
     if document is None:
         return None
+    LAST_PATH["path"] = path
     return apply_document(document, result=result, options=options, dry_run=dry_run)
 
 

@@ -55,6 +55,10 @@ DOCUMENTED = (
      "msvc_rtti.py", '"vftable symbols not reported"'),
     ("vftable end check",
      "msvc_rtti.py", '"vftable end check"'),
+    # a report read as a source (round 78)
+    ("is a report of this plugin, not a port file: its names are used.",
+     "pci_port.py", "is a report of this plugin, not a port file: its "),
+    ("converted from a report", "pci_port.py", 'text += ", converted from a report"'),
     # a comment IDA refused (round 52)
     ("2 comments could not be written",
      "pci_annotate.py", '"{} could not be written"'),

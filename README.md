@@ -924,6 +924,27 @@ its own RTTI is what the match is checked against.)
    question is asked after the plan, because the plan is what the answer is
    about. No, Esc or a broken file writes nothing.
 
+Both reading entries take a **port file or a report**, and the file dialog offers
+the name of the file used last (the preview is usually followed by the apply); a
+first run offers `<input file>_pci_port.json`.
+
+**A report is a source too.** The database that had the names may be gone, and
+the JSON report it exported (*Export RTTI report as JSON...*, `*_pci.json`) is
+then the only file there is -- but its per-slot names are the same names, so
+pointing either reading entry at a report works, and says what it is first:
+
+```
+[PyClassInformer] report.json is a report of this plugin, not a port file: its names are used.  A report carries no comment of the analyst's, and a method list counts as complete only when neither the walk nor the end check stopped.
+[PyClassInformer] Port file of test_x64.exe (x64, 2 vftables), written by PyClassInformer 1.1 on 2026-11-08T09:12:44Z, converted from a report.
+```
+
+What a report does not carry is why it is not simply a port file: the analyst's
+comments (a report never had them) are the one thing that does not travel, and a
+row counts as complete only when neither the walk nor the end check stopped (the
+tail of a list whose end check raised may belong to the next structure). The
+match, the plan and the counters are the ones of a port file that has the same
+names -- the same database, read both ways, gives the same plan.
+
 Both of the last two start with what the file says about itself, so the answer
 can be read before the question:
 
