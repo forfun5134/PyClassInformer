@@ -896,7 +896,7 @@ Two databases of the same program -- a debug build and a release build, a
 patched and an unpatched binary, an older and a newer version -- have the same
 classes in them, but usually only one of them has the *names*: a PDB, a mangled
 symbol table, or an hour of analysis. The port tool moves what one database
-knows into the other. It is a second, independent entry of the plugin: two
+knows into the other. It is a second, independent entry of the plugin: three
 entries in *Edit/Plugins*, and nothing of the run described above.
 
 1. **PyClassInformer: Save the RTTI names for another database...** -- in the
@@ -905,13 +905,31 @@ entries in *Edit/Plugins*, and nothing of the run described above.
    class, the offset of the vftable in the class, the number of slots, whether
    the class is a library class, the base classes, and the name of every slot.
    If the plugin has not run in this database, it parses it first (and says so).
-2. **PyClassInformer: Apply the RTTI names of another database...** -- in the
+2. **PyClassInformer: Preview the RTTI names of another database...** -- the
+   same match as the entry below, without a question and without a single write:
+   the entry to use first on a file that came from somewhere. It ends with
+   `Would port the names of ...`, and the database is untouched.
+3. **PyClassInformer: Apply the RTTI names of another database...** -- in the
    database that has the auto-generated names. It asks for the port file, parses
    *this* database's own RTTI (the match needs the classes of the database being
    named, never the other one's), prints what it can match, and then asks
    (`Apply the names of 3 vftables from test_x64.exe to this database?`) -- the
    question is asked after the plan, because the plan is what the answer is
    about. No, Esc or a broken file writes nothing.
+
+Both of the last two start with what the file says about itself, so the answer
+can be read before the question:
+
+```
+[PyClassInformer] Port file of test_x64.exe (x64, 2 vftables), written by PyClassInformer 1.1 on 2026-11-08T09:12:44Z.
+[PyClassInformer] Port plan: 2 vftables can take names (2 by class name).
+```
+
+A port file from **another architecture** is not refused (the class name and the
+slot count are still all the match needs), but it is said out loud before the
+plan: two databases of one build always have one architecture, so an x64 file
+applied in an x86 database is a match of two different builds, and the user has
+to know that before the names go anywhere.
 
 **How a vftable is matched**
 A name may only be written where the slot means the same thing in both

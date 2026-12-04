@@ -6,15 +6,20 @@ classes in them, but usually only one of them has the *names*: a PDB, a mangled
 symbol table, or an hour of analysis.  This module moves what is known from one
 to the other, and nothing else.
 
-The flow is two actions of the *Edit/Plugins* menu:
+The flow is three actions of the *Edit/Plugins* menu:
 
 1. **Save the RTTI names for another database** -- in the database that knows the
    names, write a port file (a small JSON document): per vftable the class, the
    offset of the vftable in the class, the number of slots, whether the class is
    a library class, the base classes, and the name of every slot.
-2. **Apply the RTTI names of another database** -- in the database that has the
+2. **Preview the RTTI names of another database** -- the same match as the
+   action below, printed and counted, with no question and no write.
+3. **Apply the RTTI names of another database** -- in the database that has the
    auto-generated names, parse its own RTTI, match every vftable it found
    against the port file, and give the matched functions their name from it.
+   Both actions start with what the port file says about itself (its input
+   file, architecture, size, version and date), and a file from another
+   architecture is called out before the plan.
 
 How a vftable is matched
 ------------------------
@@ -115,6 +120,10 @@ MAX_WARNINGS = 5
 PORT_ACTIONS = (
     ("pyclassinformer:port_save",
      "PyClassInformer: Save the RTTI names for another database...", "save"),
+    # the same plan, without a question and without a write: the entry to use
+    # first, on a port file that came from somewhere
+    ("pyclassinformer:port_check",
+     "PyClassInformer: Preview the RTTI names of another database...", "check"),
     ("pyclassinformer:port_apply",
      "PyClassInformer: Apply the RTTI names of another database...", "apply"),
 )
@@ -1053,6 +1062,54 @@ def _confirm(text):
         return False
 
 
+def header_text(document):
+    """What the port file says about itself, in one line.
+
+    A port file is a document from *another* database, and the first thing the
+    user has to be able to read is which one: the file, its architecture, how
+    many vftables, the version of the tool and the day it was written.  Every
+    field is optional (an older file, a file written by hand), so each one has
+    an answer that says nothing was there.
+    """
+    source = document.get("input_file") or ""
+    name = os.path.basename(source) or source or "an unnamed input file"
+    facts = []
+    architecture = document.get("architecture") or ""
+    if architecture:
+        facts.append(architecture)
+    rows = document.get("vftables")
+    if isinstance(rows, list):
+        facts.append(msvc_rtti.plural(len(rows), "vftable"))
+    text = "Port file of " + name
+    if facts:
+        text += " ({})".format(", ".join(facts))
+    version = document.get("plugin_version") or ""
+    if version:
+        text += ", written by PyClassInformer {}".format(version)
+    else:
+        text += ", written by an unrecorded version of PyClassInformer"
+    generated = document.get("generated") or ""
+    if generated:
+        text += " on {}".format(generated)
+    return text + "."
+
+
+def architecture_warning(document):
+    """The sentence to print when the port file is from another architecture.
+
+    Two databases of one build always have one architecture; two different ones
+    make the match a guess that only the class name and the slot count support,
+    so the user has to know before the names go anywhere.
+    """
+    theirs = (document.get("architecture") or "").strip()
+    ours = pci_report.architecture() or ""
+    if not theirs or not ours or theirs == ours:
+        return ""
+    return ("Warning: the port file was written in an {} database, this one is "
+            "{}: their classes are not the same build's classes, and only the "
+            "name and the slot count can line them up.".format(theirs, ours))
+
+
 def apply_document(document, result=None, options=None, dry_run=False):
     """Match this database against a port file and write the names.
 
@@ -1063,6 +1120,16 @@ def apply_document(document, result=None, options=None, dry_run=False):
     """
     if options is None:
         options = port_options()
+    print("[PyClassInformer] " + header_text(document))
+    warning = architecture_warning(document)
+    if warning:
+        print("[PyClassInformer] " + warning)
+    # a file without a vftable cannot match anything: say so before this
+    # database is parsed (that is the expensive part of the answer)
+    rows = document.get("vftables")
+    if isinstance(rows, list) and not rows:
+        print("[PyClassInformer] Nothing to apply: the port file has no vftable.")
+        return None
     result = _result_for(result)
     if not result:
         print("[PyClassInformer] Nothing to apply: no RTTI data in this database.")
@@ -1104,7 +1171,7 @@ def import_port(path=None, result=None, options=None, dry_run=False):
 # the menu entries
 # --------------------------------------------------------------------------
 class port_action_t(ida_kernwin.action_handler_t):
-    """Save the names for another database, or apply the names of one."""
+    """Save the names for another database, preview them, or apply them."""
 
     def __init__(self, what):
         ida_kernwin.action_handler_t.__init__(self)
@@ -1113,6 +1180,8 @@ class port_action_t(ida_kernwin.action_handler_t):
     def activate(self, ctx):
         if self.what == "save":
             save_port()
+        elif self.what == "check":
+            import_port(dry_run=True)
         else:
             import_port()
         return 1
@@ -1122,7 +1191,7 @@ class port_action_t(ida_kernwin.action_handler_t):
 
 
 def register_port_actions(register=True):
-    """Register (or unregister) the two port actions and their menu entries."""
+    """Register (or unregister) the three port actions and their menu entries."""
     for name, label, what in PORT_ACTIONS:
         try:
             if register:
