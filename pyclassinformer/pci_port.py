@@ -233,16 +233,23 @@ def looks_like_a_name(name):
 
 
 def is_identifier(text):
-    """A plain C++ name: letters, digits and ``_``, not starting with a digit.
+    """A plain C++ name: ASCII letters, digits and ``_``, not starting with a digit.
 
     The rule for a *composed* name (one the tool builds itself).  A name that
     came from a compiler is taken as it is; but ``Puppy::<lambda_1>`` or
     ``Puppy::?4Dog`` is not a name, and IDA would store it with the characters it
-    does not accept replaced by ``_`` -- a wrong name is worse than none.
+    does not accept replaced by ``_`` -- a wrong name is worse than none.  The
+    letters are ASCII on purpose: ``str.isalnum()`` says yes to ``名前``, and what
+    IDA accepts is a list in ``ida.cfg``, not the Unicode tables.
     """
-    if not text or text[0].isdigit():
+    if not text or text[0] not in _IDENTIFIER_START:
         return False
-    return all(char.isalnum() or char == "_" for char in text)
+    return all(char in _IDENTIFIER_CHARS for char in text)
+
+
+#: what a name this tool composes may be made of (see :func:`is_identifier`)
+_IDENTIFIER_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
+_IDENTIFIER_START = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"
 
 
 def can_be_a_class(name):
