@@ -212,6 +212,10 @@ class TestTheDestinationName(unittest.TestCase):
         self.assertFalse(self.port.is_identifier("2speak"))
         self.assertFalse(self.port.is_identifier("<lambda_1>"))
         self.assertFalse(self.port.is_identifier(""))
+        # ASCII, not `str.isalnum()`: what IDA takes is a list in ida.cfg
+        self.assertFalse(self.port.is_identifier("\u540d\u524d"))
+        self.assertFalse(self.port.destination_name("Dog", "Dog\u540d",
+                                                    "Dog::speak")[0])
 
     def test_a_constructor_of_another_class_has_no_name(self):
         self.assertEqual(self.port.destination_name("Dog", "Puppy", "??0Dog@@QEAA@XZ"),
