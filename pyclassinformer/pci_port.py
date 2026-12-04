@@ -1173,6 +1173,35 @@ def _port_func_comment(ea, text, repeatable, counters):
                    counters)
 
 
+def _write_name(ea, name):
+    """Write ``name`` at ``ea``; ``(ok, why)`` -- and never a variation of it.
+
+    Two flags this tool must not pass, for the same reason: they write something
+    other than the name that was asked for, quietly.
+
+    - ``SN_FORCE`` (name.hpp:81) answers a name another address already holds
+      with a variation of it -- a numerical suffix, the header says: a port of
+      ``Dog::speak`` would store ``Dog::speak_1`` and the counter would call it
+      renamed.  A name nobody asked for is worse than no name, so a duplicate
+      stays a failure (``:49``: "retval 0 failure") and is said out loud.
+    - ``SN_NOCHECK`` (``:57``) replaces an invalid character with ``_`` the same
+      way; the name is checked before it gets here
+      (:func:`name_ida_can_keep`), and ``SN_NOWARN`` (``:73``) is what keeps IDA
+      from showing a warning per name while this runs over hundreds of slots.
+
+    The name is then read back: whatever the flags did, the database is asked
+    what it holds now, which is the fact the counter is about.
+    """
+    if not ida_name.set_name(ea, name, ida_name.SN_NOWARN):
+        return (False, "IDA refused the name {} for the function at {:#x}."
+                .format(name, ea))
+    written = ida_name.get_name(ea) or ""
+    if written == name:
+        return (True, "")
+    return (False, "IDA stored the name {} instead of {} for the function at "
+                   "{:#x}.".format(written or "nothing", name, ea))
+
+
 def apply_plan(answer, options=None, dry_run=False):
     """Write the names of ``answer`` into this database; returns the counters.
 
@@ -1226,13 +1255,12 @@ def apply_plan(answer, options=None, dry_run=False):
             elif is_auto_name(current) or options.force:
                 if dry_run:
                     _count(counters, "renamed")
-                elif ida_name.set_name(start, action["name"],
-                                       ida_name.SN_NOCHECK | ida_name.SN_FORCE):
-                    _count(counters, "renamed")
                 else:
-                    _failed(counters, "failed",
-                            "IDA refused the name {} for the function at {:#x}."
-                            .format(action["name"], start))
+                    written, why_not = _write_name(start, action["name"])
+                    if written:
+                        _count(counters, "renamed")
+                    else:
+                        _failed(counters, "failed", why_not)
             else:
                 # the name of the analyst or of a symbol: it stays
                 _count(counters, "kept")

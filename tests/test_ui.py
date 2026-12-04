@@ -616,6 +616,26 @@ class TestMethodClassifier(unittest.TestCase):
         self.assertEqual(mc.rename_funcs([vfea], "Dog::"), 1)
         self.assertEqual(ida_funcs.get_func_name(vfea), "Dog::nullsub_3")
 
+    def test_a_prefix_is_not_added_to_a_name_this_database_holds(self):
+        """No ``SN_FORCE``: the alternative would be ``Dog::nullsub_3_1``.
+
+        ``name.hpp``, line 81: the flag answers a duplicate with "variations with a
+        numerical suffix like '_123'".  The classifier does not pass it, so a
+        name another address holds is a failure and the function keeps its own
+        (round 80).
+        """
+        img, expected = harness.build(classes_mixed(), x64=True, name_functions=False)
+        result = harness.quiet(harness.parse, img)
+        import ida_funcs
+        import ida_name
+        import pyclassinformer.method_classifier as mc
+        vfea = list(result.values())[0].vfeas[0]
+        other = list(result.values())[-1].vfeas[0]
+        ida_name.set_name(vfea, "nullsub_3", ida_name.SN_NOWARN)
+        ida_name.set_name(other, "Dog::nullsub_3", ida_name.SN_NOWARN)
+        self.assertEqual(mc.rename_funcs([vfea], "Dog::"), 0)
+        self.assertEqual(ida_funcs.get_func_name(vfea), "nullsub_3")
+
     def test_a_name_the_user_set_is_left_alone(self):
         img, expected = harness.build(classes_mixed(), x64=True, name_functions=False)
         result = harness.quiet(harness.parse, img)

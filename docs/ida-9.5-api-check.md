@@ -50,12 +50,12 @@ round does not have to trust this file. It has seven checks, and an eighth
 | Check | What it compares | Result on this tree |
 | --- | --- | --- |
 | `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` (253 call sites) against the Python signature in `apidoc/`, `pywraps/` and `python/` (877 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name against the export list, the module's header *and* its Python source (§4.36), and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**; **59 of the 253 call sites are compared** (10 names), 42 call this repository's own `ida_compat`, 28 construct an SDK type, and 124 (54 names) have no documented signature (§4.35); **0 of the 75 called names unknown** (69 in the export list, 6 only in `python/idc.py`, which the export list does not list at all, §4.36), **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
-| `surface` | every name the mock exposes (548) against the headers, the Python layer and the export list | **62 not in the SDK**, all visibly model-only (§4.17; the newest is `structstore.rename_struct`, §4.30) |
+| `surface` | every name the mock exposes (551) against the headers, the Python layer and the export list | **65 not in the SDK**, all visibly model-only (§4.17; the newest are `image.owner_of_name`, `image.delete_name` and `ida_name._free_variation`, §4.39) |
 | `constants` | every integer constant of the mock (246) against every `#define`, `enum` and `const` of the headers and the `pywraps/` layer | **238 compared** (4 of them through their `OBSOLETE_*` original), **0 disagree**, 8 have no integer form in the SDK |
-| `signatures` | every callable the mock defines (241) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (109) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 25 compared directly and **18 through their `idc` name** (§4.37), 195 undocumented (149 names the Python layer never mentions, 34 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 109 module-level functions exists** (94 in the export list, 15 only in the Python source, §4.36) |
+| `signatures` | every callable the mock defines (242) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (109) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 25 compared directly and **18 through their `idc` name** (§4.37), 196 undocumented (150 names the Python layer never mentions, 34 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 109 module-level functions exists** (94 in the export list, 15 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (67, in 40 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- 61 were found by the round-70 sweep, 5 arrived with round 71's `idc.set_member_type()` signature (§4.31), 1 with round 77's `gtn_flags` (§4.37) |
 | `coverage` | every IDAPython name the plugin calls (75) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (596 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **465 name a symbol their module exports**, 11 are the `\param` comment for the parameter the sentence names, 120 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **32 quoted phrases, all of them in the file they cite** (§4.34) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (624 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **491 name a symbol their module exports**, 13 are the `\param` comment for the parameter the sentence names, 120 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **34 quoted phrases, all of them in the file they cite** (§4.34) |
 
 The block below is what the seven checks print on this tree, verbatim -- the
 column above is the same numbers in prose, and this is the copy `counts`
@@ -64,15 +64,15 @@ compares, so it cannot go stale without the script saying so:
 <!-- sdk_check:begin -- written by `sdk_check.py ... counts --update`, checked by `sdk_check.py ...` -->
 ```text
 arguments: 67 parameters of the model are never read, 67 of them are on the §4.30 list, 0 are not
-calls: 253 call sites: 59 compared with a documented signature, 0 problems; 42 call this repository's own module (not IDAPython), 28 construct an SDK type, 124 have no documented signature (54 names)
+calls: 255 call sites: 59 compared with a documented signature, 0 problems; 42 call this repository's own module (not IDAPython), 28 construct an SDK type, 126 have no documented signature (54 names)
 calls: 75 called names: 69 in the export list, 6 only in the module's Python source, 0 unknown: 
 calls: 8 of the 75 called functions carry a deprecation note (8 only in fallbacks for older IDAs, 0 reached on this SDK):
-surface: 548 names the model exposes, 62 of them not in the SDK:
+surface: 551 names the model exposes, 65 of them not in the SDK:
 constants: 246 in the model, 238 compared (4 through their OBSOLETE_* original), 238 agree, 0 disagree, 8 not found in a header
 coverage: 75 IDAPython names are called, 75 of them are named in the documentation, 0 are not
-signatures: 241 callables in the model: 25 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 195 not resolvable (149 names the Python layer never mentions, 34 Python protocol methods, 12 a name that belongs elsewhere)
+signatures: 242 callables in the model: 25 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 196 not resolvable (150 names the Python layer never mentions, 34 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 109 module-level functions the model defines, 94 are in the export list, 15 only in the SDK's Python source, 0 nowhere: 
-citations: 596 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 465 name a symbol their module exports, 11 are the comment for the parameter the sentence names, 120 point into code (behaviour, not a name); 32 quoted phrases, 32 of them in the cited file; 0 worth a look
+citations: 624 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 491 name a symbol their module exports, 13 are the comment for the parameter the sentence names, 120 point into code (behaviour, not a name); 34 quoted phrases, 34 of them in the cited file; 0 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -130,7 +130,7 @@ see §7.
 | `ida_idaapi.PLUGIN_DRAW` / `PLUGIN_MULTI` | py_idaapi.py:335 / 342 (+ loader.hpp:624) | ✅ |
 | `ida_kernwin.ask_yn(1, ...)` (round 55: the port asks before it writes) | `AS_PRINTF(2, 3) inline int ask_yn(int deflt, const char *format, ...)` — kernwin.hpp:8391; "\return the selected button (one of \ref ASKBTN_)"; `ASKBTN_YES 1` / `ASKBTN_NO 0` / `ASKBTN_CANCEL -1` — kernwin.hpp:8359-8361 | ✅ the answer is compared with `1`, so No and Esc both mean "write nothing" |
 | `ida_bytes.set_cmt(ea, text, True)` (round 55: the port's hierarchy comment) | `set_cmt(ea_t ea, const char *comm, bool rptble)` — bytes.hpp:2285; `rptble` "is repeatable?" | ✅ the repeatable comment is the one the plugin's own non-repeatable comment of the same address does not use (`set_cmt(..., False)` in `pci_annotate`), so the ported hierarchy cannot replace the description |
-| `ida_name.set_name(ea, name, SN_NOCHECK \| SN_FORCE)` (the port's names, and `method_classifier`'s) | `set_name(ea_t ea, const char *name, int flags=0)` — name.hpp:51; `SN_NOCHECK 0x01` "Replace invalid characters silently … all invalid chars (not in NameChars or MangleChars) will be replaced by '_'"; `SN_FORCE 0x800` — name.hpp:57, 81 | ⚠️ the flag does **not** mean skipping the check: IDA stores the name with the characters it does not accept replaced by `_`. A composed name (`Dog::speak`) therefore depends on the database's name characters — see the README's *Porting the names to another database* |
+| `ida_name.set_name(ea, name, SN_NOWARN)` (the port's names, and `method_classifier`'s) | `set_name(ea_t ea, const char *name, int flags=0)` -- name.hpp:51; `SN_NOWARN 0x100` -- name.hpp:73 | ✅ validated, no warning dialog per name, and the name is read back after the write (§4.39). Until round 80 the call passed `SN_NOCHECK\|SN_FORCE`, which stores the name with an invalid character replaced by `_` (name.hpp:57) or a duplicate renamed with a `_1` suffix (name.hpp:81) -- in both cases a name nobody asked for (§4.39) |
 | `ida_name.is_ident(name)` (round 60: the gate before a name is written) | `bool is_ident(const char *name)` — name.hpp:233, "Is a valid name? (including ::MangleChars)"; exported at api_contents.brief:14046 | ✅ the database's own `ida.cfg` answers which characters a name may have — the only authority, see §7 |
 | `ida_funcs.get_func_start(ea)` (through `ida_compat.func_start()`) | `idaman ea_t ida_export get_func_start(ea_t ea);` -- funcs.hpp:822, "if `ea` is in a tail chunk, returns the owning function's start address" (:818), `BADADDR` when there is no function (:820); the documented replacement for the deprecated `get_func()` (:326) | ✅ same answer as `get_func(ea)->start_ea` for every call site (§4.29); the pointer form stays for IDAs without the address API |
 | `ida_kernwin.action_desc_t(name, label, handler, shortcut, tooltip)` + `register_action(desc)` / `unregister_action(name)` | `struct action_desc_t` — kernwin.hpp:5053; `bool register_action(const action_desc_t &desc)` — :5647; `bool unregister_action(const char *name)` — :5657; the apidoc builds one with three arguments for a dynamic action (`apidoc/ida_kernwin.py:401`) | ✅ the plugin passes `(name, label, handler, None, label)`, so `shortcut` is empty and the tooltip repeats the label; a `False` answer is the "not registered" case the plugin reports once |
@@ -509,7 +509,7 @@ them was a wrong *explanation* rather than a wrong call.
     nothing checked its *signatures*, which is the direction that lets a test
     pass and the plugin fail in the kernel. `tools/sdk_check.py signatures`
     does now, against the Python signatures in `apidoc/` (227 of the model's
-    241 callables have no documented signature at all -- the `apidoc` is a
+    242 callables have no documented signature at all -- the `apidoc` is a
     subset of the surface -- so the check is a net, not a proof). What it and
     the reading of the documented ones found:
 
@@ -1029,7 +1029,7 @@ them was a wrong *explanation* rather than a wrong call.
     | --- | --- |
     | 34 Python protocol methods (`__init__`, `__repr__`, `__len__`, `__iter__`, `__getitem__`) | the SDK's Python layer documents no signature for any of them: they are SWIG-generated, and `apidoc/` documents the class, not its protocol |
     | 12 a name that belongs elsewhere with another signature | `ida_funcs.set_func_cmt(f, cmt, rptble)` against `idc.set_func_cmt(ea, cmt, repeatable)`: the first parameter is a pointer in one and an address in the other, so the two are not interchangeable at the call site and are not compared |
-    | 149 names the Python layer never mentions | the honest remainder (§4.35) |
+    | 150 names the Python layer never mentions | the honest remainder (§4.35) |
 
 38. **The third argument of `ask_file()` is a title, not a mask (round 79).**
     All three file dialogs of the plugin -- saving a port file, reading one, and
@@ -1064,6 +1064,54 @@ them was a wrong *explanation* rather than a wrong call.
     three arguments instead of the answer:
     `test_port.TestTheMenu.test_the_dialogs_have_a_title_and_a_json_filter` and
     `test_report.TestReport.test_the_export_dialog_has_a_title_and_a_filter`.
+
+39. **`SN_FORCE` writes a name nobody asked for (round 80).**
+    The port's names and the Method Classifier's prefixes went in through
+    `set_name(ea, name, SN_NOCHECK | SN_FORCE)`. The first flag was read when
+    the row in §1 was written; the second was never read, and it is the one that
+    changes the *name*:
+
+    | The header says | |
+    | --- | --- |
+    | `SN_FORCE 0x800` -- "if the specified name is already present in the database, try variations with a numerical suffix like '_123'" | name.hpp:81-83 |
+    | `SN_CHECK 0x00` -- "Fail if the name contains invalid characters." | name.hpp:56 |
+    | `SN_NOCHECK 0x01` -- "Replace invalid characters silently." | name.hpp:57 |
+    | `SN_NOWARN 0x100` -- "don't display a warning if failed" | name.hpp:73 |
+    | `set_name()` returns "0 failure, a warning is displayed" | name.hpp:49 |
+    | the declaration: the flags are the `SN_` bits, `0` by default | name.hpp:51 |
+
+    So a port of `Dog::speak` into a database where another function already
+    held that name did **not** fail. It stored `Dog::speak_1`, and the counters
+    said `renamed`. The tool's own rule is that a wrong name is worse than no
+    name; `Dog::speak_1` is a wrong name that looks right. Measured in the model
+    with the flags as they were and the model corrected (the fix below):
+
+    ```
+    [PyClassInformer] Ported the names of 2 vftables: 3 renamed, 1 kept their name.
+    0x140001030 -> Dog::speak_1
+    ```
+
+    What hid it was the model. `tests/mock_ida/ida_name.py` read `SN_FORCE` as
+    "overwrite the name at this address" -- which no flag means, since a name at
+    that address is replaced anyway -- and never gave a duplicate the numerical
+    suffix, so `SN_NOCHECK | SN_FORCE` succeeded everywhere and no test could
+    tell. The model now keeps the four documented behaviours: replace without a
+    flag, fail an invalid character under `SN_CHECK`, replace it under
+    `SN_NOCHECK`, and a duplicate is a failure unless `SN_FORCE`, which gets
+    `_1`, `_2`, ... (`image.owner_of_name()` says who holds a name).
+
+    The plugin changed in two places, and the second is the general rule:
+
+    | Change | Why |
+    | --- | --- |
+    | `SN_NOWARN` alone (`pci_port`, `method_classifier`) | validated (the name is checked before), no warning dialog per slot in a loop over hundreds of them, no suffix, no silent `_` |
+    | the name is **read back** (`pci_port._write_name()`, `method_classifier.rename_func()`) | whatever the flags did, the counter is about the name the database now holds; a different one is a failure that names the address |
+
+    Tests: `test_port.TestApplying.test_a_name_this_database_already_holds_is_not_varied`
+    (the slot keeps its `sub_` name, `1 failed`, the warning names the address,
+    and the address that held the name still holds it),
+    `test_ui`'s `test_a_prefix_is_not_added_to_a_name_this_database_holds`, and
+    `test_apidocs`'s `test_set_name_models_the_documented_flags` for the model.
 
 ## 5. The message channel (`print`)
 
