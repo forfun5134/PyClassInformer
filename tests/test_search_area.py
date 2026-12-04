@@ -310,3 +310,245 @@ class TestTheSlotSize(ScanTestCase):
         # a slot that points at data is not a method: the vftable ends there
         data_slot = self.slot(2, img.rdata.start_ea)
         self.assertEqual(pci_utils.get_offset_fptr(data_slot), ida_idaapi.BADADDR)
+
+
+class TestTheDocumentedSegmentApi(ScanTestCase):
+    """IDA 9.5 deprecates every segment call the plugin used to make.
+
+    ``getseg()``, ``getnseg()``, ``get_segm_by_name()`` and ``get_segm_class()``
+    are ``IDA_DEPRECATED`` in 9.5 (``segment.hpp:989``, ``:1038``, ``:1115``,
+    ``:1160``); the replacements are ``get_segment_info()`` (``:1010``),
+    ``get_segment_info_by_num()`` (``:1052``), ``get_segment_ea_by_name()``
+    (``:1121``) and ``segment_info_t::get_sclass()`` (``:206``).  Older IDAs
+    only have the deprecated four, so both paths stay alive -- and they have to
+    answer the same thing.
+    """
+
+    DEPRECATED_API = ("get_segment_info", "get_segment_info_by_num",
+                      "get_segment_ea_by_name", "segment_info_t")
+
+    def without_the_documented_api(self):
+        """Make the running mock look like an IDA that predates the 9.5 calls."""
+        import ida_segment
+        saved = {}
+        for name in self.DEPRECATED_API:
+            if hasattr(ida_segment, name):
+                saved[name] = getattr(ida_segment, name)
+                delattr(ida_segment, name)
+        return saved
+
+    @staticmethod
+    def restore(saved):
+        import ida_segment
+        for name, value in saved.items():
+            setattr(ida_segment, name, value)
+
+    def answers(self):
+        """Every segment question the plugin asks, answered through pci_utils."""
+        import image
+        import pyclassinformer.pci_utils as pci_utils
+        rows = []
+        segments = image.IMAGE.segments
+        for n in range(len(segments)):
+            rows.append(pci_utils.get_segment_by_num(n).as_tuple())
+        for seg in segments:
+            for ea in (seg.start_ea, seg.end_ea - 1):
+                rows.append(pci_utils.get_segment_at(ea).as_tuple())
+            rows.append(pci_utils.get_segment_by_name(seg.name).as_tuple())
+        # nothing there: no segment, a name no segment has, a number past the end
+        rows.append(pci_utils.get_segment_at(0x10))
+        rows.append(pci_utils.get_segment_by_name(".no_such_section"))
+        rows.append(pci_utils.get_segment_by_num(len(segments)))
+        return rows
+
+    def test_the_mock_has_the_documented_calls(self):
+        import pyclassinformer.pci_utils as pci_utils
+        self.img = self.build()
+        self.assertTrue(pci_utils._has_segment_info())
+
+    def test_both_paths_answer_the_same(self):
+        import pyclassinformer.pci_utils as pci_utils
+        self.img = self.build()
+        documented = self.answers()
+        saved = self.without_the_documented_api()
+        try:
+            self.assertFalse(pci_utils._has_segment_info())
+            deprecated = self.answers()
+        finally:
+            self.restore(saved)
+        self.assertEqual(documented, deprecated)
+
+    def test_the_strings_and_the_bitness_survive_both_paths(self):
+        """The view has to carry name, class, bitness and the header flag."""
+        import pyclassinformer.pci_utils as pci_utils
+        self.img = self.build()
+        text = pci_utils.get_segment_by_name(".text")
+        self.assertEqual((text.name, text.sclass, text.bitness), (".text", "CODE", 2))
+        saved = self.without_the_documented_api()
+        try:
+            old = pci_utils.get_segment_by_name(".text")
+        finally:
+            self.restore(saved)
+        self.assertEqual(old.as_tuple(), text.as_tuple())
+
+    def test_the_name_and_the_class_have_to_be_asked_for(self):
+        """``GSI_NAME``/``GSI_SCLASS`` (``segment.hpp:996-999``) fill the strings.
+
+        Without them ``get_segment_info()`` only fills what ``segment_t`` has,
+        and '' is not the class of the segment: the code-segment fallback and
+        the "is this a data segment" test both compare that string.
+        """
+        import ida_segment
+        import pyclassinformer.pci_utils as pci_utils
+        self.img = self.build()
+        self.assertEqual(pci_utils._gsi_flags(), ida_segment.GSI_NAME | ida_segment.GSI_SCLASS)
+        seen = []
+        real = ida_segment.get_segment_info
+
+        def spy(si, ea, flags=0):
+            seen.append(flags)
+            return real(si, ea, flags)
+
+        ida_segment.get_segment_info = spy
+        try:
+            pci_utils.get_segment_at(self.img.rdata.start_ea)
+        finally:
+            ida_segment.get_segment_info = real
+        self.assertEqual(seen, [ida_segment.GSI_NAME | ida_segment.GSI_SCLASS])
+
+        # what the flags buy: the same call without them has no strings at all
+        si = ida_segment.segment_info_t()
+        self.assertTrue(ida_segment.get_segment_info(si, self.img.rdata.start_ea, 0))
+        self.assertEqual((si.get_name(), si.get_sclass()), ("", ""))
+        self.assertEqual(si.get_bitness(), 2)
+
+    def test_the_view_says_what_it_is(self):
+        import pyclassinformer.pci_utils as pci_utils
+        view = pci_utils.segment_view(0x1000, 0x2000, 2, ".text", "CODE")
+        self.assertEqual(repr(view), "<segment .text 0x1000-0x2000 bitness=2>")
+        self.assertFalse(view.is_header_segm())
+        self.assertEqual(view.as_tuple(), (0x1000, 0x2000, 2, ".text", "CODE", False))
+
+    def test_a_header_segment_stays_recognizable(self):
+        """``SFL_HEADER`` is ``0x40`` (``segment.hpp:87``); the class-based data
+        segment search skips those (``utils.get_data_segments``)."""
+        import pyclassinformer.pci_utils as pci_utils
+        self.img = self.build()
+        seg = self.img.rdata
+        seg.header = True
+        try:
+            view = pci_utils.get_segment_at(seg.start_ea)
+            self.assertTrue(view.is_header_segm())
+            saved = self.without_the_documented_api()
+            try:
+                old = pci_utils.get_segment_at(seg.start_ea)
+            finally:
+                self.restore(saved)
+            self.assertTrue(old.is_header_segm())
+        finally:
+            seg.header = False
+
+
+class TestTheDeprecatedFunctionEnumeration(ScanTestCase):
+    """``getn_func()`` is ``IDA_DEPRECATED`` too (``funcs.hpp:343``).
+
+    The colors of the library rows are read from the Functions chooser, and to
+    find a library function the plugin used ``getn_func()``, which returns a
+    ``func_t *``.  The documented replacement is ``get_func_ea_by_num()``
+    (``funcs.hpp:865``) plus ``get_func_flags()`` (``funcs.hpp:884``).
+    """
+
+    def setUp(self):
+        harness.reset_modules()
+        import pyclassinformer.get_func_colors as colors
+        self.colors = colors
+
+    def test_the_documented_call_is_preferred(self):
+        import ida_funcs
+        self.build()
+        self.assertTrue(ida_funcs.get_func_qty() > 0)
+        seen = []
+        real = ida_funcs.get_func_ea_by_num
+
+        def spy(n):
+            seen.append(n)
+            return real(n)
+
+        ida_funcs.get_func_ea_by_num = spy
+        try:
+            for n in range(ida_funcs.get_func_qty()):
+                self.colors.get_func_ea(n)
+        finally:
+            ida_funcs.get_func_ea_by_num = real
+        self.assertEqual(seen, list(range(ida_funcs.get_func_qty())))
+
+    def test_the_fallback_is_the_same_list_in_the_same_order(self):
+        import ida_funcs
+        self.build()
+        documented = [self.colors.get_func_ea(n) for n in range(ida_funcs.get_func_qty())]
+        saved = ida_funcs.get_func_ea_by_num
+        del ida_funcs.get_func_ea_by_num
+        try:
+            deprecated = [self.colors.get_func_ea(n) for n in range(ida_funcs.get_func_qty())]
+        finally:
+            ida_funcs.get_func_ea_by_num = saved
+        self.assertEqual(documented, deprecated)
+        self.assertTrue(documented)
+
+    def test_a_number_past_the_end_is_no_address(self):
+        import ida_funcs
+        import ida_idaapi
+        self.build()
+        n = ida_funcs.get_func_qty()
+        self.assertEqual(self.colors.get_func_ea(n), ida_idaapi.BADADDR)
+        saved = ida_funcs.get_func_ea_by_num
+        del ida_funcs.get_func_ea_by_num
+        try:
+            self.assertEqual(self.colors.get_func_ea(n), ida_idaapi.BADADDR)
+        finally:
+            ida_funcs.get_func_ea_by_num = saved
+
+    def test_a_database_without_a_library_function(self):
+        """No function carries ``FUNC_LIB``: there is no colour to compare with."""
+        self.build()
+        self.assertIsNone(self.colors.get_libfunc())
+
+    def test_a_database_of_nothing_but_library_functions(self):
+        import ida_funcs
+        import image
+        self.build()
+        for f in image.IMAGE.funcs.values():
+            f.flags |= ida_funcs.FUNC_LIB
+        self.assertIsNone(self.colors.get_genfunc())
+
+    def test_library_and_user_functions_are_told_apart_by_their_address(self):
+        import ida_funcs
+        import image
+        self.build()
+        keys = sorted(image.IMAGE.funcs)
+        lib = image.IMAGE.funcs[keys[1]]
+        lib.flags |= ida_funcs.FUNC_LIB
+        self.assertEqual(self.colors.get_libfunc(), lib.start_ea)
+        gen = self.colors.get_genfunc()
+        self.assertEqual(gen, keys[0])
+        self.assertFalse(ida_funcs.get_func_flags(gen) & ida_funcs.FUNC_LIB)
+
+    def test_the_name_lookup_goes_through_the_documented_call(self):
+        """``get_segment_ea_by_name()`` (``segment.hpp:1121``) answers the name."""
+        import ida_segment
+        import pyclassinformer.pci_utils as pci_utils
+        self.img = self.build()
+        seen = []
+        real = ida_segment.get_segment_ea_by_name
+
+        def spy(name):
+            seen.append(name)
+            return real(name)
+
+        ida_segment.get_segment_ea_by_name = spy
+        try:
+            view = pci_utils.get_segment_by_name(".rdata")
+        finally:
+            ida_segment.get_segment_ea_by_name = real
+        self.assertEqual(seen, [".rdata"])
+        self.assertEqual(view.name, ".rdata")

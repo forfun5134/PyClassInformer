@@ -19,11 +19,6 @@ class TestFuncColor(unittest.TestCase):
         import pyclassinformer.get_func_colors as colors
         self.colors = colors
 
-    @staticmethod
-    def _func(ea):
-        import types
-        return types.SimpleNamespace(start_ea=ea)
-
     def _row(self, texts, color):
         import ida_kernwin
         return ida_kernwin.chooser_row_info_t(texts, color)
@@ -36,12 +31,12 @@ class TestFuncColor(unittest.TestCase):
             texts = list(cells)
             texts.insert(index, texts.pop(1))          # the address moves to `index`
             colors = self.colors.get_func_color([self._row(texts, 0x123456)],
-                                                self._func(0x401000))
+                                                0x401000)
             self.assertEqual(colors, 0x123456, index)
 
     def test_another_function_is_not_matched(self):
         rows = [self._row(["sub_401000", "00401000", ".text", "12"], 0x123456)]
-        self.assertEqual(self.colors.get_func_color(rows, self._func(0x402000)), -1)
+        self.assertEqual(self.colors.get_func_color(rows, 0x402000), -1)
 
     def test_no_function_is_minus_one(self):
         rows = [self._row(["sub_401000", "00401000"], 0x123456)]
@@ -50,11 +45,11 @@ class TestFuncColor(unittest.TestCase):
     def test_a_row_without_attrs_does_not_raise(self):
         import types
         row = types.SimpleNamespace(texts=["00401000"])
-        self.assertEqual(self.colors.get_func_color([row], self._func(0x401000)), -1)
+        self.assertEqual(self.colors.get_func_color([row], 0x401000), -1)
 
     def test_a_cell_that_is_not_an_address_is_skipped(self):
         rows = [self._row(["not an address", "sub_401000", "0x00401000"], 0x99)]
-        self.assertEqual(self.colors.get_func_color(rows, self._func(0x401000)), 0x99)
+        self.assertEqual(self.colors.get_func_color(rows, 0x401000), 0x99)
 
 
 class TestDefaultColors(unittest.TestCase):
