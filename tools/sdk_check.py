@@ -1,0 +1,561 @@
+#!/usr/bin/env python3
+"""Check this repository against a checkout of the IDA SDK.
+
+The offline suite models IDAPython, so it can only prove that the plugin is
+consistent with the model.  This script is the other direction: it compares the
+plugin, the model and the documentation with the real SDK.  It needs a checkout
+of ``github.com/HexRaysSA/ida-sdk`` at the commit the documentation names
+(``04c0a98``, the "IDA 9.5.0" update); point ``--sdk`` at its ``src`` directory:
+
+    git clone https://github.com/HexRaysSA/ida-sdk /tmp/ida-sdk
+    git -C /tmp/ida-sdk checkout 04c0a98
+    python3 tools/sdk_check.py --sdk /tmp/ida-sdk/src
+
+Four checks, each of which the documentation cites:
+
+``calls``
+    Every ``ida_xxx.name(...)``/``idc.name(...)`` call in ``pyclassinformer/``
+    against the Python signature the SDK spells out (``apidoc/ida_*.py`` and
+    ``pywraps/py_*.py``): too many positional arguments, a missing required
+    argument, an unknown keyword.  Also sweeps every *function* the plugin
+    calls for a deprecation note in its header.
+
+``surface``
+    Every name the model (``tests/mock_ida/``) exposes against the 9.5 export
+    list (``api_contents.brief``) and the headers: a name only the model has
+    must be a documented model-only name.
+
+``constants``
+    Every integer constant the model defines against ``#define``/``const``/
+    ``enum`` in the headers.
+
+``citations``
+    Every ``file.hpp:line`` citation in the documentation, the plugin and the
+    tests against the SDK: the line has to exist (a hard error otherwise) and
+    is printed for a human when nothing in the citing sentence appears near it.
+
+The script is stdlib only, so it runs anywhere Python 3.8+ does.  The exit
+status is 1 when a check finds a problem, 0 otherwise.
+"""
+
+import argparse
+import ast
+import glob
+import os
+import re
+import sys
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+#: Files cited in the docs that belong to this repository, not to the SDK.
+LOCAL_FILES = {
+    "image.py", "harness.py", "fakepe.py", "structstore.py", "rtti_parser.py",
+    "pci_port.py", "pci_utils.py", "pci_report.py", "pci_annotate.py",
+    "pci_chooser.py", "pci_config.py", "pci_config_form.py", "qtutils.py",
+    "ida_compat.py", "mc_tree.py", "msvc_rtti.py", "dirtree_utils.py",
+    "method_classifier.py", "get_func_colors.py", "lib_classes_checker.py",
+    "pyclassinformer.py", "pyclassinformer_plugin.py",
+}
+
+
+class Sdk(object):
+    def __init__(self, root):
+        self.root = root
+        self.include = os.path.join(root, "include")
+        self.idapython = os.path.join(root, "plugins", "idapython")
+        self._files = {}
+        self._by_name = None
+
+    def path(self, *parts):
+        return os.path.join(self.root, *parts)
+
+    def lines(self, path):
+        if path not in self._files:
+            try:
+                with open(path, encoding="utf-8", errors="replace") as f:
+                    self._files[path] = f.read().split("\n")
+            except OSError:
+                self._files[path] = None
+        return self._files[path]
+
+    def by_name(self, name):
+        """Find a file of the SDK by its base name (cached index)."""
+        if self._by_name is None:
+            self._by_name = {}
+            for base, _dirs, files in os.walk(self.root):
+                for filename in files:
+                    self._by_name.setdefault(filename, os.path.join(base, filename))
+        return self._by_name.get(name)
+
+    def headers(self):
+        """Every C/C++ header of the SDK (``*.hpp`` and the few plain ``.h``)."""
+        return sorted(glob.glob(os.path.join(self.include, "*.hpp"))
+                      + glob.glob(os.path.join(self.include, "*.h")))
+
+    def brief(self):
+        path = self.path("plugins", "idapython", "api_contents.brief")
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return set(f.read().split())
+
+
+def plugin_sources():
+    return sorted(glob.glob(os.path.join(REPO, "pyclassinformer", "*.py")))
+
+
+def mock_sources():
+    return sorted(glob.glob(os.path.join(REPO, "tests", "mock_ida", "*.py")))
+
+
+def doc_sources():
+    paths = [os.path.join(REPO, "README.md"),
+             os.path.join(REPO, "tests", "README.md")]
+    paths += sorted(glob.glob(os.path.join(REPO, "docs", "*.md")))
+    return paths
+
+
+# --------------------------------------------------------------------------
+# calls
+# --------------------------------------------------------------------------
+def harvest_signatures(sdk):
+    """The Python signatures the SDK spells out: {module.name: (args, required)}."""
+    signatures = {}
+    for path in glob.glob(os.path.join(sdk.idapython, "apidoc", "ida_*.py")):
+        module = os.path.basename(path)[:-3]
+        try:
+            tree = ast.parse(open(path, encoding="utf-8", errors="replace").read())
+        except SyntaxError:
+            continue
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef):
+                signatures[module + "." + node.name] = _signature(node)
+            elif isinstance(node, ast.ClassDef):
+                for sub in node.body:
+                    if isinstance(sub, ast.FunctionDef):
+                        signatures["%s.%s.%s" % (module, node.name, sub.name)] = _signature(sub)
+    # The SWIG fragments are not plain Python (they carry <%! ... %> guards), so
+    # only the top-level functions of a py_*.py file are read.
+    for path in glob.glob(os.path.join(sdk.idapython, "pywraps", "py_*.py")):
+        text = open(path, encoding="utf-8", errors="replace").read()
+        text = re.sub(r"<%!.*?%>", "", text, flags=re.S)
+        try:
+            tree = ast.parse(text)
+        except SyntaxError:
+            continue
+        module = os.path.basename(path)[:-3]
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef):
+                signatures.setdefault(module + "." + node.name, _signature(node))
+    return signatures
+
+
+def _signature(node):
+    args = node.args
+    names = [a.arg for a in args.posonlyargs + args.args]
+    if names and names[0] in ("self", "cls"):
+        names = names[1:]
+    return names, max(len(names) - len(args.defaults), 0), bool(args.vararg)
+
+
+def call_sites():
+    """Every ``ida_x.name(...)``/``idc.name(...)`` call in the plugin."""
+    sites = []
+    for path in plugin_sources():
+        tree = ast.parse(open(path, encoding="utf-8", errors="replace").read())
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) \
+                    and (func.value.id.startswith("ida_") or func.value.id == "idc"):
+                sites.append((os.path.basename(path), node.lineno,
+                              func.value.id + "." + func.attr, node))
+    return sites
+
+
+def check_calls(sdk, verbose=False):
+    signatures = harvest_signatures(sdk)
+    sites = call_sites()
+    problems, uncovered = [], []
+    for name, lineno, key, node in sites:
+        spec = signatures.get(key)
+        if spec is None:
+            uncovered.append((name, lineno, key, len(node.args)))
+            continue
+        names, required, vararg = spec
+        kwargs = [k.arg for k in node.keywords if k.arg]
+        if not vararg and len(node.args) > len(names):
+            problems.append((name, lineno, key, "too many positional: %d > %d"
+                             % (len(node.args), len(names))))
+        if len(node.args) < required:
+            missing = [n for n in names[len(node.args):required] if n not in kwargs]
+            if missing:
+                problems.append((name, lineno, key, "missing argument: %s" % ", ".join(missing)))
+        for keyword in kwargs:
+            if keyword not in names:
+                problems.append((name, lineno, key, "no such parameter: %s" % keyword))
+
+    # The module name of the Python binding is not always the header name:
+    # ida_funcs -> funcs.hpp, ida_kernwin -> kernwin.hpp, ...
+    deprecated, unknown = [], []
+    exported = sdk.brief()
+    for key in sorted({s[2] for s in sites}):
+        module, _, func = key.partition(".")
+        path = None
+        if module.startswith("ida_"):
+            path = sdk.by_name(module[4:] + ".hpp") or sdk.by_name(module + ".hpp")
+        text = sdk.lines(path) if path else None
+        if key not in exported and text is not None and \
+                not re.search(r"\b" + re.escape(func) + r"\s*\(", "\n".join(text)):
+            unknown.append(key)
+        if not text:
+            continue
+        for index, line in enumerate(text):
+            if not (re.search(r"\b" + re.escape(func) + r"\s*\(", line)
+                    and ("ida_export" in line or "IDA_DEPRECATED" in line)):
+                continue
+            # The marker is the macro in the declaration itself; the doc comment
+            # above it is only quoted for the reader (a neighbouring
+            # declaration's note is not this function's).
+            if "IDA_DEPRECATED" in line:
+                note = [l.strip(" /\\") for l in text[max(0, index - 14):index]
+                        if "\\deprecated" in l]
+                deprecated.append((key, os.path.basename(path), index + 1,
+                                   note[-1] if note else ""))
+            break
+
+    print("calls: %d call sites, %d signatures, %d problems, %d without a "
+          "documented signature" % (len(sites), len(signatures), len(problems), len(uncovered)))
+    for name, lineno, key, why in problems:
+        print("  %-22s:%-5d %-38s %s" % (name, lineno, key, why))
+    print("calls: %d of the %d called names are not in the export list: %s"
+          % (len(unknown), len({s[2] for s in sites}), ", ".join(unknown)))
+    print("calls: %d of the %d called functions carry a deprecation note:"
+          % (len(deprecated), len({s[2] for s in sites})))
+    for key, header, lineno, note in deprecated:
+        print("  %-34s %s:%d  %s" % (key, header, lineno, note[:90]))
+    if verbose:
+        for name, lineno, key, nargs in uncovered:
+            print("  no signature: %-22s:%-5d %s (%d args)" % (name, lineno, key, nargs))
+    return 1 if problems else 0
+
+
+# --------------------------------------------------------------------------
+# surface
+# --------------------------------------------------------------------------
+def _mock_names():
+    """(name, where) for every module, function, class, member and constant."""
+    names = set()
+    for path in mock_sources():
+        module = os.path.basename(path)[:-3]
+        names.add(module)
+        try:
+            tree = ast.parse(open(path, encoding="utf-8", errors="replace").read())
+        except SyntaxError:
+            continue
+        for node in tree.body:
+            if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+                names.add(node.name)
+            elif isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if isinstance(target, ast.Name) and target.id.isupper():
+                        names.add(target.id)
+            if isinstance(node, ast.ClassDef):
+                for sub in node.body:
+                    if isinstance(sub, ast.FunctionDef):
+                        names.add(sub.name)
+                    elif isinstance(sub, ast.Assign):
+                        for target in sub.targets:
+                            if isinstance(target, ast.Name) and target.id.isupper():
+                                names.add(target.id)
+    return names
+
+
+def check_surface(sdk):
+    exported = sdk.brief()
+    header_text = "\n".join(sdk.lines(p) and "\n".join(sdk.lines(p)) or "" for p in sdk.headers())
+    python_text = ""
+    for base, _dirs, files in os.walk(os.path.join(sdk.idapython)):
+        for filename in files:
+            if filename.endswith(".py"):
+                python_text += open(os.path.join(base, filename), encoding="utf-8",
+                                    errors="replace").read()
+    missing = []
+    for name in sorted(_mock_names()):
+        if name in exported or re.search(r"\b" + re.escape(name) + r"\b", header_text) \
+                or re.search(r"\b" + re.escape(name) + r"\b", python_text):
+            continue
+        missing.append(name)
+    print("surface: %d names the model exposes, %d of them not in the SDK:"
+          % (len(_mock_names()), len(missing)))
+    print("  " + ", ".join(missing))
+    return 0
+
+
+# --------------------------------------------------------------------------
+# constants
+# --------------------------------------------------------------------------
+def _eval(expr, known):
+    """Evaluate a C/Python integer expression over already-known names."""
+    expr = re.sub(r"\b(0[xX][0-9a-fA-F]+|\d+)[uUlL]+\b", r"\1", expr.strip())
+    expr = re.sub(r"0[xX][0-9a-fA-F]+", lambda m: str(int(m.group(0), 16)), expr)
+    # the .py layer re-states a number as ``_ida_kernwin.NAME``: drop the prefix
+    expr = re.sub(r"\b_ida_[a-z_0-9]+\.", "", expr)
+    expr = expr.rstrip(",").strip()
+    if not expr or not re.fullmatch(r"[0-9a-fA-FxX()|&~<>+\-*/% \tA-Za-z_]+", expr):
+        return None
+    names = set(re.findall(r"[A-Za-z_][A-Za-z_0-9]*", expr))
+    if not names <= set(known):
+        return None
+    try:
+        return int(eval(expr, {"__builtins__": {}}, dict(known)))  # noqa: S307 - numbers only
+    except Exception:
+        return None
+
+
+def _mock_constants():
+    """{name: (value, file:line)} of the integer constants the model defines."""
+    values = {}
+    for path in mock_sources():
+        tree = ast.parse(open(path, encoding="utf-8", errors="replace").read())
+        known = {}
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Assign):
+                continue
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id.isupper():
+                    if not isinstance(node.value, ast.Constant) or \
+                            not isinstance(node.value.value, int):
+                        continue
+                    known[target.id] = node.value.value
+                    values.setdefault(target.id, (node.value.value,
+                                                  "%s:%d" % (os.path.basename(path),
+                                                             node.lineno)))
+        # a second pass for the aliases (CH_HAS_DIRTREE = OBSOLETE_CH_HAS_DIRTREE)
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Assign):
+                continue
+            for target in node.targets:
+                if not (isinstance(target, ast.Name) and target.id.isupper()):
+                    continue
+                if target.id in known:
+                    continue
+                value = _int_value(node.value, known)
+                if value is not None:
+                    known[target.id] = value
+                    values.setdefault(target.id, (value, "%s:%d"
+                                                  % (os.path.basename(path), node.lineno)))
+    return values
+
+
+def _int_value(node, known):
+    if isinstance(node, ast.Constant) and isinstance(node.value, int):
+        return node.value
+    if isinstance(node, ast.Name):
+        return known.get(node.id)
+    if isinstance(node, ast.UnaryOp):
+        value = _int_value(node.operand, known)
+        if value is None:
+            return None
+        if isinstance(node.op, ast.USub):
+            return -value
+        if isinstance(node.op, ast.Invert):
+            return ~value
+        return None
+    if isinstance(node, ast.BinOp):
+        left, right = _int_value(node.left, known), _int_value(node.right, known)
+        if left is None or right is None:
+            return None
+        for cls, op in ((ast.BitOr, lambda a, b: a | b), (ast.BitAnd, lambda a, b: a & b),
+                        (ast.LShift, lambda a, b: a << b), (ast.RShift, lambda a, b: a >> b),
+                        (ast.Add, lambda a, b: a + b), (ast.Sub, lambda a, b: a - b)):
+            if isinstance(node.op, cls):
+                return op(left, right)
+    return None
+
+
+DEFINE = re.compile(r"^\s*#define\s+([A-Za-z_][A-Za-z_0-9]*)\s+(.+?)\s*(?://.*)?$")
+ASSIGN = re.compile(r"(?:^|\s)([A-Za-z_][A-Za-z_0-9]*)\s*=\s*([^,;}{]+?)\s*(?=[,;])")
+ENUM_OPEN = re.compile(r"^\s*(?:typedef\s+)?enum\b[^;]*$")
+MEMBER = re.compile(r"^\s*([A-Za-z_][A-Za-z_0-9]*)\s*(?:=\s*([^,}]+?))?\s*(?:,|$)")
+
+
+def _header_constants(sdk):
+    """Every integer the headers define: #define, enum blocks, const blocks.
+
+    The Python layer (``pywraps/py_*.py|hpp``) is read too, because some of the
+    numbers a plugin sees only exist there (``FF_0OFF``, ``PLUGIN_MULTI``).
+    """
+    raw = {}
+    enums = []
+    files = sdk.headers() + sorted(glob.glob(os.path.join(sdk.idapython, "pywraps", "py_*.py"))) \
+        + sorted(glob.glob(os.path.join(sdk.idapython, "pywraps", "py_*.hpp")))
+    for path in files:
+        in_enum = False
+        members = []
+        for line in sdk.lines(path) or []:
+            if ENUM_OPEN.match(line):
+                in_enum = "}" not in line
+                members = []
+                continue
+            if in_enum:
+                if line.strip().startswith("}"):
+                    in_enum = False
+                    enums.append(members)
+                    continue
+                member = MEMBER.match(line)
+                if member:
+                    members.append((member.group(1), member.group(2)))
+                continue
+            match = DEFINE.match(line) or ASSIGN.search(line)
+            if match:
+                # a name can be defined more than once (the .py layer re-states
+                # a number with an ``_ida_kernwin.`` prefix); keep them all
+                raw.setdefault(match.group(1), []).append(match.group(2))
+    values = {}
+    changed = True
+    while changed:
+        changed = False
+        for members in enums:
+            previous = 0
+            for name, expr in members:
+                if expr is not None:
+                    value = _eval(expr, values)
+                    if value is None:
+                        previous = None
+                        continue
+                elif previous is None:
+                    continue
+                else:
+                    value = previous
+                if name not in values:
+                    values[name] = value
+                    changed = True
+                previous = value + 1
+        for name, exprs in raw.items():
+            if name in values:
+                continue
+            for expr in exprs:
+                value = _eval(expr, values)
+                if value is not None:
+                    values[name] = value
+                    changed = True
+                    break
+    return values
+
+
+def check_constants(sdk):
+    mock = _mock_constants()
+    header = _header_constants(sdk)
+    agree, aliased, disagree, unknown = 0, 0, [], []
+    for name, (value, where) in sorted(mock.items()):
+        key = name
+        if key not in header and ("OBSOLETE_" + name) in header:
+            # the model keeps the historical alias (CH_HAS_DIRTREE); the 9.5
+            # name is OBSOLETE_CH_HAS_DIRTREE.  Compare against that value.
+            key = "OBSOLETE_" + name
+            aliased += 1
+        if key not in header:
+            unknown.append((name, where))
+            continue
+        if header[key] == value:
+            agree += 1
+        else:
+            disagree.append((name, where, value, header[key]))
+    print("constants: %d in the model, %d compared (%d through their "
+          "OBSOLETE_* original), %d agree, %d disagree, %d not found in a header"
+          % (len(mock), agree + len(disagree), aliased, agree, len(disagree),
+             len(unknown)))
+    if unknown:
+        print("  unresolvable: %s" % ", ".join(n for n, _ in unknown))
+    for name, where, ours, theirs in disagree:
+        print("  %-24s %s model %#x, header %#x" % (name, where, ours, theirs))
+    return 1 if disagree else 0
+
+
+# --------------------------------------------------------------------------
+# citations
+# --------------------------------------------------------------------------
+CITATION = re.compile(r"(?:([A-Za-z_0-9]+\.(?:hpp|h|py|cpp|i|brief)))?:(\d+)")
+
+
+def _cited_files():
+    for path in doc_sources() + plugin_sources() + \
+            sorted(glob.glob(os.path.join(REPO, "tests", "*.py"))) + mock_sources():
+        yield path, open(path, encoding="utf-8", errors="replace").read().split("\n")
+
+
+#: an empty line, or one that holds nothing but a brace (``{``, ``}``, ``};``):
+#: a citation that lands there is off by N and no judgement is needed.
+BLANKISH = re.compile(r"^\s*(?:[{}];?)?\s*$")
+
+
+def check_citations(sdk, verbose=False):
+    hard, soft, blank, total = [], [], [], 0
+    for path, lines in _cited_files():
+        current = None
+        for lineno, line in enumerate(lines, 1):
+            for match in CITATION.finditer(line):
+                name, start = match.group(1), int(match.group(2))
+                if name:
+                    current = name
+                if current is None or current in LOCAL_FILES:
+                    continue
+                source = sdk.by_name(current)
+                if source is None:
+                    if current.endswith((".hpp", ".h", ".brief", ".i")):
+                        hard.append((path, lineno, current, start, "no such file in the SDK"))
+                        current = None
+                    continue
+                text = sdk.lines(source)
+                total += 1
+                if text is None or start > len(text):
+                    hard.append((path, lineno, current, start, "line past the end"))
+                    continue
+                if BLANKISH.match(text[start - 1]):
+                    # a citation to an empty or brace-only line is off by N
+                    blank.append((path, lineno, current, start, text[start - 1].strip()[:20]))
+                    continue
+                window = " ".join(text[max(0, start - 4):start + 3]).lower()
+                near = {w for w in re.findall(r"[a-z_][a-z_0-9]{3,}", line[max(0, match.start() - 90):match.start()].lower())}
+                if not near & set(re.findall(r"[a-z_][a-z_0-9]{3,}", window)):
+                    soft.append((path, lineno, current, start, text[start - 1].strip()[:70]))
+    print("citations: %d resolved, %d hard errors, %d at a blank/brace line, "
+          "%d worth a look"
+          % (total - len(hard) - len(blank), len(hard), len(blank), len(soft)))
+    for path, lineno, name, start, why in hard:
+        print("  %-30s:%-5d %s:%d  %s" % (os.path.relpath(path, REPO), lineno, name, start, why))
+    for path, lineno, name, start, cited in blank:
+        print("  ! %-30s:%-5d %s:%-6d %s"
+              % (os.path.relpath(path, REPO), lineno, name, start, cited))
+    if verbose:
+        for path, lineno, name, start, cited in soft:
+            print("  ? %-30s:%-5d %s:%-6d %s"
+                  % (os.path.relpath(path, REPO), lineno, name, start, cited))
+    return 1 if (hard or blank) else 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--sdk", required=True,
+                        help="the src/ directory of an ida-sdk checkout (commit 04c0a98)")
+    parser.add_argument("check", nargs="?", default="all",
+                        choices=("all", "calls", "surface", "constants", "citations"))
+    parser.add_argument("--verbose", action="store_true")
+    args = parser.parse_args()
+    if not os.path.isdir(os.path.join(args.sdk, "include")):
+        parser.error("%s does not look like the SDK's src/ directory" % args.sdk)
+    sdk = Sdk(args.sdk)
+    status = 0
+    if args.check in ("all", "calls"):
+        status |= check_calls(sdk, args.verbose)
+    if args.check in ("all", "surface"):
+        status |= check_surface(sdk)
+    if args.check in ("all", "constants"):
+        status |= check_constants(sdk)
+    if args.check in ("all", "citations"):
+        status |= check_citations(sdk, args.verbose)
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main())

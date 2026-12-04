@@ -273,7 +273,7 @@ class TestDocumentedConstants(unittest.TestCase):
         self.assertFalse(chooser.mock_features & 0x2000)     # no OnIndexToInode
 
     def test_the_two_mandatory_callbacks_are_required(self):
-        """py_kernwin_choose.hpp:289-290/327: OnGetSize and OnGetLine are it."""
+        """py_kernwin_choose.hpp:291-292/327: OnGetSize and OnGetLine are it."""
         import ida_kernwin
         import pyclassinformer.mc_tree as mc_tree
         import pyclassinformer.pci_chooser as pci_chooser
@@ -548,7 +548,7 @@ class TestDocumentedConstants(unittest.TestCase):
             self.assertEqual(getattr(ida_search, name), value, name)
 
     def test_the_chooser_attrs_are_the_documented_struct(self):
-        """``kernwin.hpp:3340-3352`` -- ``chooser_item_attrs_t``, not a row type."""
+        """``kernwin.hpp:3352-3367`` -- ``chooser_item_attrs_t``, not a row type."""
         import ida_kernwin
         attrs = ida_kernwin.chooser_item_attrs_t(0xff0000)
         self.assertEqual(attrs.color, 0xff0000)
@@ -570,6 +570,65 @@ class TestDocumentedConstants(unittest.TestCase):
         self.assertEqual(ida_dirtree.DIRTREE_FUNCS, 1)
         self.assertEqual(ida_dirtree.DIRTREE_NAMES, 2)
         self.assertEqual(ida_dirtree.BADIDX, 0xFFFFFFFFFFFFFFFF)   # uval_t(-1)
+
+    def test_the_plugin_flags_are_the_documented_bits(self):
+        """``loader.hpp:604-624`` and the Python layer ``py_idaapi.py:335-342``.
+
+        The first version of the mock invented ``PLUGIN_MULTI = 0x1``,
+        ``PLUGIN_FIX = 0x4`` and ``PLUGIN_PROC = 0x8``; the SDK has
+        ``0x100``/``0x80``/``0x40`` (the block runs ``0x0001`` … ``0x0100``).
+        Nothing in the plugin would have noticed -- it only compares
+        ``PLUGIN_MULTI`` against ``PLUGIN_DRAW`` -- which is exactly why the
+        model is checked against the header instead of against the plugin.
+        """
+        import ida_idaapi
+        for name, value in (("PLUGIN_MOD", 0x001), ("PLUGIN_DRAW", 0x002),
+                            ("PLUGIN_SEG", 0x004), ("PLUGIN_UNL", 0x008),
+                            ("PLUGIN_HIDE", 0x010), ("PLUGIN_DBG", 0x020),
+                            ("PLUGIN_PROC", 0x040), ("PLUGIN_FIX", 0x080),
+                            ("PLUGIN_MULTI", 0x100)):
+            self.assertEqual(getattr(ida_idaapi, name), value, name)
+
+    def test_the_plugin_asks_for_the_multi_instance_flag(self):
+        """``plugin_t::flags`` and ``plugmod_t *`` (``loader.hpp:624``, ``:632``).
+
+        ``PLUGIN_MULTI`` means the plugin exports a ``plugmod_t``; the entry
+        point falls back to ``PLUGIN_DRAW`` for IDA 7.4 and earlier, where the
+        flag does not exist.  With the old model (``PLUGIN_MULTI = 0x1``) this
+        still worked, so it is asserted separately from the bit values.
+        """
+        import ida_idaapi
+        import pyclassinformer_plugin as plugin
+        self.assertGreaterEqual(ida_idaapi.PLUGIN_MULTI, 0x100)
+        instance = plugin.PLUGIN_ENTRY()
+        self.assertEqual(instance.flags, ida_idaapi.PLUGIN_MULTI)
+        self.assertTrue(plugin.g_plugmod_flag)      # PLUGIN_MULTI and a plugmod
+
+    def test_the_basic_type_codes_are_the_documented_ones(self):
+        """``typeinf.hpp:152-170``, ``:287``, ``:310-314`` and ``:393-421``.
+
+        ``BT_INT`` is ``7`` and ``BTF_INT`` is ``BT_INT | BTMT_UNKSIGN``, i.e.
+        ``0x07`` -- the mock had ``BTF_INT = BT_INT32 | BTMT_SIGNED`` (``0x14``),
+        which is ``BTF_INT32`` in the header and only stayed unnoticed because
+        nothing creates an ``int`` tinfo through the model.
+        """
+        import ida_typeinf
+        for name, value in (("BT_UNK", 0x00), ("BT_VOID", 0x01), ("BT_INT8", 0x02),
+                            ("BT_INT16", 0x03), ("BT_INT32", 0x04),
+                            ("BT_INT64", 0x05), ("BT_INT128", 0x06),
+                            ("BT_INT", 0x07), ("BT_COMPLEX", 0x0D),
+                            ("BTMT_UNKSIGN", 0x00), ("BTMT_SIGNED", 0x10),
+                            ("BTMT_STRUCT", 0x00), ("BTMT_UNION", 0x10),
+                            ("BTMT_ENUM", 0x20), ("BTMT_TYPEDEF", 0x30)):
+            self.assertEqual(getattr(ida_typeinf, name), value, name)
+        self.assertEqual(ida_typeinf.BTF_INT, 0x07)
+        self.assertEqual(ida_typeinf.BTF_INT8, ida_typeinf.BT_INT8 | ida_typeinf.BTMT_SIGNED)
+        self.assertNotEqual(ida_typeinf.BTF_INT, ida_typeinf.BTF_INT32)
+        self.assertEqual(ida_typeinf.BTF_STRUCT, 0x0D)
+        self.assertEqual(ida_typeinf.BTF_UNION, 0x1D)
+        self.assertEqual(ida_typeinf.BTF_ENUM, 0x2D)
+        self.assertEqual(ida_typeinf.BTF_TYPEDEF, 0x3D)
+        self.assertFalse(hasattr(ida_typeinf, "BT_STRUCT"))   # BT_COMPLEX is the name
 
     def test_ida_version(self):
         """The macro is exported by ida_pro, not by ida_idaapi (9.5 export list)."""

@@ -42,33 +42,33 @@ Python layer adds names the headers do not have under that spelling
 comes from (§4.15). A name is only checked when it was found in the headers
 *or* in `pywraps/` / `python/`.
 
-Round 64 asked the same question about the *arguments*, not only the names. A
-script harvests the Python signature of every function and method in
-`apidoc/ida_*.py` and in `pywraps/py_*.py` (685 signatures), finds every call to
-`ida_xxx.name(...)`/`idc.name(...)` in `pyclassinformer/*.py` (249 call sites)
-and compares: too many positional arguments, a required argument that is not
-there, a keyword the function does not take. Result: **0 problems** -- but only
-**7 of the 249 call sites** land on a function whose signature the `apidoc`
-spells out (`ida_kernwin.ask_file`, `ida_kernwin.set_dock_pos`,
-`ida_bytes.get_bytes`, `ida_bytes.get_strlit_contents`); the `apidoc` documents
-a subset of the module surface (`ida_bytes.get_32bit`, `ida_funcs.get_func`,
-`ida_name.set_name`, `idc.add_struc_member`, … are in the headers and in
-`api_contents.brief` but not in `apidoc`). So the arity check can only *confirm*
-those seven; everything else keeps being checked by hand against the headers, as
-in §1 below. What the round did find is a different axis -- every one of the 84
-`ida_xxx.name` functions the plugin calls, against the word "deprecated" in the
-same header: 12 hits, 7 of which are a deprecated call the plugin makes (the
-segment quartet, `getn_func`, and the comment pair -- see §4.20-4.22; 4 hits are
-a neighbouring declaration's note, and `get_func` stays on purpose).
+These checks are a script since round 66: `tools/sdk_check.py --sdk <sdk>/src`
+runs all of them against a checkout of the SDK and prints a number, so the next
+round does not have to trust this file. It has four checks:
 
-The check is not only in the plugin's direction any more (round 63): every
-name the *model* exposes (566 functions, classes, class members and
-constants in `tests/mock_ida/`) is looked up the same way, so that a test
-cannot pass against a name IDA does not have. 59 names are not in the SDK,
-and all of them are visibly model-only: the fake database
-(`image.py`, `structstore.py`), `UPPER_CASE` state (`MESSAGES`,
-`CHOOSER_ROWS`, …) and `_`-prefixed helpers. What that check found is in
-§4.17.
+| Check | What it compares | Result on this tree |
+| --- | --- | --- |
+| `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` (252 call sites) against the Python signature in `apidoc/` and `pywraps/` (349 signatures): too many positional arguments, a missing required argument, an unknown keyword; then every called name (90) against `api_contents.brief`, and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header | **0 problems**, 0 names absent from the export list, **8 deprecated** functions (below) |
+| `surface` | every name the mock exposes (545) against the headers, the Python layer and the export list | **61 not in the SDK**, all visibly model-only (§4.17) |
+| `constants` | every integer constant of the mock (245) against every `#define`, `enum` and `const` of the headers and the `pywraps/` layer | **237 compared** (4 of them through their `OBSOLETE_*` original), **0 disagree**, 8 have no integer form in the SDK |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (418 of them) against the cited line | **0 hard errors** (no such file, line past the end), **0 at a blank or brace line**; 136 are flagged "worth a look" because the doc's words and the cited line share no word -- all of those were read by hand in rounds 65-66, and 20 of them pointed at the wrong line (§4.25) |
+
+The `calls` check is what round 64 did by hand. Only **7 of the 252 call sites**
+land on a function whose signature the `apidoc` spells out
+(`ida_kernwin.ask_file`, `ida_kernwin.set_dock_pos`, `ida_bytes.get_bytes`,
+`ida_bytes.get_strlit_contents`); the `apidoc` documents a subset of the module
+surface (`ida_bytes.get_32bit`, `ida_funcs.get_func`, `ida_name.set_name`,
+`idc.add_struc_member`, … are in the headers and in `api_contents.brief` but not
+in `apidoc`), so 245 call sites have no signature to compare and stay hand
+checked, as in §1 below.
+
+The 8 deprecated functions the plugin calls are `get_func` (funcs.hpp:326),
+`get_func_cmt` (:392), `getn_func` (:343), `set_func_cmt` (:403),
+`get_segm_by_name` (segment.hpp:1115), `get_segm_class` (:1611), `getnseg`
+(:1038) and `getseg` (:989). Seven of them have an address-based replacement
+that the plugin prefers, with the deprecated call kept as the fallback for
+databases whose IDAPython predates it (§4.20-4.22); `get_func` stays on purpose,
+see §7.
 
 ## 1. The calls
 
@@ -91,7 +91,7 @@ and all of them are visibly model-only: the fake database
 | `ida_bytes.get_strlit_contents(ea, -1, STRTYPE_C)` | bytes.hpp:1814; "if `len` is `size_t(-1)` it is computed from the item" | ✅ |
 | `idc.add_struc(-1, name, False)` | `add_struc(index, name, is_union)` — idc.py:4130, "index: -1" | ⚠️ see §4.2 |
 | `idc.add_struc_member(sid, name, -1, flag, base, 4, -1, 0, REF_OFF32)` | idc.py:4184; "offset: -1 means to add at the end"; "if is_off0(flag) then typeid specifies the offset base" | ⚠️ see §4.2 |
-| `idc.get_struc_id` / `del_struc` / `get_struc_size` | idc.py:3883 / 4152 / 3901 | ✅ still there in 9.5 |
+| `idc.get_struc_id` / `del_struc` / `get_struc_size` | idc.py:3883 / 4154 / 3901 | ✅ still there in 9.5 |
 | `ida_kernwin.get_chooser_rows(cri, caption, what)` + `row.texts` / `row.attrs.color` | kernwin.hpp:7462 (out parameter first) and `chooser_row_info_t{texts, attrs, icon}` — kernwin.hpp:3379, exported at api_contents.brief:11242-11251 | ✅ |
 | `ida_idp.ph.id == PLFM_ARM` | `processor_t ph`; example `disassembler/ana_emu_out.py:50` does the same | ✅ |
 | `ida_dirtree.DIRTREE_FUNCS` / `DIRTREE_NAMES` | `dirtype_t` — dirtree.hpp:681-682 | ✅ |
@@ -106,9 +106,9 @@ and all of them are visibly model-only: the fake database
 | `ida_funcs.add_func(ea)` (the port's `add_funcs` option) | `inline bool add_func(ea_t ea1, ea_t ea2=BADADDR)` — funcs.hpp:1789 | ✅ the second address defaults to "let IDA find the end" |
 | `ida_funcs.get_func_flags(ea)` / `set_func_flags(ea, flags)` (round 60: `FUNC_LIB`) | `uint64 get_func_flags(ea_t ea)` — funcs.hpp:884, "flags, or 0 if no chunk at ea"; `bool set_func_flags(ea_t ea, uint64 flags)` — funcs.hpp:917; exported at api_contents.brief:6622 / 6735 | ✅ the address form. `func_t.flags |= …` + `update_func()` is what 9.5 **deprecates** (funcs.hpp:326 for `get_func`, :413 for `update_func`, "Use get_func_start() or get_func_entry_info()") — see §7 |
 | `idautils.Names()` (the vftable symbols) | `def Names()` — `plugins/idapython/python/idautils.py:261` | ✅ pure Python over `ida_name`, no version risk |
-| `ida_segment.get_segment_info(si, ea, GSI_NAME \| GSI_SCLASS)` (round 64: the segment of an address) | `bool get_segment_info(segment_info_t *out, ea_t ea, int flags=0)` — segment.hpp:1010; `GSI_NAME 0x0001` / `GSI_SCLASS 0x0002` — :996-999, "By default, only fields present in segment_t are filled"; `segment_info_t::get_name()` :190, `get_sclass()` :203, `get_bitness()` :224, `get_flags()` :239 | ✅ the strings are only filled when they are asked for, which is why the flags are passed; `getseg(ea)` (:989) is what 9.5 deprecates, see §4.20 |
-| `ida_segment.get_segment_info_by_num(si, n, GSI_*)` | `bool get_segment_info_by_num(segment_info_t *out, int n, int flags=0)` — segment.hpp:1052 | ✅ the replacement for `getnseg()` (:1038), which "can slow down the debugger" |
-| `ida_segment.get_segment_ea_by_name(name)` | `ea_t get_segment_ea_by_name(const char *name)` — segment.hpp:1121, "segment start_ea, or BADADDR if not found" | ✅ the replacement for `get_segm_by_name()` (:1115); the address is then read with `get_segment_info()` |
+| `ida_segment.get_segment_info(si, ea, GSI_NAME \| GSI_SCLASS)` (round 64: the segment of an address) | `bool get_segment_info(segment_info_t *out, ea_t ea, int flags=0)` — segment.hpp:1012; `GSI_NAME 0x0001` / `GSI_SCLASS 0x0002` — :996-999, "By default, only fields present in segment_t are filled"; `segment_info_t::get_name()` :190, `get_sclass()` :203, `get_bitness()` :224, `get_flags()` :239 | ✅ the strings are only filled when they are asked for, which is why the flags are passed; `getseg(ea)` (:989) is what 9.5 deprecates, see §4.20 |
+| `ida_segment.get_segment_info_by_num(si, n, GSI_*)` | `bool get_segment_info_by_num(segment_info_t *out, int n, int flags=0)` — segment.hpp:1048 | ✅ the replacement for `getnseg()` (:1038), which "can slow down the debugger" |
+| `ida_segment.get_segment_ea_by_name(name)` | `ea_t get_segment_ea_by_name(const char *name)` — segment.hpp:1122, "segment start_ea, or BADADDR if not found" | ✅ the replacement for `get_segm_by_name()` (:1115); the address is then read with `get_segment_info()` |
 | `ida_funcs.get_func_ea_by_num(n)` + `get_func_flags(ea)` (round 64: the colour of a library row) | `ea_t get_func_ea_by_num(size_t n)` — funcs.hpp:865; `uint64 get_func_flags(ea_t ea)` — :884; `size_t get_func_qty(void)` — :348 (not deprecated) | ✅ the replacement for `getn_func()` (:343), see §4.21 |
 | `ida_funcs.get_func_cmt_ea(ea, repeatable)` / `set_func_cmt_ea(ea, text, repeatable)` (round 56: the analyst's comments) | `ssize_t get_func_cmt_ea(qstring *buf, ea_t ea, bool repeatable)` — funcs.hpp:958; `bool set_func_cmt_ea(ea_t ea, const char *cmt, bool repeatable)` — funcs.hpp:968. The `func_t *` forms are **deprecated** in 9.5 ("Use get_func_cmt_ea() for safer access", funcs.hpp:390 / 401) but still exported | ✅ the address form is preferred when the module has it and the `func_t *` form is the fallback for older databases (the same pattern as `ida_xref.XREF_EXACT`) |
 
@@ -118,8 +118,12 @@ The mock (`tests/mock_ida/`) had invented values for several of these. It now
 carries the real ones, so a test that pins an argument pins what IDA would
 receive. Since round 62 the whole table is compared by a script rather than by
 eye: every integer constant the mock defines, against every `#define`,
-`const` and `enum` in the 60 headers of `src/include/` (169 constants, 0
-disagreements). The rows below are the ones the plugin itself reads.
+`enum` and `const` in the 74 headers of `src/include/` and in `pywraps/` (245
+constants: 237 compared, 4 of them through their `OBSOLETE_*` original, **0
+disagreements**; the other 8 have no integer form in the SDK -- `BADADDR` and
+`BADIDX` are `ea_t(-1)`/`uval_t(-1)` casts, `KIND_*`, `MOCK_EXECUTE_RESULT` and
+`WAIT_CALLS` are model-only). The rows below are the ones the plugin itself
+reads.
 
 | Constant | 9.5 value | Evidence |
 | --- | --- | --- |
@@ -127,7 +131,7 @@ disagreements). The rows below are the ones the plugin itself reads.
 | `ida_typeinf.TAPTR_PTR32` / `TAPTR_PTR64` | `0x20` / `0x40` | typeinf.hpp:582-583 |
 | `ida_typeinf.FRB_OFFSET` … `FRB_STRLIT` | `0x9` … `0xA` | typeinf.hpp:5381 |
 | `ida_typeinf.NTF_REPLACE` / `NTF_TYPE` | `0x4` / `0x1` | typeinf.hpp:2335-2340 |
-| `ida_typeinf.ETF_MAY_DESTROY` / `ETF_FORCENAME` / `ETF_AUTONAME` | `0x4` / `0x20` / `0x40` | typeinf.hpp:2986-2991 |
+| `ida_typeinf.ETF_MAY_DESTROY` / `ETF_FORCENAME` / `ETF_AUTONAME` | `0x4` / `0x20` / `0x40` | typeinf.hpp:2981-2996 (`enum etf_flag_t : uint`: `ETF_MAY_DESTROY` :2988, `ETF_FORCENAME` :2991, `ETF_AUTONAME` :2992) |
 | `ida_typeinf.STRMEM_NAME` | `0x3` | typeinf.hpp:3737 |
 | `ida_typeinf.TERR_*` | `0`, and **negative** error codes (`-1` … `-9`) | typeinf.hpp:2392 |
 | `ida_typeinf.BT_*` / `BTF_*` | `BT_COMPLEX 0x0D`; `BTF_INT32 = BT_INT32\|BTMT_SIGNED` | typeinf.hpp:287, 401 |
@@ -147,9 +151,9 @@ disagreements). The rows below are the ones the plugin itself reads.
 | `ida_kernwin.AST_*` (`action_handler_t.update()`) | `ENABLE_ALWAYS 0`, `ENABLE_FOR_IDB 1`, `ENABLE_FOR_WIDGET 2`, `ENABLE 3`, `DISABLE_ALWAYS 4`, `DISABLE_FOR_IDB 5`, `DISABLE_FOR_WIDGET 6`, `DISABLE 7` | kernwin.hpp:3169-3188 (`AST_ENABLE_ALWAYS` is the plain `0`, which is what every handler here returns) |
 | `ida_kernwin.BWN_DISASM` | `27` (not `1`, which is `BWN_IMPORTS`) | kernwin.hpp:2875 |
 | `ida_idp.PLFM_386` / `PLFM_MIPS` / `PLFM_ARM` / `PLFM_PPC` | `0` / `12` / `13` / `15` (`9` is `PLFM_6800`) | idp.hpp:459-474 |
-| `ida_dirtree.DIRTREE_*` / `direntry_t.BADIDX` | `LOCAL_TYPES 0`, `FUNCS 1`, `NAMES 2`, `IMPORTS 3`, `END 8`; `BADIDX = uval_t(-1)` = `0xFFFFFFFFFFFFFFFF` | dirtree.hpp:677-689, :52 |
+| `ida_dirtree.DIRTREE_*` / `direntry_t.BADIDX` | `LOCAL_TYPES 0`, `FUNCS 1`, `NAMES 2`, `IMPORTS 3`, `END 8`; `BADIDX = uval_t(-1)` = `0xFFFFFFFFFFFFFFFF` | dirtree.hpp:680-689, :52 |
 | `ida_search.SEARCH_*` | `UP 0x000`, `DOWN 0x001`, `NEXT 0x002`, `CASE 0x004`, `REGEX 0x008`, `NOBRK 0x010`, `NOSHOW 0x020`, `IDENT 0x080`, `BRK 0x100` (there is **no** `SEARCH_UNICODE`; `0x008` is the regex flag) | search.hpp:20-32 |
-| `ida_kernwin.chooser_item_attrs_t` | `cb` (size of the struct, 12), `flags` (`CHITEM_*`), `color` — a row's `attrs` field is this struct | kernwin.hpp:3340-3352, `chooser_row_info_t` :3379-3385 |
+| `ida_kernwin.chooser_item_attrs_t` | `cb` (size of the struct, 12), `flags` (`CHITEM_*`), `color` — a row's `attrs` field is this struct | kernwin.hpp:3352, `chooser_row_info_t` :3379-3385 |
 | `ida_name.VNT_IDENT` / `UCDR_*` | `UCDR_STRLIT 0x1`, `UCDR_NAME 0x2`, `UCDR_MANGLED 0x4`, `UCDR_TYPE 0x8`; `VNT_IDENT = 0x6` (there is **no** `VNT_DEMANGLED`) | name.hpp:139-154 |
 
 ## 3. The version claims
@@ -160,7 +164,7 @@ disagreements). The rows below are the ones the plugin itself reads.
 | "IDA 9.5 added `ida_xref.XREF_EXACT`" | absent in the 9.2 and 9.4 `xref.hpp`, present in 9.5 | ✅ |
 | "9.2 switched to PySide6" | the 9.5 IDAPython ships a `PyQt5-shims/` directory (a compatibility layer) | ✅ (the shim exists *because* PySide6 is native) |
 | "the 9.x `idc` structure wrappers are compatibility shims" | 9.5 `idc.add_struc()` is implemented in Python over `ida_typeinf` (idc.py:4130) | ✅ |
-| "`add_struc_member()` returns `TERR_*` codes" | idc.py:4227 "0 - ok, otherwise error code (one of typeinf.TERR_*)" | ✅ |
+| "`add_struc_member()` returns `TERR_*` codes" | idc.py:4225-4226 "0 - ok, otherwise error code (one of typeinf.TERR_*)" | ✅ |
 | "IDA 9.5 ships Qt 6.12" | not part of the SDK | ❓ removed from the comment |
 | "9.3 `get_chooser_rows(GCRF_ALL)` may crash" | not part of the SDK (`GCRF_ALL` itself is documented, kernwin.hpp:3408) | ❓ kept as a defensive comment |
 
@@ -172,7 +176,8 @@ disagreements). The rows below are the ones the plugin itself reads.
    `ida_compat.get_sdk_version()` now asks `ida_pro` first, then `ida_idaapi`,
    then the string.
 2. **`idc.add_struc()`'s two failure conventions.** The docstring promises `-1`
-   (idc.py:4138) but the implementation returns `BADADDR` (idc.py:4150). Both are
+   (idc.py:4139, and `add_struc()` starts at :4130) but the implementation
+   returns `BADADDR` (:4151). Both are
    treated as a failure now, and the documented `-1` index is passed.
 3. **`add_struc_member()` arguments.** The offset is the documented `-1` ("add at
    the end"), and for an `FF_0OFF` member the `typeid` argument is the offset
@@ -243,7 +248,8 @@ opened -- `bytes.hpp`, `kernwin.hpp`, `typeinf.hpp`, `dirtree.hpp`, `xref.hpp`,
 
 13. **The `ida_kernwin`, `ida_idp` and `ida_dirtree` numbers were invented.**
     Comparing every integer constant the mock defines against `#define`,
-    `const` and `enum` in all 60 headers found 31 that disagreed:
+    `const` and `enum` in the headers found 31 that disagreed (round 62, when
+    the reader only looked at the `*.hpp` files and at literal values):
     `CH_MULTI 0x1` vs `0x4`, `CH_ATTRS 0x2` vs `0x20`, `CHCOL_EA 1` vs
     `0x40000`, `GCRF_ALL 0x8` vs `0x8000000000000003`, `DP_TAB 0x2` vs `0x40`,
     `SETMENU_FIRST 0x10` vs `0x2`, `AST_ENABLE 1` vs `3`, `BWN_DISASM 1` vs
@@ -287,7 +293,7 @@ names, 59 not in the SDK, four more fictions and one real lookup bug.
 17. **The model still had four names IDA does not have.** `ida_typeinf.BT_UNION`
     (there is only `BTF_UNION`), `ida_search.SEARCH_UNICODE` (`0x008` is
     `SEARCH_REGEX` in 9.5, search.hpp:26), `ida_kernwin.row_attrs_t` (the struct
-    is `chooser_item_attrs_t`, kernwin.hpp:3340, with `cb`/`flags`/`color`) and
+    is `chooser_item_attrs_t`, kernwin.hpp:3352, with `cb`/`flags`/`color`) and
     `ida_kernwin.Choose.GetSelectedItems` (the chooser has `Show`, `Refresh`,
     `Select`, `GetWidget`, … — not this). None was used by the plugin, so nothing
     behaved differently; all four are gone, and `test_apidocs` refuses them.
@@ -336,7 +342,7 @@ note. 12 of the 84 came back, five of them real.
 22. **The annotator used the pair the port had already left.** Round 56 moved
     `pci_port` to `get_func_cmt_ea`/`set_func_cmt_ea` and kept the `func_t *`
     forms as the fallback; `pci_annotate` kept calling `get_func_cmt(func, …)`/
-    `set_func_cmt(func, …)`, which 9.5 deprecates (:390/:403, "Use
+    `set_func_cmt(func, …)`, which 9.5 deprecates (:390/:401, "Use
     get_func_cmt_ea() for safer access"). Both modules now share
     `ida_compat.get_func_comment()`/`set_func_comment()`, so the choice is made
     once, and a test spies on both calls to prove which one the annotator uses.
@@ -364,9 +370,9 @@ them was a wrong *explanation* rather than a wrong call.
     "Deprecated"; the last one, `CH_RENAME_IS_EDIT` (`0x00040000`, :3251), is
     the only live bit of the four. What a 9.5 chooser reads is the *callback*:
     the SWIG wrapper walks a table of `On*` methods
-    (`pywraps/py_kernwin_choose.hpp:280-304`) and, for each one the Python
+    (`pywraps/py_kernwin_choose.hpp:280-306`) and, for each one the Python
     object overrides, sets a feature bit and ORs the matching flag into the
-    chooser's own flags (`:313-320`) -- `OnGetDirTree`/`OnIndexToInode` give
+    chooser's own flags (`:313-321`) -- `OnGetDirTree`/`OnIndexToInode` give
     `CFEAT_GETDIRTREE`/`CFEAT_INDEX2INODE` (`:302-303`, enum at `:15-34`) plus
     `OBSOLETE_CH_HAS_DIRTREE`, which the plugin had already passed. So the tree
     works because `mc_tree_t` overrides those two callbacks (and would work
@@ -378,7 +384,7 @@ them was a wrong *explanation* rather than a wrong call.
     and a bare chooser that gets `OBSOLETE_CH_HAS_DIRTREE` without ever asking
     for it. The model grew the same table (`Choose.mock_features`, the two
     mandatory callbacks `OnGetSize`/`OnGetLine` required as the wrapper
-    requires them at `:289-290`/`:327`, and two flags it was missing,
+    requires them at `:291-292`/`:327`, and two flags it was missing,
     `CH_CAN_REFRESH`/`CH_HAS_DIFF`), so the mechanism is testable instead of
     described.
 24. **`value_repr_t::set_vtype` does exist -- the name had been looked for in
@@ -387,6 +393,59 @@ them was a wrong *explanation* rather than a wrong call.
     `uint64 get_vtype() const` (typeinf.hpp:5422) and `void set_vtype(uint64 vt)`
     (:5423), inside `value_repr_t`, exactly as §1 has been citing it. The §1
     row now names the right line.
+25. **Twenty citations pointed at the wrong line (round 66).** The citations
+    were re-read against the SDK by `tools/sdk_check.py citations`, whose one
+    hard rule is that the cited line must not be blank and must not be a lone
+    `{`/`}` -- a citation that lands on one is off by N with no judgement
+    needed. That rule alone found five, and reading the remaining 127 "worth a
+    look" rows found the rest. The corrected ones, and what had gone wrong:
+
+    | Cited | Now (9.5) | What had been wrong |
+    | --- | --- | --- |
+    | `chooser_item_attrs_t` | kernwin.hpp:3352-3367 | twelve lines too early, in the comment above `chooser_row_info_t` |
+    | `find_udm` | typeinf.hpp:3725 | in the doc comment above the overload (`:3772` is the offset one) |
+    | `is_uname` | name.hpp:241 | two lines early; `is_ident()` is :233 |
+    | `dirtree_id_t` | dirtree.hpp:678-689 | three lines early, on the comment line above the enum |
+    | `get_segment_info` / `get_segment_info_by_num` / `get_segment_ea_by_name` | segment.hpp:1012 / :1048 / :1122 | each off by a few lines (`get_segment_ea` is :1028) |
+    | `get_segm_class` | segment.hpp:1611 | cited 1160, which is inside `set_segm_start()`'s documentation |
+    | `segment_info_t::get_sclass` | segment.hpp:203 | three lines late |
+    | the `\deprecated` note of `set_func_cmt` | funcs.hpp:401 | cited the declaration (:403) instead of the note |
+    | `idc.add_struc` | idc.py:4130 (start), :4139 (the `-1`), :4151 (the `BADADDR` return) | one line was cited for three different facts |
+    | `add_struc_member`'s return codes | idc.py:4225-4226 | cited a blank line |
+    | `vmsg` | kernwin.hpp:7751-7759 | four lines early |
+    | `REF_OFF8` … `REF_OFF64` | nalt.hpp:1001-1011 | the range stopped one line short of `REF_OFF64` |
+    | `enum etf_flag_t` | typeinf.hpp:2981-2996 | cited a comment line inside the enum instead of its start |
+    | the chooser callback table | py_kernwin_choose.hpp:280-306 and :313-321 | the ranges were too wide (:280-320 as one range) |
+
+    Both directions were covered: a wrong line in the plugin's own comments
+    (`pci_utils.py`, `mc_tree.py`, `ida_compat.py`), in the mock
+    (`ida_kernwin.py`, `ida_name.py`, `ida_dirtree.py`, `ida_segment.py`,
+    `ida_typeinf.py`) and in the tests (`test_search_area.py`,
+    `test_apidocs.py`, `test_ida_9_5_api.py`) is the same kind of error and was
+    fixed the same way.
+
+26. **Two model values were wrong, and only the SDK could say so (round 66).**
+    `tools/sdk_check.py constants` compares every integer the mock defines with
+    the headers. It first had to be taught to read a C constant at all: the
+    9.5 headers write their numbers as `#define`, as `enum` members (some
+    implicit), as `const type_t X = 0x07;` lines and as `#define X Y` aliases
+    of each other, in `*.hpp` **and** in `pro.h` (`.h`). With that, 237 of the
+    model's 245 constants are compared -- and two were wrong:
+
+    * `PLUGIN_MULTI/FIX/PROC` were `0x1/0x4/0x8`; the SDK has
+      `0x100/0x80/0x40` (loader.hpp:621-624, `py_idaapi.py:335-342`). The
+      plugin only compares `PLUGIN_MULTI` with `PLUGIN_DRAW`, so nothing in the
+      suite could have noticed -- a test can only be as right as its model.
+    * `BTF_INT` was `BT_INT32 | BTMT_SIGNED` (`0x14`, which is `BTF_INT32`); the
+      header has `BTF_INT = BT_INT | BTMT_UNKSIGN` (typeinf.hpp:168-169, :410),
+      i.e. `0x07`. Nothing creates an `int` tinfo through the model, so this
+      was dead weight rather than a wrong result -- but it is the kind of value
+      that becomes a wrong result the day a test needs it.
+
+    The mock also carried a `BT_STRUCT` that no header has (`BT_COMPLEX` is
+    the name); it is gone. The model's remaining 8 uncompared constants have no
+    integer form in the SDK (`BADADDR = ea_t(-1)`, `BADIDX = uval_t(-1)`) or are
+    the model's own (`KIND_*`, `MOCK_EXECUTE_RESULT`, `WAIT_CALLS`).
 
 ## 5. The message channel (`print`)
 
@@ -396,7 +455,7 @@ choice, and the SDK says it is the right one:
 | Plugin | 9.5 evidence | Verdict |
 | --- | --- | --- |
 | `print("[PyClassInformer] ...")` reaches the Output window | `src/plugins/idapython/python/init.py:77-92` — `class IDAPythonStdOut` whose `write()` is `ida_kernwin.msg(text)`; `:123-126` — `if IDAPYTHON_OWNING_INTERPRETER: sys.stdout = sys.stderr = IDAPythonStdOut()` | ✅ in the GUI and in `idat -S` (IDAPython owns the interpreter there) |
-| ... and it is saved to a log file | `ida_kernwin.msg()` "Output a formatted string to the output window \[analog of printf()\]. Everything appearing on the output window may be written to a text file. For this the user should define the following environment variable: set IDALOG=idalog.txt" — kernwin.hpp:7747-7759 | ✅ a user can keep the notes of a run |
+| ... and it is saved to a log file | `ida_kernwin.msg()` "Output a formatted string to the output window \[analog of printf()\]. Everything appearing on the output window may be written to a text file. For this the user should define the following environment variable: set IDALOG=idalog.txt" — kernwin.hpp:7751-7759 | ✅ a user can keep the notes of a run |
 | The channel can be unavailable | `is_msg_inited()` "Can we use msg() functions?" — kernwin.hpp:5353 | ⚠️ only in a hosted interpreter (idalib), where `sys.stdout` is *not* redirected and `print` goes to the process stdout — which is what a headless script wants anyway |
 
 `ida_kernwin.msg()` would be the C-level call; going through `print` gives the

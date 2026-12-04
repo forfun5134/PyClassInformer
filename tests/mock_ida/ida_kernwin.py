@@ -129,7 +129,7 @@ CHOOSER_ROWS = {}
 
 
 class chooser_item_attrs_t(object):
-    """``kernwin.hpp:3340-3352`` -- what ``ui_get_chooser_item_attrs`` fills."""
+    """``kernwin.hpp:3352-3367`` -- what ``ui_get_chooser_item_attrs`` fills."""
 
     def __init__(self, color=-1, flags=0):
         self.cb = 12                       # sizeof(chooser_item_attrs_t)
@@ -287,10 +287,10 @@ CHCOL_DRAGHINT = 0x00200000
 CHCOL_CHECKBOX = 0x00800000
 
 
-#: The callback table of the SWIG chooser wrapper (py_kernwin_choose.hpp:280-304):
+#: The callback table of the SWIG chooser wrapper (py_kernwin_choose.hpp:280-306):
 #: (callback, feature bit the wrapper derives from it, flag bits it then adds,
 #: "is this callback mandatory?").  A feature of 0 marks a mandatory callback
-#: (:289-290); the wrapper raises "Missing or invalid mandatory '%s' callback"
+#: (:291-292); the wrapper raises "Missing or invalid mandatory '%s' callback"
 #: (:327) for one of those, and ORs the flag bits into the chooser flags itself
 #: (:320) -- which is why a 9.5 chooser shows a tree without being asked to.
 _CHOOSER_CALLBACKS = (
@@ -351,7 +351,7 @@ class Choose(object):
         self.icon = icon
         self.shown = False
         #: what the wrapper derives from the callbacks the object overrides
-        #: (py_kernwin_choose.hpp:313-320). It is internal to the wrapper there
+        #: (py_kernwin_choose.hpp:313-321). It is internal to the wrapper there
         #: and named after the model here.
         self.mock_features = 0
         for callback, feature, flag, mandatory in _CHOOSER_CALLBACKS:

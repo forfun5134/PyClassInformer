@@ -4,10 +4,18 @@ import sys
 
 BADADDR = 0xFFFFFFFFFFFFFFFF
 
-PLUGIN_MULTI = 0x0001
+# loader.hpp:608-624 and the Python layer that re-states them
+# (pywraps/py_idaapi.py:335-342).  The first version of this mock had
+# PLUGIN_MULTI/FIX/PROC invented as 0x1/0x4/0x8.
+PLUGIN_MOD = 0x0001
 PLUGIN_DRAW = 0x0002
-PLUGIN_FIX = 0x0004
-PLUGIN_PROC = 0x0008
+PLUGIN_SEG = 0x0004
+PLUGIN_UNL = 0x0008
+PLUGIN_HIDE = 0x0010
+PLUGIN_DBG = 0x0020
+PLUGIN_PROC = 0x0040
+PLUGIN_FIX = 0x0080
+PLUGIN_MULTI = 0x0100
 
 
 def get_kernel_version():
