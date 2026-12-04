@@ -1,0 +1,1122 @@
+"""The port tool: the names of one database, applied to another build.
+
+The tool has two halves, and they are tested separately because they can fail
+separately: the *port file* (what one database says about its own vftables) and
+the *match* (which vftable of this database means the same thing).  Writing the
+names is the third part, and the safety rules it promises are tested there: an
+analyst's name is never replaced, a second run writes nothing, a class whose
+method list is short is not matched at all.
+"""
+
+import json
+import os
+import shutil
+import tempfile
+import unittest
+
+import harness
+
+
+def port_of(classes=None, **kwargs):
+    """Build a database, parse it, and return (image, result, document)."""
+    import pyclassinformer.pci_port as pci_port
+    img, expected = harness.build(classes or harness.SI_CLASSES, x64=True, **kwargs)
+    result = harness.quiet(harness.parse, img)
+    return img, result, pci_port.collect(result)
+
+
+def target_of(classes, **kwargs):
+    """Build another database with auto-generated function names."""
+    img, expected = harness.build(classes, x64=True, name_functions=False, **kwargs)
+    result = harness.quiet(harness.parse, img)
+    return img, result
+
+
+def stop_a_slot(img):
+    """Point the second slot of the first vftable into code IDA did not analyse.
+
+    That is the one way a method list can be short because of its *content*
+    (not because of the 8192-slot cap): the walk stops there, and the count of
+    slots is then not the count of the class.
+    """
+    vtable = min(img.expected["vftables"])
+    slot = vtable + img.ptr_size
+    img.img.write_uint(slot, img.text.start_ea + 0x800, img.ptr_size)
+    img._define_offset(slot, img.text.start_ea + 0x800)
+
+
+def names_of(result):
+    """``{class: [function name, ...]}`` of a parse result."""
+    import ida_funcs
+    return {col.name: [ida_funcs.get_func_name(ea) for ea in col.vfeas]
+            for col in result.values()}
+
+
+class TestTheNamesOfAFunction(unittest.TestCase):
+    """``split_name()``: what part of a name is the class and what the method."""
+
+    def setUp(self):
+        import pyclassinformer.pci_port as pci_port
+        self.port = pci_port
+
+    def test_a_mangled_member(self):
+        self.assertEqual(self.port.split_name("?speak@Dog@@UEAAXXZ"),
+                         ("Dog", "speak", "member"))
+
+    def test_a_nested_class(self):
+        self.assertEqual(self.port.split_name("?speak@Inner@Outer@@UEAAXXZ"),
+                         ("Outer::Inner", "speak", "member"))
+
+    def test_a_constructor_and_a_destructor(self):
+        self.assertEqual(self.port.split_name("??0Dog@@QEAA@XZ"), ("Dog", "Dog", "ctor"))
+        self.assertEqual(self.port.split_name("??1Dog@@UEAA@XZ"), ("Dog", "Dog", "dtor"))
+
+    def test_a_deleting_destructor(self):
+        self.assertEqual(self.port.split_name("??_GDog@@UEAAPEAXI@Z"),
+                         ("Dog", "Dog", "dtor"))
+
+    def test_a_demangled_name(self):
+        self.assertEqual(self.port.split_name("Dog::speak"), ("Dog", "speak", "member"))
+
+    def test_a_demangled_prototype_is_still_read(self):
+        """With "demangle in place" the name is a signature, not a name."""
+        self.assertEqual(
+            self.port.split_name("public: virtual void __cdecl Dog::speak(void)"),
+            ("Dog", "speak", "member"))
+
+    def test_an_auto_generated_name_has_no_class(self):
+        for name in ("sub_140001000", "nullsub_3", "unknown_libname_7", "j_sub_401000"):
+            self.assertEqual(self.port.split_name(name), ("", "", "other"), name)
+            self.assertTrue(self.port.is_auto_name(name), name)
+
+    def test_names_ida_set_are_not_auto_names(self):
+        for name in ("?speak@Dog@@UEAAXXZ", "Dog::speak", "_purecall", "??_7Dog@@6B@"):
+            self.assertFalse(self.port.is_auto_name(name), name)
+
+    def test_a_vftable_symbol_is_not_a_method(self):
+        self.assertEqual(self.port.split_name("??_7Dog@@6B@"), ("", "", "other"))
+
+    def test_a_template_class_cannot_be_read_back(self):
+        klass, _method, kind = self.port.split_name("?f@?$vector@H@@UEAAXXZ")
+        self.assertEqual(klass, "")
+        self.assertEqual(kind, "member")
+
+    def test_empty_and_plain(self):
+        self.assertEqual(self.port.split_name(""), ("", "", "other"))
+        self.assertEqual(self.port.split_name("speak"), ("", "", "other"))
+
+    def test_what_counts_as_a_name(self):
+        self.assertTrue(self.port.looks_like_a_name("?speak@Dog@@UEAAXXZ"))
+        self.assertTrue(self.port.looks_like_a_name("Dog::speak"))
+        self.assertFalse(self.port.looks_like_a_name("Dog::speak(void)"))
+        self.assertFalse(self.port.looks_like_a_name("public: void Dog::speak (int)"))
+        self.assertFalse(self.port.looks_like_a_name(""))
+
+    def test_a_pure_call_stub_is_recognized(self):
+        self.assertTrue(self.port.is_purecall_name("_purecall"))
+        self.assertFalse(self.port.is_purecall_name("Dog::speak"))
+
+
+class TestTheDestinationName(unittest.TestCase):
+    """``destination_name()``: the name to write into *this* database."""
+
+    def setUp(self):
+        import pyclassinformer.pci_port as pci_port
+        self.port = pci_port
+
+    def test_the_same_class_keeps_the_mangled_name(self):
+        self.assertEqual(self.port.destination_name("Dog", "Dog", "?speak@Dog@@UEAAXXZ"),
+                         ("?speak@Dog@@UEAAXXZ", ""))
+
+    def test_the_same_class_keeps_a_demangled_name(self):
+        self.assertEqual(self.port.destination_name("Dog", "Dog", "Dog::speak"),
+                         ("Dog::speak", ""))
+
+    def test_a_signature_is_reduced_to_a_name(self):
+        self.assertEqual(
+            self.port.destination_name("Dog", "Dog",
+                                      "public: virtual void __cdecl Dog::speak(void)"),
+            ("Dog::speak", ""))
+
+    def test_another_class_puts_the_method_under_its_own_name(self):
+        """A sub-class the port file does not know: the base's method name."""
+        self.assertEqual(self.port.destination_name("Dog", "Puppy", "?speak@Dog@@UEAAXXZ"),
+                         ("Puppy::speak", ""))
+        self.assertEqual(self.port.destination_name("Dog", "Puppy", "Dog::speak"),
+                         ("Puppy::speak", ""))
+
+    def test_a_constructor_of_another_class_has_no_name(self):
+        self.assertEqual(self.port.destination_name("Dog", "Puppy", "??0Dog@@QEAA@XZ"),
+                         ("", "ctor"))
+        self.assertEqual(self.port.destination_name("Dog", "Puppy", "??_GDog@@UEAAPEAXI@Z"),
+                         ("", "ctor"))
+
+    def test_an_auto_name_is_not_knowledge(self):
+        self.assertEqual(self.port.destination_name("Dog", "Dog", "sub_140001000"),
+                         ("", "no_name"))
+        self.assertEqual(self.port.destination_name("Dog", "Dog", ""), ("", "no_name"))
+
+    def test_a_pure_slot_belongs_to_no_class(self):
+        self.assertEqual(self.port.destination_name("Dog", "Dog", "_purecall"),
+                         ("", "pure"))
+        self.assertEqual(self.port.destination_name("Dog", "Dog", "?speak@Dog@@UEAAXXZ",
+                                                    pure=True), ("", "pure"))
+
+    def test_a_name_the_parser_cannot_read_gives_nothing(self):
+        self.assertEqual(self.port.destination_name("Dog", "Puppy", "??_7Dog@@6B@"),
+                         ("", "no_name"))
+
+
+class TestThePortFile(unittest.TestCase):
+    """What one database writes down about itself."""
+
+    def setUp(self):
+        self.img, self.result, self.document = port_of()
+
+    def test_every_vftable_is_in_it(self):
+        addresses = [row["vftable"] for row in self.document["vftables"]]
+        self.assertEqual(addresses, sorted(self.result))
+        self.assertEqual(len(addresses), len(self.result))
+
+    def test_the_class_and_its_slots(self):
+        rows = {row["class"]: row for row in self.document["vftables"]}
+        self.assertEqual(sorted(rows), ["Animal", "Dog"])
+        self.assertEqual(rows["Animal"]["slots"], 2)
+        self.assertEqual(rows["Dog"]["slots"], 2)
+        self.assertEqual(rows["Dog"]["bases"], ["Dog", "Animal"])
+        self.assertEqual(rows["Dog"]["offset"], 0)
+        self.assertTrue(rows["Dog"]["complete"])
+        self.assertIsNone(rows["Dog"]["walk_stopped_at"])
+
+    def test_the_mangled_name_of_the_type_descriptor_is_in_it(self):
+        """The one name of a class that two databases of one binary share."""
+        import pyclassinformer.pci_port as pci_port
+        rows = {row["class"]: row for row in self.document["vftables"]}
+        self.assertEqual(rows["Dog"]["mangled"], ".?AVDog@@")
+        self.assertEqual(pci_port._mangled_name(self.result[[
+            ea for ea in self.result
+            if self.result[ea].name == "Dog"][0]]), ".?AVDog@@")
+
+    def test_the_names_are_the_names_of_the_database(self):
+        rows = {row["class"]: row for row in self.document["vftables"]}
+        self.assertEqual([slot["name"] for slot in rows["Dog"]["methods"]],
+                         ["Dog::speak", "Dog::fetch"])
+        self.assertEqual([slot["method"] for slot in rows["Dog"]["methods"]],
+                         ["speak", "fetch"])
+        self.assertEqual([slot["pure"] for slot in rows["Dog"]["methods"]],
+                         [False, False])
+
+    def test_a_library_class_is_marked(self):
+        for col in self.result.values():
+            col.libflag = col.LIBLIB if col.name == "Dog" else col.LIBNOTLIB
+        import pyclassinformer.pci_port as pci_port
+        rows = {row["class"]: row for row in pci_port.collect(self.result)["vftables"]}
+        self.assertTrue(rows["Dog"]["library"])
+        self.assertFalse(rows["Animal"]["library"])
+
+    def test_the_header_names_the_database(self):
+        import pyclassinformer.pci_report as pci_report
+        self.assertEqual(self.document["format"], "pyclassinformer-port")
+        self.assertEqual(self.document["format_version"], 1)
+        self.assertEqual(self.document["input_file"], pci_report.input_file_name())
+        self.assertEqual(self.document["architecture"], "x64")
+        self.assertEqual(self.document["imagebase"], pci_report.imagebase())
+        self.assertTrue(self.document["input_file"])
+
+    def test_a_short_method_list_is_not_complete(self):
+        """A list that stopped at a slot IDA has not made code is not a count."""
+        img, expected = harness.build(harness.SI_CLASSES, x64=True,
+                                      extra_setup=stop_a_slot)
+        result = harness.quiet(harness.parse, img)
+        import pyclassinformer.pci_port as pci_port
+        document = pci_port.collect(result)
+        vtable = min(expected["vftables"])
+        row = [entry for entry in document["vftables"]
+               if entry["vftable"] == vtable][0]
+        self.assertFalse(row["complete"])
+        self.assertEqual(row["walk_stopped_at"], vtable + img.ptr_size)
+        self.assertEqual(row["slots"], 1)
+        # a complete list says so and has no address to report
+        complete = [entry for entry in document["vftables"]
+                    if entry["vftable"] != vtable][0]
+        self.assertTrue(complete["complete"])
+        self.assertIsNone(complete["walk_stopped_at"])
+
+    def test_the_json_is_the_document(self):
+        import pyclassinformer.pci_port as pci_port
+        text = pci_port.build_document(self.result)
+        self.assertEqual(json.loads(text), self.document)
+
+    def test_a_written_file_reads_back(self):
+        import pyclassinformer.pci_port as pci_port
+        tmpdir = tempfile.mkdtemp(prefix="pci_port_")
+        try:
+            path = os.path.join(tmpdir, "port.json")
+            self.assertEqual(pci_port.write_document(self.result, path), path)
+            self.assertEqual(pci_port.read_document(path), self.document)
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+
+    def test_a_report_is_not_a_port_file(self):
+        """The marker is the whole point: a report must not be applied."""
+        import pyclassinformer.pci_port as pci_port
+        import pyclassinformer.pci_report as pci_report
+        tmpdir = tempfile.mkdtemp(prefix="pci_port_")
+        try:
+            path = os.path.join(tmpdir, "report.json")
+            pci_report.write(path, self.result, "json")
+            _, out = harness.capture_stdout(pci_port.read_document, path)
+            self.assertIn("is not a port file", out)
+            self.assertIn("not a PyClassInformer port file", out)
+            self.assertIn("[PyClassInformer] Warning:", out)
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+
+    def test_garbage_is_refused(self):
+        import pyclassinformer.pci_port as pci_port
+        tmpdir = tempfile.mkdtemp(prefix="pci_port_")
+        try:
+            path = os.path.join(tmpdir, "port.json")
+            with open(path, "w") as handle:
+                handle.write("{not json")
+            _, out = harness.capture_stdout(pci_port.read_document, path)
+            self.assertIn("could not be read as a port file", out)
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+
+    def test_the_document_check_says_what_is_wrong(self):
+        import pyclassinformer.pci_port as pci_port
+        broken = dict(self.document)
+        broken["format"] = "something else"
+        self.assertIn("not a PyClassInformer port file",
+                      pci_port.document_problem(broken))
+
+        # the smallest file of a newer format is already refused (99 would not
+        # catch a check that is one version too lenient)
+        for version in (pci_port.FORMAT_VERSION + 1, 99):
+            newer = dict(self.document)
+            newer["format_version"] = version
+            self.assertIn("newer version", pci_port.document_problem(newer))
+        older = dict(self.document)
+        older["format_version"] = pci_port.FORMAT_VERSION
+        self.assertEqual(pci_port.document_problem(older), "")
+
+        no_rows = dict(self.document)
+        no_rows["vftables"] = "not a list"
+        self.assertIn("no list of vftables", pci_port.document_problem(no_rows))
+
+        wrong_slots = json.loads(json.dumps(self.document))
+        wrong_slots["vftables"][0]["slots"] = 99
+        self.assertIn("says 99 slots and carries 2",
+                      pci_port.document_problem(wrong_slots))
+
+        no_name = json.loads(json.dumps(self.document))
+        no_name["vftables"][0]["methods"][0].pop("name")
+        self.assertIn("slot without a name", pci_port.document_problem(no_name))
+
+        self.assertEqual(pci_port.document_problem(self.document), "")
+
+    def test_nothing_to_export(self):
+        """A database with no RTTI has no names to save (and says so)."""
+        import pyclassinformer.pci_port as pci_port
+        harness.build([], x64=True)
+        _, out = harness.capture_stdout(pci_port.save_port)
+        self.assertIn("Parsing the RTTI of this database first", out)
+        self.assertIn("[PyClassInformer] Nothing to export: no RTTI data.", out)
+
+    def test_saving_asks_for_a_path(self):
+        import ida_kernwin
+        import pyclassinformer.pci_port as pci_port
+        tmpdir = tempfile.mkdtemp(prefix="pci_port_")
+        saved = ida_kernwin.ask_file
+        try:
+            path = os.path.join(tmpdir, "saved.json")
+            ida_kernwin.ask_file = lambda *args: path
+            returned, out = harness.capture_stdout(pci_port.save_port, self.result)
+            self.assertEqual(returned, path)
+            self.assertTrue(os.path.isfile(path))
+            self.assertIn("Names of 2 vftables saved to", out)
+            # ... and a canceled dialog writes nothing
+            ida_kernwin.ask_file = lambda *args: None
+            self.assertIsNone(harness.quiet(pci_port.save_port, self.result))
+        finally:
+            ida_kernwin.ask_file = saved
+            shutil.rmtree(tmpdir, ignore_errors=True)
+
+    def test_a_file_that_cannot_be_written_is_a_warning(self):
+        import pyclassinformer.pci_port as pci_port
+        _, out = harness.capture_stdout(pci_port.save_port, self.result,
+                                        os.path.join("no", "such", "dir", "port.json"))
+        self.assertIn("Failed to write the port file", out)
+
+
+class TestThePlan(unittest.TestCase):
+    """Which vftable of this database means the same thing."""
+
+    def setUp(self):
+        _img, _result, self.document = port_of()
+
+    def plan_for(self, classes, **kwargs):
+        import pyclassinformer.pci_port as pci_port
+        img, result = target_of(classes, **kwargs)
+        return result, pci_port.plan(self.document, result)
+
+    def test_the_same_classes_match(self):
+        result, answer = self.plan_for(harness.SI_CLASSES)
+        self.assertEqual([entry["class"] for entry in answer["matched"]],
+                         ["Animal", "Dog"])
+        self.assertEqual({entry["tier"] for entry in answer["matched"]}, {"class"})
+        self.assertEqual(answer["unmatched"], [])
+
+    def test_every_slot_gets_a_name(self):
+        result, answer = self.plan_for(harness.SI_CLASSES)
+        by_class = {entry["class"]: entry for entry in answer["matched"]}
+        self.assertEqual([action["name"] for action in by_class["Dog"]["actions"]],
+                         ["Dog::speak", "Dog::fetch"])
+
+    def test_a_subclass_is_matched_through_its_base(self):
+        """A class only the newer build has, derived from a class both know."""
+        classes = harness.SI_CLASSES + [
+            {"name": "Puppy", "bases": ["Dog", "Animal"], "vftables": [
+                {"offset": 0, "methods": ["Puppy::speak", "Puppy::fetch"]}]}]
+        result, answer = self.plan_for(classes)
+        puppy = [entry for entry in answer["matched"] if entry["class"] == "Puppy"]
+        self.assertEqual(len(puppy), 1)
+        self.assertEqual(puppy[0]["tier"], "base")
+        self.assertEqual(puppy[0]["source"]["class"], "Dog")
+        self.assertEqual([action["name"] for action in puppy[0]["actions"]],
+                         ["Puppy::speak", "Puppy::fetch"])
+
+    def test_a_subclass_with_another_slot_count_is_not_matched(self):
+        classes = harness.SI_CLASSES + [
+            {"name": "Puppy", "bases": ["Dog", "Animal"], "vftables": [
+                {"offset": 0, "methods": ["Puppy::speak", "Puppy::fetch", "Puppy::bark"]}]}]
+        result, answer = self.plan_for(classes)
+        self.assertEqual([entry["class"] for entry in answer["matched"]], ["Animal", "Dog"])
+        puppy = [entry for entry in answer["unmatched"] if entry["class"] == "Puppy"][0]
+        self.assertIn("no base class has 3 slots in the port file", puppy["reason"])
+
+    def test_a_subclass_whose_base_hierarchy_disagrees_is_not_matched(self):
+        """The port file's Dog derives from a class this database does not know."""
+        document = json.loads(json.dumps(self.document))
+        for row in document["vftables"]:
+            if row["class"] == "Dog":
+                row["bases"] = ["Dog", "Animal", "Object"]
+        classes = harness.SI_CLASSES + [
+            {"name": "Puppy", "bases": ["Dog", "Animal"], "vftables": [
+                {"offset": 0, "methods": ["Puppy::speak", "Puppy::fetch"]}]}]
+        import pyclassinformer.pci_port as pci_port
+        img, result = target_of(classes)
+        answer = pci_port.plan(document, result)
+        puppy = [entry for entry in answer["unmatched"] if entry["class"] == "Puppy"][0]
+        self.assertIn("does not match this database's", puppy["reason"])
+
+    def test_a_class_demangled_differently_is_matched_by_its_mangled_name(self):
+        """``Dog`` here and ``class Dog`` there are one class: the mangled name says so."""
+        document = json.loads(json.dumps(self.document))
+        for row in document["vftables"]:
+            if row["class"] == "Dog":
+                row["class"] = "class Dog"
+        import pyclassinformer.pci_port as pci_port
+        img, result = target_of(harness.SI_CLASSES)
+        answer = pci_port.plan(document, result)
+        dog = [entry for entry in answer["matched"] if entry["class"] == "Dog"][0]
+        self.assertEqual(dog["tier"], "mangled")
+        self.assertEqual(dog["source"]["class"], "class Dog")
+        # the name of the port file is *not* written: it names the wrong spelling
+        self.assertEqual([action["name"] for action in dog["actions"]],
+                         ["Dog::speak", "Dog::fetch"])
+        self.assertIn("1 by the mangled type name", pci_port.format_plan(answer))
+
+    def test_a_mangled_name_that_only_one_side_has_is_no_match(self):
+        """Both names have to name the class: one spelling, and it is not here."""
+        document = json.loads(json.dumps(self.document))
+        for row in document["vftables"]:
+            if row["class"] == "Animal":
+                row["class"] = "Creature"
+                row["mangled"] = ""
+        import pyclassinformer.pci_port as pci_port
+        img, result = target_of(harness.SI_CLASSES)
+        answer = pci_port.plan(document, result)
+        self.assertEqual([entry["class"] for entry in answer["matched"]], ["Dog"])
+        animal = [entry for entry in answer["unmatched"] if entry["class"] == "Animal"][0]
+        self.assertEqual(animal["reason"], "the class is not in the port file")
+
+    def test_a_renamed_record_still_names_a_subclass_through_its_base(self):
+        """The class name is the fallback, not the only way: a base still fits."""
+        document = json.loads(json.dumps(self.document))
+        for row in document["vftables"]:
+            if row["class"] == "Dog":
+                row["class"] = "class Dog"
+                row["mangled"] = ""
+        import pyclassinformer.pci_port as pci_port
+        img, result = target_of(harness.SI_CLASSES)
+        answer = pci_port.plan(document, result)
+        dog = [entry for entry in answer["matched"] if entry["class"] == "Dog"][0]
+        # Animal has the same number of slots, so every slot of Dog is one of
+        # Animal's virtual functions (inherited or overridden: an override keeps
+        # the declaration's name), and the name is written under this class.
+        # The method part is the *base* class's name for the slot -- "eat" here,
+        # while this fixture calls Dog's override "fetch": a base tier match
+        # cannot know that a derived class renamed the method of its own build.
+        self.assertEqual(dog["tier"], "base")
+        self.assertEqual(dog["source"]["class"], "Animal")
+        self.assertEqual([action["name"] for action in dog["actions"]],
+                         ["Dog::speak", "Dog::eat"])
+
+    def test_a_class_that_is_not_in_the_port_file(self):
+        classes = harness.SI_CLASSES + [
+            {"name": "Zebra", "bases": [], "vftables": [
+                {"offset": 0, "methods": ["Zebra::run"]}]}]
+        result, answer = self.plan_for(classes)
+        zebra = [entry for entry in answer["unmatched"] if entry["class"] == "Zebra"][0]
+        self.assertEqual(zebra["reason"], "the class is not in the port file")
+
+    def test_a_different_slot_count_says_both_counts(self):
+        classes = [{"name": "Animal", "bases": [], "vftables": [
+            {"offset": 0, "methods": ["a", "b", "c"]}]},
+            {"name": "Dog", "bases": ["Animal"], "vftables": [
+                {"offset": 0, "methods": ["Dog::speak", "Dog::fetch"]}]}]
+        result, answer = self.plan_for(classes)
+        animal = [entry for entry in answer["unmatched"] if entry["class"] == "Animal"][0]
+        self.assertEqual(animal["reason"], "3 slots here, 2 in the port file")
+
+    def test_a_short_method_list_here_is_not_matched(self):
+        import pyclassinformer.pci_port as pci_port
+        img, expected = harness.build(harness.SI_CLASSES, x64=True,
+                                      extra_setup=stop_a_slot)
+        result = harness.quiet(harness.parse, img)
+        answer = pci_port.plan(self.document, result)
+        animal = [entry for entry in answer["unmatched"]
+                  if entry["class"] == "Animal"][0]
+        self.assertIn("the method list of this database is short", animal["reason"])
+        self.assertIn("method walk stopped at", animal["reason"])
+
+    def test_a_short_method_list_in_the_port_file_is_not_matched(self):
+        document = json.loads(json.dumps(self.document))
+        for row in document["vftables"]:
+            if row["class"] == "Animal":
+                row["complete"] = False
+                row["walk_stopped_at"] = 0x140003100
+        import pyclassinformer.pci_port as pci_port
+        img, result = target_of(harness.SI_CLASSES)
+        answer = pci_port.plan(document, result)
+        animal = [entry for entry in answer["unmatched"] if entry["class"] == "Animal"][0]
+        self.assertIn("the method list of the port file is short", animal["reason"])
+        self.assertIn("0x140003100", animal["reason"])
+
+    def test_the_offset_decides_between_the_vftables_of_a_class(self):
+        """Multiple inheritance: offset 0 and offset 8 are different vftables."""
+        _img, _result, document = port_of(harness.MI_CLASSES)
+        img, result = target_of(harness.MI_CLASSES)
+        import pyclassinformer.pci_port as pci_port
+        answer = pci_port.plan(document, result)
+        derived = [entry for entry in answer["matched"] if entry["class"] == "Derived"]
+        self.assertEqual(sorted(entry["source"]["offset"] for entry in derived), [0, 8])
+        self.assertEqual([action["name"] for entry in derived
+                          for action in entry["actions"]],
+                         ["Derived::a1", "Derived::x", "Derived::b1"])
+
+    def test_an_ambiguous_class_is_not_matched(self):
+        document = json.loads(json.dumps(self.document))
+        record = [row for row in document["vftables"] if row["class"] == "Dog"][0]
+        other = json.loads(json.dumps(record))
+        other["offset"] = 0
+        other["methods"] = [{"name": "Other::x", "method": "x", "pure": False},
+                            {"name": "Other::y", "method": "y", "pure": False}]
+        document["vftables"].append(other)
+        import pyclassinformer.pci_port as pci_port
+        img, result = target_of(harness.SI_CLASSES)
+        answer = pci_port.plan(document, result)
+        dog = [entry for entry in answer["unmatched"] if entry["class"] == "Dog"][0]
+        self.assertIn("ambiguous", dog["reason"])
+
+    def test_a_base_that_is_not_in_the_port_file_is_skipped(self):
+        """A class absent from the file is not an answer, so the next one is tried."""
+        document = json.loads(json.dumps(self.document))
+        document["vftables"] = [row for row in document["vftables"]
+                                if row["class"] == "Animal"]
+        classes = harness.SI_CLASSES + [
+            {"name": "Puppy", "bases": ["Dog", "Animal"], "vftables": [
+                {"offset": 0, "methods": ["Puppy::speak", "Puppy::fetch"]}]}]
+        import pyclassinformer.pci_port as pci_port
+        img, result = target_of(classes)
+        answer = pci_port.plan(document, result)
+        puppy = [entry for entry in answer["matched"] if entry["class"] == "Puppy"][0]
+        self.assertEqual(puppy["tier"], "base")
+        self.assertEqual(puppy["source"]["class"], "Animal")
+        self.assertEqual(puppy["slots"], 2)
+
+    def test_a_class_with_another_hierarchy_is_flagged(self):
+        """The same class name is applied, but the difference is said."""
+        classes = [{"name": "Animal", "bases": [], "vftables": [
+            {"offset": 0, "methods": ["Animal::speak", "Animal::eat"]}]},
+            {"name": "Dog", "bases": [], "vftables": [
+                {"offset": 0, "methods": ["Dog::speak", "Dog::fetch"]}]}]
+        result, answer = self.plan_for(classes)
+        dog = [entry for entry in answer["matched"] if entry["class"] == "Dog"][0]
+        self.assertEqual(dog["hierarchy_differs"]["here"], ["Dog"])
+        self.assertEqual(dog["hierarchy_differs"]["port"], ["Dog", "Animal"])
+        animal = [entry for entry in answer["matched"] if entry["class"] == "Animal"][0]
+        self.assertNotIn("hierarchy_differs", animal)
+
+    def test_the_plan_is_one_line(self):
+        import pyclassinformer.pci_port as pci_port
+        result, answer = self.plan_for(harness.SI_CLASSES)
+        self.assertEqual(pci_port.format_plan(answer),
+                         "Port plan: 2 vftables can take names (2 by class name).")
+        self.assertEqual(pci_port.format_plan({"matched": [], "unmatched": []}),
+                         "No vftable of this database is in the port file.")
+
+    def test_the_unmatched_are_described(self):
+        import pyclassinformer.pci_port as pci_port
+        classes = harness.SI_CLASSES + [
+            {"name": "Zebra{}".format(i), "bases": [], "vftables": [
+                {"offset": 0, "methods": ["Zebra::run"]}]} for i in range(3)]
+        result, answer = self.plan_for(classes)
+        lines = pci_port.describe_unmatched(answer)
+        self.assertEqual(len(lines), 3)
+        self.assertIn("Zebra0", lines[0])
+        self.assertIn("the class is not in the port file", lines[0])
+        self.assertIn("(0x", lines[0])
+        # ... and a long list is cut, with the number that was left out
+        lines = pci_port.describe_unmatched(answer, limit=1)
+        self.assertEqual(len(lines), 2)
+        self.assertEqual(lines[1], "and 2 more")
+
+
+class TestApplying(unittest.TestCase):
+    """Writing the names into this database, and what must never happen."""
+
+    def setUp(self):
+        _img, _result, self.document = port_of()
+
+    def run_port(self, classes=None, document=None, options=None, dry_run=False):
+        import pyclassinformer.pci_port as pci_port
+        img, result = target_of(classes or harness.SI_CLASSES)
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, document or self.document, result,
+            options=options, dry_run=dry_run)
+        return img, result, counters, out
+
+    def test_the_names_are_written(self):
+        img, result, counters, out = self.run_port()
+        self.assertEqual(names_of(result), {"Animal": ["Animal::speak", "Animal::eat"],
+                                            "Dog": ["Dog::speak", "Dog::fetch"]})
+        self.assertEqual(counters["renamed"], 4)
+        self.assertEqual(counters["vftables"], 2)
+        self.assertIn("Ported the names of 2 vftables: 4 renamed.", out)
+
+    def test_a_different_hierarchy_is_printed(self):
+        """The names are applied anyway, but the difference is a warning."""
+        document = json.loads(json.dumps(self.document))
+        for row in document["vftables"]:
+            if row["class"] == "Dog":
+                row["bases"] = ["Dog", "Object"]
+        img, result, counters, out = self.run_port(document=document)
+        self.assertEqual(names_of(result)["Dog"], ["Dog::speak", "Dog::fetch"])
+        self.assertIn("[PyClassInformer] Warning: Dog derives from Dog, Object in the "
+                      "port file and from Dog, Animal in this database; its names "
+                      "were applied anyway.", out)
+        self.assertEqual(counters["hierarchy_differs"], 1)
+        self.assertIn("1 with another hierarchy.", out)
+
+    def test_the_hierarchy_warnings_are_cut_after_five(self):
+        import pyclassinformer.pci_port as pci_port
+        document = json.loads(json.dumps(self.document))
+        classes = []
+        for i in range(7):
+            name = "Class{}".format(i)
+            classes.append({"name": name, "bases": ["Animal"], "vftables": [
+                {"offset": 0, "methods": [name + "::speak", name + "::eat"]}]})
+        img, result = target_of(classes)
+        for name in ["Class{}".format(i) for i in range(7)]:
+            row = json.loads(json.dumps(document["vftables"][0]))
+            row["class"] = name
+            row["bases"] = [name, "Object"]
+            row["methods"] = [{"name": name + "::speak", "method": "speak", "pure": False},
+                              {"name": name + "::eat", "method": "eat", "pure": False}]
+            document["vftables"].append(row)
+        counters, out = harness.capture_stdout(pci_port.apply_document, document, result)
+        self.assertEqual(counters["hierarchy_differs"], 7)
+        self.assertEqual(out.count("derives from"), pci_port.MAX_WARNINGS)
+        self.assertIn("[PyClassInformer] Warning: and 2 more classes with another "
+                      "hierarchy.", out)
+
+    def test_a_name_of_the_analyst_is_kept(self):
+        import ida_funcs
+        import ida_name
+        img, result = target_of(harness.SI_CLASSES)
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        ida_name.set_name(dog.vfeas[0], "Mine", ida_name.SN_FORCE)
+        import pyclassinformer.pci_port as pci_port
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, self.document, result)
+        self.assertEqual(ida_funcs.get_func_name(dog.vfeas[0]), "Mine")
+        self.assertEqual(counters["kept"], 1)
+        self.assertEqual(counters["renamed"], 3)
+        self.assertIn("1 kept their name", out)
+
+    def test_force_replaces_it(self):
+        import ida_funcs
+        import ida_name
+        img, result = target_of(harness.SI_CLASSES)
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        ida_name.set_name(dog.vfeas[0], "Mine", ida_name.SN_FORCE)
+        import pyclassinformer.pci_port as pci_port
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, self.document, result,
+            options=pci_port.port_options(force=True))
+        self.assertEqual(ida_funcs.get_func_name(dog.vfeas[0]), "Dog::speak")
+        self.assertEqual(counters["renamed"], 4)
+        self.assertNotIn("kept", counters)
+
+    def test_a_second_run_writes_nothing(self):
+        import pyclassinformer.pci_port as pci_port
+        img, result = target_of(harness.SI_CLASSES)
+        harness.quiet(pci_port.apply_document, self.document, result)
+        before = names_of(result)
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, self.document, result)
+        self.assertEqual(names_of(result), before)
+        self.assertEqual(counters["same"], 4)
+        self.assertNotIn("renamed", counters)
+
+    def test_a_slot_that_is_not_a_function(self):
+        import ida_funcs
+        img, result = target_of(harness.SI_CLASSES)
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        ida_funcs.del_func(dog.vfeas[0])
+        import pyclassinformer.pci_port as pci_port
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, self.document, result)
+        self.assertEqual(counters["no_function"], 1)
+        self.assertIn("1 not in a function", out)
+
+    def test_add_funcs_creates_the_function(self):
+        import ida_funcs
+        img, result = target_of(harness.SI_CLASSES)
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        ida_funcs.del_func(dog.vfeas[0])
+        import pyclassinformer.pci_port as pci_port
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, self.document, result,
+            options=pci_port.port_options(add_funcs=True))
+        self.assertIsNotNone(ida_funcs.get_func(dog.vfeas[0]))
+        self.assertEqual(ida_funcs.get_func_name(dog.vfeas[0]), "Dog::speak")
+        self.assertNotIn("no_function", counters)
+
+    def test_a_pure_slot_is_left_alone(self):
+        classes = [{"name": "Animal", "bases": [], "vftables": [
+            {"offset": 0, "methods": ["Animal::speak", "_purecall"]}]},
+            {"name": "Dog", "bases": ["Animal"], "vftables": [
+                {"offset": 0, "methods": ["Dog::speak", "Dog::fetch"]}]}]
+        _img, _result, document = port_of(classes)
+        import ida_funcs
+        import pyclassinformer.pci_port as pci_port
+        img, result = target_of(classes)
+        animal = [col for col in result.values() if col.name == "Animal"][0]
+        self.img_names = {"purecall_slot": ida_funcs.get_func_name(animal.vfeas[1])}
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, document, result)
+        self.assertEqual(counters["pure"], 1)
+        # the slot holds the CRT's stub, which belongs to no class: it is not
+        # renamed to a method of this class
+        animal = [col for col in result.values() if col.name == "Animal"][0]
+        self.assertEqual(ida_funcs.get_func_name(animal.vfeas[1]),
+                         self.img_names["purecall_slot"])
+
+    def test_a_library_class_marks_its_functions(self):
+        import ida_funcs
+        document = json.loads(json.dumps(self.document))
+        for row in document["vftables"]:
+            row["library"] = row["class"] == "Dog"
+        img, result, counters, out = self.run_port(document=document)
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        for ea in dog.vfeas:
+            self.assertTrue(ida_funcs.get_func(ea).flags & ida_funcs.FUNC_LIB)
+        self.assertEqual(counters["library"], 2)
+        self.assertIn("2 marked library", out)
+
+    def test_a_comment_that_cannot_be_read_is_a_warning(self):
+        import ida_bytes
+        import pyclassinformer.pci_port as pci_port
+        damaged = [{"name": "Animal", "bases": [], "vftables": [
+            {"offset": 0, "methods": ["Animal::speak", "Animal::eat"]}]},
+            {"name": "Dog", "bases": ["Animal"], "bad_chd_signature": True,
+             "vftables": [{"offset": 0, "methods": ["Dog::speak", "Dog::fetch"]}]}]
+        _img, _result, document = port_of(harness.SI_CLASSES)
+        img, result = target_of(damaged)
+        saved = ida_bytes.get_cmt
+
+        def boom(*args, **kwargs):
+            raise ValueError("no comment")
+
+        ida_bytes.get_cmt = boom
+        try:
+            counters, out = harness.capture_stdout(
+                pci_port.apply_document, document, result)
+        finally:
+            ida_bytes.get_cmt = saved
+        self.assertEqual(counters["hierarchy_failed"], 1)
+        self.assertIn("the hierarchy comment at 0x", out)
+        self.assertIn("could not be read", out)
+        # a comment that cannot be read is a comment that is not written
+        self.assertNotIn("hierarchy", counters)
+        dog_ea = [ea for ea, col in result.items() if col.name == "Dog"][0]
+        self.assertEqual(ida_bytes.get_cmt(dog_ea, True), "")
+
+    def test_a_comment_that_cannot_be_written_is_a_warning(self):
+        import ida_bytes
+        import pyclassinformer.pci_port as pci_port
+        damaged = [{"name": "Animal", "bases": [], "vftables": [
+            {"offset": 0, "methods": ["Animal::speak", "Animal::eat"]}]},
+            {"name": "Dog", "bases": ["Animal"], "bad_chd_signature": True,
+             "vftables": [{"offset": 0, "methods": ["Dog::speak", "Dog::fetch"]}]}]
+        _img, _result, document = port_of(harness.SI_CLASSES)
+        img, result = target_of(damaged)
+        saved = ida_bytes.set_cmt
+
+        def boom(*args, **kwargs):
+            raise ValueError("read only")
+
+        ida_bytes.set_cmt = boom
+        try:
+            counters, out = harness.capture_stdout(
+                pci_port.apply_document, document, result)
+        finally:
+            ida_bytes.set_cmt = saved
+        self.assertEqual(counters["hierarchy_failed"], 1)
+        self.assertIn("could not be written", out)
+        # the names were still written: one comment is not the whole run
+        self.assertEqual(counters["renamed"], 4)
+
+    def test_the_question_comes_after_the_plan(self):
+        """The plan is what the question is about, so it has to be on screen."""
+        import sys
+        import ida_kernwin
+        import pyclassinformer.pci_port as pci_port
+        img, result = target_of(harness.SI_CLASSES)
+        seen = []
+        saved = ida_kernwin.ask_yn
+        ida_kernwin.ask_yn = lambda *args: seen.append(sys.stdout.getvalue()) or 1
+        try:
+            counters, out = harness.capture_stdout(
+                pci_port.apply_document, self.document, result,
+                options=pci_port.port_options(confirm=True))
+        finally:
+            ida_kernwin.ask_yn = saved
+        self.assertEqual(len(seen), 1)
+        self.assertIn("Port plan: 2 vftables can take names", seen[0])
+        self.assertEqual(counters["renamed"], 4)
+
+    def test_a_confirmation_that_cannot_be_asked_writes_nothing(self):
+        import ida_kernwin
+        import pyclassinformer.pci_port as pci_port
+        img, result = target_of(harness.SI_CLASSES)
+        saved = ida_kernwin.ask_yn
+
+        def boom(*args, **kwargs):
+            raise ValueError("no dialog")
+
+        ida_kernwin.ask_yn = boom
+        try:
+            counters, out = harness.capture_stdout(
+                pci_port.apply_document, self.document, result,
+                options=pci_port.port_options(confirm=True))
+        finally:
+            ida_kernwin.ask_yn = saved
+        self.assertIsNone(counters)
+        self.assertIn("the confirmation could not be asked", out)
+        self.assertIn("nothing was written", out)
+
+    def test_a_refused_name_is_counted_and_said(self):
+        import ida_name
+        saved = ida_name.set_name
+        ida_name.set_name = lambda *args, **kwargs: False
+        try:
+            img, result, counters, out = self.run_port()
+        finally:
+            ida_name.set_name = saved
+        self.assertEqual(counters["failed"], 4)
+        self.assertEqual(out.count("Warning:"), 1)
+        self.assertIn("IDA refused the name", out)
+
+    def test_the_hierarchy_comment_of_a_class_without_rtti(self):
+        """A damaged class hierarchy descriptor: the port file knows the bases."""
+        import ida_bytes
+        damaged = [{"name": "Animal", "bases": [], "vftables": [
+            {"offset": 0, "methods": ["Animal::speak", "Animal::eat"]}]},
+            {"name": "Dog", "bases": ["Animal"], "bad_chd_signature": True,
+             "vftables": [{"offset": 0, "methods": ["Dog::speak", "Dog::fetch"]}]}]
+        _img, _result, document = port_of(harness.SI_CLASSES)
+        import pyclassinformer.pci_port as pci_port
+        img, result = target_of(damaged)
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, document, result)
+        dog_ea = [ea for ea, col in result.items() if col.name == "Dog"][0]
+        comment = ida_bytes.get_cmt(dog_ea, True)
+        self.assertTrue(comment.startswith("[PyClassInformer] hierarchy from "), comment)
+        self.assertIn("Animal", comment)
+        self.assertEqual(counters["hierarchy"], 1)
+        # the non-repeatable comment of the plugin is not touched by it
+        self.assertEqual(ida_bytes.get_cmt(dog_ea, False) or "", "")
+        # ... and the second run says the comment is already there
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, document, result)
+        self.assertEqual(counters["hierarchy_same"], 1)
+
+    def test_a_comment_of_the_analyst_is_not_replaced(self):
+        import ida_bytes
+        damaged = [{"name": "Animal", "bases": [], "vftables": [
+            {"offset": 0, "methods": ["Animal::speak", "Animal::eat"]}]},
+            {"name": "Dog", "bases": ["Animal"], "bad_chd_signature": True,
+             "vftables": [{"offset": 0, "methods": ["Dog::speak", "Dog::fetch"]}]}]
+        _img, _result, document = port_of(harness.SI_CLASSES)
+        import pyclassinformer.pci_port as pci_port
+        img, result = target_of(damaged)
+        dog_ea = [ea for ea, col in result.items() if col.name == "Dog"][0]
+        ida_bytes.set_cmt(dog_ea, "mine", True)
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, document, result)
+        self.assertEqual(ida_bytes.get_cmt(dog_ea, True), "mine")
+        self.assertEqual(counters["hierarchy_skipped"], 1)
+
+    def test_no_comment_when_the_hierarchy_was_read(self):
+        img, result, counters, out = self.run_port()
+        self.assertNotIn("hierarchy", counters)
+
+    def test_no_comment_through_a_base_class(self):
+        """The hierarchy of the base class is not the hierarchy of the sub-class."""
+        classes = harness.SI_CLASSES + [
+            {"name": "Puppy", "bases": ["Dog", "Animal"], "vftables": [
+                {"offset": 0, "methods": ["Puppy::speak", "Puppy::fetch"]}]}]
+        img, result, counters, out = self.run_port(classes=classes)
+        self.assertNotIn("hierarchy", counters)
+
+    def test_dry_run_writes_nothing(self):
+        img, result, counters, out = self.run_port(dry_run=True)
+        self.assertEqual(counters["renamed"], 4)
+        self.assertTrue(all(name.startswith("sub_")
+                            for names in names_of(result).values() for name in names))
+        self.assertIn("Would port the names of 2 vftables: 4 renamed.", out)
+
+    def test_the_unmatched_are_in_the_output(self):
+        classes = harness.SI_CLASSES + [
+            {"name": "Zebra", "bases": [], "vftables": [
+                {"offset": 0, "methods": ["Zebra::run"]}]}]
+        img, result, counters, out = self.run_port(classes=classes)
+        self.assertIn("1 cannot", out)
+        self.assertIn("Zebra", out)
+        self.assertIn("the class is not in the port file", out)
+
+    def test_nothing_to_apply(self):
+        import pyclassinformer.pci_port as pci_port
+        harness.build([], x64=True)
+        _, out = harness.capture_stdout(pci_port.apply_document, self.document)
+        self.assertIn("Nothing to apply: no RTTI data in this database", out)
+
+    def test_a_database_with_no_common_class(self):
+        classes = [{"name": "Zebra", "bases": [], "vftables": [
+            {"offset": 0, "methods": ["Zebra::run"]}]}]
+        img, result, counters, out = self.run_port(classes=classes)
+        self.assertIn("cannot", out)
+        self.assertEqual(counters["vftables"], 0)
+        self.assertNotIn("renamed", counters)
+
+    def test_the_counters_say_what_happened(self):
+        import pyclassinformer.pci_port as pci_port
+        self.assertEqual(pci_port.format_counters({}),
+                         "Nothing to apply: no vftable of this database matched the "
+                         "port file.")
+        self.assertEqual(pci_port.format_counters({"vftables": 1}),
+                         "Nothing to apply: every slot of the matched vftables is "
+                         "already right.")
+        self.assertEqual(
+            pci_port.format_counters({"vftables": 2, "renamed": 4, "same": 1,
+                                      "no_name": 2}),
+            "Ported the names of 2 vftables: 4 renamed, 1 already named, 2 no name "
+            "in the port file.")
+        self.assertEqual(
+            pci_port.format_counters({"vftables": 1, "renamed": 1}, dry_run=True),
+            "Would port the names of 1 vftable: 1 renamed.")
+
+
+class TestTheMenu(unittest.TestCase):
+    """The two menu entries, and the confirmation before anything is written."""
+
+    def setUp(self):
+        # the document first: building a database resets the mock (including the
+        # menu attachments the registration below writes)
+        self.tmpdir = tempfile.mkdtemp(prefix="pci_port_")
+        _img, _result, self.document = port_of()
+        harness.reset_modules()
+        import pyclassinformer.pci_port as pci_port
+        self.port = pci_port
+        self.port._REGISTER_FAILED.clear()
+        self.port.register_port_actions(register=True)
+
+    def tearDown(self):
+        self.port.register_port_actions(register=False)
+        # one test unloads the plugin, which takes the export actions with it;
+        # pci_chooser stays imported, so they have to be put back for whatever
+        # runs after this class (nothing else registers them again)
+        import pyclassinformer.pci_chooser as pci_chooser
+        pci_chooser.register_export_actions(register=True)
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def write_port_file(self):
+        path = os.path.join(self.tmpdir, "port.json")
+        self.port.write_document_port = None
+        with open(path, "w") as handle:
+            handle.write(json.dumps(self.document))
+        return path
+
+    def test_the_two_actions_are_registered(self):
+        import ida_kernwin
+        for name, label, _what in self.port.PORT_ACTIONS:
+            self.assertIn(name, ida_kernwin.ACTIONS)
+            self.assertEqual(ida_kernwin.ACTIONS[name].label, label)
+            self.assertIn(("Edit/Plugins/", name), ida_kernwin.MENU_ATTACHMENTS)
+
+    def test_the_entry_is_always_available(self):
+        import ida_kernwin
+        handler = self.port.port_action_t("apply")
+        self.assertEqual(handler.update(None), ida_kernwin.AST_ENABLE_ALWAYS)
+
+    def test_the_labels_say_what_they_do(self):
+        self.assertEqual(
+            [label for _name, label, _what in self.port.PORT_ACTIONS],
+            ["PyClassInformer: Save the RTTI names for another database...",
+             "PyClassInformer: Apply the RTTI names of another database..."])
+
+    def test_unregistering_removes_them(self):
+        import ida_kernwin
+        self.port.register_port_actions(register=False)
+        for name, _label, _what in self.port.PORT_ACTIONS:
+            self.assertNotIn(name, ida_kernwin.ACTIONS)
+            self.assertNotIn(("Edit/Plugins/", name), ida_kernwin.MENU_ATTACHMENTS)
+        self.port.register_port_actions(register=True)
+
+    def test_a_refused_registration_is_named_once(self):
+        import ida_kernwin
+        saved = ida_kernwin.register_action
+        self.port._REGISTER_FAILED.clear()
+
+        def boom(desc):
+            raise ValueError("taken")
+
+        ida_kernwin.register_action = boom
+        try:
+            _, first = harness.capture_stdout(self.port.register_port_actions, True)
+            _, second = harness.capture_stdout(self.port.register_port_actions, True)
+        finally:
+            ida_kernwin.register_action = saved
+            self.port._REGISTER_FAILED.clear()
+        self.assertEqual(len([line for line in first.splitlines()
+                              if "could not be registered" in line]), 2)
+        self.assertEqual(second, "")
+
+    def test_save_asks_for_a_path(self):
+        import ida_kernwin
+        saved = ida_kernwin.ask_file
+        path = os.path.join(self.tmpdir, "asked.json")
+        try:
+            ida_kernwin.ask_file = lambda *args: path
+            img, result = target_of(harness.SI_CLASSES)
+            action = [a for a in ida_kernwin.ACTIONS.values()
+                      if a.label.startswith("PyClassInformer: Save")][0]
+            _, out = harness.capture_stdout(action.handler.activate, None)
+            self.assertTrue(os.path.isfile(path))
+            self.assertIn("saved to", out)
+        finally:
+            ida_kernwin.ask_file = saved
+
+    def test_apply_asks_the_file_and_confirms(self):
+        import ida_kernwin
+        import ida_funcs
+        saved_file = ida_kernwin.ask_file
+        path = os.path.join(self.tmpdir, "port.json")
+        with open(path, "w") as handle:
+            handle.write(json.dumps(self.document))
+        img, result = target_of(harness.SI_CLASSES)
+        from pyclassinformer import pci_report
+        pci_report.LAST_RESULT["result"] = result
+        try:
+            ida_kernwin.ask_file = lambda *args: path
+            action = [a for a in ida_kernwin.ACTIONS.values()
+                      if a.label.startswith("PyClassInformer: Apply")][0]
+            _, out = harness.capture_stdout(action.handler.activate, None)
+        finally:
+            ida_kernwin.ask_file = saved_file
+        self.assertEqual(len(ida_kernwin.ASKED), 1)
+        self.assertIn("Apply the names of 2 vftables from test_x64.exe to this "
+                      "database?", ida_kernwin.ASKED[0])
+        self.assertEqual(ida_funcs.get_func_name(
+            [col for col in result.values() if col.name == "Dog"][0].vfeas[0]),
+            "Dog::speak")
+        self.assertIn("Ported the names of", out)
+
+    def test_a_refused_confirmation_writes_nothing(self):
+        import ida_kernwin
+        path = os.path.join(self.tmpdir, "port.json")
+        with open(path, "w") as handle:
+            handle.write(json.dumps(self.document))
+        img, result = target_of(harness.SI_CLASSES)
+        from pyclassinformer import pci_report
+        pci_report.LAST_RESULT["result"] = result
+        ida_kernwin.ASK_YN_ANSWER["value"] = 0
+        try:
+            counters, out = harness.capture_stdout(self.port.import_port, path)
+        finally:
+            ida_kernwin.ASK_YN_ANSWER["value"] = 1
+        self.assertIsNone(counters)
+        self.assertIn("Canceled", out)
+        self.assertTrue(all(name.startswith("sub_")
+                            for names in names_of(result).values() for name in names))
+
+    def test_a_canceled_file_dialog_does_nothing(self):
+        import ida_kernwin
+        saved = ida_kernwin.ask_file
+        try:
+            ida_kernwin.ask_file = lambda *args: None
+            counters, out = harness.capture_stdout(self.port.import_port)
+        finally:
+            ida_kernwin.ask_file = saved
+        self.assertIsNone(counters)
+        self.assertEqual(out, "")
+
+    def test_a_wrong_file_writes_nothing(self):
+        path = os.path.join(self.tmpdir, "report.json")
+        from pyclassinformer import pci_report
+        img, result = target_of(harness.SI_CLASSES)
+        pci_report.write(path, result, "json")
+        counters, out = harness.capture_stdout(self.port.import_port, path)
+        self.assertIsNone(counters)
+        self.assertIn("is not a port file", out)
+        self.assertTrue(all(name.startswith("sub_")
+                            for names in names_of(result).values() for name in names))
+
+    def test_the_plugin_loads_and_unloads_them(self):
+        import importlib
+        import sys
+        import ida_kernwin
+        if harness.ROOT not in sys.path:
+            sys.path.insert(0, harness.ROOT)
+        plugin = importlib.import_module("pyclassinformer_plugin")
+        entry = plugin.PLUGIN_ENTRY()
+        names = [name for name, _label, _what in self.port.PORT_ACTIONS]
+        self.port.register_port_actions(register=False)
+        for name in names:
+            self.assertNotIn(name, ida_kernwin.ACTIONS)
+        entry.init()
+        for name in names:
+            self.assertIn(name, ida_kernwin.ACTIONS)
+        entry.term()
+        for name in names:
+            self.assertNotIn(name, ida_kernwin.ACTIONS)
+            self.assertNotIn(("Edit/Plugins/", name), ida_kernwin.MENU_ATTACHMENTS)
+
+
+if __name__ == "__main__":
+    unittest.main()

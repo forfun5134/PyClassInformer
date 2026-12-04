@@ -88,6 +88,17 @@ def ask_file(save, default_name="", filters="", caption=""):
     return None
 
 
+#: the questions ask_yn() was asked, in order
+ASKED = []
+#: what ask_yn() answers: 1 yes, 0 no, -1 canceled (Esc)
+ASK_YN_ANSWER = {"value": 1}
+
+
+def ask_yn(default, format, *args):
+    ASKED.append(format % args if args else format)
+    return ASK_YN_ANSWER["value"]
+
+
 def get_kernel_version():
     """The kernel version string; the mock models IDA 9.5."""
     return "9.5.241209"

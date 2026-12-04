@@ -36,6 +36,33 @@ def _unregister_export_actions():
     pci_chooser.register_export_actions(register=False)
 
 
+def _unregister_port_actions():
+    """Remove the two "port the RTTI names" actions of pci_port."""
+    ida_idaapi.require("pyclassinformer.pci_port")
+    import pyclassinformer.pci_port as pci_port
+    pci_port.register_port_actions(register=False)
+
+
+def _load_port_actions():
+    """Register the two "port the RTTI names" actions of pci_port.
+
+    The module registers them when it is imported, but a plugin reload imports
+    nothing (every module is still in ``sys.modules``) after term() removed
+    them, so they are registered here again.
+    """
+    ida_idaapi.require("pyclassinformer.pci_port")
+    import pyclassinformer.pci_port as pci_port
+    pci_port.register_port_actions(register=False)
+    pci_port.register_port_actions(register=True)
+
+
+def _load_export_actions():
+    """Register the "Export RTTI report ..." actions of pci_chooser again."""
+    ida_idaapi.require("pyclassinformer.pci_chooser")
+    import pyclassinformer.pci_chooser as pci_chooser
+    pci_chooser.register_export_actions(register=True)
+
+
 def _load_icon():
     path = os.path.join(script_dir, "pci_icon.png")
     try:
@@ -135,6 +162,16 @@ class pci_plugin_t(ida_idaapi.plugin_t):
             ida_kernwin.msg("PyClassInformer: could not add the menu/toolbar entries: %s%s"
                             % (e, os.linesep))
 
+        # the two "port the RTTI names" actions register themselves when the
+        # module is imported; a failure here must not cost the plugin's other
+        # entries
+        try:
+            _load_export_actions()
+            _load_port_actions()
+        except Exception as e:
+            ida_kernwin.msg("PyClassInformer: could not add the export/port actions: %s%s"
+                            % (e, os.linesep))
+
         r = self.flags
         self.plugin_mod = pci_plugmod_t()
         if g_plugmod_flag:
@@ -182,6 +219,8 @@ class pci_plugmod_t(g_obj):
             # the export actions are registered by pci_chooser when it is
             # imported: unloading the plugin must take them away as well
             lambda: _unregister_export_actions(),
+            # the same for the two port actions of pci_port
+            lambda: _unregister_port_actions(),
         ):
             try:
                 step()

@@ -251,6 +251,10 @@ analysis settings (see "IDA 9.5 compatibility notes" below). In short:
 - Print a summary of the parsed RTTI data (number of classes, vftables, virtual methods, abstract classes, library/user classes, classes without a library classification, ...)
 - Export the result as JSON, CSV or a plain text report (the CSV has the same
   columns as the list)
+- Carry the names to another database (the "Port" entries of the menu): save
+  the class names, the slot count and the method names of this parse to a file,
+  and apply them to the IDB of another build of the same binary -- including the
+  classes this database does not have, through the base class they share
 - Report abstract classes (pure virtual methods) and multiple inheritance flags
 
 ## Features in detail
@@ -884,6 +888,137 @@ there. The list and the CSV show the vftable address together with the
 symbol IDA has for it (`Symbol`, the same string as the JSON's `symbol`), so a
 row can be found in the disassembly by name as well as by address. The text export is the labelled RTTI dump of the Output window plus
 the summary.
+
+### Porting the names to another database
+
+Two databases of the same program -- a debug build and a release build, a
+patched and an unpatched binary, an older and a newer version -- have the same
+classes in them, but usually only one of them has the *names*: a PDB, a mangled
+symbol table, or an hour of analysis. The port tool moves what one database
+knows into the other. It is a second, independent entry of the plugin: two
+entries in *Edit/Plugins*, and nothing of the run described above.
+
+1. **PyClassInformer: Save the RTTI names for another database...** -- in the
+   database that knows the names. It asks for a file and writes the port file
+   (a JSON document, `<input file>_pci_port.json` by default): per vftable the
+   class, the offset of the vftable in the class, the number of slots, whether
+   the class is a library class, the base classes, and the name of every slot.
+   If the plugin has not run in this database, it parses it first (and says so).
+2. **PyClassInformer: Apply the RTTI names of another database...** -- in the
+   database that has the auto-generated names. It asks for the port file, parses
+   *this* database's own RTTI (the match needs the classes of the database being
+   named, never the other one's), prints what it can match, and then asks
+   (`Apply the names of 3 vftables from test_x64.exe to this database?`) -- the
+   question is asked after the plan, because the plan is what the answer is
+   about. No, Esc or a broken file writes nothing.
+
+**How a vftable is matched**
+A name may only be written where the slot means the same thing in both
+databases, so a match needs facts about the binary, not a guess about it:
+
+- the **class and the number of slots** are the same. The class is the same
+  when its **name** is the same, or when the **mangled name of the type
+  descriptor** is (`.?AVDog@@`): two databases of one binary store the same
+  mangled name, while the demangled one depends on the demangler that wrote it
+  into the database (`Dog` in one, `class Dog` in the other), and the mangled
+  name is what is used then -- the names are still written under this
+  database's spelling of the class; or
+- the class of this database is **not in the port file at all**, but one of its
+  **base classes** is, that base class has the **same number of slots**, and the
+  hierarchy of the port file is covered by the hierarchy of this database. This
+  is the sub-class only the newer build has, derived from a class both databases
+  know: its vftable starts with the base class's methods, so the method names of
+  the base class are its method names (the class name in front of them is the
+  name of *this* database's class: `Puppy::speak`, not `Dog::speak`);
+- the **offset of the vftable in the class** agrees when a class has several
+  vftables (multiple inheritance): that is what tells the primary vftable of a
+  class from the one of a base subobject;
+- the **nearest ancestor wins**: a class and its parent may have the same number
+  of slots, and the parent's method names would then name the wrong class, so
+  the first base class of this database's hierarchy (or the class that owns the
+  vftable, for a subobject) is the one that is used -- a further ancestor is not
+  tried when the nearer one is in the port file but cannot be used.
+
+Nothing is matched on a *similar* name (there is no fuzzy match): a class whose
+name is another string and whose mangled name differs too, or that has a
+different number of slots, or whose method list is **not complete**
+(the walk hit a slot IDA has not made code, or the 8192-slot limit) is left
+alone, and the output names every one of them with the reason:
+
+```
+[PyClassInformer] Port plan: 3 vftables can take names (2 by class name, 1 through a base class); 1 cannot.
+[PyClassInformer]          Puppy (0x1400031b0): no base class has 3 slots in the port file (Dog has 2)
+```
+
+A wrong name is worse than no name: a slot count that is short because the walk
+stopped is not the count of the class, and a list that is short in the port file
+must not match a shorter vftable here. Both are refused, with the address where
+the walk stopped.
+
+**What is applied**
+- the **function names** of the matched vftables. A name IDA did not generate --
+  an analyst's name, a symbol -- is *not* replaced (the run counts it as "kept
+  their name"); `force` exists for a script, and the menu entry does not use it.
+  A name this tool wrote is not touched again, so a second run writes nothing.
+- **`FUNC_LIB`** on those functions when the class is a library class in the
+  port file: the answer came from the class name, so it is the same fact in both
+  databases (the same flag the *Virtual method classification* sets).
+- the **class hierarchy**, as a *repeatable* comment on the vftable, and only for
+  a class whose own hierarchy this database could not read (a vftable that only a
+  symbol names, a damaged class hierarchy descriptor, and no PDB type to fill
+  the gap). It never replaces a comment -- the plugin's own comment of the
+  address is the non-repeatable one, which is a separate storage in IDA -- and it
+  says where it came from: `[PyClassInformer] hierarchy from test_x64.exe: Animal`.
+
+If the same class name has a different hierarchy on the two sides
+(`Dog: Animal` here, `Dog: Object` in the port file), the names are applied
+anyway and the difference is printed: the class name and the slot count agree,
+but two classes with one name are not impossible, and the user has to know. At
+most five such warnings are printed, then a count.
+
+**What is *not* applied**
+Prototypes, structure types and variable names. A name is a fact this database
+can check (the slot points at a function); a prototype is a claim about the ABI
+that has to be trusted, and a wrong prototype silently changes how the
+decompiler reads the function (argument spacing, the return value, the
+pseudocode). The port file does not carry them, so a later version cannot apply
+them by accident either.
+
+**The port file**
+```json
+{
+  "format": "pyclassinformer-port",
+  "format_version": 1,
+  "input_file": "C:/samples/test_x64.exe",
+  "architecture": "x64",
+  "vftables": [
+    {"vftable": 5368721816, "class": "Dog", "offset": 0, "slots": 2,
+     "complete": true, "walk_stopped_at": null, "library": false,
+     "mangled": ".?AVDog@@",
+     "bases": ["Dog", "Animal"],
+     "methods": [{"name": "Dog::speak", "method": "speak", "pure": false},
+                 {"name": "Dog::fetch", "method": "fetch", "pure": false}]}
+  ]
+}
+```
+
+`complete` is the *whole* list: a slot count that is short because the walk
+stopped is not the count of the class, and a port file that says `false` is never
+used for a match (the side that reads it says so). `class` is the class name as
+this database spells it (the demangled type descriptor), `mangled` the name of
+the type descriptor itself: the second one is the identity of the class across
+databases, the first one is the name a reader shows. The `format` marker is the
+point of the first two keys: a report of this plugin (`format_version` 13) or
+another tool's JSON is refused with a sentence that says what is wrong, because
+applying names out of the wrong file is worse than doing nothing. A file from a
+newer version of the tool is refused too.
+
+The tool's own names in front of the class are the ones the *Virtual method
+classification* writes (`Class::Method`); IDA validates a name while storing it
+(`SN_NOCHECK` replaces a character it does not accept), so the exact characters
+of a composed name depend on the database's name characters. A mangled name from
+a same-class match is kept exactly as the port file has it.
+
 
 ## IDA 9.5 compatibility notes
 IDA 9.5 (build 9.5.261026) changed several things that affect this plugin. All

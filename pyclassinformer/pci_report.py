@@ -405,9 +405,9 @@ def build_json(result):
         "generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "plugin_version": PLUGIN_VERSION,
         "ida_version": "{}.{}".format(*ida_compat.IDA_VERSION),
-        "input_file": _get_input_file_name(),
-        "imagebase": _imagebase(),
-        "architecture": _architecture(),
+        "input_file": input_file_name(),
+        "imagebase": imagebase(),
+        "architecture": architecture(),
         # the ranges the run looked at, merged (the text summary prints the same
         # list): a report that says "no class found" is useless without it.  Not
         # every data range: the default search area is .rdata only, and a report
@@ -456,14 +456,14 @@ def _end_check_problem(vtable, utl=None):
                             record.get("error") or "no exception recorded")
 
 
-def _imagebase():
+def imagebase():
     try:
         return ida_nalt.get_imagebase()
     except Exception:
         return 0
 
 
-def _architecture():
+def architecture():
     """Return the architecture of the database ("x86", "x64", "arm", "arm64"...).
 
     The bitness alone cannot tell x86 from ARM, so the processor name is used
@@ -486,7 +486,7 @@ def _architecture():
     return "x64" if u.x64 else "x86"
 
 
-def _get_input_file_name():
+def input_file_name():
     try:
         import pyclassinformer.ida_compat as ida_compat
         return ida_compat.as_text(ida_nalt.get_input_file_path())
@@ -573,7 +573,7 @@ def build_text(result, summary=True):
 # writing
 # --------------------------------------------------------------------------
 def _default_name(fmt):
-    base = _get_input_file_name()
+    base = input_file_name()
     if base:
         base = os.path.splitext(os.path.basename(base))[0]
     else:

@@ -42,6 +42,8 @@ def reset_modules():
     del ida_kernwin.MENU_ATTACHMENTS[:]
     del ida_kernwin.TOOLBAR_ATTACHMENTS[:]
     del ida_kernwin.POPUP_ATTACHMENTS[:]
+    del ida_kernwin.ASKED[:]
+    ida_kernwin.ASK_YN_ANSWER["value"] = 1
     del ida_kernwin.MESSAGES[:]
     del ida_kernwin.DOCK_CALLS[:]
 
