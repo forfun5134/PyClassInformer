@@ -264,7 +264,8 @@ Requires nothing but Python 3.8+ (the standard library only).
   are not replaced (a second run writes nothing); that `FUNC_LIB` and the
   hierarchy comment travel, the comment only where this database has no
   hierarchy of its own and never over a comment of the analyst's; and that a
-  file which is not a port file is refused before anything is written
+  file which is not a port file is refused before anything is written, and that
+  a port file from another architecture is named as such (and not refused)
 - that a handler which says nothing is a known exception with a reason: every
   silent `except` in the plugin is on the list of `test_silent_handlers.py` with
   one of the four categories, the list cannot go stale and its counts cannot

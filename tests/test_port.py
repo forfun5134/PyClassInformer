@@ -368,6 +368,73 @@ class TestThePortFile(unittest.TestCase):
         self.assertIn("Failed to write the port file", out)
 
 
+class TestTheHeaderOfTheFile(unittest.TestCase):
+    """What the port file says about itself before anything is applied."""
+
+    def setUp(self):
+        _img, _result, self.document = port_of()
+        import pyclassinformer.pci_port as pci_port
+        self.port = pci_port
+
+    def test_the_header_names_the_database(self):
+        text = self.port.header_text(self.document)
+        self.assertTrue(text.startswith(
+            "Port file of test_x64.exe (x64, 2 vftables), written by "
+            "PyClassInformer "), text)
+        self.assertIn(self.document["generated"], text)
+        self.assertTrue(text.endswith("."))
+
+    def test_a_file_without_a_header_still_says_something(self):
+        """An older file, or one written by hand: no field is required."""
+        text = self.port.header_text({})
+        self.assertIn("an unnamed input file", text)
+        self.assertNotIn("(", text)
+        self.assertIn("an unrecorded version", text)
+        self.assertNotIn(" on ", text)
+
+    def test_a_partial_header_keeps_the_parts_that_are_there(self):
+        document = {"input_file": "/tmp/other.exe", "architecture": "x86",
+                    "vftables": [{}, {}], "generated": "2026-01-02T03:04:05Z"}
+        text = self.port.header_text(document)
+        self.assertIn("other.exe (x86, 2 vftables)", text)
+        self.assertIn("an unrecorded version of PyClassInformer on "
+                      "2026-01-02T03:04:05Z", text)
+
+    def test_the_warning_is_silent_for_the_same_architecture(self):
+        self.assertEqual(self.port.architecture_warning(self.document), "")
+
+    def test_the_warning_names_both_architectures(self):
+        document = json.loads(json.dumps(self.document))
+        document["architecture"] = "arm64"
+        warning = self.port.architecture_warning(document)
+        self.assertIn("was written in an arm64 database", warning)
+        self.assertIn("this one is x64", warning)
+        self.assertIn("Warning:", warning)
+
+    def test_a_file_without_a_vftable_is_answered_before_the_parse(self):
+        """Parsing this database is the expensive part: a file with nothing in it
+        gets its answer without it."""
+        from pyclassinformer import pci_report
+        saved = pci_report.LAST_RESULT.get("result")
+        pci_report.LAST_RESULT["result"] = None
+        empty = {"format": "pyclassinformer-port", "format_version": 1,
+                 "vftables": []}
+        try:
+            counters, out = harness.capture_stdout(
+                self.port.apply_document, empty)
+        finally:
+            pci_report.LAST_RESULT["result"] = saved
+        self.assertIsNone(counters)
+        self.assertIn("the port file has no vftable", out)
+        self.assertNotIn("Parsing the RTTI", out)
+        self.assertIn("Port file of an unnamed input file (0 vftables)", out)
+
+    def test_a_file_without_an_architecture_is_not_guessed(self):
+        document = json.loads(json.dumps(self.document))
+        document.pop("architecture")
+        self.assertEqual(self.port.architecture_warning(document), "")
+
+
 class TestThePlan(unittest.TestCase):
     """Which vftable of this database means the same thing."""
 
@@ -1320,6 +1387,7 @@ class TestTheMenu(unittest.TestCase):
         self.assertEqual(
             [label for _name, label, _what in self.port.PORT_ACTIONS],
             ["PyClassInformer: Save the RTTI names for another database...",
+             "PyClassInformer: Preview the RTTI names of another database...",
              "PyClassInformer: Apply the RTTI names of another database..."])
 
     def test_unregistering_removes_them(self):
@@ -1346,7 +1414,8 @@ class TestTheMenu(unittest.TestCase):
             ida_kernwin.register_action = saved
             self.port._REGISTER_FAILED.clear()
         self.assertEqual(len([line for line in first.splitlines()
-                              if "could not be registered" in line]), 2)
+                              if "could not be registered" in line]),
+                         len(self.port.PORT_ACTIONS))
         self.assertEqual(second, "")
 
     def test_save_asks_for_a_path(self):
@@ -1388,6 +1457,48 @@ class TestTheMenu(unittest.TestCase):
             [col for col in result.values() if col.name == "Dog"][0].vfeas[0]),
             "Dog::speak")
         self.assertIn("Ported the names of", out)
+
+    def test_the_preview_entry_writes_nothing(self):
+        """The third entry: the same plan, no question, no write."""
+        import ida_kernwin
+        import ida_funcs
+        saved_file = ida_kernwin.ask_file
+        path = os.path.join(self.tmpdir, "preview.json")
+        with open(path, "w") as handle:
+            handle.write(json.dumps(self.document))
+        img, result = target_of(harness.SI_CLASSES)
+        before = {ea: ida_funcs.get_func_name(ea) for ea in result}
+        action = [a for a in ida_kernwin.ACTIONS.values()
+                  if a.label.startswith("PyClassInformer: Preview")][0]
+        try:
+            ida_kernwin.ask_file = lambda *args: path
+            _, out = harness.capture_stdout(action.handler.activate, None)
+        finally:
+            ida_kernwin.ask_file = saved_file
+        self.assertIn("Would port", out)
+        self.assertIn("Port plan:", out)
+        self.assertEqual(ida_kernwin.ASKED, [])
+        self.assertEqual({ea: ida_funcs.get_func_name(ea) for ea in result}, before)
+        self.assertNotIn("Dog::speak", before.values())
+
+    def test_the_preview_says_which_file_and_architecture(self):
+        img, result = target_of(harness.SI_CLASSES)
+        counters, out = harness.capture_stdout(
+            self.port.apply_document, self.document, result, dry_run=True)
+        self.assertIn("Port file of test_x64.exe (x64, 2 vftables)", out)
+        self.assertNotIn("Warning: the port file was written in", out)
+        self.assertEqual(counters["renamed"], 4)
+
+    def test_an_architecture_that_differs_is_said(self):
+        document = json.loads(json.dumps(self.document))
+        document["architecture"] = "x86"
+        img, result = target_of(harness.SI_CLASSES)
+        counters, out = harness.capture_stdout(
+            self.port.apply_document, document, result, dry_run=True)
+        self.assertIn("Warning: the port file was written in an x86 database, "
+                      "this one is x64", out)
+        # ... and it is a warning, not a refusal: the plan is still there
+        self.assertIn("Port plan:", out)
 
     def test_a_refused_confirmation_writes_nothing(self):
         import ida_kernwin
