@@ -69,7 +69,7 @@ class segment_info_t(object):
 
 
 def get_segment_info(si, ea, flags=0):
-    """``segment.hpp:1010`` -- fill ``si`` for the segment at ``ea``."""
+    """``segment.hpp:1012`` -- fill ``si`` for the segment at ``ea``."""
     seg = image.IMAGE.get_segment(ea)
     if seg is None:
         return False
@@ -78,7 +78,7 @@ def get_segment_info(si, ea, flags=0):
 
 
 def get_segment_info_by_num(si, n, flags=0):
-    """``segment.hpp:1052`` -- fill ``si`` for segment number ``n``."""
+    """``segment.hpp:1048`` -- fill ``si`` for segment number ``n``."""
     if not 0 <= n < len(image.IMAGE.segments):
         return False
     si._load(image.IMAGE.segments[n], flags)
@@ -86,13 +86,13 @@ def get_segment_info_by_num(si, n, flags=0):
 
 
 def get_segment_ea(ea):
-    """``segment.hpp:1022`` -- the start address of the segment at ``ea``."""
+    """``segment.hpp:1028`` -- the start address of the segment at ``ea``."""
     seg = image.IMAGE.get_segment(ea)
     return seg.start_ea if seg is not None else image.BADADDR
 
 
 def get_segment_ea_by_name(name):
-    """``segment.hpp:1121`` -- the start address of the first segment named ``name``."""
+    """``segment.hpp:1122`` -- the start address of the first segment named ``name``."""
     seg = image.IMAGE.get_segment_by_name(name)
     return seg.start_ea if seg is not None else image.BADADDR
 

@@ -16,7 +16,7 @@ Three things came out of that comparison and are covered here:
     ``build_val_repr()`` does, and it had never been verified because the mock
     dropped the representation when it saved a type.
   * ``idc.add_struc()`` documents "-1 if can't define structure type" but the
-    9.x implementation returns ``BADADDR`` (idc.py:4138 vs idc.py:4150), and
+    9.x implementation returns ``BADADDR`` (idc.py:4139 vs idc.py:4151), and
     ``add_struc_member()`` documents ``-1`` for "add at the end" and "typeid
     specifies the offset base" for an ``FF_0OFF`` member (idc.py:4184).
   * ``tinfo_t.find_udm()`` only promises "the index of the found member or -1"

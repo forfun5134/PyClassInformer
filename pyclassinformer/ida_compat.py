@@ -380,7 +380,7 @@ def set_func_comment(ea, text, repeatable):
     """Write a function comment; ``False`` when there is no function or IDA says no.
 
     The address form (``set_func_cmt_ea``, funcs.hpp:968) is preferred over the
-    deprecated ``set_func_cmt(func_t *, ...)`` (funcs.hpp:403), like above.
+    deprecated ``set_func_cmt(func_t *, ...)`` (funcs.hpp:401), like above.
     """
     setter = getattr(ida_funcs, "set_func_cmt_ea", None)
     if setter is not None:
@@ -445,8 +445,8 @@ def _create_struct_legacy(name, members, x64):
     if old != ida_idaapi.BADADDR:
         idc.del_struc(old)
 
-    # idc.add_struc() documents "-1 if can't define structure type" (idc.py:4138)
-    # but the 9.x implementation returns BADADDR instead (idc.py:4150), so both
+    # idc.add_struc() documents "-1 if can't define structure type" (idc.py:4139)
+    # but the 9.x implementation returns BADADDR instead (idc.py:4151), so both
     # have to be treated as a failure.  The documented index is -1.
     sid = idc.add_struc(-1, name, False)
     if sid is None or sid in (-1, ida_idaapi.BADADDR):

@@ -25,9 +25,9 @@ class segment_view(object):
     ``get_segm_class()`` as ``IDA_DEPRECATED`` (``segment.hpp:989``, ``:1038``,
     ``:1115`` and ``:1611``): they hand out a ``segment_t *`` whose lifetime is
     the caller's problem, and ``getnseg()`` may have to refresh the whole
-    segmentation.  The replacements are ``get_segment_info()`` (``:1010``),
-    ``get_segment_info_by_num()`` (``:1052``), ``get_segment_ea_by_name()``
-    (``:1121``) and ``segment_info_t::get_sclass()`` (``:203``), all of which
+    segmentation.  The replacements are ``get_segment_info()`` (``:1012``),
+    ``get_segment_info_by_num()`` (``:1048``), ``get_segment_ea_by_name()``
+    (``:1122``) and ``segment_info_t::get_sclass()`` (``:203``), all of which
     fill or return values instead of pointers.
 
     Older IDAs only have the pointer calls, so those stay as the fallback: the
@@ -141,7 +141,7 @@ def get_member_by_name(tif, name):
 
     IDA 8.5 removed ida_struct.get_member_by_name() and IDA 9.0 removed
     ida_struct completely, so the documented replacement is
-    ``tinfo_t.find_udm()`` (typeinf.hpp:3718).  Two things about it are not
+    ``tinfo_t.find_udm()`` (typeinf.hpp:3725).  Two things about it are not
     documented: it only promises the *index* of the member ("\return the index
     of the found member or -1"), not that it fills in the member you passed in,
     and a member read out of a local ``udt_type data_t`` must not outlive it.

@@ -121,7 +121,7 @@ def is_ident(name):
 
 
 def is_uname(name):
-    """``name.hpp:239`` -- a valid name without a dummy prefix."""
+    """``name.hpp:241`` -- a valid name without a dummy prefix."""
     return bool(name) and _is_valid_name(name) and not name.startswith(
         ("sub_", "loc_", "off_", "byte_", "word_", "dword_", "qword_"))
 

@@ -317,9 +317,9 @@ class TestTheDocumentedSegmentApi(ScanTestCase):
 
     ``getseg()``, ``getnseg()``, ``get_segm_by_name()`` and ``get_segm_class()``
     are ``IDA_DEPRECATED`` in 9.5 (``segment.hpp:989``, ``:1038``, ``:1115``,
-    ``:1160``); the replacements are ``get_segment_info()`` (``:1010``),
-    ``get_segment_info_by_num()`` (``:1052``), ``get_segment_ea_by_name()``
-    (``:1121``) and ``segment_info_t::get_sclass()`` (``:206``).  Older IDAs
+    ``:1611``); the replacements are ``get_segment_info()`` (``:1012``),
+    ``get_segment_info_by_num()`` (``:1048``), ``get_segment_ea_by_name()``
+    (``:1122``) and ``segment_info_t::get_sclass()`` (``:203``).  Older IDAs
     only have the deprecated four, so both paths stay alive -- and they have to
     answer the same thing.
     """
@@ -534,7 +534,7 @@ class TestTheDeprecatedFunctionEnumeration(ScanTestCase):
         self.assertFalse(ida_funcs.get_func_flags(gen) & ida_funcs.FUNC_LIB)
 
     def test_the_name_lookup_goes_through_the_documented_call(self):
-        """``get_segment_ea_by_name()`` (``segment.hpp:1121``) answers the name."""
+        """``get_segment_ea_by_name()`` (``segment.hpp:1122``) answers the name."""
         import ida_segment
         import pyclassinformer.pci_utils as pci_utils
         self.img = self.build()

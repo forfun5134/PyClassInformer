@@ -128,7 +128,7 @@ def _kernwin_flag(name, default=0):
     A chooser shows a tree in 9.5 because it overrides ``OnGetDirTree()`` and
     ``OnIndexToInode()``: the SWIG wrapper turns an overridden callback into a
     feature bit (``CFEAT_GETDIRTREE``/``CFEAT_INDEX2INODE``,
-    ``pywraps/py_kernwin_choose.hpp:15-32`` and ``:283-315``) and adds the flag
+    ``pywraps/py_kernwin_choose.hpp:15-34`` and ``:280-306``) and adds the flag
     itself.  ``CH_HAS_DIRTREE`` and friends are ``OBSOLETE_*`` bits in 9.5
     (``kernwin.hpp:3258``, ``:3261``, ``:3274``, all marked "Deprecated") that
     older versions did read, so they are still passed -- and looked up by name,
@@ -145,7 +145,7 @@ def _kernwin_flag(name, default=0):
 #: The bits the older IDAs read to show a tree.  In 9.5 they are OBSOLETE_* and
 #: inert: ``OnGetDirTree()``/``OnIndexToInode()`` below are what makes the tree
 #: appear (the wrapper adds ``OBSOLETE_CH_HAS_DIRTREE`` to the flags itself,
-#: ``py_kernwin_choose.hpp:302-303`` + ``:311``), and ``CH_RENAME_IS_EDIT`` is
+#: ``py_kernwin_choose.hpp:302-303`` + ``:313-321``), and ``CH_RENAME_IS_EDIT`` is
 #: the only live bit here.  Both spellings are looked up so that one source
 #: works on 7.x/8.x and on 9.5.
 TREE_FLAGS = (_kernwin_flag("CH_HAS_DIRTREE") | _kernwin_flag("CH_TM_FULL_TREE")

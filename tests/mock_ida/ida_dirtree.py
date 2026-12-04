@@ -1,7 +1,7 @@
 """Mock of ida_dirtree."""
 import os
 
-# dirtree_id_t, in declaration order: dirtree.hpp:677-689.
+# dirtree_id_t, in declaration order: dirtree.hpp:678-689.
 DIRTREE_LOCAL_TYPES = 0
 DIRTREE_FUNCS = 1
 DIRTREE_NAMES = 2

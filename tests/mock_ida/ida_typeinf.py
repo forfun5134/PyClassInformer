@@ -25,8 +25,9 @@ BT_INT16 = 0x03
 BT_INT32 = 0x04
 BT_INT64 = 0x05
 BT_INT128 = 0x06
+BT_INT = 0x07                         # typeinf.hpp:168 "natural int"
 BT_COMPLEX = 0x0D                     # typeinf.hpp:287 "struct/union/enum/typedef"
-BT_STRUCT = BT_COMPLEX
+BTMT_UNKSIGN = 0x00                    # typeinf.hpp:169
 BTMT_SIGNED = 0x10                     # typeinf.hpp:170
 BTMT_STRUCT = 0x00                     # typeinf.hpp:310
 BTMT_UNION = 0x10
@@ -37,7 +38,7 @@ BTF_INT8 = BT_INT8 | BTMT_SIGNED
 BTF_INT16 = BT_INT16 | BTMT_SIGNED
 BTF_INT32 = BT_INT32 | BTMT_SIGNED
 BTF_INT64 = BT_INT64 | BTMT_SIGNED
-BTF_INT = BT_INT32 | BTMT_SIGNED
+BTF_INT = BT_INT | BTMT_UNKSIGN        # 0x07 - typeinf.hpp:410
 BTF_INT128 = BT_INT128 | BTMT_SIGNED
 BTF_STRUCT = BT_COMPLEX | BTMT_STRUCT    # 0x0D - typeinf.hpp:421
 BTF_UNION = BT_COMPLEX | BTMT_UNION      # 0x1D
@@ -48,7 +49,7 @@ _RAW_SIZES = {
     BT_VOID: 0,
     BT_INT8: 8, BTF_INT8: 8,
     BT_INT16: 16, BTF_INT16: 16,
-    BT_INT32: 32, BTF_INT32: 32, BTF_INT: 32,
+    BT_INT32: 32, BTF_INT32: 32, BT_INT: 32, BTF_INT: 32,
     BT_INT64: 64, BTF_INT64: 64,
     BT_INT128: 128, BTF_INT128: 128,
 }
@@ -61,7 +62,7 @@ TAPTR_PTR64 = 0x0040
 NTF_TYPE = 0x00000001
 NTF_REPLACE = 0x00000004
 
-#: typeinf.hpp:2984 (etf_flag_t)
+#: typeinf.hpp:2981-2996 (enum etf_flag_t : uint)
 ETF_MAY_DESTROY = 0x00000004
 ETF_FORCENAME = 0x00000020
 ETF_AUTONAME = 0x00000040
