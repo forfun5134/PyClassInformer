@@ -36,6 +36,12 @@ Requires nothing but Python 3.8+ (the standard library only).
 | `test_docs.py` | The words the README quotes against the words the code prints: every documented sentence is in the README on one line (so it can be copied) *and* produced by the named source fragment; the section and item numbering of the docs is contiguous; no summary label is longer than the 42 characters the summary pads with; the README's CSV table is `pci_report.CSV_EXTRA_COLUMNS`; the README claims no test count and the API doc's count is the number of tests that file has |
 | `test_apidocs.py` | IDAPython surface audit: every `ida_xxx.name` reference of the plugin must exist in the 9.5 model, removed modules may only be imported in a `try` block, `CHCOL_*` must be resolved through `chcol()`, and the documented constants/flags must be present — including the `SN_*` bits and `MAXNAMELEN` of `name.hpp` (the pre-9.0 numbering must not come back), `is_ident()`, the `FUNC_*` bits the plugin reads (`FUNC_LIB`, `FUNC_THUNK`, `FUNC_LUMINA` — the mock once had `FUNC_LUMINA 0x8000`, which is `FUNC_TAIL` in 9.5), and the rule that function flags are written through `get_func_flags()`/`set_func_flags()` (no `ida_funcs.update_func`, no `.flags |=` in any plugin source). Round 62 added the same treatment for the rest of the model: the `CH_*`/`CHCOL_*`/`GCRF_*`/`DP_*`/`SETMENU_*`/`AST_*`/`BWN_*` bits of `kernwin.hpp`, the `PLFM_*` processor ids of `idp.hpp`, `DIRTREE_*`/`BADIDX` of `dirtree.hpp` — the mock's numbers for all of these were invented (31 of 169 compared constants disagreed with the headers) — plus the rule that a name the model has but IDA does not (`VNT_DEMANGLED`, `NTF_MAKE_UNIQUE`, `Form.EXECUTE_RESULT`, `BT_UNION`, `SEARCH_UNICODE`, `row_attrs_t`, `Choose.GetSelectedItems`, `is_valid_name`) must stay gone, the documented `SEARCH_*` bits, `chooser_item_attrs_t`, and `validate_name()` (whose Python wrapper returns the validated name or `None`) |
 
+Every file in the table also runs alone (`python3 -m unittest test_port` from
+`tests/`), which is how a broken import or a missing bootstrap shows up early:
+`harness` puts `mock_ida/` and the package root on `sys.path`, and the three
+files that do not import it (`test_apidocs`, `test_qtutils`,
+`test_inheritance`) do the same three lines themselves.
+
 ## What is verified
 
 - vftable detection and the exact addresses of every RTTI structure, including

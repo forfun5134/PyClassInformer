@@ -7,9 +7,17 @@ binding is chosen by the IDA version.  Neither promise needs a real Qt to be
 checked: the binding modules are faked, and "no Qt at all" is the sandbox.
 """
 
+import os
 import sys
 import types
 import unittest
+
+#: `python3 -m unittest test_qtutils` from `tests/` puts neither the mock nor the
+#: package on the path; the runner adds both, this keeps the file runnable alone
+HERE = os.path.dirname(os.path.abspath(__file__))
+for _path in (os.path.join(HERE, "mock_ida"), os.path.dirname(HERE)):
+    if _path not in sys.path:
+        sys.path.insert(0, _path)
 
 
 def _fake_qt(version="6.12.0"):
