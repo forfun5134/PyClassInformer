@@ -52,6 +52,12 @@ What is applied
   class whose own hierarchy this database could not read (a vftable only a
   symbol names, a damaged class hierarchy descriptor).  It never replaces a
   comment, and it says which file it came from.
+* the comments of the analyst's -- the item comment of a vftable and the two
+  function comments of a method -- when the two vftables are the same class.
+  The annotations of this plugin do not travel (they describe the RTTI of the
+  database they were written in), the text is written without the prefix (so
+  that the next annotation run does not replace it), and a comment of this
+  database's own analyst is never replaced by one from another database.
 
 Not applied, deliberately: prototypes, structure types and variable names.  A
 name is a fact this database can check (the slot points at a function); a
@@ -264,6 +270,64 @@ def base_names(col):
     return names
 
 
+def _read(getter, *args):
+    """Call a comment getter; a database that refuses the read has no comment."""
+    try:
+        return getter(*args) or ""
+    except Exception:
+        return ""
+
+
+def analyst_comment(text):
+    """The comment when it is the analyst's, ``""`` when it is this plugin's.
+
+    The comments this plugin writes are not knowledge: they describe the RTTI of
+    *this* database, and the database that reads the port file has its own RTTI
+    to describe.  They are therefore left behind, and only what a person wrote
+    travels.
+    """
+    if not text or not text.strip():
+        return ""
+    if pci_annotate.is_our_comment(text):
+        return ""
+    return text
+
+
+def _get_func_cmt(ea, repeatable):
+    """The (repeatable) function comment at ``ea``; ``""`` without a function.
+
+    IDA 9 deprecated ``get_func_cmt`` in favour of ``get_func_cmt_ea`` ("safer
+    access"), so the address form is used when the database has it and the
+    ``func_t *`` form is the fallback for older versions (the same pattern as
+    ``ida_xref.XREF_EXACT``).
+    """
+    getter = getattr(ida_funcs, "get_func_cmt_ea", None)
+    if getter is not None:
+        return getter(ea, repeatable) or ""
+    func = ida_funcs.get_func(ea)
+    if func is None:
+        return ""
+    return ida_funcs.get_func_cmt(func, repeatable) or ""
+
+
+def _set_func_cmt(ea, text, repeatable):
+    """Write a function comment; ``False`` when there is no function or IDA says no."""
+    setter = getattr(ida_funcs, "set_func_cmt_ea", None)
+    if setter is not None:
+        return bool(setter(ea, text, repeatable))
+    func = ida_funcs.get_func(ea)
+    if func is None:
+        return False
+    return bool(ida_funcs.set_func_cmt(func, text, repeatable))
+
+
+def _method_comment(vfea, repeatable):
+    """The (repeatable) function comment at ``vfea``, if the analyst wrote it."""
+    if ida_funcs.get_func(vfea) is None:
+        return ""
+    return analyst_comment(_get_func_cmt(vfea, repeatable))
+
+
 def vftable_record(col, vtable, u=None):
     """One entry of the port file: the class of a vftable and its slot names."""
     methods = []
@@ -271,7 +335,11 @@ def vftable_record(col, vtable, u=None):
         name = msvc_rtti.func_name(vfea) or ""
         methods.append({"name": name,
                         "method": split_name(name)[1],
-                        "pure": bool(msvc_rtti.is_pure_virtual(vfea))})
+                        "pure": bool(msvc_rtti.is_pure_virtual(vfea)),
+                        # the function comments of the analyst's: the item
+                        # comment of a slot is this plugin's one-liner
+                        "comment": _method_comment(vfea, False),
+                        "repeatable": _method_comment(vfea, True)})
     stopped = msvc_rtti.walk_stopped(vtable, u)
     return {
         "vftable": vtable,
@@ -286,6 +354,9 @@ def vftable_record(col, vtable, u=None):
         # unlike the demangled class name above (see _index)
         "mangled": _mangled_name(col),
         "bases": base_names(col),
+        # the item comment of the analyst's.  The *repeatable* item comment of a
+        # vftable is this tool's hierarchy line on both sides (see plan())
+        "comment": analyst_comment(_read(ida_bytes.get_cmt, vtable, False)),
         "methods": methods,
     }
 
@@ -355,9 +426,15 @@ def document_problem(document):
         if len(methods) != slots:
             return "vftable entry {} says {} slots and carries {}".format(
                 index, slots, len(methods))
+        if "comment" in row and not isinstance(row["comment"], str):
+            return "vftable entry {} has a comment that is not text".format(index)
         for slot in methods:
             if not isinstance(slot, dict) or not isinstance(slot.get("name"), str):
                 return "vftable entry {} has a slot without a name".format(index)
+            for key in ("comment", "repeatable"):
+                if key in slot and not isinstance(slot[key], str):
+                    return "vftable entry {} has a slot whose {} is not " \
+                           "text".format(index, key)
     return ""
 
 
@@ -619,13 +696,25 @@ def plan(document, result, u=None):
                               "reason": why})
             continue
 
+        # a comment is prose about a class of the other database: it travels
+        # only when the two vftables are the vftable of the same class.  For a
+        # match through a base class the slot means the same method, but the
+        # comment was written about the base class, and putting it under the
+        # sub-class would say something the analyst never said
+        same_class = tier in ("class", "mangled")
         actions = []
         for i, vfea in enumerate(vfeas):
             slot = record["methods"][i]
             name, reason = destination_name(record.get("class", ""), tname,
                                             slot.get("name", ""),
                                             bool(slot.get("pure")))
-            actions.append({"index": i, "ea": vfea, "name": name, "reason": reason})
+            actions.append({"index": i, "ea": vfea, "name": name, "reason": reason,
+                            # the function comments of the analyst's, carried with
+                            # the slot because the slot is what identifies the
+                            # function in the other build
+                            "comment": (slot.get("comment") or "") if same_class else "",
+                            "repeatable": (slot.get("repeatable") or "")
+                            if same_class else ""})
 
         # a hierarchy the types gave is a hierarchy: a second comment would only
         # repeat what the database already shows
@@ -640,13 +729,14 @@ def plan(document, result, u=None):
                        "vftable": record.get("vftable"),
                        "offset": record.get("offset") or 0},
             "library": bool(record.get("library")),
+            # the item comment of the analyst's on the vftable of the port file
+            "comment": (record.get("comment") or "") if same_class else "",
             "actions": actions,
             # the hierarchy comment: only for a class whose own hierarchy this
             # database could not read, and only when the port file is about the
             # same class (the hierarchy of a base class would be a lie here)
             "hierarchy_text": "",
         }
-        same_class = tier in ("class", "mangled")
         if same_class and not readable and len(record.get("bases") or ()) > 1:
             entry["hierarchy_text"] = "hierarchy from {}: {}".format(
                 os.path.basename(source_file) or source_file,
@@ -752,6 +842,74 @@ def _set_repeatable_comment(ea, text, counters):
     _count(counters, "hierarchy")
 
 
+def _has_text(text):
+    """Is there something to carry? (a comment of only whitespace is nothing)"""
+    return bool((text or "").strip())
+
+
+def _carry_comment(text, read, write, counters):
+    """Write a comment of the analyst's, or say why it stays where it was.
+
+    The four answers are those of :func:`pci_annotate.set_code_comment` plus the
+    one this tool needs: the text is written into an empty place, replaced when
+    the place holds a comment *of this plugin* (it describes the RTTI of this
+    database, which the annotation feature regenerates), and left alone when it
+    holds a comment of this database's analyst -- that one is knowledge of this
+    database, and a port file must not throw it away.
+
+    The text is written as it is, without the ``[PyClassInformer]`` prefix: a
+    prefixed comment would be replaced by the annotation feature of this plugin
+    on its next run, which would undo the port.
+    """
+    if not _has_text(text):
+        return
+    text = text.strip("\n")
+    try:
+        old = read() or ""
+    except Exception as e:
+        _failed(counters, "comment_failed",
+                "a comment could not be read ({}: {}).".format(type(e).__name__, e))
+        return
+    if old == text:
+        _count(counters, "comment_same")
+        return
+    if old and not pci_annotate.is_our_comment(old):
+        _count(counters, "comment_kept")
+        return
+    try:
+        written = write(text)
+    except Exception as e:
+        _failed(counters, "comment_failed",
+                "a comment could not be written ({}: {}).".format(
+                    type(e).__name__, e))
+        return
+    if not written:
+        _failed(counters, "comment_failed", "IDA refused a comment.")
+        return
+    _count(counters, "comment_replaced" if old else "comment")
+
+
+def _port_item_comment(ea, text, repeatable, counters):
+    """The item comment of an address (a vftable, a slot)."""
+    _carry_comment(text,
+                   lambda: ida_bytes.get_cmt(ea, repeatable),
+                   lambda value: ida_bytes.set_cmt(ea, value, repeatable),
+                   counters)
+
+
+def _port_func_comment(ea, text, repeatable, counters):
+    """The function comment of the function at ``ea`` (nothing without one)."""
+    if ida_funcs.get_func(ea) is None:
+        if _has_text(text):
+            _failed(counters, "comment_failed",
+                    "there is no function at {:#x} to take a comment.".format(ea))
+        return
+    _carry_comment(text,
+                   lambda: _get_func_cmt(ea, repeatable),
+                   lambda value: _set_func_cmt(ea, value, repeatable),
+                   counters)
+
+
 def apply_plan(answer, options=None, dry_run=False):
     """Write the names of ``answer`` into this database; returns the counters.
 
@@ -804,10 +962,29 @@ def apply_plan(answer, options=None, dry_run=False):
                 func.flags |= ida_funcs.FUNC_LIB
                 ida_funcs.update_func(func)
                 _count(counters, "library")
-        if options.comments and entry.get("hierarchy_text") and not dry_run:
-            _set_repeatable_comment(entry["vftable"], entry["hierarchy_text"], counters)
-        elif options.comments and entry.get("hierarchy_text"):
-            _count(counters, "hierarchy")
+        if options.comments:
+            if _has_text(entry.get("comment")):
+                if dry_run:
+                    _count(counters, "comment")
+                else:
+                    _port_item_comment(entry["vftable"], entry["comment"], False,
+                                       counters)
+            for action in entry["actions"]:
+                if dry_run:
+                    # one per comment the write would carry: a method may have
+                    # both the plain and the repeatable one
+                    for text in (action.get("comment"), action.get("repeatable")):
+                        if _has_text(text):
+                            _count(counters, "comment")
+                    continue
+                _port_func_comment(action["ea"], action.get("comment"), False, counters)
+                _port_func_comment(action["ea"], action.get("repeatable"), True,
+                                   counters)
+            if entry.get("hierarchy_text") and not dry_run:
+                _set_repeatable_comment(entry["vftable"], entry["hierarchy_text"],
+                                        counters)
+            elif entry.get("hierarchy_text"):
+                _count(counters, "hierarchy")
     # the count of the classes with another hierarchy comes after the loop: the
     # number of them is only known then
     extra = counters.get("hierarchy_differs", 0) - MAX_WARNINGS
@@ -832,9 +1009,20 @@ def format_counters(counters, dry_run=False):
                       ("hierarchy", "hierarchy comments")):
         if counters.get(key):
             parts.append("{} {}".format(counters[key], text))
+    # a comment and an annotation are counted in words: "1 comments carried"
+    # would be a sentence nobody writes
+    if counters.get("comment"):
+        parts.append("{} carried".format(
+            msvc_rtti.plural(counters["comment"], "comment")))
+    if counters.get("comment_replaced"):
+        parts.append("{} replaced".format(
+            msvc_rtti.plural(counters["comment_replaced"], "annotation")))
     for key, text in (("hierarchy_same", "hierarchy comment already there"),
                       ("hierarchy_skipped", "hierarchy comment of the analyst's"),
-                      ("hierarchy_failed", "hierarchy comment refused")):
+                      ("hierarchy_failed", "hierarchy comment refused"),
+                      ("comment_same", "comment already there"),
+                      ("comment_kept", "comment of the analyst's kept"),
+                      ("comment_failed", "comment refused")):
         if counters.get(key):
             parts.append("{} ({})".format(counters[key], text))
     if counters.get("hierarchy_differs"):

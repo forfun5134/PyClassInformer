@@ -74,6 +74,8 @@ SILENT = {
     ("pci_report.py", "architecture"): (1, FALLBACK),
     ("pci_report.py", "input_file_name"): (1, FALLBACK),
     ("pci_report.py", "imagebase"): (1, FALLBACK),
+    # a comment getter that raises: the database has no comment there
+    ("pci_port.py", "_read"): (1, FALLBACK),
     ("pci_report.py", "_is_plain_number"): (1, FALLBACK),
     ("pci_report.py", "hierarchy_order"): (1, FALLBACK),
     ("pci_utils.py", "copy_udm"): (2, FALLBACK),

@@ -144,8 +144,13 @@ def create_struct(ea, size, tid, use_offsets=True):
 
 
 def set_cmt(ea, comment, rptble):
-    """Set a (non)repeatable comment; returns the previous one."""
-    return image.IMAGE.set_cmt(ea, comment, rptble) is not None
+    """Set a (non)repeatable comment; True like IDA (which returns success).
+
+    The image keeps the previous text for the callers that want it; the API
+    answer of IDA is a bool, and the port tool reads it.
+    """
+    image.IMAGE.set_cmt(ea, comment, rptble)
+    return True
 
 
 def get_cmt(ea, rptble):

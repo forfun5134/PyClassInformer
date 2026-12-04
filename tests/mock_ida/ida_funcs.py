@@ -26,12 +26,25 @@ class func_t(object):
 def set_func_cmt(f, cmt, rptble):
     """Set the (non)repeatable comment of a function (accepts a func or an ea)."""
     fea = f if isinstance(f, int) else f.start_ea
-    return image.IMAGE.set_func_cmt(fea, cmt, rptble)
+    image.IMAGE.set_func_cmt(fea, cmt, rptble)
+    return True
 
 
 def get_func_cmt(f, rptble):
     fea = f if isinstance(f, int) else f.start_ea
     return image.IMAGE.get_func_cmt(fea, rptble)
+
+
+# IDA 9 has the same two calls by address (set_func_cmt is deprecated there);
+# the plugin uses these when they exist (see pci_port._get_func_cmt)
+def set_func_cmt_ea(ea, cmt, rptble):
+    func = get_func(ea)
+    return set_func_cmt(func if func is not None else ea, cmt, rptble)
+
+
+def get_func_cmt_ea(ea, rptble):
+    func = get_func(ea)
+    return get_func_cmt(func if func is not None else ea, rptble)
 
 
 def get_func(ea):
