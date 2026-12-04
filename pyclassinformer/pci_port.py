@@ -1,0 +1,962 @@
+"""Carry the RTTI knowledge of one database into another build of the binary.
+
+Two databases of the same program -- a debug build and a release build, a
+patched and an unpatched binary, an old and a new version -- have the same
+classes in them, but usually only one of them has the *names*: a PDB, a mangled
+symbol table, or an hour of analysis.  This module moves what is known from one
+to the other, and nothing else.
+
+The flow is two actions of the *Edit/Plugins* menu:
+
+1. **Save the RTTI names for another database** -- in the database that knows the
+   names, write a port file (a small JSON document): per vftable the class, the
+   offset of the vftable in the class, the number of slots, whether the class is
+   a library class, the base classes, and the name of every slot.
+2. **Apply the RTTI names of another database** -- in the database that has the
+   auto-generated names, parse its own RTTI, match every vftable it found
+   against the port file, and give the matched functions their name from it.
+
+How a vftable is matched
+------------------------
+A name may only be written where the *slot* means the same thing in both
+databases, so a match needs facts about the binary, not guesses about it:
+
+* the class and the number of slots are the same.  The class is the same when
+  its name is, or when the mangled name of its type descriptor is: two databases
+  of one binary store the same mangled name, while the demangled one depends on
+  the demangler that wrote the name into the database; or
+* the class of this database is not in the port file at all, but one of its base
+  classes is, that base class has the same number of slots in the port file, and
+  the hierarchy of the port file is covered by the hierarchy of this database
+  (a sub-class only the newer build has, derived from a class both know);
+* the vftable offset in the class agrees when a class has several vftables
+  (multiple inheritance): that is what tells the primary vftable of a class from
+  the one of a base subobject.
+
+Nothing is matched on a *similar* name.  A class that is called differently, or
+that has a different number of slots, or whose method list is not complete (the
+walk hit a slot IDA has not made code, or the 8192-slot limit), is left alone and
+named in the output together with the reason.  A wrong name is worse than no
+name.
+
+What is applied
+---------------
+* the function names of the matched vftables.  A name IDA did not generate (an
+  analyst's name, a symbol) is **not** replaced unless ``force`` is set, and a
+  name this tool wrote is not touched again (the second run counts it as
+  "already named").
+* ``FUNC_LIB`` on those functions when the class is a library class in the port
+  file: the answer came from the class name, so it is the same fact in both
+  databases.
+* the class hierarchy as a *repeatable* comment on the vftable, and only for a
+  class whose own hierarchy this database could not read (a vftable only a
+  symbol names, a damaged class hierarchy descriptor).  It never replaces a
+  comment, and it says which file it came from.
+
+Not applied, deliberately: prototypes, structure types and variable names.  A
+name is a fact this database can check (the slot points at a function); a
+prototype is a claim about the ABI that has to be trusted, and a wrong prototype
+silently changes how the decompiler reads the function.  The port file does not
+carry them, so a later version cannot apply them by accident either.
+
+The port file
+-------------
+``{"format": "pyclassinformer-port", "format_version": 1, ...}`` -- see
+:func:`collect`.  A file that is not a port file (a report of this plugin, a
+truncated download, another tool's JSON) is refused with a sentence that says
+why: applying names out of the wrong file is worse than doing nothing.
+"""
+
+import json
+import os
+import time
+
+import ida_bytes
+import ida_funcs
+import ida_idaapi
+import ida_kernwin
+import ida_name
+
+ida_idaapi.require("pyclassinformer")
+ida_idaapi.require("pyclassinformer.pci_utils")
+ida_idaapi.require("pyclassinformer.msvc_rtti")
+ida_idaapi.require("pyclassinformer.pci_report")
+ida_idaapi.require("pyclassinformer.pci_annotate")
+import pyclassinformer.pci_utils as pci_utils
+import pyclassinformer.msvc_rtti as msvc_rtti
+import pyclassinformer.pci_report as pci_report
+import pyclassinformer.pci_annotate as pci_annotate
+
+#: the marker that tells a port file from any other JSON this plugin writes
+KIND = "pyclassinformer-port"
+
+#: bumped whenever the layout of the port file changes incompatibly
+FORMAT_VERSION = 1
+
+#: the prefixes of a name IDA generates by itself (the list
+#: :func:`pyclassinformer.method_classifier.rename_func` replaces): only such a
+#: name is replaced without asking
+AUTO_NAME_PREFIXES = ("sub_", "nullsub_", "unknown_libname_", "thunk_",
+                      "j_sub_", "j_nullsub_", "j_unknown_libname_")
+
+#: the characters that make a "name" a demangled signature instead of a name
+_SIGNATURE_CHARS = " \t()"
+
+#: at most this many of one kind of warning is printed, so that a port over
+#: hundreds of classes does not flood the output window
+MAX_WARNINGS = 5
+
+PORT_ACTIONS = (
+    ("pyclassinformer:port_save",
+     "PyClassInformer: Save the RTTI names for another database...", "save"),
+    ("pyclassinformer:port_apply",
+     "PyClassInformer: Apply the RTTI names of another database...", "apply"),
+)
+
+#: the ids whose registration failed (the plugin registers again when it is
+#: loaded twice, and the warning must not be repeated; the same rule as
+#: :func:`pyclassinformer.pci_chooser.register_export_actions`)
+_REGISTER_FAILED = set()
+
+
+class port_options(object):
+    """What :func:`apply_plan` may do; every class attribute is the default."""
+
+    #: replace a name IDA did not generate (the analyst's, a symbol's)
+    force = False
+    #: create a function for a slot IDA has not analysed as one
+    add_funcs = False
+    #: write the hierarchy comment of a class whose own hierarchy is unreadable
+    comments = True
+    #: ask before writing (the menu action does; a script may pass False)
+    confirm = True
+
+    def __init__(self, force=False, add_funcs=False, comments=True, confirm=True):
+        self.force = force
+        self.add_funcs = add_funcs
+        self.comments = comments
+        self.confirm = confirm
+
+
+# --------------------------------------------------------------------------
+# names
+# --------------------------------------------------------------------------
+def is_auto_name(name):
+    """Is this a name IDA generated (``sub_140001000``, ``nullsub_3``, ...)?"""
+    return bool(name) and name.startswith(AUTO_NAME_PREFIXES)
+
+
+def is_purecall_name(name):
+    """Does this name mean the CRT's pure virtual call stub?"""
+    lowered = (name or "").lower()
+    return bool(lowered) and any(sym in lowered for sym in msvc_rtti.PURE_VIRTUAL_SYMBOLS)
+
+
+def _class_from_rest(text):
+    """``Dog@@UEAAXXZ`` -> ``Dog``; ``Inner@Outer@@...`` -> ``Outer::Inner``."""
+    part = (text or "").split("@@")[0]
+    if not part or part.startswith("?$"):
+        # a template class mangling: the readable form cannot be rebuilt here
+        return ""
+    pieces = [piece for piece in part.split("@") if piece]
+    if not pieces:
+        return ""
+    return "::".join(reversed(pieces))
+
+
+def split_name(name):
+    """``(class, method, kind)`` of a function name, best effort.
+
+    ``kind`` is ``member``, ``ctor``, ``dtor`` or ``other`` (a form this parser
+    does not understand).  The spellings that matter are the mangled one
+    (``?speak@Dog@@UEAAXXZ``, ``??0Dog@@QEAA@XZ``), the demangled one
+    (``Dog::speak``, or the whole prototype with "demangle in place") and IDA's
+    auto-generated one (``sub_140001000``), which has no class and no method.
+    """
+    if not name:
+        return ("", "", "other")
+
+    if name.startswith("?"):
+        for prefix, kind in (("??_G", "dtor"), ("??_E", "dtor"), ("??_D", "dtor"),
+                             ("??0", "ctor"), ("??1", "dtor")):
+            if name.startswith(prefix):
+                klass = _class_from_rest(name[len(prefix):])
+                return (klass, klass.split("::")[-1] if klass else "", kind)
+        if name.startswith("??"):
+            # ??_7 (a vftable) and the other special names are not methods
+            return ("", "", "other")
+        body = name[1:]
+        if "@" not in body:
+            return ("", "", "other")
+        method, _, rest = body.partition("@")
+        return (_class_from_rest(rest), method, "member")
+
+    if "::" in name:
+        head, _, tail = name.rpartition("::")
+        method = tail.split("(")[0].strip()
+        pieces = method.split()
+        method = pieces[-1] if pieces else ""
+        words = head.split()
+        klass = words[-1] if words else ""
+        if not method or not klass:
+            return ("", "", "other")
+        return (klass, method, "member")
+
+    return ("", "", "other")
+
+
+def looks_like_a_name(name):
+    """Is this a name IDA accepts, rather than a demangled signature?"""
+    return bool(name) and not any(char in name for char in _SIGNATURE_CHARS)
+
+
+def destination_name(source_class, target_class, slot_name, pure=False):
+    """``(the name to write, why there is none)`` for one slot.
+
+    The same class keeps the name of the port file as it is (a mangled name is
+    what IDA stores, and it carries the class and the signature).  A slot that
+    is matched through a *base* class cannot keep it: the base class's method
+    name would name the wrong class, so the method part is put under the class
+    of this database (``Puppy::speak``).  A constructor or destructor of another
+    class cannot be renamed at all (its name *is* the class name), an
+    auto-generated name of the port file is not knowledge, and a pure slot holds
+    the CRT stub, which belongs to no class.
+    """
+    if not slot_name:
+        return ("", "no_name")
+    if pure or is_purecall_name(slot_name):
+        return ("", "pure")
+    if is_auto_name(slot_name):
+        return ("", "no_name")
+    if source_class == target_class and looks_like_a_name(slot_name):
+        return (slot_name, "")
+    _klass, method, kind = split_name(slot_name)
+    if kind in ("ctor", "dtor"):
+        return ("", "ctor")
+    if not method:
+        return ("", "no_name")
+    return ("{}::{}".format(target_class, method), "")
+
+
+# --------------------------------------------------------------------------
+# the port file
+# --------------------------------------------------------------------------
+def base_names(col):
+    """The class and its base classes, in the order the binary stores them.
+
+    ``col.bases`` is the base class array, so its first entry is the class
+    itself.  A vftable without RTTI (a symbol named it) has no array: there the
+    type information (a PDB) may know the base classes, and it answers with the
+    same string as the report (``hierarchy_from_types``).
+    """
+    names = []
+    try:
+        for bcd in getattr(col, "bases", None) or []:
+            name = getattr(bcd, "name", "")
+            if name and name not in names:
+                names.append(name)
+    except Exception:
+        names = []
+    if not names:
+        for name in getattr(col, "type_bases", ()) or ():
+            if name and name not in names:
+                names.append(name)
+    return names
+
+
+def vftable_record(col, vtable, u=None):
+    """One entry of the port file: the class of a vftable and its slot names."""
+    methods = []
+    for vfea in getattr(col, "vfeas", None) or []:
+        name = msvc_rtti.func_name(vfea) or ""
+        methods.append({"name": name,
+                        "method": split_name(name)[1],
+                        "pure": bool(msvc_rtti.is_pure_virtual(vfea))})
+    stopped = msvc_rtti.walk_stopped(vtable, u)
+    return {
+        "vftable": vtable,
+        "class": getattr(col, "name", "") or "",
+        "offset": getattr(col, "offset", 0) or 0,
+        "slots": len(methods),
+        # a short method list must not match a shorter vftable of another build
+        "complete": stopped is None,
+        "walk_stopped_at": stopped["slot"] if stopped else None,
+        "library": msvc_rtti.library_state(col) == "lib",
+        # the type descriptor name: the same in every database of one binary,
+        # unlike the demangled class name above (see _index)
+        "mangled": _mangled_name(col),
+        "bases": base_names(col),
+        "methods": methods,
+    }
+
+
+def collect(result, u=None):
+    """The port document of ``result`` (the parsed RTTI of this database)."""
+    if u is None:
+        u = pci_utils.utils.get()
+    rows = []
+    for vtable in sorted(result):
+        col = result[vtable]
+        if not getattr(col, "name", ""):
+            # a row without a class name cannot be matched by a class name, and
+            # the parser never produces one (a locator without a type descriptor
+            # name is not a locator, a symbol-only vftable is named by its
+            # symbol): it is left out instead of writing an entry nobody can use
+            continue
+        rows.append(vftable_record(col, vtable, u))
+    return {
+        "format": KIND,
+        "format_version": FORMAT_VERSION,
+        "generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "plugin_version": pci_report.PLUGIN_VERSION,
+        # the same three facts, from the same helpers, as the report
+        "input_file": pci_report.input_file_name(),
+        "imagebase": pci_report.imagebase(),
+        "architecture": pci_report.architecture(),
+        "vftables": rows,
+    }
+
+
+def build_document(result):
+    """The port file of ``result`` as JSON text."""
+    return json.dumps(collect(result), indent=2, ensure_ascii=False)
+
+
+def document_problem(document):
+    """Why ``document`` is not a port file of this plugin (``""`` when it is).
+
+    The check is the point of the marker: a report, an old port file from a newer
+    version or another tool's JSON has to be refused *before* a name is written,
+    and the sentence that refuses it has to say what is wrong.
+    """
+    if not isinstance(document, dict):
+        return "the document is not a JSON object"
+    if document.get("format") != KIND:
+        return "it is not a PyClassInformer port file ({}), it is {}".format(
+            KIND, document.get("format") or "a JSON object without a format")
+    version = document.get("format_version")
+    if not isinstance(version, int):
+        return "it has no format_version"
+    if version > FORMAT_VERSION:
+        return "it was written by a newer version (format_version {}, this version " \
+               "reads {})".format(version, FORMAT_VERSION)
+    rows = document.get("vftables")
+    if not isinstance(rows, list):
+        return "it has no list of vftables"
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict):
+            return "vftable entry {} is not an object".format(index)
+        if not isinstance(row.get("class"), str):
+            return "vftable entry {} has no class".format(index)
+        slots = row.get("slots")
+        methods = row.get("methods")
+        if not isinstance(slots, int) or not isinstance(methods, list):
+            return "vftable entry {} has no slots".format(index)
+        if len(methods) != slots:
+            return "vftable entry {} says {} slots and carries {}".format(
+                index, slots, len(methods))
+        for slot in methods:
+            if not isinstance(slot, dict) or not isinstance(slot.get("name"), str):
+                return "vftable entry {} has a slot without a name".format(index)
+    return ""
+
+
+def read_document(path):
+    """Read a port file; ``None`` (and a warning) when it is not one."""
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            document = json.load(handle)
+    except Exception as e:
+        print("[PyClassInformer] Warning: {} could not be read as a port file "
+              "({}: {}).".format(path, type(e).__name__, e))
+        return None
+    problem = document_problem(document)
+    if problem:
+        print("[PyClassInformer] Warning: {} is not a port file this version can "
+              "apply: {}.".format(path, problem))
+        return None
+    return document
+
+
+def _default_name():
+    base = pci_report.input_file_name()
+    if base:
+        base = os.path.splitext(os.path.basename(base))[0]
+    else:
+        base = "rtti"
+    return "{}_pci_port.json".format(base)
+
+
+def write_document(result, path):
+    """Write the port file of ``result`` to ``path``."""
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(build_document(result))
+    return path
+
+
+def _result_for(result=None):
+    """The parse result to use: the argument, the last run's, or a fresh parse."""
+    if result:
+        return result
+    result = pci_report.LAST_RESULT.get("result")
+    if result:
+        return result
+    print("[PyClassInformer] Parsing the RTTI of this database first (no earlier run).")
+    return msvc_rtti.rtti_parser.run(alldata=False)
+
+
+def save_port(result=None, path=None):
+    """Save the names of this database for another one; the path, or ``None``."""
+    result = _result_for(result)
+    document = collect(result) if result else None
+    if not document or not document["vftables"]:
+        print("[PyClassInformer] Nothing to export: no RTTI data.")
+        return None
+    if path is None:
+        path = ida_kernwin.ask_file(1, _default_name(), "*.json")
+        if not path:
+            return None
+    try:
+        write_document(result, path)
+    except Exception as e:
+        print("[PyClassInformer] Failed to write the port file to {}: {}".format(path, e))
+        return None
+    print("[PyClassInformer] Names of {} saved to {} (from {}).".format(
+        msvc_rtti.plural(len(document["vftables"]), "vftable"), path,
+        document["input_file"] or "this database"))
+    return path
+
+
+# --------------------------------------------------------------------------
+# matching
+# --------------------------------------------------------------------------
+def _index(document):
+    """``{name: [record, ...]}`` for the vftables of a port file.
+
+    A record is filed under its class name *and* under the mangled name of its
+    type descriptor: two databases of the same binary store the same mangled
+    name, while the demangled one depends on the demangler that wrote the name
+    into the database (``Dog`` here, ``class Dog`` there).
+    """
+    index = {}
+    for row in document.get("vftables", ()):
+        class_name = row.get("class", "")
+        index.setdefault(class_name, []).append(row)
+        mangled = row.get("mangled") or ""
+        if mangled and mangled != class_name:
+            index.setdefault(mangled, []).append(row)
+    return index
+
+
+def _choose(candidates, col):
+    """``(the record, why not)`` when several vftables of the port file fit."""
+    if len(candidates) == 1:
+        return (candidates[0], "")
+    offset = getattr(col, "offset", 0) or 0
+    same_offset = [row for row in candidates if (row.get("offset") or 0) == offset]
+    if len(same_offset) == 1:
+        return (same_offset[0], "")
+    # the same class with the same slots twice in the port file is only
+    # ambiguous when the two of them know different names
+    first = candidates[0]
+    if all(row.get("methods") == first.get("methods") for row in candidates):
+        return (first, "")
+    return (None, "ambiguous ({} vftables of {} in the port file: {})".format(
+        len(candidates), first.get("class", ""),
+        ", ".join("offset {:#x}".format(row.get("offset") or 0)
+                  for row in candidates)))
+
+
+def _class_candidates(index, key, slots):
+    """``([record, ...], why not)`` of the vftables a port file files under ``key``.
+
+    ``key`` is the class name or the mangled name of the type descriptor: both
+    name the same class, so both use this check.  When the class is in the file
+    but its answer cannot be used, the sentence says which of the two reasons it
+    is instead of leaving the vftable unexplained.
+    """
+    rows = index.get(key, ())
+    same = [row for row in rows
+            if row.get("slots") == slots and row.get("complete", True)]
+    if same:
+        return (same, "")
+    if not rows:
+        return ([], "the class is not in the port file")
+    if not any(row.get("complete", True) for row in rows):
+        return ([], "the method list of the port file is short (it stopped at "
+                    "{})".format(_address_text(rows[0].get("walk_stopped_at"))))
+    counts = sorted({row.get("slots") for row in rows})
+    if slots not in counts:
+        return ([], "{} here, {} in the port file".format(
+            msvc_rtti.plural(slots, "slot"),
+            " or ".join(str(count) for count in counts)))
+    return ([], "")
+
+
+def _candidates(index, tname, mangled, slots, order, hierarchy):
+    """``([record, ...], tier, why not)`` for one vftable of this database.
+
+    ``order`` is the sequence of class names to try as the *base* of this
+    vftable, nearest first: the class that owns the vftable (the base class of a
+    subobject), then the base class array in the order the compiler emitted it
+    (the first entry after the class is its first direct base).  The nearest
+    base wins, because a class and its parent may have the same number of slots
+    and the names of the parent's methods would then name the wrong class.
+    ``hierarchy`` is the same array unordered, for the check "is the port file's
+    class really an ancestor of this one".  ``mangled`` is the type descriptor
+    name of this vftable, which names the class even when the two databases
+    demangled it differently.
+    """
+    same, why = _class_candidates(index, tname, slots)
+    if same:
+        return (same, "class", "")
+    if mangled and mangled != tname:
+        same, why_mangled = _class_candidates(index, mangled, slots)
+        if same:
+            return (same, "mangled", "")
+        if not index.get(tname):
+            why = why_mangled
+    # the class of this database is not in the port file (or not with this many
+    # slots), but one of its base classes may be: a sub-class only the newer
+    # build has, derived from a class both databases know
+    wrong_count = []
+    for base in order:
+        if base == tname:
+            continue
+        # the nearest ancestor with this many slots is the one whose layout this
+        # vftable starts with; a further ancestor must not be tried after it,
+        # because the slots after that point are the nearer class's own
+        group = [row for row in index.get(base, ())
+                 if row.get("complete", True) and row.get("slots") == slots]
+        if not group:
+            wrong_count.extend(row for row in index.get(base, ())
+                               if row.get("complete", True))
+            continue
+        if not all(set(row.get("bases") or ()) <= set(hierarchy) for row in group):
+            # the port file's base class has a base this database's hierarchy
+            # does not: the same name, a different class
+            return ([], "base", "the hierarchy of {} in the port file does not "
+                                "match this database's".format(base))
+        return (group, "base", "")
+    if wrong_count:
+        return ([], "base", "no base class has {} in the port file ({} has {})"
+                .format(msvc_rtti.plural(slots, "slot"),
+                        wrong_count[0].get("class"), wrong_count[0].get("slots")))
+    if index.get(tname) or (mangled and index.get(mangled)):
+        return ([], "class", why)
+    return ([], "", "the class is not in the port file")
+
+
+def _nearest_first(col, tname, hierarchy, result):
+    """The base classes of ``col``, nearest first (see :func:`_candidates`).
+
+    The owner of the vftable comes first: for a vftable of a base subobject it
+    is that base class, and it is the class whose layout the slots follow.
+    """
+    order = []
+    owner = ""
+    get_owner = getattr(col, "get_owner_name", None)
+    if get_owner is not None:
+        owner = get_owner(result) or ""
+    for name in [owner] + list(hierarchy):
+        if name and name != tname and name not in order:
+            order.append(name)
+    return order
+
+
+def _mangled_name(col):
+    """The mangled name of the type descriptor of ``col`` (``""`` when none)."""
+    td = getattr(col, "td", None)
+    return (getattr(td, "mangled", "") or "") if td is not None else ""
+
+
+def _address_text(address):
+    return "{:#x}".format(address) if address else "an unknown slot"
+
+
+def plan(document, result, u=None):
+    """Match every vftable of ``result`` against ``document``.
+
+    The answer is a plan, not an action: ``matched`` has one entry per vftable
+    that can take names (with the name of every slot and why a slot has none),
+    ``unmatched`` one entry per vftable that cannot, with the reason.  Nothing is
+    written yet, so the whole answer can be printed, tested and refused.
+    """
+    if u is None:
+        u = pci_utils.utils.get()
+    index = _index(document)
+    source_file = document.get("input_file") or "the port file"
+    matched = []
+    unmatched = []
+    for vtable in sorted(result):
+        col = result[vtable]
+        tname = getattr(col, "name", "") or ""
+        vfeas = list(getattr(col, "vfeas", None) or ())
+        slots = len(vfeas)
+        if not tname:
+            unmatched.append({"vftable": vtable, "class": "", "slots": slots,
+                              "reason": "the vftable has no class name"})
+            continue
+        stopped = msvc_rtti.walk_stopped(vtable, u)
+        if stopped is not None:
+            unmatched.append({
+                "vftable": vtable, "class": tname, "slots": slots,
+                "reason": "the method list of this database is short ({}), so the "
+                          "slot count is not the class's".format(
+                              msvc_rtti.walk_stopped_text(vtable, u))})
+            continue
+        target_bases = base_names(col) or [tname]
+        candidates, tier, why = _candidates(
+            index, tname, _mangled_name(col), slots,
+            _nearest_first(col, tname, target_bases, result), target_bases)
+        if not candidates:
+            unmatched.append({"vftable": vtable, "class": tname, "slots": slots,
+                              "reason": why or "no vftable of the port file fits"})
+            continue
+        record, why = _choose(candidates, col)
+        if record is None:
+            unmatched.append({"vftable": vtable, "class": tname, "slots": slots,
+                              "reason": why})
+            continue
+
+        actions = []
+        for i, vfea in enumerate(vfeas):
+            slot = record["methods"][i]
+            name, reason = destination_name(record.get("class", ""), tname,
+                                            slot.get("name", ""),
+                                            bool(slot.get("pure")))
+            actions.append({"index": i, "ea": vfea, "name": name, "reason": reason})
+
+        # a hierarchy the types gave is a hierarchy: a second comment would only
+        # repeat what the database already shows
+        readable = bool(getattr(col, "bases", None)) \
+            or bool(getattr(col, "type_bases", None))
+        entry = {
+            "vftable": vtable,
+            "class": tname,
+            "slots": slots,
+            "tier": tier,
+            "source": {"class": record.get("class", ""),
+                       "vftable": record.get("vftable"),
+                       "offset": record.get("offset") or 0},
+            "library": bool(record.get("library")),
+            "actions": actions,
+            # the hierarchy comment: only for a class whose own hierarchy this
+            # database could not read, and only when the port file is about the
+            # same class (the hierarchy of a base class would be a lie here)
+            "hierarchy_text": "",
+        }
+        same_class = tier in ("class", "mangled")
+        if same_class and not readable and len(record.get("bases") or ()) > 1:
+            entry["hierarchy_text"] = "hierarchy from {}: {}".format(
+                os.path.basename(source_file) or source_file,
+                ", ".join(record["bases"][1:]))
+        # the same class name with another hierarchy is not necessarily the same
+        # class: the names are applied, but the difference is said
+        if same_class and readable and record.get("bases") \
+                and set(target_bases) != set(record["bases"]):
+            entry["hierarchy_differs"] = {"here": list(target_bases),
+                                          "port": list(record["bases"])}
+        matched.append(entry)
+    return {"matched": matched, "unmatched": unmatched}
+
+
+def format_plan(answer):
+    """The plan in one line: what can take names, and how many cannot."""
+    matched = answer.get("matched") or []
+    by_class = len([entry for entry in matched if entry["tier"] == "class"])
+    by_mangled = len([entry for entry in matched if entry["tier"] == "mangled"])
+    by_base = len(matched) - by_class - by_mangled
+    parts = []
+    if matched:
+        how = []
+        if by_class:
+            how.append("{} by class name".format(by_class))
+        if by_mangled:
+            how.append("{} by the mangled type name".format(by_mangled))
+        if by_base:
+            how.append("{} through a base class".format(by_base))
+        parts.append("{} can take names ({})".format(
+            msvc_rtti.plural(len(matched), "vftable"), ", ".join(how)))
+    unmatched = answer.get("unmatched") or []
+    if unmatched:
+        parts.append("{} cannot".format(len(unmatched)))
+    if not parts:
+        return "No vftable of this database is in the port file."
+    return "Port plan: " + "; ".join(parts) + "."
+
+
+def describe_unmatched(answer, limit=8):
+    """``class (0x...): reason`` for the vftables that cannot be matched."""
+    lines = []
+    unmatched = answer.get("unmatched") or []
+    for entry in unmatched[:limit]:
+        lines.append("{} ({:#x}): {}".format(entry.get("class") or "a vftable",
+                                             entry.get("vftable") or 0,
+                                             entry.get("reason", "")))
+    if len(unmatched) > limit:
+        lines.append("and {} more".format(len(unmatched) - limit))
+    return lines
+
+
+# --------------------------------------------------------------------------
+# writing into the database
+# --------------------------------------------------------------------------
+def _count(counters, key):
+    counters[key] = counters.get(key, 0) + 1
+
+
+def _failed(counters, key, text):
+    """Count a failure and say the first one of its kind (see pci_annotate)."""
+    _count(counters, key)
+    if counters[key] == 1:
+        print("[PyClassInformer] Warning: " + text)
+
+
+def _comment_text(text):
+    """The one prefix every comment of the plugin carries (pci_annotate)."""
+    return pci_annotate.PREFIX + " " + text
+
+
+def _set_repeatable_comment(ea, text, counters):
+    """Write a repeatable comment, unless a comment is already there.
+
+    A repeatable comment lives next to the non-repeatable one IDA shows, so this
+    adds a fact without replacing the description the plugin (or the analyst)
+    put on the address.  The rules are those of
+    :func:`pyclassinformer.pci_annotate.set_code_comment`: an unreadable comment
+    is never overwritten either.
+    """
+    text = _comment_text(text)
+    try:
+        old = ida_bytes.get_cmt(ea, True) or ""
+    except Exception as e:
+        _failed(counters, "hierarchy_failed",
+                "the hierarchy comment at {:#x} could not be read ({}: {})."
+                .format(ea, type(e).__name__, e))
+        return
+    if old == text:
+        _count(counters, "hierarchy_same")
+        return
+    if old and not pci_annotate.is_our_comment(old):
+        # a repeatable comment of the analyst's: it stays
+        _count(counters, "hierarchy_skipped")
+        return
+    try:
+        ida_bytes.set_cmt(ea, text, True)
+    except Exception as e:
+        _failed(counters, "hierarchy_failed",
+                "the hierarchy comment at {:#x} could not be written ({}: {})."
+                .format(ea, type(e).__name__, e))
+        return
+    _count(counters, "hierarchy")
+
+
+def apply_plan(answer, options=None, dry_run=False):
+    """Write the names of ``answer`` into this database; returns the counters.
+
+    ``dry_run`` counts what it *would* do and writes nothing (the summary says
+    "would"), so a caller can show the answer before the database changes.
+    """
+    if options is None:
+        options = port_options()
+    counters = {"vftables": len(answer.get("matched") or []),
+                "unmatched": len(answer.get("unmatched") or [])}
+    for entry in answer.get("matched") or []:
+        if entry.get("hierarchy_differs"):
+            _count(counters, "hierarchy_differs")
+            if counters["hierarchy_differs"] <= MAX_WARNINGS:
+                difference = entry["hierarchy_differs"]
+                print("[PyClassInformer] Warning: {} derives from {} in the port file "
+                      "and from {} in this database; its names were applied anyway."
+                      .format(entry["class"], ", ".join(difference["port"]) or "nothing",
+                              ", ".join(difference["here"]) or "nothing"))
+        for action in entry["actions"]:
+            if not action["name"]:
+                _count(counters, action.get("reason") or "no_name")
+                continue
+            ea = action["ea"]
+            func = ida_funcs.get_func(ea)
+            if func is None and options.add_funcs:
+                ida_funcs.add_func(ea)
+                func = ida_funcs.get_func(ea)
+            if func is None:
+                _count(counters, "no_function")
+                continue
+            current = msvc_rtti.func_name(ea) or ""
+            if current == action["name"]:
+                _count(counters, "same")
+            elif is_auto_name(current) or options.force:
+                if dry_run:
+                    _count(counters, "renamed")
+                elif ida_name.set_name(func.start_ea, action["name"],
+                                       ida_name.SN_NOCHECK | ida_name.SN_FORCE):
+                    _count(counters, "renamed")
+                else:
+                    _failed(counters, "failed",
+                            "IDA refused the name {} for the function at {:#x}."
+                            .format(action["name"], func.start_ea))
+            else:
+                # the name of the analyst or of a symbol: it stays
+                _count(counters, "kept")
+            if entry.get("library") and not dry_run \
+                    and not (func.flags & ida_funcs.FUNC_LIB):
+                func.flags |= ida_funcs.FUNC_LIB
+                ida_funcs.update_func(func)
+                _count(counters, "library")
+        if options.comments and entry.get("hierarchy_text") and not dry_run:
+            _set_repeatable_comment(entry["vftable"], entry["hierarchy_text"], counters)
+        elif options.comments and entry.get("hierarchy_text"):
+            _count(counters, "hierarchy")
+    # the count of the classes with another hierarchy comes after the loop: the
+    # number of them is only known then
+    extra = counters.get("hierarchy_differs", 0) - MAX_WARNINGS
+    if extra > 0:
+        print("[PyClassInformer] Warning: and {} more {} with another hierarchy."
+              .format(extra, msvc_rtti.plural_word(extra, "class", "classes")))
+    return counters
+
+
+def format_counters(counters, dry_run=False):
+    """What the port did (or would do), in one line; only what happened."""
+    parts = []
+    for key, text in (("renamed", "renamed"),
+                      ("same", "already named"),
+                      ("kept", "kept their name"),
+                      ("no_function", "not in a function"),
+                      ("no_name", "no name in the port file"),
+                      ("pure", "pure slots"),
+                      ("ctor", "constructors of another class"),
+                      ("failed", "refused by IDA"),
+                      ("library", "marked library"),
+                      ("hierarchy", "hierarchy comments")):
+        if counters.get(key):
+            parts.append("{} {}".format(counters[key], text))
+    for key, text in (("hierarchy_same", "hierarchy comment already there"),
+                      ("hierarchy_skipped", "hierarchy comment of the analyst's"),
+                      ("hierarchy_failed", "hierarchy comment refused")):
+        if counters.get(key):
+            parts.append("{} ({})".format(counters[key], text))
+    if counters.get("hierarchy_differs"):
+        parts.append("{} with another hierarchy".format(counters["hierarchy_differs"]))
+    if not counters.get("vftables"):
+        return "Nothing to apply: no vftable of this database matched the port file."
+    if not parts:
+        return "Nothing to apply: every slot of the matched vftables is already right."
+    head = "Would port" if dry_run else "Ported"
+    return "{} the names of {}: {}.".format(
+        head, msvc_rtti.plural(counters.get("vftables", 0), "vftable"),
+        ", ".join(parts))
+
+
+# --------------------------------------------------------------------------
+# the two entry points
+# --------------------------------------------------------------------------
+def _confirm(text):
+    """Ask a yes/no question; ``False`` (and a sentence) when that is impossible."""
+    ask = getattr(ida_kernwin, "ask_yn", None)
+    if ask is None:
+        return True
+    try:
+        return ask(1, text) == 1
+    except Exception as e:
+        print("[PyClassInformer] Warning: the confirmation could not be asked ({}: {}); "
+              "nothing was written.".format(type(e).__name__, e))
+        return False
+
+
+def apply_document(document, result=None, options=None, dry_run=False):
+    """Match this database against a port file and write the names.
+
+    Without ``result`` the RTTI of this database is parsed first: the port needs
+    *this* database's classes, and must not reuse another database's answer.  The
+    plan is printed before anything is written, and the menu action asks before
+    writing.
+    """
+    if options is None:
+        options = port_options()
+    result = _result_for(result)
+    if not result:
+        print("[PyClassInformer] Nothing to apply: no RTTI data in this database.")
+        return None
+    answer = plan(document, result)
+    print("[PyClassInformer] " + format_plan(answer))
+    for line in describe_unmatched(answer):
+        print("[PyClassInformer]          " + line)
+    if options.confirm and not dry_run and answer["matched"]:
+        source = document.get("input_file") or "the port file"
+        if not _confirm("Apply the names of {} from {} to this database?".format(
+                msvc_rtti.plural(len(answer["matched"]), "vftable"),
+                os.path.basename(source) or source)):
+            print("[PyClassInformer] Canceled")
+            return None
+    counters = apply_plan(answer, options, dry_run=dry_run)
+    print("[PyClassInformer] " + format_counters(counters, dry_run=dry_run))
+    return counters
+
+
+def import_port(path=None, result=None, options=None, dry_run=False):
+    """Ask for a port file and apply it to this database.
+
+    The file is read and checked first; the plan is printed before the
+    confirmation (the question is only worth asking once the user can see what
+    it would do).
+    """
+    if path is None:
+        path = ida_kernwin.ask_file(0, _default_name(), "*.json")
+        if not path:
+            return None
+    document = read_document(path)
+    if document is None:
+        return None
+    return apply_document(document, result=result, options=options, dry_run=dry_run)
+
+
+# --------------------------------------------------------------------------
+# the menu entries
+# --------------------------------------------------------------------------
+class port_action_t(ida_kernwin.action_handler_t):
+    """Save the names for another database, or apply the names of one."""
+
+    def __init__(self, what):
+        ida_kernwin.action_handler_t.__init__(self)
+        self.what = what
+
+    def activate(self, ctx):
+        if self.what == "save":
+            save_port()
+        else:
+            import_port()
+        return 1
+
+    def update(self, ctx):
+        return ida_kernwin.AST_ENABLE_ALWAYS
+
+
+def register_port_actions(register=True):
+    """Register (or unregister) the two port actions and their menu entries."""
+    for name, label, what in PORT_ACTIONS:
+        try:
+            if register:
+                ida_kernwin.register_action(ida_kernwin.action_desc_t(
+                    name, label, port_action_t(what), None, label))
+                ida_kernwin.attach_action_to_menu(
+                    "Edit/Plugins/", name, ida_kernwin.SETMENU_APP)
+                _REGISTER_FAILED.discard(name)
+            else:
+                ida_kernwin.detach_action_from_menu("Edit/Plugins/", name)
+                ida_kernwin.unregister_action(name)
+                _REGISTER_FAILED.discard(name)
+        except Exception as e:
+            if not register:
+                # the action is not there to remove: nothing the user can see
+                continue
+            if name in _REGISTER_FAILED:
+                continue
+            _REGISTER_FAILED.add(name)
+            print("[PyClassInformer] Warning: the port action \"{}\" could not be "
+                  "registered ({}: {}). It is not in the Edit/Plugins menu."
+                  .format(label, type(e).__name__, e))
+
+
+register_port_actions(register=True)

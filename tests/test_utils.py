@@ -409,7 +409,7 @@ class TestBytesTolerance(unittest.TestCase):
         orig = ida_ida.inf_get_procname
         ida_ida.inf_get_procname = lambda: b"metapc"
         try:
-            self.assertEqual(pci_report._architecture(), "x64")
+            self.assertEqual(pci_report.architecture(), "x64")
         finally:
             ida_ida.inf_get_procname = orig
 

@@ -63,6 +63,9 @@ checked against `python/idc.py` directly. Constants that only exist in
 | `ida_dirtree.DIRTREE_FUNCS` / `DIRTREE_NAMES` | `dirtype_t` — dirtree.hpp:681-682 | ✅ |
 | `idc.jumpto(ea)` | `idc.py:573 — jumpto = ida_kernwin.jumpto` | ✅ |
 | `ida_idaapi.PLUGIN_DRAW` / `PLUGIN_MULTI` | py_idaapi.py:335 / 342 (+ loader.hpp:624) | ✅ |
+| `ida_kernwin.ask_yn(1, ...)` (round 55: the port asks before it writes) | `AS_PRINTF(2, 3) inline int ask_yn(int deflt, const char *format, ...)` — kernwin.hpp:8391; "\return the selected button (one of \ref ASKBTN_)"; `ASKBTN_YES 1` / `ASKBTN_NO 0` / `ASKBTN_CANCEL -1` — kernwin.hpp:8359-8361 | ✅ the answer is compared with `1`, so No and Esc both mean "write nothing" |
+| `ida_bytes.set_cmt(ea, text, True)` (round 55: the port's hierarchy comment) | `set_cmt(ea_t ea, const char *comm, bool rptble)` — bytes.hpp:2285; `rptble` "is repeatable?" | ✅ the repeatable comment is the one the plugin's own non-repeatable comment of the same address does not use (`set_cmt(..., False)` in `pci_annotate`), so the ported hierarchy cannot replace the description |
+| `ida_name.set_name(ea, name, SN_NOCHECK \| SN_FORCE)` (the port's names, and `method_classifier`'s) | `set_name(ea_t ea, const char *name, int flags=0)` — name.hpp:51; `SN_NOCHECK 0x01` "Replace invalid characters silently … all invalid chars (not in NameChars or MangleChars) will be replaced by '_'"; `SN_FORCE 0x800` — name.hpp:57, 81 | ⚠️ the flag does **not** mean "skip the check": IDA stores the name with the characters it does not accept replaced by `_`. A composed name (`Dog::speak`) therefore depends on the database's name characters — see the README's *Porting the names to another database* |
 
 ## 2. The constants
 
