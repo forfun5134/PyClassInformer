@@ -23,8 +23,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN_DIR = os.path.join(os.path.dirname(HERE), "pyclassinformer")
 MOCK_DIR = os.path.join(HERE, "mock_ida")
 
-if MOCK_DIR not in sys.path:  # the mock must be importable for the checks below
-    sys.path.insert(0, MOCK_DIR)
+ROOT = os.path.dirname(HERE)
+for path in (MOCK_DIR, ROOT):
+    # the mock must be importable for the checks below, and so must the package
+    # itself: `python3 -m unittest test_apidocs` from `tests/` puts neither there
+    if path not in sys.path:
+        sys.path.insert(0, path)
 
 #: modules that may be referenced but that the mock does not model at all.
 #: ida_struct/ida_enum were removed in IDA 9.0 and are only imported inside a
