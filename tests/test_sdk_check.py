@@ -225,6 +225,40 @@ class TestDeprecatedCallsOnlyRunInFallbacks(unittest.TestCase):
             self.assertIn("`%s`" % key, section, key)
 
 
+class TestTheModelReadsItsParameters(unittest.TestCase):
+    """`docs/ida-9.5-api-check.md` §4.30 decides every parameter the model ignores.
+
+    Two rounds found an ignored parameter by accident (`get_chooser_rows(what)`,
+    `add_func(end)`); this is the sweep that makes it a decision instead.
+    """
+
+    def test_every_unread_parameter_is_a_documented_decision(self):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            status = sdk_check.check_arguments(None)
+        self.assertEqual(status, 0, output.getvalue())
+        self.assertIn("0 are not", output.getvalue())
+
+    def test_the_sweep_finds_the_parameters_of_a_snippet(self):
+        tree = ast.parse(textwrap.dedent("""
+            def f(first, second, *rest):
+                return first
+
+            class C(object):
+                def method(self, used, ignored=0):
+                    return used
+        """))
+        found = []
+        for node, owner in sdk_check._walk_definitions(tree):
+            names = [a.arg for a in node.args.posonlyargs + node.args.args]
+            if names and names[0] in ("self", "cls"):
+                names = names[1:]
+            used = {c.id for c in ast.walk(node) if isinstance(c, ast.Name)}
+            found.append((owner, node.name, [n for n in names if n not in used]))
+        self.assertEqual([("", "f", ["second"]), ("C", "method", ["ignored"])],
+                         found)
+
+
 class TestTheAuditCoversEveryCall(unittest.TestCase):
     """`docs/ida-9.5-api-check.md` says it covers every IDAPython call.
 

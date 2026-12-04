@@ -175,18 +175,34 @@ def del_items(ea, flags=DELIT_SIMPLE, nbytes=1, may_destroy=None):
 
 
 def next_that(ea, maxea, testf):
+    """``bytes.hpp:121`` -- next address whose flags pass ``testf``.
+
+    "``\\param maxea`` not included in the search range" (:116), so an item at
+    or past ``maxea`` is not the answer.  The model used to ignore ``maxea``
+    (§4.30).
+    """
     for item_ea in sorted(image.IMAGE.items):
-        if item_ea > ea:
-            if testf(get_full_flags(item_ea)):
-                return item_ea
+        if ea < item_ea < maxea and testf(get_full_flags(item_ea)):
+            return item_ea
     return _BADADDR
 
 
 def prev_head(ea, minea=0):
-    candidates = [x for x in image.IMAGE.items if x < ea]
+    """``bytes.hpp:165`` -- the previous defined item.
+
+    "``\\param minea`` included in the search range" (:162): an item at ``minea``
+    is a possible answer, one below it is not.  The model used to ignore
+    ``minea`` (§4.30).
+    """
+    candidates = [x for x in image.IMAGE.items if minea <= x < ea]
     return max(candidates) if candidates else _BADADDR
 
 
 def next_head(ea, maxea=_BADADDR):
-    candidates = [x for x in image.IMAGE.items if x > ea]
+    """``bytes.hpp:173`` -- the next defined item.
+
+    "``\\param maxea`` not included in the search range" (:170).  The model used
+    to ignore ``maxea`` (§4.30).
+    """
+    candidates = [x for x in image.IMAGE.items if ea < x < maxea]
     return min(candidates) if candidates else _BADADDR

@@ -584,6 +584,72 @@ class TestDocumentedConstants(unittest.TestCase):
             ida_funcs.del_func(0x9000)
             ida_funcs.del_func(0x9100)
 
+    def test_create_array_uses_the_element_count(self):
+        """``typeinf.hpp:4003`` -- ``create_array(tif, nelems=0, base=0)``.
+
+        ``nelems`` is the element count, and it is the only thing that gives an
+        array type its size (:5979-5980).  The model zeroed the size whatever
+        it was given (§4.30).
+        """
+        import ida_typeinf
+        elem = ida_typeinf.tinfo_t("int")            # 4 bytes
+        self.assertEqual(4, elem.get_size())
+
+        three = ida_typeinf.tinfo_t()
+        self.assertTrue(three.create_array(elem, 3))
+        self.assertEqual(12, three.get_size())
+
+        unknown = ida_typeinf.tinfo_t()
+        self.assertTrue(unknown.create_array(elem))   # nelems defaults to 0
+        self.assertEqual(0, unknown.get_size())
+
+    def test_rename_type_uses_the_new_name(self):
+        """``typeinf.hpp:3453`` -- ``rename_type(name, ntf_flags=0)`` -> ``TERR_*``.
+
+        The model answered ``True`` and dropped the name (§4.30).
+        """
+        import ida_typeinf
+        import structstore
+        structstore.reset()
+        structstore.new_struct("RTTI_Array")
+        tif = ida_typeinf.tinfo_t()
+        self.assertTrue(tif.get_named_type(None, "RTTI_Array"))
+        try:
+            self.assertEqual(ida_typeinf.TERR_OK, tif.rename_type("RTTI_Vector"))
+            self.assertIsNone(structstore.get_by_name("RTTI_Array"))
+            self.assertIsNotNone(structstore.get_by_name("RTTI_Vector"))
+            self.assertEqual(tif.get_tid(), structstore.get_tid("RTTI_Vector"))
+            self.assertEqual(ida_typeinf.TERR_BAD_NAME, tif.rename_type(""))
+        finally:
+            structstore.delete_struct("RTTI_Vector")
+
+    def test_the_item_walk_stops_at_the_bounds_it_is_given(self):
+        """``bytes.hpp:116/162/170`` -- ``maxea`` is excluded, ``minea`` included.
+
+        The model walked past both (§4.30), which would let a test rely on a
+        scan that stops nowhere.
+        """
+        import ida_bytes
+        import image
+        for ea in (0x7000, 0x7100, 0x7200):
+            image.IMAGE.define(ea, image.KIND_DATA, 1)
+        try:
+            self.assertEqual(0x7100, ida_bytes.next_head(0x7000))
+            self.assertEqual(image.BADADDR, ida_bytes.next_head(0x7000, 0x7100))
+            self.assertEqual([], [x for x in [ida_bytes.next_head(0x7000, 0x7100)]
+                                  if x != image.BADADDR])
+            self.assertEqual(0x7100, ida_bytes.prev_head(0x7200))
+            # minea is *included* (:162), so 0x7100 is an answer, 0x7101 is not
+            self.assertEqual(0x7100, ida_bytes.prev_head(0x7200, 0x7100))
+            self.assertEqual(image.BADADDR, ida_bytes.prev_head(0x7200, 0x7101))
+            self.assertEqual(
+                image.BADADDR,
+                ida_bytes.next_that(0x7000, 0x7100, ida_bytes.is_data))
+            self.assertEqual(
+                0x7100, ida_bytes.next_that(0x7000, 0x7200, ida_bytes.is_data))
+        finally:
+            image.IMAGE.clear_items(0x7000, 0x300)
+
     def test_get_chooser_rows_what_is_a_flag_or_a_row_index(self):
         """``kernwin.hpp:7458`` -- ``what`` is "either one of the GCRF_ flags, or
         a row index"; ``GCRF_HIGH_BIT`` (:3402) is what tells them apart.

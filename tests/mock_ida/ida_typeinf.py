@@ -361,9 +361,20 @@ class tinfo_t(object):
         return True
 
     def create_array(self, obj, nelems=0):
+        """``create_array(const tinfo_t &tif, uint32 nelems=0, uint32 base=0,
+        type_t decl_type=BT_ARRAY)`` -- typeinf.hpp:4003, defined at :5975.
+
+        ``nelems`` is the element count and it is what gives the array its
+        size (``array_type_data_t ai(base, nelems); ai.elem_type = tif``,
+        :5979-5980); ``0`` means "length unknown".  The model used to zero the
+        size whatever it was given -- found by round 70's sweep for parameters
+        the model never reads (§4.30), and it made ``get_size()`` of a 4-byte
+        array of 3 elements the same as that of one of 0 elements.
+        """
         self.kind = "array"
         self.obj = obj
-        self.size_bits = 0
+        elem_bits = getattr(obj, "size_bits", 0)
+        self.size_bits = elem_bits * nelems if nelems > 0 else 0
         return True
 
     def is_ptr(self):
@@ -387,7 +398,7 @@ class tinfo_t(object):
         if self.kind == "ptr":
             return _ptr_bytes()
         if self.kind == "array":
-            return 0
+            return (self.size_bits + 7) // 8
         return (self.size_bits + 7) // 8
 
     def get_unpadded_size(self):
@@ -455,8 +466,23 @@ class tinfo_t(object):
                 "baseclass": bool(member.get("baseclass")),
             })
 
-    def rename_type(self, name):
-        return True
+    def rename_type(self, name, ntf_flags=0):
+        """``tinfo_t::rename_type(const char *name, int ntf_flags=0)`` -- typeinf.hpp:3453.
+
+        Returns a ``tinfo_code_t`` (``TERR_OK`` or a ``TERR_*`` error), not a
+        bool.  The model used to answer ``True`` and drop the name, so a test
+        could believe a type had been renamed.  Found by round 70's sweep for
+        parameters the model never reads (§4.30).
+        """
+        if not name:
+            return TERR_BAD_NAME
+        if not self.name:
+            return TERR_BAD_TYPE
+        if not structstore.rename_struct(self.name, name):
+            return TERR_BAD_TYPE
+        self.name = name
+        self._tid = structstore.get_tid(name)
+        return TERR_OK
 
     # ------------------------------------------------------------------
     def get_type_cmt(self):
