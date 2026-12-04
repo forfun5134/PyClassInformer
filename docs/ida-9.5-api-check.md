@@ -42,6 +42,15 @@ Python layer adds names the headers do not have under that spelling
 comes from (§4.15). A name is only checked when it was found in the headers
 *or* in `pywraps/` / `python/`.
 
+The check is not only in the plugin's direction any more (round 63): every
+name the *model* exposes (566 functions, classes, class members and
+constants in `tests/mock_ida/`) is looked up the same way, so that a test
+cannot pass against a name IDA does not have. 59 names are not in the SDK,
+and all of them are visibly model-only: the fake database
+(`image.py`, `structstore.py`), `UPPER_CASE` state (`MESSAGES`,
+`CHOOSER_ROWS`, …) and `_`-prefixed helpers. What that check found is in
+§4.17.
+
 ## 1. The calls
 
 | Plugin | 9.5 declaration | Verdict |
@@ -116,6 +125,8 @@ disagreements). The rows below are the ones the plugin itself reads.
 | `ida_kernwin.BWN_DISASM` | `27` (not `1`, which is `BWN_IMPORTS`) | kernwin.hpp:2875 |
 | `ida_idp.PLFM_386` / `PLFM_MIPS` / `PLFM_ARM` / `PLFM_PPC` | `0` / `12` / `13` / `15` (`9` is `PLFM_6800`) | idp.hpp:459-474 |
 | `ida_dirtree.DIRTREE_*` / `direntry_t.BADIDX` | `LOCAL_TYPES 0`, `FUNCS 1`, `NAMES 2`, `IMPORTS 3`, `END 8`; `BADIDX = uval_t(-1)` = `0xFFFFFFFFFFFFFFFF` | dirtree.hpp:677-689, :52 |
+| `ida_search.SEARCH_*` | `UP 0x000`, `DOWN 0x001`, `NEXT 0x002`, `CASE 0x004`, `REGEX 0x008`, `NOBRK 0x010`, `NOSHOW 0x020`, `IDENT 0x080`, `BRK 0x100` (there is **no** `SEARCH_UNICODE`; `0x008` is the regex flag) | search.hpp:20-32 |
+| `ida_kernwin.chooser_item_attrs_t` | `cb` (size of the struct, 12), `flags` (`CHITEM_*`), `color` — a row's `attrs` field is this struct | kernwin.hpp:3340-3352, `chooser_row_info_t` :3379-3385 |
 | `ida_name.VNT_IDENT` / `UCDR_*` | `UCDR_STRLIT 0x1`, `UCDR_NAME 0x2`, `UCDR_MANGLED 0x4`, `UCDR_TYPE 0x8`; `VNT_IDENT = 0x6` (there is **no** `VNT_DEMANGLED`) | name.hpp:139-154 |
 
 ## 3. The version claims
@@ -244,6 +255,32 @@ opened -- `bytes.hpp`, `kernwin.hpp`, `typeinf.hpp`, `dirtree.hpp`, `xref.hpp`,
     `(flags & type_mask) == XREF_DATA` now, and a new test builds an image with
     one `dr_R` and one `fl_CF` reference and checks that only the first comes
     back from `get_data_refs_to()`.
+
+The next pass turned the check around and asked it of the *model* (round 63): 566
+names, 59 not in the SDK, four more fictions and one real lookup bug.
+
+17. **The model still had four names IDA does not have.** `ida_typeinf.BT_UNION`
+    (there is only `BTF_UNION`), `ida_search.SEARCH_UNICODE` (`0x008` is
+    `SEARCH_REGEX` in 9.5, search.hpp:26), `ida_kernwin.row_attrs_t` (the struct
+    is `chooser_item_attrs_t`, kernwin.hpp:3340, with `cb`/`flags`/`color`) and
+    `ida_kernwin.Choose.GetSelectedItems` (the chooser has `Show`, `Refresh`,
+    `Select`, `GetWidget`, … — not this). None was used by the plugin, so nothing
+    behaved differently; all four are gone, and `test_apidocs` refuses them.
+    `SEARCH_IDENT` was also `0x010` — that is `SEARCH_NOBRK`; the real bit is
+    `0x080`.
+18. **The model had no `validate_name()`, only a predicate of its own.** The SDK
+    has `validate_name(qstring *name, nametype_t type, int flags=SN_NOCHECK)`
+    (name.hpp:167) whose Python wrapper returns the *validated* string or `None`
+    (`pywraps/py_name.hpp:48-56`). The model's invented `is_valid_name()` is now
+    the internal `_is_valid_name()`, and `validate_name()` is modelled with the
+    documented wrapper contract (a name with a space comes back with `_` under
+    the default flags, and is `None` with `SN_CHECK`).
+19. **The last-resort version lookup asked the wrong module.** `qtutils` falls
+    back to a direct lookup when `ida_compat` cannot be imported — and read
+    ``ida_idaapi.IDA_SDK_VERSION``, which no IDA exports (§4.1), so in that
+    situation the Qt binding was *always* chosen for "version 0" (PyQt5 first).
+    It tries `ida_pro` first now, and a test proves the difference (`ida_pro`
+    950 + `ida_idaapi` 0 answers 950).
 
 ## 5. The message channel (`print`)
 

@@ -137,6 +137,44 @@ class TestTheBindingChoice(QtTestCase):
         finally:
             ida_compat.get_sdk_version = saved
 
+    def test_the_last_resort_asks_ida_pro_first(self):
+        """``pro.h:36`` exports the macro; ``ida_idaapi`` never has it.
+
+        Reading only ``ida_idaapi`` (as the last resort used to) answers 0 in
+        every real IDA, so the Qt binding was never chosen by version.
+        """
+        import ida_idaapi
+        import ida_pro
+        import pyclassinformer.ida_compat as ida_compat
+        import pyclassinformer.qtutils as qtutils
+        saved_pro, saved_api = ida_pro.IDA_SDK_VERSION, ida_idaapi.IDA_SDK_VERSION
+        saved = ida_compat.get_sdk_version
+        ida_pro.IDA_SDK_VERSION = 950
+        ida_idaapi.IDA_SDK_VERSION = 0
+        ida_compat.get_sdk_version = lambda: (_ for _ in ()).throw(ImportError("no"))
+        try:
+            self.assertEqual(qtutils.ida_sdk_version(), 950)
+        finally:
+            ida_pro.IDA_SDK_VERSION, ida_idaapi.IDA_SDK_VERSION = saved_pro, saved_api
+            ida_compat.get_sdk_version = saved
+
+    def test_the_last_resort_answers_zero_when_nothing_is_a_number(self):
+        """A broken embedding must give 0, not raise."""
+        import ida_idaapi
+        import ida_pro
+        import pyclassinformer.ida_compat as ida_compat
+        import pyclassinformer.qtutils as qtutils
+        saved_pro, saved_api = ida_pro.IDA_SDK_VERSION, ida_idaapi.IDA_SDK_VERSION
+        saved = ida_compat.get_sdk_version
+        ida_pro.IDA_SDK_VERSION = "not a version"
+        ida_idaapi.IDA_SDK_VERSION = object()
+        ida_compat.get_sdk_version = lambda: (_ for _ in ()).throw(ImportError("no"))
+        try:
+            self.assertEqual(qtutils.ida_sdk_version(), 0)
+        finally:
+            ida_pro.IDA_SDK_VERSION, ida_idaapi.IDA_SDK_VERSION = saved_pro, saved_api
+            ida_compat.get_sdk_version = saved
+
 
 class TestWithoutQt(QtTestCase):
     """The documented promise: a neutral value, never an exception."""

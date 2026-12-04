@@ -426,6 +426,7 @@ class TestDocumentedConstants(unittest.TestCase):
         """
         import ida_kernwin
         import ida_name
+        import ida_search
         import ida_typeinf
         # name.hpp:147-154 -- an identifier is UCDR_NAME|UCDR_MANGLED, not 0x1
         self.assertEqual(ida_name.VNT_IDENT, ida_name.UCDR_NAME | ida_name.UCDR_MANGLED)
@@ -435,6 +436,50 @@ class TestDocumentedConstants(unittest.TestCase):
             self.assertFalse(hasattr(ida_typeinf, name), name)
         self.assertFalse(hasattr(ida_kernwin.Form, "EXECUTE_RESULT"))
         self.assertEqual(ida_kernwin.Form.MOCK_EXECUTE_RESULT, 0)
+        # round 63: the rest of what the mock had invented
+        self.assertFalse(hasattr(ida_typeinf, "BT_UNION"))            # BTF_UNION is
+        self.assertFalse(hasattr(ida_search, "SEARCH_UNICODE"))       # 0x08 is REGEX
+        self.assertFalse(hasattr(ida_kernwin, "row_attrs_t"))         # chooser_item_attrs_t
+        self.assertFalse(hasattr(ida_kernwin.Choose, "GetSelectedItems"))
+        self.assertFalse(hasattr(ida_name, "is_valid_name"))          # validate_name()
+
+    def test_validate_name_is_the_documented_python_wrapper(self):
+        """``name.hpp:167`` + ``pywraps/py_name.hpp:48-56``.
+
+        The wrapper returns the *validated* name, or ``None`` when the name is
+        not acceptable; ``SN_NOCHECK`` (the C default) replaces the characters
+        ``ida.cfg`` rejects with ``_``.  The model used to have an invented
+        ``is_valid_name()`` predicate instead.
+        """
+        import ida_name
+        self.assertEqual(ida_name.validate_name("Dog::speak", ida_name.VNT_IDENT),
+                         "Dog::speak")
+        self.assertEqual(ida_name.validate_name("Dog speak", ida_name.VNT_IDENT),
+                         "Dog_speak")                       # SN_NOCHECK by default
+        self.assertIsNone(ida_name.validate_name("Dog speak", ida_name.VNT_IDENT,
+                                                 ida_name.SN_CHECK))
+        self.assertIsNone(ida_name.validate_name(None, ida_name.VNT_IDENT))
+
+    def test_the_search_flags_are_the_documented_bits(self):
+        """``search.hpp:20-32`` -- ``SEARCH_IDENT`` is ``0x080``, not ``0x010``."""
+        import ida_search
+        for name, value in (("SEARCH_UP", 0x000), ("SEARCH_DOWN", 0x001),
+                            ("SEARCH_NEXT", 0x002), ("SEARCH_CASE", 0x004),
+                            ("SEARCH_REGEX", 0x008), ("SEARCH_NOBRK", 0x010),
+                            ("SEARCH_NOSHOW", 0x020), ("SEARCH_IDENT", 0x080),
+                            ("SEARCH_BRK", 0x100)):
+            self.assertEqual(getattr(ida_search, name), value, name)
+
+    def test_the_chooser_attrs_are_the_documented_struct(self):
+        """``kernwin.hpp:3340-3352`` -- ``chooser_item_attrs_t``, not a row type."""
+        import ida_kernwin
+        attrs = ida_kernwin.chooser_item_attrs_t(0xff0000)
+        self.assertEqual(attrs.color, 0xff0000)
+        self.assertEqual(attrs.flags, 0)
+        self.assertEqual(attrs.cb, 12)          # sizeof(chooser_item_attrs_t)
+        row = ida_kernwin.chooser_row_info_t(["0x1000", "Dog::speak"], 0x00ff00)
+        self.assertIsInstance(row.attrs, ida_kernwin.chooser_item_attrs_t)
+        self.assertEqual(row.attrs.color, 0x00ff00)
 
     def test_processor_ids_and_dirtrees(self):
         """``idp.hpp:459-474`` and ``dirtree.hpp:677-689``."""

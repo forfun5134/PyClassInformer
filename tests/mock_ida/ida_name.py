@@ -55,9 +55,30 @@ MAXNAMELEN = 512
 NAME_CHARS = frozenset(string.ascii_letters + string.digits + "_?@$:.<>~")
 
 
-def is_valid_name(name):
-    """Would ``ida.cfg`` accept every character of ``name``?"""
+def _is_valid_name(name):
+    """Would ``ida.cfg`` accept every character of ``name``?
+
+    Internal model of the check ``validate_name()``/``set_name()`` do; it is
+    not an IDA function (9.5 has ``validate_name()``, name.hpp:167).
+    """
     return all(char in NAME_CHARS for char in name)
+
+
+def validate_name(name, type, flags=SN_NOCHECK):   # noqa: A002 - the SDK's name
+    """``name.hpp:167`` and ``pywraps/py_name.hpp:48-56``.
+
+    The C function takes a ``qstring *``; the Python wrapper returns the
+    validated name as a string, or ``None`` when validation failed.  With
+    ``SN_NOCHECK`` the characters ``ida.cfg`` does not accept are replaced by
+    ``_`` (the default of the C declaration); without it they are a failure.
+    """
+    if name is None:
+        return None
+    if _is_valid_name(name):
+        return name
+    if not (flags & SN_NOCHECK):
+        return None
+    return _fix_name(name)
 
 
 def _fix_name(name):
@@ -86,7 +107,7 @@ def set_name(ea, name, flags=0):
     old = image.IMAGE.get_name(ea)
     if old and not (flags & SN_FORCE) and not (flags & SN_NOCHECK):
         return False
-    if not is_valid_name(name):
+    if not _is_valid_name(name):
         if not (flags & SN_NOCHECK):
             return False                   # SN_CHECK: fail on an invalid char
         name = _fix_name(name)              # SN_NOCHECK: replace them silently
@@ -96,12 +117,12 @@ def set_name(ea, name, flags=0):
 
 def is_ident(name):
     """``name.hpp:233`` -- "Is a valid name? (including ::MangleChars)"."""
-    return is_valid_name(name or "")
+    return _is_valid_name(name or "")
 
 
 def is_uname(name):
     """``name.hpp:239`` -- a valid name without a dummy prefix."""
-    return bool(name) and is_valid_name(name) and not name.startswith(
+    return bool(name) and _is_valid_name(name) and not name.startswith(
         ("sub_", "loc_", "off_", "byte_", "word_", "dword_", "qword_"))
 
 
