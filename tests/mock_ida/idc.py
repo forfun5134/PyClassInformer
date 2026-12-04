@@ -1,4 +1,5 @@
 """Mock of idc (only the structure API and jumpto)."""
+import ida_nalt
 import image
 import structstore
 
@@ -26,7 +27,12 @@ def get_struc_id(name):
 CALLS = []
 
 
-def add_struc(index=-1, name="", is_union=False):
+def add_struc(index, name, is_union):
+    """``idc.py:4130`` -- ``add_struc(index, name, is_union)``, three *required*.
+
+    The model used to default all three, so a call IDA would reject with a
+    TypeError passed here (§4.31).
+    """
     CALLS.append(("add_struc", index, name, is_union))
     return structstore.new_struct(name)
 
@@ -42,12 +48,15 @@ def del_struc(sid):
     return False
 
 
-def add_struc_member(sid, name, offset=-1, flag=0, typeid=-1, nbytes=0,
-                     target=-1, tdelta=0, reftype=None):
-    """Mock of ``idc.add_struc_member`` (idc.py:4184).
+def add_struc_member(sid, name, offset, flag, typeid, nbytes,
+                     target=-1, tdelta=0, reftype=ida_nalt.REF_OFF32):
+    """``idc.py:4184`` -- ``add_struc_member(sid, name, offset, flag, typeid,
+    nbytes, target=-1, tdelta=0, reftype=REF_OFF32)``.
 
-    ``offset`` is documented as "-1 means to add at the end of the structure",
-    and for ``FF_0OFF`` the ``typeid`` argument is the offset base.
+    Six required, three defaulted; the model used to default the first six as
+    well (§4.31).  ``offset`` is documented as "-1 means to add at the end of
+    the structure", and for ``FF_0OFF`` the ``typeid`` argument is the offset
+    base.
     """
     CALLS.append(("add_struc_member", sid, name, offset, flag, typeid, nbytes,
                   target, tdelta, reftype))
@@ -62,8 +71,8 @@ def add_struc_member(sid, name, offset=-1, flag=0, typeid=-1, nbytes=0,
     return 0
 
 
-def get_struc_size(sid):
-    entry = structstore.get_by_tid(sid)
+def get_struc_size(tid):
+    entry = structstore.get_by_tid(tid)
     if entry is None:
         return 0
     struct_name = [n for n, v in structstore.STRUCTS.items() if v is entry][0]
@@ -84,14 +93,20 @@ def get_member_offset(sid, member_name):
     return member["offset"] if member else BADADDR
 
 
-def get_struc_name(sid):
-    entry = structstore.get_by_tid(sid)
+def get_struc_name(tid):
+    entry = structstore.get_by_tid(tid)
     if entry is None:
         return ""
     return [n for n, v in structstore.STRUCTS.items() if v is entry][0]
 
 
-def set_member_type(sid, offset, flag, type, nbytes, reftype=None):
+def set_member_type(sid, member_offset, flag, typeid, nitems,
+                    target=-1, tdelta=0, reftype=ida_nalt.REF_OFF32):
+    """``idc.py:4286`` -- nine parameters, six of them required.
+
+    A stub: it answers 0 ("ok") and changes nothing, which is one of the blind
+    spots of §4.30.
+    """
     return 0
 
 

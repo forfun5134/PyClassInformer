@@ -148,6 +148,24 @@ def harvest_signatures(sdk):
                 for sub in node.body:
                     if isinstance(sub, ast.FunctionDef):
                         signatures["%s.%s.%s" % (module, node.name, sub.name)] = _signature(sub)
+    # The Python layer itself: idc.py and idautils.py are hand-written and carry
+    # the real signatures (``def get_bytes(ea, size, use_dbg=False)``), which is
+    # where an ``idc.*`` caller has to be checked.  ``setdefault``: an apidoc
+    # signature wins when both exist.
+    for path in glob.glob(os.path.join(sdk.idapython, "python", "*.py")):
+        module = os.path.basename(path)[:-3]
+        try:
+            tree = ast.parse(open(path, encoding="utf-8", errors="replace").read())
+        except SyntaxError:
+            continue
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef):
+                signatures.setdefault(module + "." + node.name, _signature(node))
+            elif isinstance(node, ast.ClassDef):
+                for sub in node.body:
+                    if isinstance(sub, ast.FunctionDef):
+                        signatures.setdefault(
+                            "%s.%s.%s" % (module, node.name, sub.name), _signature(sub))
     # The SWIG fragments are not plain Python (they carry <%! ... %> guards), so
     # only the top-level functions of a py_*.py file are read.
     for path in glob.glob(os.path.join(sdk.idapython, "pywraps", "py_*.py")):
@@ -768,6 +786,41 @@ def _mock_definitions():
     return definitions
 
 
+def resolve_signature(key, signatures):
+    """The documented signature for a model callable, or ``None``.
+
+    Three rules, in order:
+
+    * the key itself (``ida_idaapi.require``);
+    * a ``py_<stem>`` fragment, which belongs to ``ida_<stem>`` and to nothing
+      else (``py_idaapi.require`` is ``ida_idaapi.require``).  *Only* that
+      mapping: ``idc.demangle_name(name, disable_mask)`` is a wrapper around
+      ``ida_name.demangle_name(name, disable_mask, demangle)``, not the same
+      function, and matching any module with the same short name produced two
+      false mismatches before round 71 (§4.31);
+    * a method, by class and method name across modules (``get_name`` of the
+      dirtree cursor and of the model's helper are different things, so the
+      class has to match).
+    """
+    signature = signatures.get(key)
+    if signature is not None:
+        return signature
+    short = key.rsplit(".", 1)[-1]
+    if key.count(".") == 1:
+        module = key.split(".")[0]
+        candidates = {k: v for k, v in signatures.items()
+                      if k.endswith("." + short) and k.count(".") == 1
+                      and k.startswith("py_")
+                      and "ida_" + k.split(".")[0][3:] == module}
+        return next(iter(candidates.values())) if len(candidates) == 1 else None
+    if key.count(".") == 2:
+        _module, cls, method = key.split(".")
+        candidates = {k: v for k, v in signatures.items()
+                      if k.endswith("." + cls + "." + method)}
+        return next(iter(candidates.values())) if len(candidates) == 1 else None
+    return None
+
+
 def check_signatures(sdk, verbose=False):
     """Does the model accept the arguments the SDK's *documented* signature takes?
 
@@ -780,27 +833,12 @@ def check_signatures(sdk, verbose=False):
     """
     signatures = harvest_signatures(sdk)
     compared, required_diff, name_diff, unknown, swig = 0, [], [], [], []
+    #: short name -> is it documented *somewhere*? (a report, not a match)
+    elsewhere = {key.rsplit(".", 1)[-1] for key in signatures}
     for key, module, names, required, where in _mock_definitions():
-        signature = signatures.get(key)
-        if signature is None and key.count(".") == 1:
-            # A module-level function the SDK documents under another module
-            # (``py_*`` fragments): take it only when one module spells it out.
-            # Methods are never matched across classes -- ``get_name()`` of the
-            # dirtree cursor and of the model's helper are different things.
-            short = key.rsplit(".", 1)[-1]
-            candidates = {k: v for k, v in signatures.items()
-                          if k.endswith("." + short) and k.count(".") == 1}
-            if len(candidates) == 1:
-                signature = next(iter(candidates.values()))
-        elif signature is None and key.count(".") == 2:
-            # a method: the class name has to match, the module may not
-            module_name, cls, method = key.split(".")
-            candidates = {k: v for k, v in signatures.items()
-                          if k.endswith("." + cls + "." + method)}
-            if len(candidates) == 1:
-                signature = next(iter(candidates.values()))
+        signature = resolve_signature(key, signatures)
         if signature is None:
-            unknown.append((key, where))
+            unknown.append((key, where, key.rsplit(".", 1)[-1] in elsewhere))
             continue
         if not signature[0] and signature[2]:
             # `def add_udm(self, *args)`: the SWIG wrapper documents the
@@ -813,20 +851,26 @@ def check_signatures(sdk, verbose=False):
             required_diff.append((key, where, required, sdk_required, sdk_names))
         elif names[:len(sdk_names)] != sdk_names[:len(names)]:
             name_diff.append((key, where, names, sdk_names))
+    named_elsewhere = sum(1 for _key, _where, known in unknown if known)
     print("signatures: %d callables in the model, %d compared with a documented "
           "signature, %d with a different number of required arguments, "
           "%d with different parameter names, %d are SWIG `*args`, "
-          "%d not resolvable"
+          "%d not resolvable (%d names the Python layer never mentions, "
+          "%d documented only for another module or class)"
           % (len(_mock_definitions()), compared, len(required_diff),
-             len(name_diff), len(swig), len(unknown)))
+             len(name_diff), len(swig), len(unknown), len(unknown) - named_elsewhere,
+             named_elsewhere))
     for key, where, ours, theirs, sdk_names in required_diff:
         print("  %-34s %-22s model takes %d, SDK requires %d  %s"
               % (key, where, ours, theirs, sdk_names))
     if verbose:
         for key, where, ours, theirs in name_diff:
             print("  ? %-34s %-22s model %s, SDK %s" % (key, where, ours, theirs))
-        for key, where in unknown:
-            print("  ? %-34s %-22s no documented signature" % (key, where))
+        for key, where, known in unknown:
+            print("  %s %-34s %-22s %s"
+                  % ("~" if known else "?", key, where,
+                     "only another module documents this name" if known
+                     else "no documented signature"))
     return 1 if required_diff else 0
 
 

@@ -1264,8 +1264,9 @@ python3 tools/sdk_check.py --sdk /tmp/ida-sdk/src citations -v   # what to read 
 ```
 
 It is standard library only and compares, in both directions: every IDAPython
-call in the plugin against the Python signature in the SDK's `apidoc/` and
-`pywraps/` (arity, missing required arguments, unknown keywords), the names the
+call in the plugin against the Python signature in the SDK's `apidoc/`,
+`pywraps/` and `python/` (arity, missing required arguments, unknown keywords),
+the names the
 plugin calls against the export list, every constant the model defines against
 the headers, the *signature* of every callable the model defines against the
 documented one, every parameter the model declares and never reads against the
@@ -1293,7 +1294,7 @@ rounds, the widgets and the exports.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 30 things that comparison fixed.
+each one — and the 31 things that comparison fixed.
 
 ## Note
 - I **WILL NOT** support parsing GCC's RTTI. **DO NOT** open an issue about it.

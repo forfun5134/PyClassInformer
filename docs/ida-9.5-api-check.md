@@ -48,22 +48,24 @@ round does not have to trust this file. It has seven checks:
 
 | Check | What it compares | Result on this tree |
 | --- | --- | --- |
-| `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` (253 call sites) against the Python signature in `apidoc/` and `pywraps/` (349 signatures): too many positional arguments, a missing required argument, an unknown keyword; then every called name (91) against `api_contents.brief`, and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**, 0 names absent from the export list, **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
+| `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` (253 call sites) against the Python signature in `apidoc/`, `pywraps/` and `python/` (873 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name (91) against `api_contents.brief`, and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**, 0 names absent from the export list, **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
 | `surface` | every name the mock exposes (548) against the headers, the Python layer and the export list | **62 not in the SDK**, all visibly model-only (§4.17; the newest is `structstore.rename_struct`, §4.30) |
 | `constants` | every integer constant of the mock (246) against every `#define`, `enum` and `const` of the headers and the `pywraps/` layer | **238 compared** (4 of them through their `OBSOLETE_*` original), **0 disagree**, 8 have no integer form in the SDK |
-| `signatures` | every callable the mock defines (242, of which 14 have a signature the SDK spells out) against `apidoc/`+`pywraps/`: a different number of *required* arguments, then different parameter names | **0 with a different required count**, 0 with different names, 3 are SWIG `*args` (not comparable), 228 undocumented (§4.27) |
+| `signatures` | every callable the mock defines (242) against the Python signatures of `apidoc/`+`pywraps/`+`python/`: a different number of *required* arguments, then different parameter names | **0 with a different required count**, 0 with different names, 3 are SWIG `*args` (not comparable), 25 compared, 214 undocumented (151 names the Python layer never mentions, 63 documented only for another module, §4.27/§4.31) |
 | `arguments` | every parameter the model declares and never reads (64, in 39 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the other 5 parameters (in 3 functions) were bugs and were fixed |
 | `coverage` | every IDAPython name the plugin calls (75) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (535 of them) against the cited line | **0 hard errors** (no such file, line past the end), **0 at a blank or brace line**; 165 are flagged "worth a look" because the doc's words and the cited line share no word -- all of those were read by hand in rounds 65-66, and 20 of them pointed at the wrong line (§4.25) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (546 of them) against the cited line | **0 hard errors** (no such file, line past the end), **0 at a blank or brace line**; 170 are flagged "worth a look" because the doc's words and the cited line share no word -- all of those were read by hand in rounds 65-66, and 20 of them pointed at the wrong line (§4.25) |
 
-The `calls` check is what round 64 did by hand. Only **7 of the 252 call sites**
-land on a function whose signature the `apidoc` spells out
-(`ida_kernwin.ask_file`, `ida_kernwin.set_dock_pos`, `ida_bytes.get_bytes`,
-`ida_bytes.get_strlit_contents`); the `apidoc` documents a subset of the module
-surface (`ida_bytes.get_32bit`, `ida_funcs.get_func`, `ida_name.set_name`,
-`idc.add_struc_member`, … are in the headers and in `api_contents.brief` but not
-in `apidoc`), so 245 call sites have no signature to compare and stay hand
-checked, as in §1 below.
+The `calls` check is what round 64 did by hand. **16 of the 253 call sites**
+land on a function whose Python signature the SDK spells out (9 names:
+`ida_kernwin.ask_file`, `ida_kernwin.set_dock_pos`, `ida_bytes.get_bytes`,
+`ida_bytes.get_strlit_contents`, `idc.add_struc`, `idc.add_struc_member`,
+`idc.del_struc`, `idc.get_struc_id`, `idc.get_struc_size`). Until round 71 that
+was 7 call sites over 4 names: the SDK documents `idc.*` in
+`plugins/idapython/python/idc.py`, which this check did not read (§4.31). The
+rest -- `ida_bytes.get_32bit`, `ida_funcs.get_func`, `ida_name.set_name`, … --
+are in the headers and in `api_contents.brief` but have no Python signature
+anywhere, so they stay hand checked, as in §1 below.
 
 The 8 deprecated functions the plugin calls are `get_func` (funcs.hpp:326),
 `get_func_cmt` (:392), `getn_func` (:343), `set_func_cmt` (:403),
@@ -603,7 +605,7 @@ them was a wrong *explanation* rather than a wrong call.
     how many arguments a model function *accepts*; nothing compared what it
     *does* with them. Rounds 68 and 69 found two cases by accident --
     `get_chooser_rows(what)` (§4.28) and `add_func(end)` (§4.29) -- so this round
-    swept the model: **64 parameters in 39 functions are declared and never
+    swept the model: **66 parameters in 39 functions are declared and never
     read** (`sdk_check.py arguments`, the seventh check). A parameter may still
     be ignored, but the decision goes in the table below, and a test fails if
     one is added without a line there.
@@ -674,7 +676,49 @@ them was a wrong *explanation* rather than a wrong call.
 | `ida_typeinf.tinfo_t.rename_type(ntf_flags)` | Same; the plugin does not call it. | harmless |
 | `ida_typeinf.tinfo_t.set_type_cmt(is_regcmt, etf_flags)` | The model keeps one comment per type; repeatable versus regular is not modelled. | blind spot for the repeatable comment -- the plugin writes the regular one |
 | `ida_typeinf.parse_decls(til, decls, printer, hti_flags)` | **A stub that returns 0 and parses nothing.** | blind spot: nothing calls it, and a test that did would believe a declaration had been taken |
-| `idc.set_member_type(sid, offset, flag, type, nbytes, reftype)` | **A stub that returns 0 (success) and changes nothing.** | blind spot, same shape as `parse_decls`; the plugin uses `add_struc_member()` instead |
+| `idc.set_member_type(sid, member_offset, flag, typeid, nitems, target, tdelta, reftype)` | **A stub that returns 0 (success) and changes nothing.** The parameter names are `idc.py:4286`'s, since round 71 (§4.31). | blind spot, same shape as `parse_decls`; the plugin uses `add_struc_member()` instead |
+
+31. **The Python layer is documentation too (round 71).** `calls` and
+    `signatures` used to read `apidoc/ida_*.py` and the `pywraps/py_*.py`
+    fragments. The SDK also ships `plugins/idapython/python/` -- `idc.py`,
+    `idautils.py`, `idaapi.py`, `idadex.py` -- which is hand-written Python with
+    real signatures, and it is the only place where `idc.add_struc_member(...)`
+    is spelled out (`idc.py:4184`: six required arguments and three defaults)
+    although `apidoc/` has no entry for it at all. Harvesting it moved the
+    comparison from **11 to 25** model callables and from **7 to 16** call
+    sites.
+
+    It found four kinds of thing, all of them in the model; the plugin was
+    right:
+
+    | Model function | `idc.py` | What was wrong |
+    | --- | --- | --- |
+    | `idc.add_struc(index, name, is_union)` | :4130 | all three arguments were optional here, so `add_struc()` passed in the model and is a `TypeError` in IDA |
+    | `idc.add_struc_member(...)` | :4184 | the six required arguments were optional too; the model's signature is now the documented nine, `target=-1, tdelta=0, reftype=REF_OFF32` included |
+    | `idc.get_struc_size(tid)` / `idc.get_struc_name(tid)` | :3901 / :3891 | the parameter was called `sid`; a keyword caller (`get_struc_size(tid=...)`) would have broken |
+    | `idc.set_member_type(...)` | :4286 | three parameters, wrong names; it is the documented nine (`sid, member_offset, flag, typeid, nitems, target=-1, tdelta=0, reftype=REF_OFF32`), of which the model reads none (§4.30) |
+
+    And one false alarm of the checker's own making, which is the more
+    interesting half. `signatures` used to match a model function against *any*
+    module that spelled the same short name. With the Python layer harvested
+    that paired `ida_name.demangle_name(name, disable_mask, demangle)` with
+    `idc.demangle_name(name, disable_mask)` -- a wrapper with two arguments --
+    and `ida_bytes.create_struct(ea, size, tid)` with
+    `idc.create_struct(ea, size, strname)`, a *name* where the other takes a
+    tid. Two "mismatches" that were the rule's fault, not the model's. The rule
+    is now the documented mapping only: a `py_<stem>` fragment belongs to
+    `ida_<stem>` (`py_idaapi` is `ida_idaapi`), and nothing else matches across
+    modules. That is why the compared count is 25 and not the 46 the loose rule
+    printed; the tightening is worth more than the number it cost.
+
+    The **214** still unresolvable are not one thing, and the tool says which
+    now: **151** are names the Python layer never mentions (`ida_bytes.get_full_flags`,
+    `ida_bytes.get_word`, the `is_*` predicates, … -- the accessor family that
+    only the headers document, §1), and **63** are model-only helpers (private
+    `_kind`, dunders, the model's own classes) or names another class documents.
+    The first group is the honest remainder of this check: their Python arity
+    exists nowhere in the SDK, and comparing them against the C++ parameter
+    counts would be a guess dressed as a check (§7).
 
 ## 5. The message channel (`print`)
 
