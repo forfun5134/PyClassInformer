@@ -7,8 +7,17 @@ inheritance *image* is not built here - the synthetic image builder does not
 model one - so nothing below claims that a real MSVC layout was reproduced.
 """
 
+import os
+import sys
 import types
 import unittest
+
+#: `python3 -m unittest test_inheritance` from `tests/` puts neither the mock nor
+#: the package on the path; the runner adds both, this keeps the file runnable
+HERE = os.path.dirname(os.path.abspath(__file__))
+for _path in (os.path.join(HERE, "mock_ida"), os.path.dirname(HERE)):
+    if _path not in sys.path:
+        sys.path.insert(0, _path)
 
 
 def bcd(name, mdisp=0, pdisp=-1, vdisp=0, nb_cbs=0, ea=0x1000):
