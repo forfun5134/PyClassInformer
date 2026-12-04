@@ -128,15 +128,19 @@ def get_kernel_version():
 CHOOSER_ROWS = {}
 
 
-class row_attrs_t(object):
-    def __init__(self, color=-1):
+class chooser_item_attrs_t(object):
+    """``kernwin.hpp:3340-3352`` -- what ``ui_get_chooser_item_attrs`` fills."""
+
+    def __init__(self, color=-1, flags=0):
+        self.cb = 12                       # sizeof(chooser_item_attrs_t)
+        self.flags = flags                 # CHITEM_*
         self.color = color
 
 
 class chooser_row_info_t(object):
     def __init__(self, texts, color=-1):
         self.texts = list(texts)
-        self.attrs = row_attrs_t(color)
+        self.attrs = chooser_item_attrs_t(color)
 
 
 def get_chooser_rows(cri, chooser, flags):
@@ -331,8 +335,6 @@ class Choose(object):
         if hasattr(self, "OnClose"):
             self.OnClose()
 
-    def GetSelectedItems(self):
-        return []
 
 
 class Form(object):

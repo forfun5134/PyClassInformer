@@ -27,7 +27,6 @@ BT_INT64 = 0x05
 BT_INT128 = 0x06
 BT_COMPLEX = 0x0D                     # typeinf.hpp:287 "struct/union/enum/typedef"
 BT_STRUCT = BT_COMPLEX
-BT_UNION = BT_COMPLEX
 BTMT_SIGNED = 0x10                     # typeinf.hpp:170
 BTMT_STRUCT = 0x00                     # typeinf.hpp:310
 BTMT_UNION = 0x10

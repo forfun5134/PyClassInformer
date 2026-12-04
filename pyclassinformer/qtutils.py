@@ -7,6 +7,7 @@ is not available at all, which is the case for idalib / text mode sessions.
 
 import ida_idaapi
 import ida_kernwin
+import ida_pro
 
 try:
     ModuleNotFoundError
@@ -19,18 +20,24 @@ def ida_sdk_version():
 
     The rule lives in :func:`pyclassinformer.ida_compat.get_sdk_version`: the
     ``pro.h`` macro is exported as ``ida_pro.IDA_SDK_VERSION`` (and only as a
-    second chance from ``ida_idaapi``).  The direct lookup stays as a last
-    resort for embeddings where ``ida_compat`` cannot be imported.
+    second chance from ``ida_idaapi``).  The same order is used here as a last
+    resort for embeddings where ``ida_compat`` cannot be imported -- asking
+    ``ida_idaapi`` alone would always answer 0, because no IDA exports the
+    constant there.
     """
     try:
         import pyclassinformer.ida_compat as ida_compat
         return ida_compat.get_sdk_version()
     except Exception:
         pass
-    try:
-        return int(getattr(ida_idaapi, "IDA_SDK_VERSION", 0) or 0)
-    except (TypeError, ValueError):
-        return 0
+    for module in (ida_pro, ida_idaapi):
+        try:
+            version = int(getattr(module, "IDA_SDK_VERSION", 0) or 0)
+        except (TypeError, ValueError):
+            continue
+        if version > 0:
+            return version
+    return 0
 
 
 def _import_pyqt5():
