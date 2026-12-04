@@ -158,6 +158,84 @@ class TestWhatACitationLandsOn(unittest.TestCase):
         self.assertNotIn("ida_funcs", exports)
 
 
+class TestTheNumbersTheDocumentationQuotes(unittest.TestCase):
+    """`counts` (§4.33): the doc holds the checks' own output, verbatim.
+
+    The §1 table of `docs/ida-9.5-api-check.md` is prose and drifts -- the
+    `arguments` row still said "64, in 39 functions" after round 71 made it 66.
+    The block below the table is the script's output copied in, so `counts` can
+    compare it and say so.
+    """
+
+    BLOCK = ("<!-- sdk_check:begin -- written by --update -->\n"
+             "```text\n%s```\n"
+             "<!-- sdk_check:end -->\n")
+
+    def _write(self, text):
+        handle = tempfile.NamedTemporaryFile("w", suffix=".md", delete=False)
+        handle.write(text)
+        handle.close()
+        self.addCleanup(os.unlink, handle.name)
+        return handle.name
+
+    def _run(self, fresh, path):
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            status = sdk_check.check_counts(fresh, path=path)
+        return status, buffer.getvalue()
+
+    def test_the_block_is_read_without_its_fences(self):
+        path = self._write("a\n" + self.BLOCK % "calls: 1\nsurface: 2\n")
+        lines, first = sdk_check.documented_counts(path)
+        self.assertEqual(["calls: 1", "surface: 2"], lines)
+        self.assertEqual(2, first)          # the marker is on line 2
+
+    def test_a_file_without_the_block_has_no_counts(self):
+        path = self._write("# no block here\n")
+        self.assertEqual((None, 0), sdk_check.documented_counts(path))
+
+    def test_a_stale_line_is_a_failure_and_names_the_line(self):
+        path = self._write("a\n" + self.BLOCK % "calls: 1\n")
+        status, output = self._run(["calls: 2"], path)
+        self.assertEqual(1, status)
+        self.assertIn("1 stale", output)
+        self.assertIn("the doc:    calls: 1", output)
+        self.assertIn("the script: calls: 2", output)
+
+    def test_a_line_the_documentation_does_not_have_is_a_failure(self):
+        path = self._write("a\n" + self.BLOCK % "calls: 1\n")
+        status, output = self._run(["calls: 1", "surface: 2"], path)
+        self.assertEqual(1, status)
+        self.assertIn("(no such line)", output)
+
+    def test_agreeing_lines_pass(self):
+        path = self._write("a\n" + self.BLOCK % "calls: 1\n")
+        status, output = self._run(["calls: 1"], path)
+        self.assertEqual(0, status)
+        self.assertIn("1 agree, 0 stale", output)
+
+    def test_no_block_at_all_is_a_failure_not_a_silent_pass(self):
+        path = self._write("# no block here\n")
+        status, output = self._run(["calls: 1"], path)
+        self.assertEqual(1, status)
+        self.assertIn("has no copy", output)
+
+    def test_updating_keeps_everything_around_the_block(self):
+        path = self._write("a\n" + self.BLOCK % "calls: 1\n" + "z\n")
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            status = sdk_check.check_counts(["calls: 2", "surface: 3"], path=path,
+                                            update=True)
+        self.assertEqual(0, status)
+        self.assertEqual("a\n" + self.BLOCK % "calls: 2\nsurface: 3\n" + "z\n",
+                         open(path, encoding="utf-8").read())
+
+    def test_a_marker_with_no_end_is_an_error(self):
+        path = self._write("<!-- sdk_check:begin -->\n```text\ncalls: 1\n")
+        with self.assertRaises(ValueError):
+            sdk_check.write_documented_counts(["calls: 2"], path)
+
+
 class TestFallbackRegions(unittest.TestCase):
     """Which deprecated calls only run on IDAs without the documented replacement.
 

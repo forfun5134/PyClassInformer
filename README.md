@@ -1259,7 +1259,7 @@ is not part of the suite, because the SDK is not vendored here):
 
 ```bash
 git clone https://github.com/HexRaysSA/ida-sdk /tmp/ida-sdk      # commit 04c0a98
-python3 tools/sdk_check.py --sdk /tmp/ida-sdk/src                # all seven checks
+python3 tools/sdk_check.py --sdk /tmp/ida-sdk/src                # all seven checks, and counts
 python3 tools/sdk_check.py --sdk /tmp/ida-sdk/src citations -v   # the citations into code
 ```
 
@@ -1271,11 +1271,13 @@ plugin calls against the export list, every constant the model defines against
 the headers, the *signature* of every callable the model defines against the
 documented one, every parameter the model declares and never reads against the
 list of decisions in the docs, every IDAPython name the plugin calls against the
-documentation itself (a name the docs never mention is a hole in the audit), and
-every
-`file.hpp:NNN` citation in the docs, the plugin and the tests against the cited
-line. A mismatch is a non-zero exit code; what it
-found is in [`docs/ida-9.5-api-check.md`](/docs/ida-9.5-api-check.md) §4.
+documentation itself (a name the docs never mention is a hole in the audit),
+every `file.hpp:NNN` citation in the docs, the plugin and the tests against the
+cited line, and — with `counts` — the numbers it prints against the block in
+[`docs/ida-9.5-api-check.md`](/docs/ida-9.5-api-check.md) that quotes them, so a
+table left behind by a previous round is a red check instead of a stale table. A
+mismatch is a non-zero exit code; what it
+found is in that same file, §4.
 
 > [!NOTE]
 > The harness models IDAPython, it is not IDAPython. It verifies the logic
@@ -1294,7 +1296,7 @@ rounds, the widgets and the exports.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 32 things that comparison fixed.
+each one — and the 33 things that comparison fixed.
 
 ## Note
 - I **WILL NOT** support parsing GCC's RTTI. **DO NOT** open an issue about it.

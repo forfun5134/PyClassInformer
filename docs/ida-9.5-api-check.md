@@ -44,7 +44,8 @@ comes from (§4.15). A name is only checked when it was found in the headers
 
 These checks are a script since round 66: `tools/sdk_check.py --sdk <sdk>/src`
 runs all of them against a checkout of the SDK and prints a number, so the next
-round does not have to trust this file. It has seven checks:
+round does not have to trust this file. It has seven checks, and an eighth
+(`counts`) that compares what they print with the block below them:
 
 | Check | What it compares | Result on this tree |
 | --- | --- | --- |
@@ -52,9 +53,27 @@ round does not have to trust this file. It has seven checks:
 | `surface` | every name the mock exposes (548) against the headers, the Python layer and the export list | **62 not in the SDK**, all visibly model-only (§4.17; the newest is `structstore.rename_struct`, §4.30) |
 | `constants` | every integer constant of the mock (246) against every `#define`, `enum` and `const` of the headers and the `pywraps/` layer | **238 compared** (4 of them through their `OBSOLETE_*` original), **0 disagree**, 8 have no integer form in the SDK |
 | `signatures` | every callable the mock defines (242) against the Python signatures of `apidoc/`+`pywraps/`+`python/`: a different number of *required* arguments, then different parameter names | **0 with a different required count**, 0 with different names, 3 are SWIG `*args` (not comparable), 25 compared, 214 undocumented (151 names the Python layer never mentions, 63 documented only for another module, §4.27/§4.31) |
-| `arguments` | every parameter the model declares and never reads (64, in 39 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the other 5 parameters (in 3 functions) were bugs and were fixed |
+| `arguments` | every parameter the model declares and never reads (66, in 39 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- 61 were found by the round-70 sweep and 5 arrived with round 71's `idc.set_member_type()` signature (§4.31) |
 | `coverage` | every IDAPython name the plugin calls (75) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round |
 | `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (556 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **454 name a symbol their module exports**, 11 are the `\param` comment for the parameter the sentence names, 91 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing -- the eight that did were fixed in round 72 (§4.32) |
+
+The block below is what the seven checks print on this tree, verbatim -- the
+column above is the same numbers in prose, and this is the copy `counts`
+compares, so it cannot go stale without the script saying so:
+
+<!-- sdk_check:begin -- written by `sdk_check.py ... counts --update`, checked by `sdk_check.py ...` -->
+```text
+arguments: 66 parameters of the model are never read, 66 of them are on the §4.30 list, 0 are not
+calls: 253 call sites, 873 signatures, 0 problems, 237 without a documented signature
+calls: 0 of the 91 called names are not in the export list: 
+calls: 8 of the 91 called functions carry a deprecation note (8 only in fallbacks for older IDAs, 0 reached on this SDK):
+surface: 548 names the model exposes, 62 of them not in the SDK:
+constants: 246 in the model, 238 compared (4 through their OBSOLETE_* original), 238 agree, 0 disagree, 8 not found in a header
+coverage: 75 IDAPython names are called, 75 of them are named in the documentation, 0 are not
+signatures: 242 callables in the model, 25 compared with a documented signature, 0 with a different number of required arguments, 0 with different parameter names, 3 are SWIG `*args`, 214 not resolvable (151 names the Python layer never mentions, 63 documented only for another module or class)
+citations: 556 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 454 name a symbol their module exports, 11 are the comment for the parameter the sentence names, 91 point into code (behaviour, not a name); 0 worth a look
+```
+<!-- sdk_check:end -->
 
 The `calls` check is what round 64 did by hand. **16 of the 253 call sites**
 land on a function whose Python signature the SDK spells out (9 names:
@@ -764,6 +783,53 @@ them was a wrong *explanation* rather than a wrong call.
     in §4 there is no machine check, and this one no longer pretends to be one.
     A citation into a header that names the right symbol on the wrong line
     still passes.
+
+33. **The numbers in this file are hand-written, and one of them was wrong
+    (round 73).** The table in §1 is prose: rounds 70, 71 and 72 each changed
+    what `tools/sdk_check.py` prints and each had to edit the table by hand.
+    Round 71 left the `arguments` row saying **"64, in 39 functions"** while the
+    script printed **66** -- the five parameters that round added with the
+    corrected `idc.set_member_type()` signature were counted in the script and
+    not in the table, and nothing noticed for two rounds.
+
+    The block in §1 now holds the script's own summary lines verbatim, and
+    `sdk_check.py counts` compares them:
+
+    ```
+    counts: 9 summary lines in docs/ida-9.5-api-check.md, 9 agree, 0 stale
+    ```
+
+    Putting the pre-round-71 numbers back (`349 signatures`, `246 without a
+    documented signature` for `calls`) turns it red and names the line:
+
+    ```
+    counts: 9 summary lines in docs/ida-9.5-api-check.md, 8 agree, 1 stale
+      ! docs/ida-9.5-api-check.md line 67
+          the doc:    calls: 253 call sites, 349 signatures, 0 problems, ...
+          the script: calls: 253 call sites, 873 signatures, 0 problems, 237 ...
+    ```
+
+    (That example was written with the `file:line` form first, and `citations`
+    counted the line number in it as a citation to whatever file the previous
+    sentence had named -- a file name in this documentation is a claim, even
+    when it is inside a quotation of a script's output.)
+
+    `counts --update` rewrites the block from the current run, which is how the
+    other rounds would have done this if it had existed. The block is compared
+    byte for byte (one line ends in `": "`, the export list that is empty
+    today), so an editor that strips trailing whitespace shows up as a stale
+    line -- the fix is `--update`, not a hand edit.
+
+    What it does **not** guard:
+
+    * the prose. Every number in the §1 table, in §4 and in `README.md` is
+      still written by hand; the block is one canonical copy, and a prose row
+      can contradict it without `counts` saying so (the `arguments` row above
+      was fixed by hand in this round, not by the script);
+    * the *meaning* of a number. `counts` compares the script with the file, so
+      if the script counts the wrong thing the documentation faithfully
+      reproduces the mistake -- rounds 70-72 are the record of how often that
+      was the case (§4.27, §4.31, §4.32).
 
 ## 5. The message channel (`print`)
 
