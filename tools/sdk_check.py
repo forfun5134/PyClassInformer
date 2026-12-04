@@ -951,6 +951,8 @@ def check_arguments(sdk, verbose=False):
 # citations
 # --------------------------------------------------------------------------
 CITATION = re.compile(r"(?:([A-Za-z_0-9]+\.(?:hpp|h|py|cpp|i|brief)))?:(\d+)")
+#: the tail of a range citation: ``name.hpp:56-86``, ``idp.hpp:459-474``.
+RANGE = re.compile(r"\s*-\s*(\d+)")
 
 
 def _cited_files():
@@ -963,9 +965,48 @@ def _cited_files():
 #: a citation that lands there is off by N and no judgement is needed.
 BLANKISH = re.compile(r"^\s*(?:[{}];?)?\s*$")
 
+#: a Doxygen field in a doc comment (``/// \param maxea not included``).
+DOC_FIELD = re.compile(r"\\(param|return|retval|note|warning)\b|"
+                       r":(param|return|returns|rtype):")
+
+
+def citation_vocabulary(sdk):
+    """``ida_bytes`` -> the names that module exports, from the SDK's own list.
+
+    A citation into a header has to name something the header's module exports
+    (``name.hpp`` -> ``ida_name``), because that is what a reader can check.
+    """
+    exports = {}
+    for entry in sdk.brief():
+        module, _, rest = entry.partition(".")
+        exports.setdefault(module, set()).add(rest.rsplit(".", 1)[-1].lower())
+    return exports
+
+
+def citation_kind(span, vocabulary):
+    """What a cited span of a header is: ``definition``, ``parameter`` or ``nothing``.
+
+    ``definition`` -- it names a symbol the header's module exports, which is
+    what a citation into a header is for.  ``parameter`` -- it is the doc
+    comment for a parameter or a return value, which names no symbol because it
+    describes one; the caller checks the parameter separately.  ``nothing`` --
+    a bare statement, a brace, the middle of a parameter list: a reader cannot
+    check a claim against it (§4.32).
+    """
+    text = " ".join(span)
+    identifiers = {w.lower() for w in re.findall(r"[A-Za-z_]\w*", text)}
+    if identifiers & vocabulary:
+        return "definition"
+    if DOC_FIELD.search(text):
+        return "parameter"
+    return "nothing"
+
 
 def check_citations(sdk, verbose=False):
-    hard, soft, blank, total = [], [], [], 0
+    hard, soft, blank, code, total = [], [], [], [], 0
+    named = param_ok = 0
+    exports = citation_vocabulary(sdk)
+    model_names = {n.lower() for n in _mock_names()}
     for path, lines in _cited_files():
         current = None
         for lineno, line in enumerate(lines, 1):
@@ -990,21 +1031,70 @@ def check_citations(sdk, verbose=False):
                     # a citation to an empty or brace-only line is off by N
                     blank.append((path, lineno, current, start, text[start - 1].strip()[:20]))
                     continue
-                window = " ".join(text[max(0, start - 4):start + 3]).lower()
-                near = {w for w in re.findall(r"[a-z_][a-z_0-9]{3,}", line[max(0, match.start() - 90):match.start()].lower())}
-                if not near & set(re.findall(r"[a-z_][a-z_0-9]{3,}", window)):
-                    soft.append((path, lineno, current, start, text[start - 1].strip()[:70]))
-    print("citations: %d resolved, %d hard errors, %d at a blank/brace line, "
-          "%d worth a look"
-          % (total - len(hard) - len(blank), len(hard), len(blank), len(soft)))
+                # A range has to be judged as a range: the point of `:56-86` is
+                # that the first line need not name the symbol (`idp.hpp:459-474`
+                # starts at `#define PLFM_386 0`, and the range holds the rest).
+                tail = RANGE.match(line, match.end())
+                end = int(tail.group(1)) if tail else None
+                if end is not None and end > len(text):
+                    hard.append((path, lineno, current, start,
+                                 "the range ends at %d, the file has %d lines"
+                                 % (end, len(text))))
+                    continue
+                span = text[start - 1:end if end is not None and end >= start else start]
+                # A citation into code (a pywrap, the Python layer) documents
+                # behaviour -- "the adapter forces CFEAT_* on" -- and names no
+                # symbol by design, so only headers are judged by name (§4.32).
+                if not current.endswith((".hpp", ".h")) or current.startswith("py_"):
+                    code.append((path, lineno, current, start, span[0].strip()[:60]))
+                    continue
+                stem = current.rsplit(".", 1)[0]
+                vocabulary = model_names | exports.get("ida_" + stem, set())
+                kind = citation_kind(span, vocabulary)
+                if kind == "definition":
+                    named += 1
+                elif kind == "parameter":
+                    # Only ``\param`` is checked by name -- a ``\return`` line
+                    # makes a claim about a value, and the sentence making it
+                    # need not repeat any name at all.  The words of the whole
+                    # citing line count: a docstring wraps, and the parameter a
+                    # citation is about is often named after the citation
+                    # (``bytes.hpp:116/162/170 -- maxea is excluded``).
+                    fields = [f[0] or f[1] for f in DOC_FIELD.findall(" ".join(span))]
+                    words = {w.lower() for w in re.findall(r"[A-Za-z_]\w*", line)}
+                    params = set(re.findall(r"\\param\s+(\w+)", " ".join(span)))
+                    if not params or params & words:
+                        param_ok += 1
+                    else:
+                        soft.append((path, lineno, current, start,
+                                     "%s:%d  %s  (fields: %s)" % (
+                                         current, start, span[0].strip()[:50],
+                                         ", ".join(sorted(set(fields))))))
+                else:
+                    soft.append((path, lineno, current, start,
+                                 "%s:%d%s  %s" % (
+                                     current, start,
+                                     "" if end is None else "-%d" % end,
+                                     span[0].strip()[:60])))
+    print("citations: %d resolved, %d hard errors, %d at a blank/brace line; "
+          "of the header citations %d name a symbol their module exports, %d are "
+          "the comment for the parameter the sentence names, %d point into code "
+          "(behaviour, not a name); %d worth a look"
+          % (total - len(hard) - len(blank), len(hard), len(blank), named,
+             param_ok, len(code), len(soft)))
     for path, lineno, name, start, why in hard:
         print("  %-30s:%-5d %s:%d  %s" % (os.path.relpath(path, REPO), lineno, name, start, why))
     for path, lineno, name, start, cited in blank:
         print("  ! %-30s:%-5d %s:%-6d %s"
               % (os.path.relpath(path, REPO), lineno, name, start, cited))
+    # The list is short enough to print every time: these are citations a reader
+    # cannot check, so each one is either fixed or explained (§4.32).
+    for path, lineno, name, start, cited in soft:
+        print("  ? %-30s:%-5d %s:%-6d %s"
+              % (os.path.relpath(path, REPO), lineno, name, start, cited))
     if verbose:
-        for path, lineno, name, start, cited in soft:
-            print("  ? %-30s:%-5d %s:%-6d %s"
+        for path, lineno, name, start, cited in code:
+            print("  c %-30s:%-5d %s:%-6d %s"
                   % (os.path.relpath(path, REPO), lineno, name, start, cited))
     return 1 if (hard or blank) else 0
 

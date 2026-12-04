@@ -111,6 +111,53 @@ class TestCitationRule(unittest.TestCase):
             self.assertFalse(sdk_check.BLANKISH.match(text), text)
 
 
+class TestWhatACitationLandsOn(unittest.TestCase):
+    """`citation_kind`: can a reader check the claim at that line at all (§4.32)?
+
+    The old rule compared the words of the citing sentence with the words of
+    the cited line, which fires on every table cell ("| `vmsg` | kernwin.hpp:
+    7751-7759 |") and says nothing about the citation.  The rule asks instead
+    what the cited line *is*: a definition of something the header's module
+    exports (checkable), the comment for a parameter (checkable against the
+    sentence), or neither (a brace, the middle of a parameter list -- the
+    eight citations this found were all fixed).
+    """
+
+    def test_a_line_that_names_an_export_is_a_definition(self):
+        self.assertEqual("definition", sdk_check.citation_kind(
+            ["#define SN_CHECK        0x00    ///< Fail if the name"], {"sn_check"}))
+        self.assertEqual("definition", sdk_check.citation_kind(
+            ["idaman ea_t ida_export next_that(", "        ea_t ea,"],
+            {"next_that"}))
+
+    def test_a_parameter_comment_is_judged_by_its_parameter(self):
+        self.assertEqual("parameter", sdk_check.citation_kind(
+            ["/// \\param maxea  not included in the search range."], set()))
+        self.assertEqual("parameter", sdk_check.citation_kind(
+            ["/// \\return the index of the found member or -1"], set()))
+
+    def test_the_enums_own_name_is_not_an_export(self):
+        """`enum tinfo_code_t` names no export -- the members `TERR_*` do."""
+        self.assertEqual("nothing", sdk_check.citation_kind(
+            ["enum tinfo_code_t"], {"terr_ok", "terr_bad_name"}))
+
+    def test_the_middle_of_a_parameter_list_is_nothing(self):
+        self.assertEqual("nothing", sdk_check.citation_kind(
+            ["        type_t decl_type)"], {"create_array"}))
+
+    def test_the_vocabulary_is_the_modules_own_exports(self):
+        class Fake(object):
+            def brief(self):
+                return {"ida_bytes.get_full_flags", "ida_name.SN_CHECK",
+                        "ida_kernwin.chooser_t.Show"}
+
+        exports = sdk_check.citation_vocabulary(Fake())
+        self.assertEqual({"get_full_flags"}, exports["ida_bytes"])
+        self.assertEqual({"sn_check"}, exports["ida_name"])
+        self.assertEqual({"show"}, exports["ida_kernwin"])
+        self.assertNotIn("ida_funcs", exports)
+
+
 class TestFallbackRegions(unittest.TestCase):
     """Which deprecated calls only run on IDAs without the documented replacement.
 

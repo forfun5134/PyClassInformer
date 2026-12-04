@@ -588,7 +588,7 @@ class TestDocumentedConstants(unittest.TestCase):
         """``typeinf.hpp:4003`` -- ``create_array(tif, nelems=0, base=0)``.
 
         ``nelems`` is the element count, and it is the only thing that gives an
-        array type its size (:5979-5980).  The model zeroed the size whatever
+        array type its size (:5981-5982).  The model zeroed the size whatever
         it was given (§4.30).
         """
         import ida_typeinf

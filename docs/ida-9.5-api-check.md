@@ -54,7 +54,7 @@ round does not have to trust this file. It has seven checks:
 | `signatures` | every callable the mock defines (242) against the Python signatures of `apidoc/`+`pywraps/`+`python/`: a different number of *required* arguments, then different parameter names | **0 with a different required count**, 0 with different names, 3 are SWIG `*args` (not comparable), 25 compared, 214 undocumented (151 names the Python layer never mentions, 63 documented only for another module, §4.27/§4.31) |
 | `arguments` | every parameter the model declares and never reads (64, in 39 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the other 5 parameters (in 3 functions) were bugs and were fixed |
 | `coverage` | every IDAPython name the plugin calls (75) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (546 of them) against the cited line | **0 hard errors** (no such file, line past the end), **0 at a blank or brace line**; 170 are flagged "worth a look" because the doc's words and the cited line share no word -- all of those were read by hand in rounds 65-66, and 20 of them pointed at the wrong line (§4.25) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (556 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **454 name a symbol their module exports**, 11 are the `\param` comment for the parameter the sentence names, 91 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing -- the eight that did were fixed in round 72 (§4.32) |
 
 The `calls` check is what round 64 did by hand. **16 of the 253 call sites**
 land on a function whose Python signature the SDK spells out (9 names:
@@ -155,7 +155,7 @@ reads.
 | `ida_typeinf.NTF_REPLACE` / `NTF_TYPE` | `0x4` / `0x1` | typeinf.hpp:2335-2340 |
 | `ida_typeinf.ETF_MAY_DESTROY` / `ETF_FORCENAME` / `ETF_AUTONAME` | `0x4` / `0x20` / `0x40` | typeinf.hpp:2981-2996 (`enum etf_flag_t : uint`: `ETF_MAY_DESTROY` :2988, `ETF_FORCENAME` :2991, `ETF_AUTONAME` :2992) |
 | `ida_typeinf.STRMEM_NAME` | `0x3` | typeinf.hpp:3737 |
-| `ida_typeinf.TERR_*` | `0`, and **negative** error codes (`-1` … `-9`) | typeinf.hpp:2392 |
+| `ida_typeinf.TERR_*` | `0`, and **negative** error codes (`-1` … `-9`) | typeinf.hpp:2394-2404 |
 | `ida_typeinf.BT_*` / `BTF_*` | `BT_COMPLEX 0x0D`; `BTF_INT32 = BT_INT32\|BTMT_SIGNED` | typeinf.hpp:287, 401 |
 | `ida_nalt.REF_OFF8/16/32/64` | `10` / `1` / `2` / `9` | nalt.hpp:1001-1011 |
 | `ida_nalt.REFINFO_RVAOFF` / `REFINFO_NOBASE` | `0x10` / `0x80` | nalt.hpp:1038-1048 |
@@ -420,7 +420,9 @@ them was a wrong *explanation* rather than a wrong call.
     hard rule is that the cited line must not be blank and must not be a lone
     `{`/`}` -- a citation that lands on one is off by N with no judgement
     needed. That rule alone found five, and reading the remaining 127 "worth a
-    look" rows found the rest. The corrected ones, and what had gone wrong:
+    look" rows found the rest (`citations` no longer prints that list: the word
+    comparison that produced it was replaced by one that asks what the cited
+    line *is*, §4.32). The corrected ones, and what had gone wrong:
 
     | Cited | Now (9.5) | What had been wrong |
     | --- | --- | --- |
@@ -719,6 +721,49 @@ them was a wrong *explanation* rather than a wrong call.
     The first group is the honest remainder of this check: their Python arity
     exists nowhere in the SDK, and comparing them against the C++ parameter
     counts would be a guess dressed as a check (§7).
+
+32. **A citation is checkable only if the cited line names something (round
+    72).** `citations` used to flag a row as "worth a look" when no word of the
+    citing sentence appeared on the cited line. That is a question the citation
+    format cannot answer: a table cell (`| `vmsg` | kernwin.hpp:7751-7759 |`)
+    or a parenthetical (`loader.hpp:621-624, `py_idaapi.py:335-342``) carries
+    no words of its own, so the list was 170 rows long and most of it was the
+    prose, not the citation.
+
+    The rule now asks what kind of line the citation lands on, which is a
+    property of the SDK file and needs no guessing:
+
+    | Kind | Count | Why it needs no flag |
+    | --- | --- | --- |
+    | names a symbol the header's module exports | 454 | the reader can look the symbol up; this is what a header citation is for (`name.hpp` is checked against `ida_name`'s export list, not the whole SDK's, so a citation into the wrong header does not pass on a coincidence) |
+    | the `\param`/`\return` comment for a parameter or return value | 11 | it names no symbol because it *describes* one; a `\param X` row is checked against the sentence, which has to name `X` |
+    | a line of code (a pywrap, the Python layer) | 91 | it documents behaviour -- "the adapter forces `CFEAT_*` on" -- where the claim is about control flow, not a name |
+    | nothing | **0** | a brace, the middle of a parameter list, an `enum`'s own name. Eight were; see below |
+
+    Eight citations landed on "nothing". Six were wrong in the same small way
+    -- one line off the thing they were about; the other two were the
+    checker's own fault:
+
+    | Symbol | Now | What was at the old line |
+    | --- | --- | --- |
+    | `TERR_*` | typeinf.hpp:2394-2404 | the `enum tinfo_code_t` header (2392) -- a type name, which no module exports; the members start at 2394 |
+    | `create_array`'s size (twice) | typeinf.hpp:5981-5982 | the tail of the parameter list and a `{` (5979-5980); the size comes from `array_type_data_t ai(base, nelems)` |
+    | `\param maxea` | bytes.hpp:116, unchanged | the comment was right and the checker was wrong: the sentence names `maxea` *after* the citation |
+    | `\return` of `find_udm` | typeinf.hpp:3724, unchanged | the same: a `\return` line makes a claim about a value, and only `\param` can be checked by name |
+    | `XREF_EXACT` | xref.hpp:217-219 | a continuation line (218) of the `///<` note that starts at 217 |
+    | `refinfo_t` | nalt.hpp:1027 | the comment line above the struct (1026) |
+
+    The two that were the checker's fault were a sentence that names the
+    parameter *after* the citation and a `\return` line that has no name to
+    check -- the ratio to expect from a rule that reads prose.
+
+    What this does **not** do is confirm that the cited line supports the
+    *value* claimed -- that a citation of `kernwin.hpp:3202` for `CH_MODAL ==
+    1` is right. `constants` answers that for the model's constants and the
+    tests (`tests/test_apidocs.py` asserts 300+ of these values); for the prose
+    in §4 there is no machine check, and this one no longer pretends to be one.
+    A citation into a header that names the right symbol on the wrong line
+    still passes.
 
 ## 5. The message channel (`print`)
 
