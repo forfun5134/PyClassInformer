@@ -242,6 +242,24 @@ class TestThePortFile(unittest.TestCase):
         self.assertTrue(complete["complete"])
         self.assertIsNone(complete["walk_stopped_at"])
 
+    def test_the_documented_example_is_what_is_written(self):
+        """The JSON of the README is the schema: the keys must be the same."""
+        import re
+        import pyclassinformer.pci_port as pci_port
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                            "README.md")
+        with open(path, "r", encoding="utf-8") as handle:
+            readme = handle.read()
+        section = readme.split("**The port file**", 1)[1]
+        text = re.search(r"```json\n(.*?)```", section, re.S).group(1)
+        example = json.loads(text)
+        document = json.loads(pci_port.build_document(self.result))
+        self.assertEqual(sorted(example), sorted(document))
+        self.assertEqual(sorted(example["vftables"][0]),
+                         sorted(document["vftables"][0]))
+        self.assertEqual(sorted(example["vftables"][0]["methods"][0]),
+                         sorted(document["vftables"][0]["methods"][0]))
+
     def test_the_json_is_the_document(self):
         import pyclassinformer.pci_port as pci_port
         text = pci_port.build_document(self.result)
@@ -940,6 +958,320 @@ class TestApplying(unittest.TestCase):
         self.assertEqual(
             pci_port.format_counters({"vftables": 1, "renamed": 1}, dry_run=True),
             "Would port the names of 1 vftable: 1 renamed.")
+
+
+class TestTheComments(unittest.TestCase):
+    """The comments of the analyst's: what travels, and what never does."""
+
+    def source_with_comments(self):
+        """A database whose vftable and two methods carry a comment."""
+        import ida_bytes
+        import ida_funcs
+        import pyclassinformer.pci_port as pci_port
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        result = harness.quiet(harness.parse, img)
+        dog_ea = [ea for ea, col in result.items() if col.name == "Dog"][0]
+        dog = result[dog_ea]
+        ida_bytes.set_cmt(dog_ea, "the callback table", False)
+        ida_funcs.set_func_cmt(ida_funcs.get_func(dog.vfeas[0]), "loads the config", False)
+        ida_funcs.set_func_cmt(ida_funcs.get_func(dog.vfeas[1]), "called by the loader",
+                               True)
+        return result, pci_port.collect(result), dog_ea
+
+    def test_the_item_comment_of_the_vftable_is_in_the_file(self):
+        _result, document, _ea = self.source_with_comments()
+        rows = {row["class"]: row for row in document["vftables"]}
+        self.assertEqual(rows["Dog"]["comment"], "the callback table")
+        self.assertEqual(rows["Animal"]["comment"], "")
+
+    def test_the_function_comments_of_a_method_are_in_the_file(self):
+        _result, document, _ea = self.source_with_comments()
+        rows = {row["class"]: row for row in document["vftables"]}
+        dog = rows["Dog"]["methods"]
+        self.assertEqual([slot["comment"] for slot in dog],
+                         ["loads the config", ""])
+        self.assertEqual([slot["repeatable"] for slot in dog],
+                         ["", "called by the loader"])
+
+    def test_the_comments_of_the_plugin_do_not_travel(self):
+        """Our annotations describe *this* database's RTTI: the reader has its own."""
+        import ida_bytes
+        import ida_funcs
+        import pyclassinformer.pci_port as pci_port
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        result = harness.quiet(harness.parse, img)
+        dog_ea = [ea for ea, col in result.items() if col.name == "Dog"][0]
+        dog = result[dog_ea]
+        ida_bytes.set_cmt(dog_ea, "[PyClassInformer] vftable of Dog", False)
+        ida_funcs.set_func_cmt(ida_funcs.get_func(dog.vfeas[0]),
+                               "[PyClassInformer] virtual method of Dog", False)
+        document = pci_port.collect(result)
+        rows = {row["class"]: row for row in document["vftables"]}
+        self.assertEqual(rows["Dog"]["comment"], "")
+        self.assertEqual(rows["Dog"]["methods"][0]["comment"], "")
+
+    def test_a_slot_that_is_not_a_function_has_no_comment(self):
+        _result, document, _ea = self.source_with_comments()
+        rows = {row["class"]: row for row in document["vftables"]}
+        for slot in rows["Animal"]["methods"]:
+            self.assertEqual((slot["comment"], slot["repeatable"]), ("", ""))
+
+    def test_a_comment_that_is_not_text_is_refused(self):
+        import pyclassinformer.pci_port as pci_port
+        _result, document, _ea = self.source_with_comments()
+        broken = json.loads(json.dumps(document))
+        broken["vftables"][0]["comment"] = 17
+        self.assertIn("comment that is not text", pci_port.document_problem(broken))
+        broken = json.loads(json.dumps(document))
+        broken["vftables"][0]["methods"][0]["repeatable"] = ["no"]
+        self.assertIn("whose repeatable is not text",
+                      pci_port.document_problem(broken))
+        self.assertEqual(pci_port.document_problem(document), "")
+
+    def apply_to_target(self, document, options=None, dry_run=False, prepare=None):
+        import pyclassinformer.pci_port as pci_port
+        img, result = target_of(harness.SI_CLASSES)
+        dog_ea = [ea for ea, col in result.items() if col.name == "Dog"][0]
+        if prepare is not None:
+            prepare(dog_ea, result[dog_ea])
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, document, result,
+            options=options, dry_run=dry_run)
+        dog_ea = [ea for ea, col in result.items() if col.name == "Dog"][0]
+        return result, dog_ea, counters, out
+
+    def test_the_comments_are_written(self):
+        import ida_bytes
+        import ida_funcs
+        _result, document, _ea = self.source_with_comments()
+        result, dog_ea, counters, out = self.apply_to_target(document)
+        dog = result[dog_ea]
+        self.assertEqual(ida_bytes.get_cmt(dog_ea, False), "the callback table")
+        self.assertEqual(
+            ida_funcs.get_func_cmt(ida_funcs.get_func(dog.vfeas[0]), False),
+            "loads the config")
+        self.assertEqual(
+            ida_funcs.get_func_cmt(ida_funcs.get_func(dog.vfeas[1]), True),
+            "called by the loader")
+        self.assertEqual(counters["comment"], 3)
+        self.assertIn("3 comments carried", out)
+        # the text is not marked: the annotation feature of this plugin replaces
+        # the comments that start with its prefix, and would undo the port
+        self.assertFalse(ida_bytes.get_cmt(dog_ea, False).startswith(
+            "[PyClassInformer]"))
+
+    def test_a_comment_of_the_analyst_of_this_database_is_kept(self):
+        import ida_bytes
+        _result, document, _ea = self.source_with_comments()
+
+        def prepare(dog_ea, _dog):
+            ida_bytes.set_cmt(dog_ea, "my own note", False)
+
+        result, dog_ea, counters, out = self.apply_to_target(document,
+                                                             prepare=prepare)
+        self.assertEqual(ida_bytes.get_cmt(dog_ea, False), "my own note")
+        self.assertEqual(counters["comment_kept"], 1)
+        self.assertIn("1 (comment of the analyst's kept)", out)
+
+    def test_an_annotation_of_this_plugin_is_replaced(self):
+        """The annotation is a description of *this* database: it is regenerated."""
+        import ida_bytes
+        _result, document, _ea = self.source_with_comments()
+
+        def prepare(dog_ea, _dog):
+            ida_bytes.set_cmt(dog_ea, "[PyClassInformer] vftable of Dog", False)
+
+        result, dog_ea, counters, out = self.apply_to_target(document,
+                                                             prepare=prepare)
+        self.assertEqual(ida_bytes.get_cmt(dog_ea, False), "the callback table")
+        self.assertEqual(counters["comment_replaced"], 1)
+        self.assertIn("1 annotation replaced", out)
+
+    def test_a_second_run_writes_nothing(self):
+        import ida_bytes
+        _result, document, _ea = self.source_with_comments()
+        result, dog_ea, counters, out = self.apply_to_target(document)
+        import pyclassinformer.pci_port as pci_port
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, document, result)
+        self.assertEqual(counters["comment_same"], 3)
+        self.assertNotIn("comment", [k for k in ("comment", "comment_replaced")
+                                     if counters.get(k)])
+        self.assertEqual(ida_bytes.get_cmt(dog_ea, False), "the callback table")
+        self.assertIn("3 (comment already there)", out)
+
+    def test_no_comment_without_the_option(self):
+        import ida_bytes
+        import pyclassinformer.pci_port as pci_port
+        _result, document, _ea = self.source_with_comments()
+        img, result = target_of(harness.SI_CLASSES)
+        dog_ea = [ea for ea, col in result.items() if col.name == "Dog"][0]
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, document, result,
+            options=pci_port.port_options(comments=False))
+        self.assertEqual(ida_bytes.get_cmt(dog_ea, False), "")
+        self.assertNotIn("comment", counters)
+        self.assertEqual(counters["renamed"], 4)
+
+    def test_a_dry_run_writes_no_comment(self):
+        import ida_bytes
+        _result, document, _ea = self.source_with_comments()
+        result, dog_ea, counters, out = self.apply_to_target(document, dry_run=True)
+        self.assertEqual(ida_bytes.get_cmt(dog_ea, False), "")
+        self.assertEqual(counters["comment"], 3)
+        self.assertIn("Would port", out)
+        self.assertIn("3 comments carried", out)
+
+    def test_a_comment_that_cannot_be_read_is_a_warning(self):
+        import ida_bytes
+        _result, document, _ea = self.source_with_comments()
+        saved = ida_bytes.get_cmt
+
+        def boom(*args, **kwargs):
+            raise ValueError("no comment")
+
+        ida_bytes.get_cmt = boom
+        try:
+            result, dog_ea, counters, out = self.apply_to_target(document)
+        finally:
+            ida_bytes.get_cmt = saved
+        self.assertEqual(counters["comment_failed"], 1)
+        self.assertIn("a comment could not be read", out)
+        # the names were written anyway: one comment is not the whole run
+        self.assertEqual(counters["renamed"], 4)
+
+    def test_a_comment_that_cannot_be_written_is_a_warning(self):
+        import ida_funcs
+        _result, document, _ea = self.source_with_comments()
+        saved = ida_funcs.set_func_cmt
+        ida_funcs.set_func_cmt = lambda *args: False
+        try:
+            result, dog_ea, counters, out = self.apply_to_target(document)
+        finally:
+            ida_funcs.set_func_cmt = saved
+        self.assertEqual(counters["comment_failed"], 2)
+        self.assertIn("IDA refused a comment", out)
+
+    def test_a_comment_does_not_travel_to_a_subclass(self):
+        """The name of a base-tier slot travels; the prose about the base does not.
+
+        The slot means the same method, but the comment was written about Dog,
+        and putting it on Puppy's vftable would say something nobody said.
+        """
+        import ida_bytes
+        import ida_funcs
+        import pyclassinformer.pci_port as pci_port
+        _result, document, _ea = self.source_with_comments()
+        classes = harness.SI_CLASSES + [
+            {"name": "Puppy", "bases": ["Dog", "Animal"], "vftables": [
+                {"offset": 0, "methods": ["Puppy::speak", "Puppy::fetch"]}]}]
+        img, result = target_of(classes)
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, document, result)
+        puppy_ea = [ea for ea, col in result.items() if col.name == "Puppy"][0]
+        puppy = result[puppy_ea]
+        self.assertEqual([ida_funcs.get_func_name(ea) for ea in puppy.vfeas],
+                         ["Puppy::speak", "Puppy::fetch"])
+        self.assertEqual(
+            ida_funcs.get_func_cmt(ida_funcs.get_func(puppy.vfeas[0]), False), "")
+        self.assertEqual(ida_bytes.get_cmt(puppy_ea, False), "")
+        # ... while the class both databases have keeps its comments
+        dog_ea = [ea for ea, col in result.items() if col.name == "Dog"][0]
+        self.assertEqual(ida_bytes.get_cmt(dog_ea, False), "the callback table")
+        self.assertEqual(counters["comment"], 3)
+
+    def test_a_method_with_both_comments_carries_both(self):
+        """The plain and the repeatable function comment are two places."""
+        import ida_funcs
+        _result, document, _ea = self.source_with_comments()
+        for row in document["vftables"]:
+            if row["class"] == "Dog":
+                row["methods"][0]["comment"] = "loads the config"
+                row["methods"][0]["repeatable"] = "called from three places"
+        result, dog_ea, counters, out = self.apply_to_target(document)
+        dog = result[dog_ea]
+        func = ida_funcs.get_func(dog.vfeas[0])
+        self.assertEqual(ida_funcs.get_func_cmt(func, False), "loads the config")
+        self.assertEqual(ida_funcs.get_func_cmt(func, True), "called from three places")
+        self.assertEqual(counters["comment"], 4)
+        # ... and the dry run counts the same places
+        _result, _dog, dry, _out = self.apply_to_target(document, dry_run=True)
+        self.assertEqual(dry["comment"], 4)
+
+    def test_the_hierarchy_line_and_the_comment_use_two_places(self):
+        """The vftable has two comment slots: the analyst's text and the line."""
+        import ida_bytes
+        import pyclassinformer.pci_port as pci_port
+        damaged = [{"name": "Animal", "bases": [], "vftables": [
+            {"offset": 0, "methods": ["Animal::speak", "Animal::eat"]}]},
+            {"name": "Dog", "bases": ["Animal"], "bad_chd_signature": True,
+             "vftables": [{"offset": 0, "methods": ["Dog::speak", "Dog::fetch"]}]}]
+        _img, _result, document = port_of(harness.SI_CLASSES)
+        for row in document["vftables"]:
+            if row["class"] == "Dog":
+                row["comment"] = "the callback table"
+        img, result = target_of(damaged)
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, document, result)
+        dog_ea = [ea for ea, col in result.items() if col.name == "Dog"][0]
+        self.assertEqual(ida_bytes.get_cmt(dog_ea, False), "the callback table")
+        self.assertEqual(ida_bytes.get_cmt(dog_ea, True),
+                         "[PyClassInformer] hierarchy from test_x64.exe: Animal")
+        self.assertEqual(counters["comment"], 1)
+        self.assertEqual(counters["hierarchy"], 1)
+
+    def test_an_older_port_file_without_comments_is_read(self):
+        """A file of the first version has no comment fields: still a port file."""
+        import pyclassinformer.pci_port as pci_port
+        _result, document, _ea = self.source_with_comments()
+        older = json.loads(json.dumps(document))
+        for row in older["vftables"]:
+            row.pop("comment", None)
+            for slot in row["methods"]:
+                slot.pop("comment", None)
+                slot.pop("repeatable", None)
+        self.assertEqual(pci_port.document_problem(older), "")
+        img, result = target_of(harness.SI_CLASSES)
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, older, result)
+        self.assertEqual(counters["renamed"], 4)
+        self.assertNotIn("comment", counters)
+
+    def test_a_comment_of_only_whitespace_is_not_carried(self):
+        _result, document, _ea = self.source_with_comments()
+        for row in document["vftables"]:
+            if row["class"] == "Dog":
+                row["comment"] = "  \n "
+        result, dog_ea, counters, out = self.apply_to_target(document)
+        self.assertEqual(counters["comment"], 2)
+        self.assertNotIn("comment_same", counters)
+
+    def test_the_address_form_of_the_api_is_preferred(self):
+        """IDA 9 deprecates set_func_cmt; the *_ea form is used when it is there."""
+        import unittest.mock as mock
+        import ida_funcs
+        _result, document, _ea = self.source_with_comments()
+        with mock.patch.object(ida_funcs, "get_func_cmt_ea", None), \
+                mock.patch.object(ida_funcs, "set_func_cmt_ea", None):
+            result, dog_ea, counters, out = self.apply_to_target(document)
+        dog = result[dog_ea]
+        self.assertEqual(
+            ida_funcs.get_func_cmt(ida_funcs.get_func(dog.vfeas[0]), False),
+            "loads the config")
+        self.assertEqual(counters["comment"], 3)
+
+    def test_a_function_comment_without_a_function_is_a_warning(self):
+        """The slot of a port file can name a comment of a slot this one lacks."""
+        import ida_funcs
+        import pyclassinformer.pci_port as pci_port
+        _result, document, _ea = self.source_with_comments()
+        img, result = target_of(harness.SI_CLASSES)
+        dog_ea = [ea for ea, col in result.items() if col.name == "Dog"][0]
+        ida_funcs.del_func(result[dog_ea].vfeas[0])
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, document, result)
+        self.assertEqual(counters["comment_failed"], 1)
+        self.assertIn("there is no function at 0x", out)
 
 
 class TestTheMenu(unittest.TestCase):
