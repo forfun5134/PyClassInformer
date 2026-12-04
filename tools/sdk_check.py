@@ -166,14 +166,29 @@ def doc_sources():
 # --------------------------------------------------------------------------
 # calls
 # --------------------------------------------------------------------------
-def harvest_signatures(sdk):
-    """The Python signatures the SDK spells out: {module.name: (args, required)}."""
+#: a SWIG template placeholder (``python/idaapi.py`` starts with ``${IMPORTS}``)
+#: and a SWIG guard block: neither is Python, and both have to go before the
+#: file can be read as Python.
+TEMPLATE = re.compile(r"\$\{[A-Za-z_]+\}|<%!.*?%>", re.S)
+
+
+def harvest_signatures(sdk, unparsed=None):
+    """The Python signatures the SDK spells out: {module.name: (args, required)}.
+
+    ``unparsed``, when given, collects the ``file:line`` of every Python file of
+    the SDK that could not be read: a file the harvester skips in silence is a
+    hole in `calls` and `signatures` that neither check can report (round 75).
+    """
     signatures = {}
     for path in glob.glob(os.path.join(sdk.idapython, "apidoc", "ida_*.py")):
         module = os.path.basename(path)[:-3]
         try:
-            tree = ast.parse(open(path, encoding="utf-8", errors="replace").read())
-        except SyntaxError:
+            tree = ast.parse(TEMPLATE.sub(
+                " ", open(path, encoding="utf-8", errors="replace").read()))
+        except SyntaxError as problem:
+            if unparsed is not None:
+                unparsed.append((os.path.relpath(path, sdk.idapython).replace(os.sep, "/"),
+                                 problem.lineno))
             continue
         for node in tree.body:
             if isinstance(node, ast.FunctionDef):
@@ -188,9 +203,13 @@ def harvest_signatures(sdk):
     # signature wins when both exist.
     for path in glob.glob(os.path.join(sdk.idapython, "python", "*.py")):
         module = os.path.basename(path)[:-3]
+        text = TEMPLATE.sub(" ", open(path, encoding="utf-8", errors="replace").read())
         try:
-            tree = ast.parse(open(path, encoding="utf-8", errors="replace").read())
-        except SyntaxError:
+            tree = ast.parse(text)
+        except SyntaxError as problem:
+            if unparsed is not None:
+                unparsed.append((os.path.relpath(path, sdk.idapython).replace(os.sep, "/"),
+                                 problem.lineno))
             continue
         for node in tree.body:
             if isinstance(node, ast.FunctionDef):
@@ -203,11 +222,13 @@ def harvest_signatures(sdk):
     # The SWIG fragments are not plain Python (they carry <%! ... %> guards), so
     # only the top-level functions of a py_*.py file are read.
     for path in glob.glob(os.path.join(sdk.idapython, "pywraps", "py_*.py")):
-        text = open(path, encoding="utf-8", errors="replace").read()
-        text = re.sub(r"<%!.*?%>", "", text, flags=re.S)
+        text = TEMPLATE.sub(" ", open(path, encoding="utf-8", errors="replace").read())
         try:
             tree = ast.parse(text)
-        except SyntaxError:
+        except SyntaxError as problem:
+            if unparsed is not None:
+                unparsed.append((os.path.relpath(path, sdk.idapython).replace(os.sep, "/"),
+                                 problem.lineno))
             continue
         module = os.path.basename(path)[:-3]
         for node in tree.body:
@@ -240,15 +261,59 @@ def call_sites():
     return sites
 
 
+def shipped_modules(sdk):
+    """The module names the SDK ships: the export list plus its Python files."""
+    modules = {entry.split(".")[0] for entry in sdk.brief()}
+    for directory in ("apidoc", "python"):
+        for path in glob.glob(os.path.join(sdk.idapython, directory, "*.py")):
+            modules.add(os.path.basename(path)[:-3])
+    return modules
+
+
+def sdk_types(sdk):
+    """``ida_typeinf.tinfo_t`` -> a type: the export list spells out its members.
+
+    ``tinfo_t()`` is a call, but no ``apidoc`` gives a class a signature, so
+    comparing it would be comparing a constructor with a function (round 75).
+    """
+    return {entry.rsplit(".", 1)[0] for entry in sdk.brief() if entry.count(".") >= 2}
+
+
+def call_kind(key, signatures, modules, types):
+    """Why a call site can or cannot be compared with a documented signature.
+
+    ``compared`` -- the SDK documents the Python signature of this call;
+    ``local`` -- it calls this repository's own ``ida_compat``, not IDAPython;
+    ``type`` -- it constructs an SDK class, which no signature is documented for;
+    ``uncovered`` -- an IDAPython function nobody documents in Python.
+    """
+    if key.split(".")[0] not in modules:
+        return "local"
+    if resolve_signature(key, signatures) is not None:
+        return "compared"
+    if key in types:
+        return "type"
+    return "uncovered"
+
+
 def check_calls(sdk, verbose=False):
-    signatures = harvest_signatures(sdk)
+    unparsed = []
+    signatures = harvest_signatures(sdk, unparsed)
+    modules = shipped_modules(sdk)
+    types = sdk_types(sdk)
     sites = call_sites()
     problems, uncovered = [], []
+    kinds = {}
+    site_counts = {"compared": 0, "local": 0, "type": 0, "uncovered": 0}
     for name, lineno, key, node in sites:
-        spec = signatures.get(key)
-        if spec is None:
-            uncovered.append((name, lineno, key, len(node.args)))
+        kind = call_kind(key, signatures, modules, types)
+        kinds[key] = kind
+        site_counts[kind] += 1
+        if kind != "compared":
+            if kind == "uncovered":
+                uncovered.append((name, lineno, key, len(node.args)))
             continue
+        spec = resolve_signature(key, signatures)
         names, required, vararg = spec
         kwargs = [k.arg for k in node.keywords if k.arg]
         if not vararg and len(node.args) > len(names):
@@ -266,7 +331,8 @@ def check_calls(sdk, verbose=False):
     # ida_funcs -> funcs.hpp, ida_kernwin -> kernwin.hpp, ...
     deprecated, unknown = [], []
     exported = sdk.brief()
-    for key in sorted({s[2] for s in sites}):
+    idapython = {s[2] for s in sites if kinds.get(s[2]) != "local"}
+    for key in sorted(idapython):
         module, _, func = key.partition(".")
         path = None
         if module.startswith("ida_"):
@@ -291,18 +357,27 @@ def check_calls(sdk, verbose=False):
                                    note[-1] if note else ""))
             break
 
-    print("calls: %d call sites, %d signatures, %d problems, %d without a "
-          "documented signature" % (len(sites), len(signatures), len(problems), len(uncovered)))
+    print("calls: %d call sites: %d compared with a documented signature, "
+          "%d problems; %d call this repository's own module (not IDAPython), "
+          "%d construct an SDK type, %d have no documented signature (%d names)"
+          % (len(sites), site_counts["compared"], len(problems),
+             site_counts["local"], site_counts["type"], site_counts["uncovered"],
+             len({key for key, kind in kinds.items() if kind == "uncovered"})))
     for name, lineno, key, why in problems:
         print("  %-22s:%-5d %-38s %s" % (name, lineno, key, why))
     print("calls: %d of the %d called names are not in the export list: %s"
-          % (len(unknown), len({s[2] for s in sites}), ", ".join(unknown)))
+          % (len(unknown), len(idapython), ", ".join(unknown)))
     verdicts = deprecated_verdicts(deprecated) if deprecated else {}
     fallback = [key for key, (verdict, _p) in verdicts.items() if verdict == "fallback"]
     print("calls: %d of the %d called functions carry a deprecation note "
           "(%d only in fallbacks for older IDAs, %d reached on this SDK):"
-          % (len(deprecated), len({s[2] for s in sites}), len(fallback),
+          % (len(deprecated), len(idapython), len(fallback),
              len(verdicts) - len(fallback)))
+    if unparsed:
+        print("calls: %d Python files of the SDK could not be read, so their "
+              "signatures are missing:" % len(unparsed))
+        for relative, lineno in unparsed:
+            print("  ! %s:%s" % (relative, lineno))
     for key, header, lineno, note in deprecated:
         verdict = verdicts.get(key, ("?", []))[0]
         print("  %-34s %-5s %s:%d  %s"
