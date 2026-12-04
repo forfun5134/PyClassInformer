@@ -832,7 +832,9 @@ class TestDocumentedConstants(unittest.TestCase):
         # (apidoc/ida_kernwin.py); the model had one and three optional ones.
         self.assertRaises(TypeError, ida_kernwin.ask_file, True)
         self.assertRaises(TypeError, ida_kernwin.ask_file, True, "name.json")
-        self.assertIsNone(ida_kernwin.ask_file(True, "name.json", "*.json"))
+        self.assertIsNone(ida_kernwin.ask_file(
+            True, "name.json",
+            "FILTER Port files|*.json\nSave the RTTI names for another database"))
 
         # set_dock_pos(src_ctrl, dest_ctrl, orient, left, top, right, bottom)
         # -- kernwin.hpp:5495.  The model had invented size/x/y.

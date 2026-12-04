@@ -619,11 +619,16 @@ def export(result, path=None, fmt=None):
     if path is None:
         if fmt:
             default = _default_name(fmt)
-            filters = "*.{}".format(fmt)
+            description = "*.{}".format(fmt)
         else:
             default = _default_name("json")
-            filters = "*.json;*.csv;*.txt"
-        path = ida_kernwin.ask_file(1, default, filters)
+            description = "*.json;*.csv;*.txt"
+        # the third argument is the dialog's title, with a filter in front of a
+        # newline (apidoc/ida_kernwin.py:236); a bare mask there is a title of
+        # "*.json" and no filter (round 79)
+        path = ida_kernwin.ask_file(
+            1, default,
+            "FILTER Report files|{}\nExport the RTTI report".format(description))
         if not path:
             return None
 
