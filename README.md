@@ -1269,7 +1269,11 @@ call in the plugin against the Python signature in the SDK's `apidoc/`,
 -- and says of every other call site which of three things it is: a call into
 this repository's own `ida_compat`, the construction of an SDK class, or a
 function the SDK documents in C++ only -- so the uncovered count is a list of
-known blind spots, not a remainder. It also compares the names the
+known blind spots, not a remainder. A name is looked up in all three places it
+can be (the export list, a header, the module's own Python source, aliases
+included), in both directions: every name the plugin calls, and every
+module-level function the mock defines, because a mock that invents an API is
+a test that passes here and raises on IDA. It also compares the names the
 plugin calls against the export list, every constant the model defines against
 the headers, the *signature* of every callable the model defines against the
 documented one, every parameter the model declares and never reads against the
@@ -1300,7 +1304,7 @@ rounds, the widgets and the exports.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 34 things that comparison fixed.
+each one — and the 36 things that comparison fixed.
 
 ## Note
 - I **WILL NOT** support parsing GCC's RTTI. **DO NOT** open an issue about it.

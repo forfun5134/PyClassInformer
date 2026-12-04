@@ -49,13 +49,13 @@ round does not have to trust this file. It has seven checks, and an eighth
 
 | Check | What it compares | Result on this tree |
 | --- | --- | --- |
-| `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` (253 call sites) against the Python signature in `apidoc/`, `pywraps/` and `python/` (877 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name against `api_contents.brief`, and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**; **59 of the 253 call sites are compared** (10 names), 42 call this repository's own `ida_compat`, 28 construct an SDK type, and 124 (54 names) have no documented signature (§4.35); 0 names absent from the export list, **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
+| `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` (253 call sites) against the Python signature in `apidoc/`, `pywraps/` and `python/` (877 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name against the export list, the module's header *and* its Python source (§4.36), and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**; **59 of the 253 call sites are compared** (10 names), 42 call this repository's own `ida_compat`, 28 construct an SDK type, and 124 (54 names) have no documented signature (§4.35); **0 of the 75 called names unknown** (69 in the export list, 6 only in `python/idc.py`, which the export list does not list at all, §4.36), **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
 | `surface` | every name the mock exposes (548) against the headers, the Python layer and the export list | **62 not in the SDK**, all visibly model-only (§4.17; the newest is `structstore.rename_struct`, §4.30) |
 | `constants` | every integer constant of the mock (246) against every `#define`, `enum` and `const` of the headers and the `pywraps/` layer | **238 compared** (4 of them through their `OBSOLETE_*` original), **0 disagree**, 8 have no integer form in the SDK |
-| `signatures` | every callable the mock defines (242) against the Python signatures of `apidoc/`+`pywraps/`+`python/`: a different number of *required* arguments, then different parameter names | **0 with a different required count**, 0 with different names, 3 are SWIG `*args` (not comparable), 25 compared, 214 undocumented (151 names the Python layer never mentions, 63 documented only for another module, §4.27/§4.31) |
+| `signatures` | every callable the mock defines (241) against the Python signatures of `apidoc/`+`pywraps/`+`python/`: a different number of *required* arguments, then different parameter names; then every module-level function it defines (109) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count**, 0 with different names, 3 are SWIG `*args` (not comparable), 25 compared, 213 undocumented (150 names the Python layer never mentions, 63 documented only for another module, §4.27/§4.31); **every one of the 109 module-level functions exists** (94 in the export list, 15 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (66, in 39 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- 61 were found by the round-70 sweep and 5 arrived with round 71's `idc.set_member_type()` signature (§4.31) |
 | `coverage` | every IDAPython name the plugin calls (75) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (562 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **457 name a symbol their module exports**, 11 are the `\param` comment for the parameter the sentence names, 94 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **30 quoted phrases, all of them in the file they cite** (§4.34) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (564 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **458 name a symbol their module exports**, 11 are the `\param` comment for the parameter the sentence names, 95 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **30 quoted phrases, all of them in the file they cite** (§4.34) |
 
 The block below is what the seven checks print on this tree, verbatim -- the
 column above is the same numbers in prose, and this is the copy `counts`
@@ -65,13 +65,14 @@ compares, so it cannot go stale without the script saying so:
 ```text
 arguments: 66 parameters of the model are never read, 66 of them are on the §4.30 list, 0 are not
 calls: 253 call sites: 59 compared with a documented signature, 0 problems; 42 call this repository's own module (not IDAPython), 28 construct an SDK type, 124 have no documented signature (54 names)
-calls: 0 of the 75 called names are not in the export list: 
+calls: 75 called names: 69 in the export list, 6 only in the module's Python source, 0 unknown: 
 calls: 8 of the 75 called functions carry a deprecation note (8 only in fallbacks for older IDAs, 0 reached on this SDK):
 surface: 548 names the model exposes, 62 of them not in the SDK:
 constants: 246 in the model, 238 compared (4 through their OBSOLETE_* original), 238 agree, 0 disagree, 8 not found in a header
 coverage: 75 IDAPython names are called, 75 of them are named in the documentation, 0 are not
-signatures: 242 callables in the model, 25 compared with a documented signature, 0 with a different number of required arguments, 0 with different parameter names, 3 are SWIG `*args`, 214 not resolvable (151 names the Python layer never mentions, 63 documented only for another module or class)
-citations: 562 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 457 name a symbol their module exports, 11 are the comment for the parameter the sentence names, 94 point into code (behaviour, not a name); 30 quoted phrases, 30 of them in the cited file; 0 worth a look
+signatures: 241 callables in the model, 25 compared with a documented signature, 0 with a different number of required arguments, 0 with different parameter names, 3 are SWIG `*args`, 213 not resolvable (150 names the Python layer never mentions, 63 documented only for another module or class)
+signatures: of the 109 module-level functions the model defines, 94 are in the export list, 15 only in the SDK's Python source, 0 nowhere: 
+citations: 564 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 458 name a symbol their module exports, 11 are the comment for the parameter the sentence names, 95 point into code (behaviour, not a name); 30 quoted phrases, 30 of them in the cited file; 0 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -764,7 +765,7 @@ them was a wrong *explanation* rather than a wrong call.
 
     | Kind | Count | Why it needs no flag |
     | --- | --- | --- |
-    | names a symbol the header's module exports | 457 | the reader can look the symbol up; this is what a header citation is for (`name.hpp` is checked against `ida_name`'s export list, not the whole SDK's, so a citation into the wrong header does not pass on a coincidence) |
+    | names a symbol the header's module exports | 458 | the reader can look the symbol up; this is what a header citation is for (`name.hpp` is checked against `ida_name`'s export list, not the whole SDK's, so a citation into the wrong header does not pass on a coincidence) |
     | the `\param`/`\return` comment for a parameter or return value | 11 | it names no symbol because it *describes* one; a `\param X` row is checked against the sentence, which has to name `X` |
     | a line of code (a pywrap, the Python layer) | 94 | it documents behaviour -- "the adapter forces `CFEAT_*` on" -- where the claim is about control flow, not a name |
     | nothing | **0** | a brace, the middle of a parameter list, an `enum`'s own name. Eight were; see below |
@@ -922,6 +923,73 @@ them was a wrong *explanation* rather than a wrong call.
     the headers but with no Python signature anywhere. Getting at them means
     parsing C++ declarations, which is a guess dressed as a check (§7) -- so
     they stay listed, not checked.
+
+36. **A name can be in three places, and the checks looked in one (round 76).**
+    `calls` printed
+
+    ```
+    calls: 0 of the 75 called names are not in the export list
+    ```
+
+    and that was true by luck rather than by test. The test was
+
+    ```python
+    if key not in exported and text is not None and \
+            not re.search(r"\b" + func + r"\s*\(", "\n".join(text)):
+        unknown.append(key)
+    ```
+
+    where `text` is the module's header and is `None` for every module whose
+    name does not start with `ida_` -- so **every `idc.` call skipped the test
+    without being looked at**. It did not matter there only because the six
+    `idc.` names the plugin calls happen to have documented signatures, which
+    `calls` compares separately; a seventh would have been invisible.
+
+    The reason `idc` has no header is that it has no header to have:
+    `api_contents.brief` documents 18,161 names and **not one of them is in
+    `idc`** -- the legacy Python module that `import idc` still resolves to is
+    in `plugins/idapython/python/idc.py`, 362 functions and a page of aliases,
+    and it is not a SWIG module at all. So a name now has three homes, and
+    `name_route()` asks them in order:
+
+    | Where | Which names | Called by the plugin |
+    | --- | --- | --- |
+    | the export list (`api_contents.brief`) | 18,161 names | 69 of the 75 |
+    | the module's own header (`ida_bytes` -> `bytes.hpp`) | the C++ declarations | 0 (all of them are in the export list too) |
+    | the module's Python source (`python/`, `apidoc/`, `pywraps/`) | names the Python layer adds, **and aliases** | 6, all `idc.*` |
+
+    The alias case is what a `def` scan misses: `idc.jumpto` is not a function
+    in `python/idc.py`, it is one line at :573 -- `jumpto = ida_kernwin.jumpto`
+    -- and the plugin calls `idc.jumpto(ea)` twice (mc_tree.py:388,
+    pci_chooser.py:159). The first draft of this round's scan said it was
+    missing; the parser that reads assignment targets says it is there.
+
+    The same three homes test the other direction, which is the one the docs
+    care about more: **a name the model invents**. `signatures` now resolves
+    every module-level function the model defines the same way, and one of them
+    was in no home at all:
+
+    | | |
+    | --- | --- |
+    | `ida_idaapi.get_kernel_version()` | `tests/mock_ida/ida_idaapi.py`, line 21 |
+
+    In 9.5 the function is `ida_kernwin.get_kernel_version()`
+    (kernwin.hpp:1424, and `api_contents.brief` lists it under `ida_kernwin`);
+    `ida_idaapi` has never had it. The mock had **both** -- the real one at
+    `tests/mock_ida/ida_kernwin.py`, line 136, which the plugin uses
+    (ida_compat.py:102) and the tests patch, and an unused copy on the wrong
+    module. It was not harmless: it was one of the 151 names
+    `signatures` reported as "the Python layer never mentions", i.e. it sat in
+    the one bucket where an invented name and an undocumented one look the
+    same. The copy is gone; the check fails the build if another appears.
+
+    One more number was in the same position -- quoted, meaningful, and
+    compared with nothing: README says how many things this comparison fixed,
+    and it said **34** while the file had 35 sections (round 75 added one and
+    nobody looked) and 36 now. `counts` reads both numbers and fails when they
+    disagree, or when the sections are not a run of 1..n -- a number that
+    nothing compares is a number that is already wrong, only nobody knows it
+    yet.
 
 ## 5. The message channel (`print`)
 

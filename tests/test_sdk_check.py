@@ -232,6 +232,72 @@ class TestThePythonFilesThatCannotBeRead(unittest.TestCase):
         self.assertEqual([("python/broken.py", 1)], unparsed)
 
 
+class TestWhereANameComesFrom(unittest.TestCase):
+    """`name_route`: the export list, a header, or the module's Python source (§4.36).
+
+    `calls` tested the export list only, and only for `ida_*` modules -- so
+    every `idc.` call passed without being looked at, because `idc` has no
+    entry in `api_contents.brief` at all.
+    """
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root)
+        base = os.path.join(self.root, "plugins", "idapython")
+        for name in ("apidoc", "python", "pywraps"):
+            os.makedirs(os.path.join(base, name))
+        os.makedirs(os.path.join(self.root, "include"))
+        with open(os.path.join(base, "api_contents.brief"), "w") as handle:
+            handle.write("ida_bytes.get_32bit\nida_bytes.get_qword\n")
+        with open(os.path.join(self.root, "include", "bytes.hpp"), "w") as handle:
+            handle.write("ida_export flags_t ida_export get_flags(ea_t ea);\n")
+        with open(os.path.join(base, "python", "idc.py"), "w") as handle:
+            handle.write("def add_struc(index, name, is_union=0):\n    pass\n\n\n"
+                         "jumpto = ida_kernwin.jumpto\n")
+        self.sdk = sdk_check.Sdk(self.root)
+
+    def test_the_export_list_answers_first(self):
+        self.assertEqual("export", sdk_check.name_route(self.sdk, "ida_bytes.get_32bit"))
+
+    def test_the_header_answers_for_a_name_the_brief_omits(self):
+        self.assertEqual("header", sdk_check.name_route(self.sdk, "ida_bytes.get_flags"))
+
+    def test_the_python_source_answers_for_the_idc_module(self):
+        self.assertEqual("python", sdk_check.name_route(self.sdk, "idc.add_struc"))
+
+    def test_an_alias_is_a_name_the_module_binds(self):
+        self.assertIn("jumpto", sdk_check.python_names(self.sdk, "idc"))
+
+    def test_a_name_the_sdk_nowhere_has_is_nowhere(self):
+        self.assertIsNone(sdk_check.name_route(self.sdk, "ida_idaapi.get_kernel_version"))
+
+
+class TestTheModelDoesNotInventAPI(unittest.TestCase):
+    """The one name the model had that IDAPython does not (§4.36).
+
+    `ida_idaapi.get_kernel_version` was in the mock, and in 9.5 the function is
+    `ida_kernwin.get_kernel_version()` -- the plugin calls that one, and the
+    mock had both.
+    """
+
+    def setUp(self):
+        self.root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+    def module(self, name):
+        path = os.path.join(self.root, "tests", "mock_ida", name + ".py")
+        with open(path, encoding="utf-8") as handle:
+            return ast.parse(handle.read())
+
+    def functions(self, tree):
+        return {node.name for node in tree.body if isinstance(node, ast.FunctionDef)}
+
+    def test_the_kernel_version_is_where_ida_has_it(self):
+        self.assertIn("get_kernel_version",
+                      self.functions(self.module("ida_kernwin")))
+        self.assertNotIn("get_kernel_version",
+                         self.functions(self.module("ida_idaapi")))
+
+
 class TestTheWordsInQuotationMarks(unittest.TestCase):
     """`quoted_phrases`/`normalise`/`table_cells`: is the quotation the SDK's (§4.34)?
 
@@ -302,7 +368,7 @@ class TestTheNumbersTheDocumentationQuotes(unittest.TestCase):
     def _run(self, fresh, path):
         buffer = io.StringIO()
         with contextlib.redirect_stdout(buffer):
-            status = sdk_check.check_counts(fresh, path=path)
+            status = sdk_check.check_counts(fresh, path=path, readme=False)
         return status, buffer.getvalue()
 
     def test_the_block_is_read_without_its_fences(self):
@@ -350,6 +416,37 @@ class TestTheNumbersTheDocumentationQuotes(unittest.TestCase):
         self.assertEqual(0, status)
         self.assertEqual("a\n" + self.BLOCK % "calls: 2\nsurface: 3\n" + "z\n",
                          open(path, encoding="utf-8").read())
+
+    def _readme(self, text):
+        handle = tempfile.NamedTemporaryFile("w", suffix=".md", delete=False)
+        handle.write(text)
+        handle.close()
+        self.addCleanup(os.unlink, handle.name)
+        return handle.name
+
+    def test_the_number_in_readme_is_the_number_of_sections(self):
+        """It said 34 while the file had 36 (round 76)."""
+        path = self._write(self.BLOCK % "" + "1. **a**\n\n2. **b**\n\n3. **c**\n")
+        readme = self._readme("and the 3 things that comparison fixed.")
+        self.assertEqual(0, sdk_check.check_counts([], path=path, readme=readme))
+
+    def test_a_stale_number_in_readme_is_a_failure(self):
+        path = self._write(self.BLOCK % "" + "1. **a**\n\n2. **b**\n\n3. **c**\n")
+        readme = self._readme("and the 34 things that comparison fixed.")
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            status = sdk_check.check_counts([], path=path, readme=readme)
+        self.assertEqual(1, status)
+        self.assertIn("README says 34, the file has 3", buffer.getvalue())
+
+    def test_sections_that_are_not_a_run_of_numbers_are_a_failure(self):
+        path = self._write(self.BLOCK % "" + "1. **a**\n\n3. **b**\n")
+        readme = self._readme("the 2 things that comparison fixed")
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            status = sdk_check.check_counts([], path=path, readme=readme)
+        self.assertEqual(1, status)
+        self.assertIn("not 1..n", buffer.getvalue())
 
     def test_a_marker_with_no_end_is_an_error(self):
         path = self._write("<!-- sdk_check:begin -->\n```text\ncalls: 1\n")

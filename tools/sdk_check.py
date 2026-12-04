@@ -92,6 +92,7 @@ class Sdk(object):
         self.idapython = os.path.join(root, "plugins", "idapython")
         self._files = {}
         self._by_name = None
+        self._brief = None
 
     def path(self, *parts):
         return os.path.join(self.root, *parts)
@@ -143,9 +144,12 @@ class Sdk(object):
                       + glob.glob(os.path.join(self.include, "*.h")))
 
     def brief(self):
-        path = self.path("plugins", "idapython", "api_contents.brief")
-        with open(path, encoding="utf-8", errors="replace") as f:
-            return set(f.read().split())
+        """The export list, read once: `name_route` asks it per name (round 76)."""
+        if self._brief is None:
+            path = self.path("plugins", "idapython", "api_contents.brief")
+            with open(path, encoding="utf-8", errors="replace") as f:
+                self._brief = set(f.read().split())
+        return self._brief
 
 
 def plugin_sources():
@@ -261,6 +265,64 @@ def call_sites():
     return sites
 
 
+#: `module` -> the names its Python source binds, per SDK root (round 76)
+_PYTHON_NAMES = {}
+
+
+def python_names(sdk, module):
+    """The names the SDK's Python source binds in a module.
+
+    `add_struc` is not in `api_contents.brief` and not in `bytes.hpp`; it is
+    the Python layer's own name (`apidoc/ida_bytes.py`), and `idc.jumpto` is an
+    *alias* -- `jumpto = ida_kernwin.jumpto` (python/idc.py:573) -- which no
+    `def` scan finds (round 76).
+    """
+    key = (sdk.idapython, module)
+    if key in _PYTHON_NAMES:
+        return _PYTHON_NAMES[key]
+    names = set()
+    for relative in (("python", module + ".py"), ("apidoc", module + ".py"),
+                     ("pywraps", "py_" + module + ".py")):
+        path = os.path.join(sdk.idapython, *relative)
+        if not os.path.isfile(path):
+            continue
+        text = TEMPLATE.sub(" ", open(path, encoding="utf-8", errors="replace").read())
+        try:
+            tree = ast.parse(text)
+        except SyntaxError:
+            continue
+        for node in tree.body:
+            if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+                names.add(node.name)
+            elif isinstance(node, ast.Assign):
+                names.update(t.id for t in node.targets if isinstance(t, ast.Name))
+            elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+                names.add(node.target.id)
+    _PYTHON_NAMES[key] = names
+    return names
+
+
+def name_route(sdk, key):
+    """Where the SDK says a name exists: `export`, `header`, `python` or None.
+
+    `calls` used to test the export list only, and only for `ida_*` modules, so
+    every `idc.` call passed without being looked at: `idc` has no entry in
+    `api_contents.brief` at all (round 76).
+    """
+    module, _, func = key.partition(".")
+    if key in sdk.brief():
+        return "export"
+    path = None
+    if module.startswith("ida_"):
+        path = sdk.by_name(module[4:] + ".hpp") or sdk.by_name(module + ".hpp")
+    if path and re.search(r"\b" + re.escape(func) + r"\s*\(",
+                          "\n".join(sdk.lines(path) or [])):
+        return "header"
+    if func in python_names(sdk, module):
+        return "python"
+    return None
+
+
 def shipped_modules(sdk):
     """The module names the SDK ships: the export list plus its Python files."""
     modules = {entry.split(".")[0] for entry in sdk.brief()}
@@ -330,17 +392,16 @@ def check_calls(sdk, verbose=False):
     # The module name of the Python binding is not always the header name:
     # ida_funcs -> funcs.hpp, ida_kernwin -> kernwin.hpp, ...
     deprecated, unknown = [], []
-    exported = sdk.brief()
     idapython = {s[2] for s in sites if kinds.get(s[2]) != "local"}
+    routes = {key: name_route(sdk, key) for key in idapython}
     for key in sorted(idapython):
         module, _, func = key.partition(".")
+        if routes[key] is None:
+            unknown.append(key)
         path = None
         if module.startswith("ida_"):
             path = sdk.by_name(module[4:] + ".hpp") or sdk.by_name(module + ".hpp")
         text = sdk.lines(path) if path else None
-        if key not in exported and text is not None and \
-                not re.search(r"\b" + re.escape(func) + r"\s*\(", "\n".join(text)):
-            unknown.append(key)
         if not text:
             continue
         for index, line in enumerate(text):
@@ -365,8 +426,12 @@ def check_calls(sdk, verbose=False):
              len({key for key, kind in kinds.items() if kind == "uncovered"})))
     for name, lineno, key, why in problems:
         print("  %-22s:%-5d %-38s %s" % (name, lineno, key, why))
-    print("calls: %d of the %d called names are not in the export list: %s"
-          % (len(unknown), len(idapython), ", ".join(unknown)))
+    print("calls: %d called names: %d in the export list, %d only in the "
+          "module's Python source, %d unknown: %s"
+          % (len(idapython), list(routes.values()).count("export") +
+             list(routes.values()).count("header"),
+             list(routes.values()).count("python"), len(unknown),
+             ", ".join(unknown)))
     verdicts = deprecated_verdicts(deprecated) if deprecated else {}
     fallback = [key for key, (verdict, _p) in verdicts.items() if verdict == "fallback"]
     print("calls: %d of the %d called functions carry a deprecation note "
@@ -930,6 +995,18 @@ def resolve_signature(key, signatures):
     return None
 
 
+def model_name_routes(sdk):
+    """[(key, route, where)] for the module-level functions the model defines.
+
+    A mock is allowed to have helpers, but not to have *API*: a name that is in
+    no export list, no header and no Python file of the SDK is a name the model
+    invented, and a test that uses it passes here and raises on IDA (round 76).
+    """
+    return [(key, name_route(sdk, key), where)
+            for key, _module, _names, _required, where in _mock_definitions()
+            if key.count(".") == 1 and not key.rsplit(".", 1)[-1].startswith("_")]
+
+
 def check_signatures(sdk, verbose=False):
     """Does the model accept the arguments the SDK's *documented* signature takes?
 
@@ -972,6 +1049,16 @@ def check_signatures(sdk, verbose=False):
     for key, where, ours, theirs, sdk_names in required_diff:
         print("  %-34s %-22s model takes %d, SDK requires %d  %s"
               % (key, where, ours, theirs, sdk_names))
+    routes = model_name_routes(sdk)
+    counts = {}
+    for _key, route, _where in routes:
+        counts[route] = counts.get(route, 0) + 1
+    nowhere = [(key, where) for key, route, where in routes if route is None]
+    print("signatures: of the %d module-level functions the model defines, %d "
+          "are in the export list, %d only in the SDK's Python source, %d nowhere: %s"
+          % (len(routes), counts.get("export", 0) + counts.get("header", 0),
+             counts.get("python", 0), len(nowhere),
+             ", ".join("%s (%s)" % pair for pair in nowhere)))
     if verbose:
         for key, where, ours, theirs in name_diff:
             print("  ? %-34s %-22s model %s, SDK %s" % (key, where, ours, theirs))
@@ -980,7 +1067,7 @@ def check_signatures(sdk, verbose=False):
                   % ("~" if known else "?", key, where,
                      "only another module documents this name" if known
                      else "no documented signature"))
-    return 1 if required_diff else 0
+    return 1 if required_diff or nowhere else 0
 
 
 # --------------------------------------------------------------------------
@@ -1401,7 +1488,27 @@ def write_documented_counts(fresh, path=None):
     return path
 
 
-def check_counts(fresh, verbose=False, update=False, path=None):
+#: README's summary of the file: "the 34 things that comparison fixed"
+README_CLAIM = re.compile(r"the (\d+) things that comparison fixed")
+#: the numbered sections of the file: "35. **...**"
+DOC_ENTRY = re.compile(r"(?m)^(\d+)\. \*\*")
+
+
+def documented_entries(path=None):
+    """How many numbered sections the file has -- the number README quotes."""
+    path = path or COUNT_DOC
+    text = open(path, encoding="utf-8", errors="replace").read()
+    return [int(number) for number in DOC_ENTRY.findall(text)]
+
+
+def readme_claim(path=None):
+    """The number README says the comparison fixed, or None."""
+    path = path or os.path.join(REPO, "README.md")
+    match = README_CLAIM.search(open(path, encoding="utf-8", errors="replace").read())
+    return int(match.group(1)) if match else None
+
+
+def check_counts(fresh, verbose=False, update=False, path=None, readme=None):
     """Compare what the checks print with the block the documentation quotes."""
     path = path or COUNT_DOC
     documented, first = documented_counts(path)
@@ -1431,6 +1538,23 @@ def check_counts(fresh, verbose=False, update=False, path=None):
         print("      the script: %s" % (new if new is not None else "(no such line)"))
     if stale and verbose:
         print("  run `sdk_check.py --sdk <sdk>/src counts --update` to rewrite the block")
+    # A number in README that nothing compares is a number that goes stale: it
+    # said 34 while the file had 36 sections (round 76).  `readme=False` skips
+    # this, for a caller that only has a block to compare.
+    if readme is not False:
+        entries = documented_entries(path)
+        claim = readme_claim(readme)
+        gaps = [number for index, number in enumerate(entries, 1) if number != index]
+        print("counts: the file has %d numbered sections, README says %s"
+              % (len(entries), claim if claim is not None else "(nothing)"))
+        if gaps:
+            print("  ! the numbered sections are not 1..n: %s"
+                  % ", ".join(map(str, gaps)))
+            return 1
+        if claim != len(entries):
+            print("  ! README says %s, the file has %d numbered sections"
+                  % (claim, len(entries)))
+            return 1
     return 1 if stale else 0
 
 

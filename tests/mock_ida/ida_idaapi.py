@@ -18,10 +18,6 @@ PLUGIN_FIX = 0x0080
 PLUGIN_MULTI = 0x0100
 
 
-def get_kernel_version():
-    return "9.5"
-
-
 class plugin_t(object):
     flags = 0
     comment = ""
