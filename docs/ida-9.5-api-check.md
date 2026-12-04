@@ -52,7 +52,7 @@ round does not have to trust this file. It has four checks:
 | `surface` | every name the mock exposes (546) against the headers, the Python layer and the export list | **61 not in the SDK**, all visibly model-only (§4.17) |
 | `constants` | every integer constant of the mock (245) against every `#define`, `enum` and `const` of the headers and the `pywraps/` layer | **237 compared** (4 of them through their `OBSOLETE_*` original), **0 disagree**, 8 have no integer form in the SDK |
 | `signatures` | every callable the mock defines (241, of which 14 have a signature the SDK spells out) against `apidoc/`+`pywraps/`: a different number of *required* arguments, then different parameter names | **0 with a different required count**, 0 with different names, 3 are SWIG `*args` (not comparable), 227 undocumented (§4.27) |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (430 of them) against the cited line | **0 hard errors** (no such file, line past the end), **0 at a blank or brace line**; 141 are flagged "worth a look" because the doc's words and the cited line share no word -- all of those were read by hand in rounds 65-66, and 20 of them pointed at the wrong line (§4.25) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (432 of them) against the cited line | **0 hard errors** (no such file, line past the end), **0 at a blank or brace line**; 142 are flagged "worth a look" because the doc's words and the cited line share no word -- all of those were read by hand in rounds 65-66, and 20 of them pointed at the wrong line (§4.25) |
 
 The `calls` check is what round 64 did by hand. Only **7 of the 252 call sites**
 land on a function whose signature the `apidoc` spells out
