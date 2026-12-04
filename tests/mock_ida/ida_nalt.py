@@ -27,7 +27,7 @@ def get_input_file_path():
 
 
 class refinfo_t(object):
-    """Mock of ``refinfo_t`` (nalt.hpp:1026).
+    """Mock of ``refinfo_t`` (nalt.hpp:1027).
 
     ``init(reft_and_flags, base=0, target=BADADDR, tdelta=0)`` - the flags carry
     the reftype in the low bits plus the ``REFINFO_`` flags.

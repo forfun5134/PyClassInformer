@@ -202,7 +202,7 @@ class TestTheXrefFlags(CompatTestCase):
         self.assertEqual(self.ida_compat.get_imagebase(), 0x140000000)
 
     def test_a_code_reference_is_not_a_data_reference(self):
-        """``XREF_EXACT`` (``xref.hpp:218``) is not one of the *type* flags.
+        """``XREF_EXACT`` (``xref.hpp:217-219``) is not one of the *type* flags.
 
         ``XREF_DATA|XREF_EXACT`` still asks for data references only
         (``xref.hpp:209-218``); ``utils.get_data_refs_to()`` combines the two,

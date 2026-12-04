@@ -67,7 +67,7 @@ ETF_MAY_DESTROY = 0x00000004
 ETF_FORCENAME = 0x00000020
 ETF_AUTONAME = 0x00000040
 
-#: tinfo_code_t - typeinf.hpp:2392 (the error codes are negative)
+#: tinfo_code_t - typeinf.hpp:2394-2404 (the error codes are negative)
 TERR_OK = 0
 TERR_STABLE = 1
 TERR_SAVE_ERROR = -1
@@ -366,7 +366,7 @@ class tinfo_t(object):
 
         ``nelems`` is the element count and it is what gives the array its
         size (``array_type_data_t ai(base, nelems); ai.elem_type = tif``,
-        :5979-5980); ``0`` means "length unknown".  The model used to zero the
+        :5981-5982); ``0`` means "length unknown".  The model used to zero the
         size whatever it was given -- found by round 70's sweep for parameters
         the model never reads (§4.30), and it made ``get_size()`` of a 4-byte
         array of 3 elements the same as that of one of 0 elements.
