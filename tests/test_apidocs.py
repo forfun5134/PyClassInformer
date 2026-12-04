@@ -630,6 +630,87 @@ class TestDocumentedConstants(unittest.TestCase):
         self.assertEqual(ida_typeinf.BTF_TYPEDEF, 0x3D)
         self.assertFalse(hasattr(ida_typeinf, "BT_STRUCT"))   # BT_COMPLEX is the name
 
+    def test_the_model_is_as_strict_as_the_documented_signatures(self):
+        """The model must not accept a call IDA rejects, or reject one it takes.
+
+        Every case below is a documented Python signature from the 9.5
+        ``apidoc/``; the model had drifted from each of them (round 67).  A
+        model that is more permissive than IDA is the more dangerous direction:
+        the plugin can pass its tests and fail in the kernel.
+        """
+        import ida_bytes
+        import ida_kernwin
+        import ida_typeinf
+
+        # ask_file(for_saving, defval, prompt) -- three *required* arguments
+        # (apidoc/ida_kernwin.py); the model had one and three optional ones.
+        self.assertRaises(TypeError, ida_kernwin.ask_file, True)
+        self.assertRaises(TypeError, ida_kernwin.ask_file, True, "name.json")
+        self.assertIsNone(ida_kernwin.ask_file(True, "name.json", "*.json"))
+
+        # set_dock_pos(src_ctrl, dest_ctrl, orient, left, top, right, bottom)
+        # -- kernwin.hpp:5495.  The model had invented size/x/y.
+        ida_kernwin.DOCK_CALLS.clear()
+        self.assertTrue(ida_kernwin.set_dock_pos("t", None, ida_kernwin.DP_TAB))
+        self.assertTrue(ida_kernwin.set_dock_pos(
+            src_ctrl="t", dest_ctrl="Functions", orient=ida_kernwin.DP_INSIDE, left=10))
+        self.assertEqual(len(ida_kernwin.DOCK_CALLS), 2)
+        self.assertRaises(TypeError, lambda: ida_kernwin.set_dock_pos("t", None, 0x40, size=1))
+
+        # get_bytes(ea, size, gmb_flags=GMB_READALL) -- bytes.hpp:707
+        import harness
+        import ida_nalt
+        import image as mock_image
+        _img, expected = harness.build(harness.SI_CLASSES, x64=True)
+        ea = mock_image.IMAGE.segments[0].start_ea
+        self.assertEqual(ida_bytes.GMB_READALL, 0x01)
+        self.assertIsNotNone(ida_bytes.get_bytes(ea, 4, ida_bytes.GMB_READALL))
+        self.assertRaises(TypeError, ida_bytes.get_bytes, ea, 4, 0x01, 0)
+
+        # get_strlit_contents(ea, len, type, flags=0) -- the names matter for a
+        # keyword caller, and there is a fourth positional in the SDK.
+        info = list(expected["vftables"].values())[0]
+        name = ida_bytes.get_strlit_contents(info["td"] + 16, len=-1,
+                                             type=ida_nalt.STRTYPE_C, flags=0)
+        self.assertTrue(name.startswith(b".?AV"), name)
+
+        # msg()/warning() document their argument as `message`
+        ida_kernwin.MESSAGES.clear()
+        ida_kernwin.msg(message="[PyClassInformer] hello")
+        ida_kernwin.warning(message="[PyClassInformer] hmm")
+        self.assertEqual(ida_kernwin.MESSAGES, ["[PyClassInformer] hello",
+                                                "[PyClassInformer] hmm"])
+
+        # ask_yn(deflt, prompt)
+        self.assertEqual(ida_kernwin.ask_yn(deflt=1, prompt="write?"), 1)
+
+        # tinfo_t.add_udm() has two documented overloads
+        tif = ida_typeinf.tinfo_t()
+        tif.create_udt(ida_typeinf.udt_type_data_t(), ida_typeinf.BTF_STRUCT)
+        udm = ida_typeinf.udm_t()
+        udm.name, udm.offset, udm.size = "a", 0, 32
+        udm.type = ida_typeinf.tinfo_t()
+        self.assertTrue(tif.add_udm(udm, ida_typeinf.ETF_FORCENAME))
+        self.assertTrue(tif.add_udm("b", ida_typeinf.tinfo_t(), 32))
+        self.assertEqual(len(tif.members), 2)
+        # times=3 adds three, idx=0 puts them at the front ("how many times to
+        # add the new member" / "the index in the udm array", apidoc :320-324)
+        self.assertTrue(tif.add_udm(udm, 0, 3, 0))
+        self.assertEqual(len(tif.members), 5)
+        self.assertEqual([m["name"] for m in tif.members], ["a", "a", "a", "a", "b"])
+        self.assertRaises(TypeError, tif.add_udm)
+
+        # create_udt()/create_ptr() take exactly what the header declares; the
+        # model used to default one argument and to swallow any keyword
+        self.assertRaises(TypeError, ida_typeinf.tinfo_t().create_udt,
+                          ida_typeinf.udt_type_data_t())
+        self.assertRaises(TypeError, lambda: ida_typeinf.tinfo_t().create_ptr(
+            ida_typeinf.tinfo_t(), bogus=1))
+
+        # del_items(ea, flags, nbytes, may_destroy) -- bytes.hpp:813
+        self.assertIsNotNone(ida_bytes.del_items(mock_image.IMAGE.segments[0].start_ea,
+                                                 ida_bytes.DELIT_SIMPLE, 1, None))
+
     def test_ida_version(self):
         """The macro is exported by ida_pro, not by ida_idaapi (9.5 export list)."""
         import ida_idaapi

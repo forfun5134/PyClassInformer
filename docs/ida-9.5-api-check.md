@@ -49,9 +49,10 @@ round does not have to trust this file. It has four checks:
 | Check | What it compares | Result on this tree |
 | --- | --- | --- |
 | `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` (252 call sites) against the Python signature in `apidoc/` and `pywraps/` (349 signatures): too many positional arguments, a missing required argument, an unknown keyword; then every called name (90) against `api_contents.brief`, and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header | **0 problems**, 0 names absent from the export list, **8 deprecated** functions (below) |
-| `surface` | every name the mock exposes (545) against the headers, the Python layer and the export list | **61 not in the SDK**, all visibly model-only (§4.17) |
+| `surface` | every name the mock exposes (546) against the headers, the Python layer and the export list | **61 not in the SDK**, all visibly model-only (§4.17) |
 | `constants` | every integer constant of the mock (245) against every `#define`, `enum` and `const` of the headers and the `pywraps/` layer | **237 compared** (4 of them through their `OBSOLETE_*` original), **0 disagree**, 8 have no integer form in the SDK |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (418 of them) against the cited line | **0 hard errors** (no such file, line past the end), **0 at a blank or brace line**; 136 are flagged "worth a look" because the doc's words and the cited line share no word -- all of those were read by hand in rounds 65-66, and 20 of them pointed at the wrong line (§4.25) |
+| `signatures` | every callable the mock defines (241, of which 14 have a signature the SDK spells out) against `apidoc/`+`pywraps/`: a different number of *required* arguments, then different parameter names | **0 with a different required count**, 0 with different names, 3 are SWIG `*args` (not comparable), 227 undocumented (§4.27) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (430 of them) against the cited line | **0 hard errors** (no such file, line past the end), **0 at a blank or brace line**; 141 are flagged "worth a look" because the doc's words and the cited line share no word -- all of those were read by hand in rounds 65-66, and 20 of them pointed at the wrong line (§4.25) |
 
 The `calls` check is what round 64 did by hand. Only **7 of the 252 call sites**
 land on a function whose signature the `apidoc` spells out
@@ -118,8 +119,8 @@ The mock (`tests/mock_ida/`) had invented values for several of these. It now
 carries the real ones, so a test that pins an argument pins what IDA would
 receive. Since round 62 the whole table is compared by a script rather than by
 eye: every integer constant the mock defines, against every `#define`,
-`enum` and `const` in the 74 headers of `src/include/` and in `pywraps/` (245
-constants: 237 compared, 4 of them through their `OBSOLETE_*` original, **0
+`enum` and `const` in the 74 headers of `src/include/` and in `pywraps/` (246
+constants: 238 compared, 4 of them through their `OBSOLETE_*` original, **0
 disagreements**; the other 8 have no integer form in the SDK -- `BADADDR` and
 `BADIDX` are `ea_t(-1)`/`uval_t(-1)` casts, `KIND_*`, `MOCK_EXECUTE_RESULT` and
 `WAIT_CALLS` are model-only). The rows below are the ones the plugin itself
@@ -446,6 +447,32 @@ them was a wrong *explanation* rather than a wrong call.
     the name); it is gone. The model's remaining 8 uncompared constants have no
     integer form in the SDK (`BADADDR = ea_t(-1)`, `BADIDX = uval_t(-1)`) or are
     the model's own (`KIND_*`, `MOCK_EXECUTE_RESULT`, `WAIT_CALLS`).
+
+27. **The model was more permissive than IDA (round 67).** `surface` and
+    `constants` check that the *names* and *values* of the model are the SDK's;
+    nothing checked its *signatures*, which is the direction that lets a test
+    pass and the plugin fail in the kernel. `tools/sdk_check.py signatures`
+    does now, against the Python signatures in `apidoc/` (227 of the model's
+    241 callables have no documented signature at all -- the `apidoc` is a
+    subset of the surface -- so the check is a net, not a proof). What it and
+    the reading of the documented ones found:
+
+    | The model had | The SDK has | Why it mattered |
+    | --- | --- | --- |
+    | `ask_file(save, default_name="", filters="", caption="")` | `ask_file(for_saving, defval, prompt)` -- **three required** | a one- or two-argument call passed the model and is a `TypeError` in IDA |
+    | `set_dock_pos(widget, dock_to, position, size=0, x=0, y=0)` | `set_dock_pos(src_ctrl, dest_ctrl, orient, left=0, top=0, right=0, bottom=0)` (kernwin.hpp:5495) | `size`/`x`/`y` do not exist (a call using them is accepted by the model, rejected by IDA) and the real `left`/`top`/`right`/`bottom` were missing |
+    | `get_bytes(ea, size, **kwargs)` | `get_bytes(ea, size, gmb_flags=GMB_READALL)` (bytes.hpp:707) | the `GMB_*` argument was not accepted, and `GMB_READALL` did not exist in the model at all |
+    | `get_strlit_contents(ea, length, strtype, **kwargs)` | `(ea, len, type, flags=0)` | a fourth *positional* argument (legal in IDA) was a `TypeError` here |
+    | `del_items(ea, flags, nbytes, **kwargs)` | `del_items(ea, flags, nbytes, may_destroy)` (bytes.hpp:813) | same, for the fourth argument |
+    | `msg(text)` / `warning(text)` / `ask_yn(default, format)` | `msg(message)` / `warning(message)` / `ask_yn(deflt, prompt)` | a keyword call is what a reader writes first |
+    | `free_custom_icon(icon)`, `load_custom_icon(data, format, path)` | `free_custom_icon(icon_id)`, `load_custom_icon(file_name, data, format)` | the *order* of `load_custom_icon`'s first two arguments was different, which would silently swap a path and a buffer |
+    | `tinfo_t.add_udm(self, udm, etf_flags=0)` | two overloads: `(udm, etf_flags=0, times=1, idx=-1)` and `(name, type, offset=0, etf_flags=0, times=1, idx=-1)` (apidoc/ida_typeinf.py:298-299) | the second overload was missing and neither `times` ("how many times to add the new member") nor `idx` was honoured |
+    | `tinfo_t.create_udt(udt, btf=BTF_STRUCT, **kwargs)`, `create_ptr(obj, **kwargs)` | both arguments required, no keyword soup (typeinf.hpp:4028) | the model invented a default the kernel does not have |
+
+    The suite passes with the stricter model, so no test had been leaning on the
+    extra room -- and `tests/test_apidocs.py` now pins each of the rows above,
+    in the direction the SDK documents. `tools/sdk_check.py signatures` joins the
+    other four checks, and `tests/test_sdk_check.py` covers its reader.
 
 ## 5. The message channel (`print`)
 

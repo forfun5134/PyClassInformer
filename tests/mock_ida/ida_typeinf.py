@@ -229,7 +229,12 @@ class tinfo_t(object):
             self.size_bits = 32
 
     # ------------------------------------------------------------------
-    def create_udt(self, udt, btf=BTF_STRUCT, **kwargs):
+    def create_udt(self, udt, decl_type):
+        """``create_udt(udt_type_data_t &p, type_t decl_type)`` -- both required.
+
+        ``decl_type`` used to default to ``BTF_STRUCT`` here; the C++ declares no
+        default (typeinf.hpp:4028), so a call that omits it is an error in IDA.
+        """
         self.kind = "udt"
         self.members = []
         self.size_bits = 0
@@ -240,11 +245,53 @@ class tinfo_t(object):
                                      "baseclass": udm.is_baseclass()})
         return True
 
-    def add_udm(self, udm, etf_flags=0):
-        self.members.append({"name": udm.name, "offset": udm.offset,
-                             "size": udm.size, "type": udm.type,
-                             "repr": getattr(udm, "repr", None),
-                             "baseclass": bool(getattr(udm, "baseclass", False))})
+    def add_udm(self, *args):
+        """The two overloads ``apidoc/ida_typeinf.py:298-299`` documents.
+
+        ``add_udm(udm, etf_flags=0, times=1, idx=-1)`` and
+        ``add_udm(name, type, offset=0, etf_flags=0, times=1, idx=-1)``.
+        ``times`` is "how many times to add the new member" and ``idx`` is "the
+        index in the udm array where the new udm should be placed"; an ``idx``
+        that would spoil the sorting order is "silently ignored" there, and the
+        model has no sorting order, so a valid index inserts and the rest
+        append.
+        """
+        if not args:
+            raise TypeError("add_udm() missing the member")
+        def opt(values, index, default):
+            return values[index] if index < len(values) else default
+
+        if isinstance(args[0], udm_t):
+            uddm, rest = args[0], list(args[1:])
+            if len(rest) > 3:
+                raise TypeError("add_udm() takes at most 4 arguments")
+            # rest[0] is etf_flags: accepted (the documented call shape) and
+            # ignored -- it does not change a member of a fresh udt
+            times, idx = opt(rest, 1, 1), opt(rest, 2, -1)
+            member = {"name": uddm.name, "offset": uddm.offset,
+                      "size": uddm.size, "type": uddm.type,
+                      "repr": getattr(uddm, "repr", None),
+                      "baseclass": bool(getattr(uddm, "baseclass", False))}
+        else:
+            if len(args) < 2:
+                raise TypeError("add_udm() missing the type")
+            name, mtif = args[0], args[1]
+            rest = list(args[2:])
+            if len(rest) > 4:
+                raise TypeError("add_udm() takes at most 6 arguments")
+            offset = opt(rest, 0, 0)          # rest[1] is etf_flags: ignored
+            times, idx = opt(rest, 2, 1), opt(rest, 3, -1)
+            try:
+                size = mtif.size_bits
+            except AttributeError:
+                size = 0
+            member = {"name": name, "offset": offset, "size": size,
+                      "type": mtif, "repr": None, "baseclass": False}
+        for _ in range(times):
+            if idx is None or idx < 0 or idx >= len(self.members):
+                self.members.append(member)
+            else:
+                self.members.insert(idx, member)
         return True
 
     def set_udm_type(self, idx, mtif, etf_flags=0, repr=None):
@@ -296,7 +343,7 @@ class tinfo_t(object):
         return len(self.members) if self.kind == "udt" else -1
 
     # ------------------------------------------------------------------
-    def create_ptr(self, obj, **kwargs):
+    def create_ptr(self, obj):
         if isinstance(obj, ptr_type_data_t):
             target = obj.obj_type
             taptr_bits = obj.taptr_bits

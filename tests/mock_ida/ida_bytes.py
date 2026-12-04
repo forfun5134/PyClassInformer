@@ -115,12 +115,20 @@ def get_64bit(ea):
     return image.IMAGE.read_uint(ea, 8)
 
 
-def get_bytes(ea, size, **kwargs):
+#: bytes.hpp:707 -- "try to read all bytes"; the documented default of get_bytes()
+GMB_READALL = 0x01
+
+
+def get_bytes(ea, size, gmb_flags=GMB_READALL):
     data = image.IMAGE.read(ea, size)
     return data
 
 
-def get_strlit_contents(ea, length, strtype, **kwargs):
+def get_strlit_contents(ea, len, type, flags=0):   # noqa: A002 - the SDK's names
+    # apidoc/ida_bytes.py: `(ea, len, type, flags=0)`; the names are the ones a
+    # keyword caller uses.  `type` and `flags` do not change what the fixture
+    # images hold, so only the length is read.
+    length = len
     out = bytearray()
     pos = 0
     while True:
@@ -157,7 +165,7 @@ def get_cmt(ea, rptble):
     return image.IMAGE.get_cmt(ea, rptble)
 
 
-def del_items(ea, flags=DELIT_SIMPLE, nbytes=1, **kwargs):
+def del_items(ea, flags=DELIT_SIMPLE, nbytes=1, may_destroy=None):
     image.IMAGE.clear_items(ea, nbytes)
     if flags & DELIT_DELNAMES:
         # DELIT_DELNAMES also wipes the symbols in the range

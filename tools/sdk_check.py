@@ -11,7 +11,7 @@ of ``github.com/HexRaysSA/ida-sdk`` at the commit the documentation names
     git -C /tmp/ida-sdk checkout 04c0a98
     python3 tools/sdk_check.py --sdk /tmp/ida-sdk/src
 
-Four checks, each of which the documentation cites:
+Five checks, each of which the documentation cites:
 
 ``calls``
     Every ``ida_xxx.name(...)``/``idc.name(...)`` call in ``pyclassinformer/``
@@ -28,6 +28,13 @@ Four checks, each of which the documentation cites:
 ``constants``
     Every integer constant the model defines against ``#define``/``const``/
     ``enum`` in the headers.
+
+``signatures``
+    Every callable the model (``tests/mock_ida/``) defines against the Python
+    signature the SDK documents: a different number of *required* arguments is a
+    hard error (the model accepts a call IDA rejects, or rejects one it takes),
+    different parameter names are printed for a human (they matter to a keyword
+    caller).
 
 ``citations``
     Every ``file.hpp:line`` citation in the documentation, the plugin and the
@@ -473,6 +480,95 @@ def check_constants(sdk):
 
 
 # --------------------------------------------------------------------------
+# signatures of the model
+# --------------------------------------------------------------------------
+def _mock_definitions():
+    """(key, module, names, required, where) for every callable of the model."""
+    definitions = []
+    for path in mock_sources():
+        module = os.path.basename(path)[:-3]
+        if module in ("image", "structstore", "harness", "fakepe", "__init__"):
+            continue
+        tree = ast.parse(open(path, encoding="utf-8", errors="replace").read())
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef):
+                names, required, _vararg = _signature(node)
+                definitions.append((module + "." + node.name, module, names, required,
+                                    "%s:%d" % (os.path.basename(path), node.lineno)))
+            elif isinstance(node, ast.ClassDef):
+                for sub in node.body:
+                    if not isinstance(sub, ast.FunctionDef):
+                        continue
+                    names, required, _vararg = _signature(sub)
+                    key = "%s.%s.%s" % (module, node.name, sub.name)
+                    definitions.append((key, module, names, required,
+                                        "%s:%d" % (os.path.basename(path), sub.lineno)))
+    return definitions
+
+
+def check_signatures(sdk, verbose=False):
+    """Does the model accept the arguments the SDK's *documented* signature takes?
+
+    A test can only be as right as the model: if `ida_segment.get_segment_info`
+    is modelled as `(si, ea)` while IDA wants `(si, ea, flags)`, the plugin can
+    pass `GSI_NAME|GSI_SCLASS` and the model silently ignores it.  The mode is
+    compared with `apidoc/*.py`/`pywraps/py_*.py`, by required-parameter count
+    (a real incompatibility) and by parameter names (a hint, since the plugin
+    may pass positionally).
+    """
+    signatures = harvest_signatures(sdk)
+    compared, required_diff, name_diff, unknown, swig = 0, [], [], [], []
+    for key, module, names, required, where in _mock_definitions():
+        signature = signatures.get(key)
+        if signature is None and key.count(".") == 1:
+            # A module-level function the SDK documents under another module
+            # (``py_*`` fragments): take it only when one module spells it out.
+            # Methods are never matched across classes -- ``get_name()`` of the
+            # dirtree cursor and of the model's helper are different things.
+            short = key.rsplit(".", 1)[-1]
+            candidates = {k: v for k, v in signatures.items()
+                          if k.endswith("." + short) and k.count(".") == 1}
+            if len(candidates) == 1:
+                signature = next(iter(candidates.values()))
+        elif signature is None and key.count(".") == 2:
+            # a method: the class name has to match, the module may not
+            module_name, cls, method = key.split(".")
+            candidates = {k: v for k, v in signatures.items()
+                          if k.endswith("." + cls + "." + method)}
+            if len(candidates) == 1:
+                signature = next(iter(candidates.values()))
+        if signature is None:
+            unknown.append((key, where))
+            continue
+        if not signature[0] and signature[2]:
+            # `def add_udm(self, *args)`: the SWIG wrapper documents the
+            # overloads in the docstring, not in the signature
+            swig.append((key, where))
+            continue
+        compared += 1
+        sdk_names, sdk_required, _vararg = signature[:3]
+        if required != sdk_required:
+            required_diff.append((key, where, required, sdk_required, sdk_names))
+        elif names[:len(sdk_names)] != sdk_names[:len(names)]:
+            name_diff.append((key, where, names, sdk_names))
+    print("signatures: %d callables in the model, %d compared with a documented "
+          "signature, %d with a different number of required arguments, "
+          "%d with different parameter names, %d are SWIG `*args`, "
+          "%d not resolvable"
+          % (len(_mock_definitions()), compared, len(required_diff),
+             len(name_diff), len(swig), len(unknown)))
+    for key, where, ours, theirs, sdk_names in required_diff:
+        print("  %-34s %-22s model takes %d, SDK requires %d  %s"
+              % (key, where, ours, theirs, sdk_names))
+    if verbose:
+        for key, where, ours, theirs in name_diff:
+            print("  ? %-34s %-22s model %s, SDK %s" % (key, where, ours, theirs))
+        for key, where in unknown:
+            print("  ? %-34s %-22s no documented signature" % (key, where))
+    return 1 if required_diff else 0
+
+
+# --------------------------------------------------------------------------
 # citations
 # --------------------------------------------------------------------------
 CITATION = re.compile(r"(?:([A-Za-z_0-9]+\.(?:hpp|h|py|cpp|i|brief)))?:(\d+)")
@@ -539,7 +635,8 @@ def main():
     parser.add_argument("--sdk", required=True,
                         help="the src/ directory of an ida-sdk checkout (commit 04c0a98)")
     parser.add_argument("check", nargs="?", default="all",
-                        choices=("all", "calls", "surface", "constants", "citations"))
+                        choices=("all", "calls", "surface", "constants",
+                                 "signatures", "citations"))
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args()
     if not os.path.isdir(os.path.join(args.sdk, "include")):
@@ -552,6 +649,8 @@ def main():
         status |= check_surface(sdk)
     if args.check in ("all", "constants"):
         status |= check_constants(sdk)
+    if args.check in ("all", "signatures"):
+        status |= check_signatures(sdk, args.verbose)
     if args.check in ("all", "citations"):
         status |= check_citations(sdk, args.verbose)
     return status
