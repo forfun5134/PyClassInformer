@@ -157,6 +157,29 @@ class TestTheXrefFlags(CompatTestCase):
     def test_the_imagebase(self):
         self.assertEqual(self.ida_compat.get_imagebase(), 0x140000000)
 
+    def test_a_code_reference_is_not_a_data_reference(self):
+        """``XREF_EXACT`` (``xref.hpp:218``) is not one of the *type* flags.
+
+        ``XREF_DATA|XREF_EXACT`` still asks for data references only
+        (``xref.hpp:209-218``); ``utils.get_data_refs_to()`` combines the two,
+        so filtering on a mask that swallowed 0x20 would return everything.
+        """
+        import image
+        from pyclassinformer.pci_utils import utils
+        saved = image.IMAGE
+        img = image.Image()
+        img.add_segment(0x140001000, 0x1000, ".text", "CODE")
+        img.add_xref(0x140001100, 0x140001800, 1)        # dr_R: a data reference
+        img.add_xref(0x140001200, 0x140001800, 0x12)     # fl_CF: a code reference
+        image.IMAGE = img
+        try:
+            self.assertEqual(list(utils.get_data_refs_to(0x140001800)),
+                             [0x140001100])
+            self.assertEqual(sorted(utils.get_refs_to(0x140001800)),
+                             [0x140001100, 0x140001200])
+        finally:
+            image.IMAGE = saved
+
 
 class _SavingType(object):
     """A ``tinfo_t`` whose ``set_named_type`` behaves like an old build."""

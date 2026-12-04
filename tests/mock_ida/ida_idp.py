@@ -1,9 +1,11 @@
 """Mock of ida_idp."""
 
+# Processor ids, idp.hpp:459-474.  These are the values IDA itself hands out:
+# 13, not 9 (9 is PLFM_6800), 12 and 15 respectively.
 PLFM_386 = 0
-PLFM_ARM = 9
-PLFM_MIPS = 6
-PLFM_PPC = 4
+PLFM_MIPS = 12
+PLFM_ARM = 13
+PLFM_PPC = 15
 
 
 class _ph(object):

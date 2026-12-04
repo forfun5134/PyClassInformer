@@ -130,6 +130,8 @@ program, one with names and one without.
 | 9.27 | A constructor of another class is not renamed | Change one slot name of the base class to `Dog::Dog` by hand, apply | Nothing is written for that slot (`1 constructor of another class`), never `Puppy::Dog` |
 | 9.28 | A name this database cannot keep is not written | In the port file, change one slot name to `Dog::speak now` (a space) or `Dog::speak(int)`, and apply it -- also for the class that has the name | A warning names it (`the name ... would be stored with '_' in it here`), the function keeps the name it had, and the counter says `could not be named here` |
 | 9.29 | The library flag is written through the documented call | Apply a port file whose class is a library class, then look at the Functions window (library functions are shown in the library colour) | The functions are marked as library, the counter says `N marked library`, and no `func_t.flags` shortcut is involved (`ida_funcs.set_func_flags()`, funcs.hpp:917) |
+| 9.30 | The class tree shows up on 9.5 | *Edit/Plugins > PyClassInformer* (Alt-Shift-L), then open the result window's tree | The classes are shown as a tree (folders per base class), not as a flat list: `CH_HAS_DIRTREE` is `0x02000000` (`OBSOLETE_CH_HAS_DIRTREE`, kernwin.hpp:3258) and only the Python shim's alias makes the name exist (pywraps/py_kernwin_choose.py:443) |
+| 9.31 | The method list is a multi-selection table | Select two rows of the result chooser and use the context menu on both | Both rows are acted on (`CH_MULTI` = `0x4`, kernwin.hpp:3211) and a row's colour follows `CH_ATTRS` (`0x20`, :3219) |
 
 ## How to report
 

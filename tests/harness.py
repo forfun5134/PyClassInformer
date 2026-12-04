@@ -37,7 +37,7 @@ def reset_modules():
     del ida_kernwin.CHOSERS[:]
     del ida_kernwin.Form.EXECUTED[:]
     del ida_kernwin.Form.FREED[:]
-    ida_kernwin.Form.EXECUTE_RESULT = 0
+    ida_kernwin.Form.MOCK_EXECUTE_RESULT = 0
     ida_kernwin.CHOOSER_ROWS.clear()
     del ida_kernwin.MENU_ATTACHMENTS[:]
     del ida_kernwin.TOOLBAR_ATTACHMENTS[:]

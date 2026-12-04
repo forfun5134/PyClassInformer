@@ -1,11 +1,15 @@
 """Mock of ida_dirtree."""
 import os
 
+# dirtree_id_t, in declaration order: dirtree.hpp:677-689.
+DIRTREE_LOCAL_TYPES = 0
 DIRTREE_FUNCS = 1
 DIRTREE_NAMES = 2
-DIRTREE_LOCAL_TYPES = 3
+DIRTREE_IMPORTS = 3
+DIRTREE_END = 8
 
-BADIDX = 0xFFFFFFFF
+# direntry_t::BADIDX is uval_t(-1) (dirtree.hpp:52), which is 64-bit wide.
+BADIDX = 0xFFFFFFFFFFFFFFFF
 
 
 class direntry_t(object):

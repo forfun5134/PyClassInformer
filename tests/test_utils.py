@@ -572,8 +572,8 @@ class TestOptions(unittest.TestCase):
 
     def test_the_dialog_returns_the_options_of_the_user(self):
         import ida_kernwin
-        original = ida_kernwin.Form.EXECUTE_RESULT
-        ida_kernwin.Form.EXECUTE_RESULT = 1
+        original = ida_kernwin.Form.MOCK_EXECUTE_RESULT
+        ida_kernwin.Form.MOCK_EXECUTE_RESULT = 1
         try:
             # the dialog is filled by OnFormChange(); "show" reads the controls
             form_cls = self.form_mod.pci_form_t
@@ -595,7 +595,7 @@ class TestOptions(unittest.TestCase):
             finally:
                 self.form_mod.pci_form_t = form_cls
         finally:
-            ida_kernwin.Form.EXECUTE_RESULT = original
+            ida_kernwin.Form.MOCK_EXECUTE_RESULT = original
         self.assertIsNotNone(config)
         self.assertTrue(config.alldata)
         self.assertTrue(config.verbose)
@@ -609,8 +609,8 @@ class TestOptions(unittest.TestCase):
 
     def test_the_dialog_is_disposed_when_reading_the_controls_fails(self):
         import ida_kernwin
-        original = ida_kernwin.Form.EXECUTE_RESULT
-        ida_kernwin.Form.EXECUTE_RESULT = 1
+        original = ida_kernwin.Form.MOCK_EXECUTE_RESULT
+        ida_kernwin.Form.MOCK_EXECUTE_RESULT = 1
         try:
             form_cls = self.form_mod.pci_form_t
 
@@ -626,7 +626,7 @@ class TestOptions(unittest.TestCase):
             finally:
                 self.form_mod.pci_form_t = form_cls
         finally:
-            ida_kernwin.Form.EXECUTE_RESULT = original
+            ida_kernwin.Form.MOCK_EXECUTE_RESULT = original
         self.assertEqual(len(ida_kernwin.Form.FREED), 1)
 
     def test_the_dialog_form_has_no_dead_state(self):
