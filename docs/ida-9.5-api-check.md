@@ -44,16 +44,17 @@ comes from (§4.15). A name is only checked when it was found in the headers
 
 These checks are a script since round 66: `tools/sdk_check.py --sdk <sdk>/src`
 runs all of them against a checkout of the SDK and prints a number, so the next
-round does not have to trust this file. It has six checks:
+round does not have to trust this file. It has seven checks:
 
 | Check | What it compares | Result on this tree |
 | --- | --- | --- |
 | `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` (253 call sites) against the Python signature in `apidoc/` and `pywraps/` (349 signatures): too many positional arguments, a missing required argument, an unknown keyword; then every called name (91) against `api_contents.brief`, and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**, 0 names absent from the export list, **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
-| `surface` | every name the mock exposes (547) against the headers, the Python layer and the export list | **61 not in the SDK**, all visibly model-only (§4.17) |
+| `surface` | every name the mock exposes (548) against the headers, the Python layer and the export list | **62 not in the SDK**, all visibly model-only (§4.17; the newest is `structstore.rename_struct`, §4.30) |
 | `constants` | every integer constant of the mock (246) against every `#define`, `enum` and `const` of the headers and the `pywraps/` layer | **238 compared** (4 of them through their `OBSOLETE_*` original), **0 disagree**, 8 have no integer form in the SDK |
 | `signatures` | every callable the mock defines (242, of which 14 have a signature the SDK spells out) against `apidoc/`+`pywraps/`: a different number of *required* arguments, then different parameter names | **0 with a different required count**, 0 with different names, 3 are SWIG `*args` (not comparable), 228 undocumented (§4.27) |
+| `arguments` | every parameter the model declares and never reads (64, in 39 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the other 5 parameters (in 3 functions) were bugs and were fixed |
 | `coverage` | every IDAPython name the plugin calls (75) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (508 of them) against the cited line | **0 hard errors** (no such file, line past the end), **0 at a blank or brace line**; 157 are flagged "worth a look" because the doc's words and the cited line share no word -- all of those were read by hand in rounds 65-66, and 20 of them pointed at the wrong line (§4.25) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (535 of them) against the cited line | **0 hard errors** (no such file, line past the end), **0 at a blank or brace line**; 165 are flagged "worth a look" because the doc's words and the cited line share no word -- all of those were read by hand in rounds 65-66, and 20 of them pointed at the wrong line (§4.25) |
 
 The `calls` check is what round 64 did by hand. Only **7 of the 252 call sites**
 land on a function whose signature the `apidoc` spells out
@@ -597,6 +598,83 @@ them was a wrong *explanation* rather than a wrong call.
     one, which is why nothing failed; a test could not build a function longer
     than 16 bytes, and the new `func_start` test wanted one. The model now uses
     the end it is given and keeps a 16 byte guess for `BADADDR`.
+
+30. **The parameters the model never reads (round 70).** `signatures` compares
+    how many arguments a model function *accepts*; nothing compared what it
+    *does* with them. Rounds 68 and 69 found two cases by accident --
+    `get_chooser_rows(what)` (§4.28) and `add_func(end)` (§4.29) -- so this round
+    swept the model: **64 parameters in 39 functions are declared and never
+    read** (`sdk_check.py arguments`, the seventh check). A parameter may still
+    be ignored, but the decision goes in the table below, and a test fails if
+    one is added without a line there.
+
+    Five of the parameters the sweep found were **bugs**, in three functions.
+    They are fixed, so they are not on the list any more:
+
+    | Was | Header | What the model did | Now |
+    | --- | --- | --- | --- |
+    | `tinfo_t.create_array(obj, nelems)` | typeinf.hpp:4003, defined :5975-5981 | zeroed the size whatever `nelems` was, so an array of 3 four-byte ints had the same size as an array of unknown length | `size_bits = elements * nelems`; `0` stays "unknown" |
+    | `tinfo_t.rename_type(name)` | typeinf.hpp:3453 | answered `True` and dropped the name | renames in the store and returns a `tinfo_code_t` (`TERR_OK`, `TERR_BAD_NAME`, `TERR_BAD_TYPE`), not a bool |
+    | `prev_head(ea, minea)` / `next_head(ea, maxea)` / `next_that(ea, maxea, testf)` | bytes.hpp:165/:173/:121 | walked past the bound: a scan that was told where to stop did not stop | `minea` is *included* in the range (:162), `maxea` is *not* (:116, :170) |
+
+    The 39 that stay fall into two kinds, and the verdict column says which:
+
+    * **the model has no layer for it** -- a window, a toolbar, an analyser, a
+      working directory. Nothing a test could depend on, so the parameter is
+      accepted and dropped;
+    * **a flag that selects between two IDA behaviours the model does not
+      have** -- one type library instead of several, C strings instead of
+      Unicode, structs instead of unions. Those are `blind spot` where a test
+      *could* be misled (and the sentence says what it would miss), `harmless`
+      where the plugin's own call cannot be affected.
+
+    The two `blind spot` rows that are plain stubs deserve naming: `parse_decls()`
+    and `idc.set_member_type()` answer "success" without doing anything. Neither
+    is called by the plugin or by a test today; if one starts being called, the
+    test will pass for the wrong reason, which is why they are written down
+    instead of being quietly accepted.
+
+    | Function (parameters the model never reads) | Why | Verdict |
+    | --- | --- | --- |
+| `ida_auto.auto_mark_range(start, end, queuetype)` | The model has no analyser: its "analysis" is the fixture image it was built from, and nothing re-runs it. | harmless -- no test can observe it |
+| `ida_idaapi.plugin_t.run(arg)` | The plugin object of the model only carries the attributes the entry point reads. | harmless |
+| `ida_idaapi.plugmod_t.run(arg)` | Same, for `plugmod_t`. | harmless |
+| `ida_kernwin.set_dock_pos(left, top, right, bottom)` | The pixel adjustments of a docked widget; the model records `(src, dest, orient)` for tests to read. | harmless |
+| `ida_kernwin.load_custom_icon(file_name, data, format)` | Every icon gets the same handle; nothing in the plugin reads the icon's source. | harmless |
+| `ida_kernwin.free_custom_icon(icon_id)` | There is no icon table to free from. | harmless |
+| `ida_kernwin.create_toolbar(hotkey)` | The model keeps `name -> label`; a hotkey is a GUI detail. | harmless |
+| `ida_kernwin.delete_toolbar(name)` | The model's toolbar test reads `TOOLBARS`, and the plugin's teardown asserts nothing about it. | harmless |
+| `ida_kernwin.open_navband_window(ea, zoom)` | There is no navband in the model, and the plugin opens one only for effect (`qtutils.py:176`). | harmless |
+| `ida_kernwin.ask_file(for_saving, defval, prompt)` | The answer is set by the test (`ASK_FILE_ANSWER`), so the question -- save or open, which name, which filter -- is not modelled. | harmless for the plugin's paths; a test cannot tell a save dialog from an open one |
+| `ida_kernwin.ask_yn(deflt)` | The answer comes from `ASK_YN_ANSWER`; the default is not what decides. | harmless |
+| `ida_kernwin.action_handler_t.activate(ctx)` | The model's handlers are the plugin's own subclasses; the base method is a stub. | harmless |
+| `ida_kernwin.action_handler_t.update(ctx)` | Same as `activate`. | harmless |
+| `ida_kernwin.attach_action_to_menu(flags)` | `SETMENU_APP` versus `SETMENU_FIRST` moves the item; the model records that the action was attached, not where. | harmless -- the plugin only needs the attachment |
+| `ida_kernwin.attach_action_to_popup(flags)` | Same, for the context menu. | harmless |
+| `ida_kernwin.Choose.__init__(popup_names)` | The model's choosers are initialised by the plugin's subclass. | harmless |
+| `ida_kernwin.Choose.Show(modal)` | The model runs `OnGetSize`/`OnGetLine` directly instead of opening a dialog. | harmless |
+| `idc.jumpto(opnum, uFlags)` | The model records the address; a cursor position is all a test can see of it anyway. | harmless |
+| `ida_dirtree.dirspec_t.rename_inode(inode, newname)` | The plugin's own `dirspec_t` (`mc_tree.py:115`) overrides it; the mock base answers `True`. | harmless |
+| `ida_dirtree._StdDirtree.chdir(path)` | This fake keeps folders in `self.folders` and finds them by `_path()`, so no working directory is needed. | harmless inside the fake; a test of `chdir()` itself would be blind |
+| `ida_dirtree._StdDirtree.link(inode)` | Same fake: an entry's folder comes from `_path()`, not from `cwd`. | harmless inside the fake |
+| `ida_bytes.get_bytes(gmb_flags)` | The fixture image is fully readable, so `GMB_READALL`'s "`None` if not all bytes could be read" cannot happen here. | blind spot for the failure mode; every caller checks the length it got back |
+| `ida_bytes.get_strlit_contents(type, flags)` | The fixtures hold C strings; `STRTYPE_C_16`/`STRTYPE_C_32` are not modelled. | harmless for `STRTYPE_C`, blind for anything else |
+| `ida_bytes.create_struct(use_offsets)` | The model applies a struct by tid and never walks its members. | harmless |
+| `ida_bytes.del_items(may_destroy)` | The model has one way of deleting items. | harmless |
+| `ida_name.validate_name(type)` | `VNT_*` says which name space is meant; the model has one. | harmless |
+| `ida_name.demangle_name(disable_mask, demangle)` | The mini demangler always does the full job, and the plugin passes `0` (`DQT_FULL`). | harmless for the plugin's call; a `DQT_COMPILER` caller would get the wrong answer |
+| `ida_search.find_data(flags)` | The model always searches down, which is what the plugin used to ask for. | harmless in that direction; `SEARCH_UP` would be wrong |
+| `idautils.XrefsFrom(flags)` | `XREF_EXACT` (9.5) decides what a pointer to a *Thumb* function means, and the model has no Thumb code. | blind spot; the plugin passes the flag anyway, so a 9.5 database is where it gets tested (§7) |
+| `ida_typeinf.apply_tinfo(flags)` | `TINFO_DEFINITE` makes IDA refuse a type it is not sure fits; the model applies it. The plugin passes the flag (`ida_compat.py:749`). | **blind spot**: a test cannot show IDA refusing, and the plugin treats `False` as "not applied" and reports it |
+| `ida_typeinf.tinfo_t.create_udt(decl_type)` | Only structs are modelled -- there is no union or enum declaration type. | harmless |
+| `ida_typeinf.tinfo_t.set_udm_type(etf_flags)` | `ETF_*` decides how existing type references are rewritten; the model just replaces the member's type. | harmless |
+| `ida_typeinf.tinfo_t.find_udm(strmem_flags)` | The flag changes how a member *string* is matched; the model matches by name. | harmless |
+| `ida_typeinf.tinfo_t.set_named_type(til, ntf_flags)` | The model has one type library (`structstore`); `til` and `ntf_flags` select storage. | harmless |
+| `ida_typeinf.tinfo_t.get_named_type(til, btf_flags)` | Same single type library. | harmless |
+| `ida_typeinf.tinfo_t.rename_type(ntf_flags)` | Same; the plugin does not call it. | harmless |
+| `ida_typeinf.tinfo_t.set_type_cmt(is_regcmt, etf_flags)` | The model keeps one comment per type; repeatable versus regular is not modelled. | blind spot for the repeatable comment -- the plugin writes the regular one |
+| `ida_typeinf.parse_decls(til, decls, printer, hti_flags)` | **A stub that returns 0 and parses nothing.** | blind spot: nothing calls it, and a test that did would believe a declaration had been taken |
+| `idc.set_member_type(sid, offset, flag, type, nbytes, reftype)` | **A stub that returns 0 (success) and changes nothing.** | blind spot, same shape as `parse_decls`; the plugin uses `add_struc_member()` instead |
 
 ## 5. The message channel (`print`)
 

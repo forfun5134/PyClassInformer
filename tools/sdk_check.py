@@ -11,7 +11,11 @@ of ``github.com/HexRaysSA/ida-sdk`` at the commit the documentation names
     git -C /tmp/ida-sdk checkout 04c0a98
     python3 tools/sdk_check.py --sdk /tmp/ida-sdk/src
 
-Six checks, each of which the documentation cites:
+Seven checks, each of which the documentation cites:
+
+``arguments``
+    Every parameter the model (``tests/mock_ida/``) declares and never reads,
+    against the §4.30 list of the ones that are allowed to go unread.
 
 ``calls``
     Every ``ida_xxx.name(...)``/``idc.name(...)`` call in ``pyclassinformer/``
@@ -827,6 +831,79 @@ def check_signatures(sdk, verbose=False):
 
 
 # --------------------------------------------------------------------------
+# arguments the model never reads
+# --------------------------------------------------------------------------
+def unread_parameters():
+    """[(key, [parameter, ...], where)] for every parameter the model ignores.
+
+    ``key`` is ``module.function`` or ``module.Class.method``.  ``self``/``cls``
+    are not parameters of the API and are skipped; a ``*args``/``**kwargs``
+    parameter counts as read (the body spreads it or ignores it by design).
+    """
+    found = []
+    for path in sorted(mock_sources()):
+        module = os.path.basename(path)[:-3]
+        if module in ("image", "structstore", "harness", "fakepe", "__init__"):
+            continue
+        tree = ast.parse(open(path, encoding="utf-8", errors="replace").read())
+        for node, owner in _walk_definitions(tree):
+            names = [a.arg for a in node.args.posonlyargs + node.args.args]
+            if names and names[0] in ("self", "cls"):
+                names = names[1:]
+            names += [a.arg for a in node.args.kwonlyargs]
+            if not names:
+                continue
+            used = {child.id for child in ast.walk(node) if isinstance(child, ast.Name)}
+            dead = [name for name in names if name not in used]
+            if dead:
+                key = module + "." + (owner + "." if owner else "") + node.name
+                found.append((key, dead, "%s:%d" % (module + ".py", node.lineno)))
+    return found
+
+
+def _walk_definitions(tree, owner=""):
+    """(function node, class name or "") for every function in the tree."""
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef):
+            yield node, owner
+        elif isinstance(node, ast.ClassDef):
+            for inner in _walk_definitions(node, node.name):
+                yield inner
+
+
+def check_arguments(sdk, verbose=False):
+    """Does the model read every parameter it declares?
+
+    A parameter the model ignores is the same danger as a signature that is too
+    loose: the plugin can pass a value, the model can answer as if it had not,
+    and a test passes that would fail in IDA.  Rounds 68 and 69 found two by
+    accident (``get_chooser_rows(what)``, ``add_func(end)``); this is the sweep.
+    A parameter may still be ignored -- most of them name a window, a toolbar
+    or a flag the model has no layer for -- but the decision has to be written
+    down in §4.30.
+    """
+    documentation = []
+    for path in doc_sources():
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            documentation.extend(handle.read().splitlines())
+    rows = [line for line in documentation if line.startswith("| `")]
+    dead = unread_parameters()
+    missing = []
+    for key, params, where in dead:
+        for param in params:
+            if not any(key in row and param in row for row in rows):
+                missing.append((key, param, where))
+    total = sum(len(params) for _key, params, _where in dead)
+    print("arguments: %d parameters of the model are never read, %d of them are on "
+          "the §4.30 list, %d are not"
+          % (total, total - len(missing), len(missing)))
+    if verbose:
+        for key, param, where in missing:
+            print("  ? %-44s %-16s %s" % (key, param, where))
+    return 0 if not missing else 1
+
+
+# --------------------------------------------------------------------------
 # citations
 # --------------------------------------------------------------------------
 CITATION = re.compile(r"(?:([A-Za-z_0-9]+\.(?:hpp|h|py|cpp|i|brief)))?:(\d+)")
@@ -893,7 +970,7 @@ def main():
     parser.add_argument("--sdk", required=True,
                         help="the src/ directory of an ida-sdk checkout (commit 04c0a98)")
     parser.add_argument("check", nargs="?", default="all",
-                        choices=("all", "calls", "surface", "constants",
+                        choices=("all", "arguments", "calls", "surface", "constants",
                                  "coverage", "signatures", "citations"))
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args()
@@ -901,6 +978,8 @@ def main():
         parser.error("%s does not look like the SDK's src/ directory" % args.sdk)
     sdk = Sdk(args.sdk)
     status = 0
+    if args.check in ("all", "arguments"):
+        status |= check_arguments(sdk, args.verbose)
     if args.check in ("all", "calls"):
         status |= check_calls(sdk, args.verbose)
     if args.check in ("all", "surface"):

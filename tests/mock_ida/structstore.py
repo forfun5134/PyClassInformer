@@ -41,6 +41,17 @@ def get_by_tid(tid):
     return STRUCTS.get(name)
 
 
+def rename_struct(old, new):
+    """Move an entry to a new name, keeping its tid (typeinf.hpp:3453)."""
+    entry = STRUCTS.get(old)
+    if entry is None or not new:
+        return False
+    del STRUCTS[old]
+    STRUCTS[new] = entry
+    _BY_TID[entry["tid"]] = new
+    return True
+
+
 def get_tid(name):
     entry = STRUCTS.get(name)
     return entry["tid"] if entry else BADADDR
