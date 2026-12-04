@@ -44,15 +44,16 @@ comes from (§4.15). A name is only checked when it was found in the headers
 
 These checks are a script since round 66: `tools/sdk_check.py --sdk <sdk>/src`
 runs all of them against a checkout of the SDK and prints a number, so the next
-round does not have to trust this file. It has four checks:
+round does not have to trust this file. It has six checks:
 
 | Check | What it compares | Result on this tree |
 | --- | --- | --- |
 | `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` (252 call sites) against the Python signature in `apidoc/` and `pywraps/` (349 signatures): too many positional arguments, a missing required argument, an unknown keyword; then every called name (90) against `api_contents.brief`, and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header | **0 problems**, 0 names absent from the export list, **8 deprecated** functions (below) |
 | `surface` | every name the mock exposes (546) against the headers, the Python layer and the export list | **61 not in the SDK**, all visibly model-only (§4.17) |
-| `constants` | every integer constant of the mock (245) against every `#define`, `enum` and `const` of the headers and the `pywraps/` layer | **237 compared** (4 of them through their `OBSOLETE_*` original), **0 disagree**, 8 have no integer form in the SDK |
+| `constants` | every integer constant of the mock (246) against every `#define`, `enum` and `const` of the headers and the `pywraps/` layer | **238 compared** (4 of them through their `OBSOLETE_*` original), **0 disagree**, 8 have no integer form in the SDK |
 | `signatures` | every callable the mock defines (241, of which 14 have a signature the SDK spells out) against `apidoc/`+`pywraps/`: a different number of *required* arguments, then different parameter names | **0 with a different required count**, 0 with different names, 3 are SWIG `*args` (not comparable), 227 undocumented (§4.27) |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (432 of them) against the cited line | **0 hard errors** (no such file, line past the end), **0 at a blank or brace line**; 142 are flagged "worth a look" because the doc's words and the cited line share no word -- all of those were read by hand in rounds 65-66, and 20 of them pointed at the wrong line (§4.25) |
+| `coverage` | every IDAPython name the plugin calls (75) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (479 of them) against the cited line | **0 hard errors** (no such file, line past the end), **0 at a blank or brace line**; 149 are flagged "worth a look" because the doc's words and the cited line share no word -- all of those were read by hand in rounds 65-66, and 20 of them pointed at the wrong line (§4.25) |
 
 The `calls` check is what round 64 did by hand. Only **7 of the 252 call sites**
 land on a function whose signature the `apidoc` spells out
@@ -93,7 +94,7 @@ see §7.
 | `idc.add_struc(-1, name, False)` | `add_struc(index, name, is_union)` — idc.py:4130, "index: -1" | ⚠️ see §4.2 |
 | `idc.add_struc_member(sid, name, -1, flag, base, 4, -1, 0, REF_OFF32)` | idc.py:4184; "offset: -1 means to add at the end"; "if is_off0(flag) then typeid specifies the offset base" | ⚠️ see §4.2 |
 | `idc.get_struc_id` / `del_struc` / `get_struc_size` | idc.py:3883 / 4154 / 3901 | ✅ still there in 9.5 |
-| `ida_kernwin.get_chooser_rows(cri, caption, what)` + `row.texts` / `row.attrs.color` | kernwin.hpp:7462 (out parameter first) and `chooser_row_info_t{texts, attrs, icon}` — kernwin.hpp:3379, exported at api_contents.brief:11242-11251 | ✅ |
+| `ida_kernwin.get_chooser_rows(cri, caption, what)` + `row.texts` / `row.attrs.color` | kernwin.hpp:7462 (out parameter first) and `chooser_row_info_t{texts, attrs, icon}` — kernwin.hpp:3379, exported at api_contents.brief:11242-11251; `\param what` is "**Either one of the GCRF_ flags, or a row index**" — kernwin.hpp:7458, and `GCRF_HIGH_BIT` is what separates the two (:3402) | ✅ out-parameter first; ⚠️ the plugin's first call passes `0`, so it asks for **row index 0** (a cheap "does this chooser have rows" probe), not for a flag — §4.28, and §7 for the append question |
 | `ida_idp.ph.id == PLFM_ARM` | `processor_t ph`; example `disassembler/ana_emu_out.py:50` does the same | ✅ |
 | `ida_dirtree.DIRTREE_FUNCS` / `DIRTREE_NAMES` | `dirtype_t` — dirtree.hpp:681-682 | ✅ |
 | `idc.jumpto(ea)` | `idc.py:573 — jumpto = ida_kernwin.jumpto` | ✅ |
@@ -102,6 +103,22 @@ see §7.
 | `ida_bytes.set_cmt(ea, text, True)` (round 55: the port's hierarchy comment) | `set_cmt(ea_t ea, const char *comm, bool rptble)` — bytes.hpp:2285; `rptble` "is repeatable?" | ✅ the repeatable comment is the one the plugin's own non-repeatable comment of the same address does not use (`set_cmt(..., False)` in `pci_annotate`), so the ported hierarchy cannot replace the description |
 | `ida_name.set_name(ea, name, SN_NOCHECK \| SN_FORCE)` (the port's names, and `method_classifier`'s) | `set_name(ea_t ea, const char *name, int flags=0)` — name.hpp:51; `SN_NOCHECK 0x01` "Replace invalid characters silently … all invalid chars (not in NameChars or MangleChars) will be replaced by '_'"; `SN_FORCE 0x800` — name.hpp:57, 81 | ⚠️ the flag does **not** mean "skip the check": IDA stores the name with the characters it does not accept replaced by `_`. A composed name (`Dog::speak`) therefore depends on the database's name characters — see the README's *Porting the names to another database* |
 | `ida_name.is_ident(name)` (round 60: the gate before a name is written) | `bool is_ident(const char *name)` — name.hpp:233, "Is a valid name? (including ::MangleChars)"; exported at api_contents.brief:14046 | ✅ the database's own `ida.cfg` answers which characters a name may have — the only authority, see §7 |
+| `ida_kernwin.action_desc_t(name, label, handler, shortcut, tooltip)` + `register_action(desc)` / `unregister_action(name)` | `struct action_desc_t` — kernwin.hpp:5053; `bool register_action(const action_desc_t &desc)` — :5647; `bool unregister_action(const char *name)` — :5657; the apidoc builds one with three arguments for a dynamic action (`apidoc/ida_kernwin.py:401`) | ✅ the plugin passes `(name, label, handler, None, label)`, so `shortcut` is empty and the tooltip repeats the label; a `False` answer is the "not registered" case the plugin reports once |
+| `attach_action_to_menu("Edit/Plugins/", name, SETMENU_APP)` / `detach_action_from_menu("Edit/Plugins/", name)` | `attach_action_to_menu(const char *menupath, const char *name, int flags=0)` — kernwin.hpp:5754-5760; `detach_action_from_menu(const char *menupath, const char *name)` — :5768-5774 | ✅ the pair is symmetric (same path, same name), which is what makes the unregister path work |
+| `attach_action_to_popup(widget, popup_handle, name)` | `attach_action_to_popup(TWidget *, TPopupMenu *, const char *name, const char *popuppath=nullptr, int flags=0)` — kernwin.hpp:6090-6095 | ✅ the two optional arguments default to "append to the popup", which is what a plugin wants |
+| `ida_kernwin.get_screen_ea()` (the navband of the result window) | `inline ea_t get_screen_ea()` — kernwin.hpp:5374 | ✅ |
+| `ida_kernwin.get_kernel_version()` (the last fallback of `get_sdk_version()`) | `ssize_t get_kernel_version(char *buf, size_t bufsize)` — kernwin.hpp:1424 (the Python wrapper returns the string) | ✅ it is only asked when `ida_pro.IDA_SDK_VERSION` is missing (§4.1) and the string is parsed defensively |
+| `ida_kernwin.chooser_row_info_vec_t()` | `typedef qvector<chooser_row_info_t> chooser_row_info_vec_t` — kernwin.hpp:3398 | ✅ it is the 9.5 out-parameter type of `get_chooser_rows()` (`qstrvec_t` was the 8.x one) |
+| `ida_bytes.get_full_flags(ea)` + `is_code(F)` / `is_dword(F)` / `is_qword(F)` + `get_word/get_dword/get_qword(ea)` | `inline flags64_t get_full_flags(ea_t ea)` — bytes.hpp:289 (`get_flags_ex(ea, GFE_VALUE)`); `is_code(flags64_t F)` — :763; `is_dword(F)` / `is_qword(F)` — :1537-1538; `get_word/get_dword/get_qword(ea_t)` — :376/:383/:390 | ✅ one `get_full_flags()` per address, then the `is_*` predicates on that value — the header's own idiom (`is_code_ea()`/`is_dword_ea()` are just that, :764/:1553) |
+| `ida_segment.get_segm_qty()` | `int get_segm_qty()` — segment.hpp:981, not deprecated; the valid range is documented as `(0..get_segm_qty()-1)` at :1035 | ✅ it is only used as the bound of `get_segment_info_by_num()` |
+| `ida_nalt.get_imagebase()` / `ida_nalt.get_input_file_path()` | `inline ea_t get_imagebase(void)` — nalt.hpp:1439; `inline ssize_t get_input_file_path(char *buf, size_t bufsize)` — :1411 | ✅ the image base is added to the RVA; the input path is only used as the cache key, so a `None` from the wrapper cannot leak into the report |
+| `ida_auto.auto_wait()` | `bool auto_wait(void)` — auto.hpp:238 | ✅ called before parsing so that the address range the plugin scans is final; the return value is not needed |
+| `ida_ida.inf_get_filetype()` / `ida_loader.get_file_type_name()` | `inline filetype_t inf_get_filetype()` — ida.hpp:705; `size_t get_file_type_name(char *buf, size_t bufsize)` — loader.hpp:501 | ✅ compared with `f_PE` (ida.hpp:48) before the RTTI scan, and the name is only printed |
+| `ida_typeinf.ptr_type_data_t()` (`taptr_bits = TAPTR_PTR32`) | `struct ptr_type_data_t` with `tinfo_t obj_type` and `uchar taptr_bits = 0  ///< TAH bits` — typeinf.hpp:4785-4790; `TAPTR_PTR32 0x0020` — :582 | ✅ `0x20` is inside `TAH_ALL 0x7FF0` (:601), so the field and the constant belong together; the descriptor is then passed to `create_ptr(ptd)` (:4002) |
+
+| `ida_bytes.get_byte(ea)` (the `0x48`/`0xE8` prefix scan) | `idaman uchar ida_export get_byte(ea_t ea);` — bytes.hpp:361 | ✅ a single byte, which is all the RTTI and call-at scans need |
+| `ida_idaapi.require("pyclassinformer")` (both entry points) | `def require(modulename, package=None)` — py_idaapi.py:50, Python side of the SDK, not a header | ✅ the module is loaded before the symbols are used, and the plugin's own `ida_compat` does the same with `importlib` for the package that has no `require` (9.x keeps it, so the call stays) |
+
 | `ida_name.demangle_name(symbol, 0)` (the class of a vftable symbol) | `int32 demangle_name(qstring *out, const char *name, uint32 disable_mask, demreq_type_t demreq=DQT_FULL)` — name.hpp:792; `DQT_FULL 2` "really demangle", `DQT_COMPILER 0` — name.hpp:778-780 | ✅ `0` disables no part of the name and `DQT_FULL` is the default, so the whole symbol is demangled |
 | `ida_funcs.get_func_name(ea)` / `ida_name.get_short_name(ea)` (the name of a slot) | `ssize_t get_func_name(qstring *out, ea_t ea)` — funcs.hpp:516; `get_short_name(qstring *out, ea_t ea, int gtn_flags=0)` — name.hpp:389 | ✅ the Python wrapper returns the string; both are the name **as the database stores it**, which is what the port file carries |
 | `ida_funcs.add_func(ea)` (the port's `add_funcs` option) | `inline bool add_func(ea_t ea1, ea_t ea2=BADADDR)` — funcs.hpp:1789 | ✅ the second address defaults to "let IDA find the end" |
@@ -385,7 +402,7 @@ them was a wrong *explanation* rather than a wrong call.
     and a bare chooser that gets `OBSOLETE_CH_HAS_DIRTREE` without ever asking
     for it. The model grew the same table (`Choose.mock_features`, the two
     mandatory callbacks `OnGetSize`/`OnGetLine` required as the wrapper
-    requires them at `:291-292`/`:327`, and two flags it was missing,
+    requires them at `:289-290`/`:327`, and two flags it was missing,
     `CH_CAN_REFRESH`/`CH_HAS_DIFF`), so the mechanism is testable instead of
     described.
 24. **`value_repr_t::set_vtype` does exist -- the name had been looked for in
@@ -417,6 +434,13 @@ them was a wrong *explanation* rather than a wrong call.
     | `REF_OFF8` … `REF_OFF64` | nalt.hpp:1001-1011 | the range stopped one line short of `REF_OFF64` |
     | `enum etf_flag_t` | typeinf.hpp:2981-2996 | cited a comment line inside the enum instead of its start |
     | the chooser callback table | py_kernwin_choose.hpp:280-306 and :313-321 | the ranges were too wide (:280-320 as one range) |
+
+    One correction of that round was itself wrong: the two mandatory rows
+    (`OnGetSize`/`OnGetLine`) were moved two lines down, but they are at
+    **:289-290** (`S_ON_INIT` is :288). The same table was read again in round
+    68 -- `py_kernwin_choose.hpp:291` is `S_ON_GET_ICON`, which is how it
+    surfaced -- and reverted. A citation that is *nearly* right is exactly the
+    kind the checker cannot see: the line exists and is not blank.
 
     Both directions were covered: a wrong line in the plugin's own comments
     (`pci_utils.py`, `mc_tree.py`, `ida_compat.py`), in the mock
@@ -474,6 +498,45 @@ them was a wrong *explanation* rather than a wrong call.
     in the direction the SDK documents. `tools/sdk_check.py signatures` joins the
     other four checks, and `tests/test_sdk_check.py` covers its reader.
 
+28. **The audit was not covering what it said it covered (round 68).** The
+    first line of this document promises "each IDAPython call ... the plugin
+    relies on", and nothing checked that. `tools/sdk_check.py coverage` does
+    now: it lists every `ida_xxx.name` the plugin calls (75, the plugin's own
+    `ida_compat.*` excluded) and looks for the name in `docs/`. **24 were named
+    nowhere** -- `ida_auto.auto_wait`, `ida_idaapi.require`,
+    `ida_bytes.get_byte`, the byte readers and flag predicates (`get_full_flags`,
+    `get_word`, `get_dword`, `get_qword`, `is_code`, `is_dword`, `is_qword`), the
+    whole action-registration group (`action_desc_t`, `register_action`,
+    `unregister_action`, `attach_action_to_menu`, `detach_action_from_menu`,
+    `attach_action_to_popup`), `get_screen_ea`, `get_kernel_version`,
+    `chooser_row_info_vec_t`, `inf_get_filetype`, `get_file_type_name`,
+    `get_imagebase`, `get_input_file_path`, `get_segm_qty` and
+    `ptr_type_data_t`. The first run said 22, because the check accepted a
+    *fragment* as a mention (`is_code` was "named" by `is_code_ea`, `require` by
+    "requires", `get_byte` by `get_bytes`); with whole-name matching it is 24.
+    All 24 are §1 rows now, each with the declaration and the line that
+    documents it; reading them found nothing wrong in the plugin, which is the
+    duller half of a result but a result.
+    `tests/test_sdk_check.py` calls `check_coverage` and fails if a call is ever
+    added without a line in this document.
+
+    Two things came out of that reading:
+
+    * `get_chooser_rows(cri, caption, what)` -- `\param what` is "**Either one
+      of the GCRF_ flags, or a row index**" (kernwin.hpp:7458), so the plugin's
+      first call with `0` is *row index 0*, the cheap "does this chooser have
+      rows" probe the comment describes, not a flag. The model ignored the
+      parameter (it was even named `flags`), so "row 0" and `GCRF_ALL` were the
+      same call there and the plugin's two-call idiom could not be tested; the
+      model now tells them apart by `GCRF_HIGH_BIT` and has SELECTION/CURRENT
+      return nothing (no selection state is modelled). Whether the kernel
+      *appends* to `out` or replaces it is undocumented -- §7.
+    * `ptr_type_data_t.taptr_bits` is documented as "TAH bits"
+      (typeinf.hpp:4788) and `TAPTR_PTR32` is `0x0020` inside `TAH_ALL 0x7FF0`
+      (:582, :601), so the constant and the field belong together; that was
+      worth checking, because a name from the wrong attribute family would have
+      been silently ignored by the type system.
+
 ## 5. The message channel (`print`)
 
 The plugin writes every warning and note with `print()`. That is a deliberate
@@ -515,6 +578,12 @@ header what "a name" is:
   library serialises it — `TA_VALUE_REPR`, typeinf.hpp:678);
 * that IDA 9.3's `get_chooser_rows(GCRF_ALL)` crash still exists (the workaround
   in `get_func_colors.py` is harmless either way);
+* whether `get_chooser_rows()` **appends** to the vector it is given or replaces
+  its contents (kernwin.hpp:7458-7466 says "one entry per returned row" and
+  nothing about the old contents). The plugin calls it twice with the same
+  vector -- row 0 first, `GCRF_ALL` second -- and matches rows by address, so a
+  duplicate row cannot change its answer; but the difference would show up in a
+  test that counted rows, and the model replaces (§4.28);
 * that a default `ida.cfg` accepts the characters of a mangled name -- the port
   now asks `ida_name.is_ident()` before it writes, and a database whose
   `MangleChars` lacked `?` or `@` would refuse to take PDB names (that is the

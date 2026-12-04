@@ -11,7 +11,7 @@ of ``github.com/HexRaysSA/ida-sdk`` at the commit the documentation names
     git -C /tmp/ida-sdk checkout 04c0a98
     python3 tools/sdk_check.py --sdk /tmp/ida-sdk/src
 
-Five checks, each of which the documentation cites:
+Six checks, each of which the documentation cites:
 
 ``calls``
     Every ``ida_xxx.name(...)``/``idc.name(...)`` call in ``pyclassinformer/``
@@ -35,6 +35,10 @@ Five checks, each of which the documentation cites:
     hard error (the model accepts a call IDA rejects, or rejects one it takes),
     different parameter names are printed for a human (they matter to a keyword
     caller).
+
+``coverage``
+    Every IDAPython name the plugin calls against the *documentation*: a name
+    that appears nowhere in ``docs/`` is a hole in the audit (§4.28).
 
 ``citations``
     Every ``file.hpp:line`` citation in the documentation, the plugin and the
@@ -480,6 +484,47 @@ def check_constants(sdk):
 
 
 # --------------------------------------------------------------------------
+# coverage of the audit
+# --------------------------------------------------------------------------
+#: The plugin's own module; `ida_compat.*` calls are not IDAPython calls.
+OWN_MODULE = "ida_compat"
+
+
+def check_coverage(sdk, verbose=False):
+    """Does the API document mention every IDAPython name the plugin calls?
+
+    The document says it covers "each IDAPython call the plugin relies on", so
+    a called name that appears nowhere in it is either an uninteresting one
+    (``ida_bytes.get_dword``) or a hole in the audit.  Both are fine to list;
+    silence is not.
+    """
+    documentation = ""
+    for path in doc_sources():
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            documentation += handle.read()
+    called = {}
+    for _path, _lineno, key, _node in call_sites():
+        module = key.split(".", 1)[0]
+        if module == OWN_MODULE:
+            continue
+        called.setdefault(key, 0)
+        called[key] += 1
+    # A whole name, not a fragment: `is_code` is not covered by `is_code_ea`,
+    # and `auto_wait` is not covered by `auto_wait_ex`.
+    patterns = {key: re.compile(r"(?<![A-Za-z0-9_])%s(?![A-Za-z0-9_])"
+                                % re.escape(key.split(".", 1)[1]))
+                for key in called}
+    missing = sorted(key for key in called if not patterns[key].search(documentation))
+    print("coverage: %d IDAPython names are called, %d of them are named in the "
+          "documentation, %d are not" % (len(called), len(called) - len(missing),
+                                         len(missing)))
+    if verbose:
+        for key in missing:
+            print("  ? %-42s %d call site(s)" % (key, called[key]))
+    return 0 if not missing else 1
+
+
+# --------------------------------------------------------------------------
 # signatures of the model
 # --------------------------------------------------------------------------
 def _mock_definitions():
@@ -636,7 +681,7 @@ def main():
                         help="the src/ directory of an ida-sdk checkout (commit 04c0a98)")
     parser.add_argument("check", nargs="?", default="all",
                         choices=("all", "calls", "surface", "constants",
-                                 "signatures", "citations"))
+                                 "coverage", "signatures", "citations"))
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args()
     if not os.path.isdir(os.path.join(args.sdk, "include")):
@@ -649,6 +694,8 @@ def main():
         status |= check_surface(sdk)
     if args.check in ("all", "constants"):
         status |= check_constants(sdk)
+    if args.check in ("all", "coverage"):
+        status |= check_coverage(sdk, args.verbose)
     if args.check in ("all", "signatures"):
         status |= check_signatures(sdk, args.verbose)
     if args.check in ("all", "citations"):

@@ -11,6 +11,8 @@ SDK, so they run without a checkout of it.  The real thing is compared by
 running the script (`python3 tools/sdk_check.py --sdk <sdk>/src`).
 """
 
+import contextlib
+import io
 import os
 import shutil
 import sys
@@ -105,6 +107,22 @@ class TestCitationRule(unittest.TestCase):
         for text in ("int x;", "  ///< comment", "struct udm_t",
                      "  },  ///< a member, not a brace"):
             self.assertFalse(sdk_check.BLANKISH.match(text), text)
+
+
+class TestTheAuditCoversEveryCall(unittest.TestCase):
+    """`docs/ida-9.5-api-check.md` says it covers every IDAPython call.
+
+    `check_coverage` is the audit turned on itself: a name the plugin calls
+    that the documentation never mentions is a hole, and this test is what
+    keeps the hole from opening again.
+    """
+
+    def test_every_called_api_is_named_in_the_documentation(self):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            status = sdk_check.check_coverage(None)
+        self.assertEqual(status, 0, output.getvalue())
+        self.assertIn("0 are not", output.getvalue())
 
 
 if __name__ == "__main__":

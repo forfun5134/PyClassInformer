@@ -159,11 +159,31 @@ class chooser_row_info_t(object):
         self.attrs = chooser_item_attrs_t(color)
 
 
-def get_chooser_rows(cri, chooser, flags):
-    rows = CHOOSER_ROWS.get(chooser)
-    if rows and not cri.rows:
-        cri.rows = [chooser_row_info_t(*row) if isinstance(row, tuple) else row
-                    for row in rows]
+def get_chooser_rows(cri, chooser, what):
+    """``kernwin.hpp:7458-7462`` -- ``what`` is "either one of the GCRF_ flags,
+    or a row index".
+
+    The model used to call the parameter ``flags`` and to ignore it, so asking
+    for row 0 (the plugin's cheap probe: "does this chooser have rows at all?")
+    and asking for ``GCRF_ALL`` were the same call here.  Row indices and the
+    ``GCRF_*`` flags are told apart by the high bit (:3402).
+
+    Whether the kernel *appends* to ``out`` or replaces its contents is not
+    documented; the model replaces, which is what the plugin needs, and §7 of
+    ``docs/ida-9.5-api-check.md`` records the question.
+    """
+    rows = CHOOSER_ROWS.get(chooser) or []
+    built = [chooser_row_info_t(*row) if isinstance(row, tuple) else row
+             for row in rows]
+    if what & GCRF_HIGH_BIT:
+        if what == GCRF_ALL:
+            cri.rows = list(built)
+        elif what == GCRF_HEADER:
+            cri.rows = []                      # the mock has no header text
+        else:
+            cri.rows = []                      # SELECTION/CURRENT: no state modelled
+    else:
+        cri.rows = built[what:what + 1]
     return True
 
 
@@ -306,7 +326,7 @@ CHCOL_CHECKBOX = 0x00800000
 #: The callback table of the SWIG chooser wrapper (py_kernwin_choose.hpp:280-306):
 #: (callback, feature bit the wrapper derives from it, flag bits it then adds,
 #: "is this callback mandatory?").  A feature of 0 marks a mandatory callback
-#: (:291-292); the wrapper raises "Missing or invalid mandatory '%s' callback"
+#: (:289-290); the wrapper raises "Missing or invalid mandatory '%s' callback"
 #: (:327) for one of those, and ORs the flag bits into the chooser flags itself
 #: (:320) -- which is why a 9.5 chooser shows a tree without being asked to.
 _CHOOSER_CALLBACKS = (

@@ -46,6 +46,21 @@ ALLOWED = {
 MOCK_ONLY = {"image", "structstore", "harness", "fakepe"}
 
 
+_UNSET = object()
+
+
+def ida_kernwin_rows(title, rows=_UNSET):
+    """Read (one argument) or write (two) the mock's rows for a chooser."""
+    import ida_kernwin
+    if rows is _UNSET:
+        return ida_kernwin.CHOOSER_ROWS.get(title)
+    if rows is None:
+        ida_kernwin.CHOOSER_ROWS.pop(title, None)
+    else:
+        ida_kernwin.CHOOSER_ROWS[title] = rows
+    return ida_kernwin.CHOOSER_ROWS.get(title)
+
+
 def plugin_sources():
     for name in sorted(os.listdir(PLUGIN_DIR)):
         if name.endswith(".py"):
@@ -273,7 +288,7 @@ class TestDocumentedConstants(unittest.TestCase):
         self.assertFalse(chooser.mock_features & 0x2000)     # no OnIndexToInode
 
     def test_the_two_mandatory_callbacks_are_required(self):
-        """py_kernwin_choose.hpp:291-292/327: OnGetSize and OnGetLine are it."""
+        """py_kernwin_choose.hpp:289-290/327: OnGetSize and OnGetLine are it."""
         import ida_kernwin
         import pyclassinformer.mc_tree as mc_tree
         import pyclassinformer.pci_chooser as pci_chooser
@@ -546,6 +561,62 @@ class TestDocumentedConstants(unittest.TestCase):
                             ("SEARCH_NOSHOW", 0x020), ("SEARCH_IDENT", 0x080),
                             ("SEARCH_BRK", 0x100)):
             self.assertEqual(getattr(ida_search, name), value, name)
+
+    def test_get_chooser_rows_what_is_a_flag_or_a_row_index(self):
+        """``kernwin.hpp:7458`` -- ``what`` is "either one of the GCRF_ flags, or
+        a row index"; ``GCRF_HIGH_BIT`` (:3402) is what tells them apart.
+
+        The model ignored the parameter, so "give me row 0" (the plugin's probe
+        for "does this chooser have rows?") and ``GCRF_ALL`` looked identical
+        and the plugin's two-call idiom was untestable.
+        """
+        import ida_kernwin
+        saved = ida_kernwin_rows("Functions")
+        ida_kernwin_rows("Functions", [
+            (["WinMain", "00001000", ".text", "8"],  0x11),
+            (["main",    "00002000", ".text", "16"], 0x22),
+        ])
+        try:
+            probe = ida_kernwin.chooser_row_info_vec_t()
+            self.assertTrue(ida_kernwin.get_chooser_rows(probe, "Functions", 0))
+            self.assertEqual(probe.size(), 1)              # row index 0, not a flag
+            self.assertEqual([r.attrs.color for r in probe], [0x11])
+
+            every = ida_kernwin.chooser_row_info_vec_t()
+            ida_kernwin.get_chooser_rows(every, "Functions", ida_kernwin.GCRF_ALL)
+            self.assertEqual([r.attrs.color for r in every], [0x11, 0x22])
+
+            header = ida_kernwin.chooser_row_info_vec_t()
+            ida_kernwin.get_chooser_rows(header, "Functions", ida_kernwin.GCRF_HEADER)
+            self.assertEqual(header.size(), 0)
+
+            # a keyword caller uses the documented name, not `flags`
+            again = ida_kernwin.chooser_row_info_vec_t()
+            ida_kernwin.get_chooser_rows(again, "Functions", what=ida_kernwin.GCRF_ALL)
+            self.assertEqual(again.size(), 2)
+
+            # the plugin's probe on a chooser that has no rows answers "no rows"
+            empty = ida_kernwin.chooser_row_info_vec_t()
+            ida_kernwin_rows("Functions", None)
+            ida_kernwin.get_chooser_rows(empty, "Functions", 0)
+            self.assertEqual(empty.size(), 0)
+        finally:
+            ida_kernwin_rows("Functions", saved)
+
+    def test_the_plugin_probe_and_the_full_read_are_different_calls(self):
+        """The two-call idiom of ``get_chooser_data()``, end to end."""
+        import pyclassinformer.get_func_colors as colors
+        saved = ida_kernwin_rows("Functions")
+        ida_kernwin_rows("Functions", [
+            (["WinMain", "00001000", ".text", "8"],  0x33),
+            (["main",    "00002000", ".text", "16"], 0x44),
+        ])
+        try:
+            cri = colors.get_chooser_data("Functions")
+            self.assertIsNotNone(cri)
+            self.assertEqual(cri.size(), 2)         # GCRF_ALL, not just row 0
+        finally:
+            ida_kernwin_rows("Functions", saved)
 
     def test_the_chooser_attrs_are_the_documented_struct(self):
         """``kernwin.hpp:3352-3367`` -- ``chooser_item_attrs_t``, not a row type."""
