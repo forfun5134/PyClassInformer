@@ -42,6 +42,25 @@ Python layer adds names the headers do not have under that spelling
 comes from (§4.15). A name is only checked when it was found in the headers
 *or* in `pywraps/` / `python/`.
 
+Round 64 asked the same question about the *arguments*, not only the names. A
+script harvests the Python signature of every function and method in
+`apidoc/ida_*.py` and in `pywraps/py_*.py` (685 signatures), finds every call to
+`ida_xxx.name(...)`/`idc.name(...)` in `pyclassinformer/*.py` (249 call sites)
+and compares: too many positional arguments, a required argument that is not
+there, a keyword the function does not take. Result: **0 problems** -- but only
+**7 of the 249 call sites** land on a function whose signature the `apidoc`
+spells out (`ida_kernwin.ask_file`, `ida_kernwin.set_dock_pos`,
+`ida_bytes.get_bytes`, `ida_bytes.get_strlit_contents`); the `apidoc` documents
+a subset of the module surface (`ida_bytes.get_32bit`, `ida_funcs.get_func`,
+`ida_name.set_name`, `idc.add_struc_member`, … are in the headers and in
+`api_contents.brief` but not in `apidoc`). So the arity check can only *confirm*
+those seven; everything else keeps being checked by hand against the headers, as
+in §1 below. What the round did find is a different axis -- every one of the 84
+`ida_xxx.name` functions the plugin calls, against the word "deprecated" in the
+same header: 12 hits, 7 of which are a deprecated call the plugin makes (the
+segment quartet, `getn_func`, and the comment pair -- see §4.20-4.22; 4 hits are
+a neighbouring declaration's note, and `get_func` stays on purpose).
+
 The check is not only in the plugin's direction any more (round 63): every
 name the *model* exposes (566 functions, classes, class members and
 constants in `tests/mock_ida/`) is looked up the same way, so that a test
@@ -87,6 +106,10 @@ and all of them are visibly model-only: the fake database
 | `ida_funcs.add_func(ea)` (the port's `add_funcs` option) | `inline bool add_func(ea_t ea1, ea_t ea2=BADADDR)` — funcs.hpp:1789 | ✅ the second address defaults to "let IDA find the end" |
 | `ida_funcs.get_func_flags(ea)` / `set_func_flags(ea, flags)` (round 60: `FUNC_LIB`) | `uint64 get_func_flags(ea_t ea)` — funcs.hpp:884, "flags, or 0 if no chunk at ea"; `bool set_func_flags(ea_t ea, uint64 flags)` — funcs.hpp:917; exported at api_contents.brief:6622 / 6735 | ✅ the address form. `func_t.flags |= …` + `update_func()` is what 9.5 **deprecates** (funcs.hpp:326 for `get_func`, :413 for `update_func`, "Use get_func_start() or get_func_entry_info()") — see §7 |
 | `idautils.Names()` (the vftable symbols) | `def Names()` — `plugins/idapython/python/idautils.py:261` | ✅ pure Python over `ida_name`, no version risk |
+| `ida_segment.get_segment_info(si, ea, GSI_NAME \| GSI_SCLASS)` (round 64: the segment of an address) | `bool get_segment_info(segment_info_t *out, ea_t ea, int flags=0)` — segment.hpp:1010; `GSI_NAME 0x0001` / `GSI_SCLASS 0x0002` — :996-999, "By default, only fields present in segment_t are filled"; `segment_info_t::get_name()` :190, `get_sclass()` :203, `get_bitness()` :224, `get_flags()` :239 | ✅ the strings are only filled when they are asked for, which is why the flags are passed; `getseg(ea)` (:989) is what 9.5 deprecates, see §4.20 |
+| `ida_segment.get_segment_info_by_num(si, n, GSI_*)` | `bool get_segment_info_by_num(segment_info_t *out, int n, int flags=0)` — segment.hpp:1052 | ✅ the replacement for `getnseg()` (:1038), which "can slow down the debugger" |
+| `ida_segment.get_segment_ea_by_name(name)` | `ea_t get_segment_ea_by_name(const char *name)` — segment.hpp:1121, "segment start_ea, or BADADDR if not found" | ✅ the replacement for `get_segm_by_name()` (:1115); the address is then read with `get_segment_info()` |
+| `ida_funcs.get_func_ea_by_num(n)` + `get_func_flags(ea)` (round 64: the colour of a library row) | `ea_t get_func_ea_by_num(size_t n)` — funcs.hpp:865; `uint64 get_func_flags(ea_t ea)` — :884; `size_t get_func_qty(void)` — :348 (not deprecated) | ✅ the replacement for `getn_func()` (:343), see §4.21 |
 | `ida_funcs.get_func_cmt_ea(ea, repeatable)` / `set_func_cmt_ea(ea, text, repeatable)` (round 56: the analyst's comments) | `ssize_t get_func_cmt_ea(qstring *buf, ea_t ea, bool repeatable)` — funcs.hpp:958; `bool set_func_cmt_ea(ea_t ea, const char *cmt, bool repeatable)` — funcs.hpp:968. The `func_t *` forms are **deprecated** in 9.5 ("Use get_func_cmt_ea() for safer access", funcs.hpp:390 / 401) but still exported | ✅ the address form is preferred when the module has it and the `func_t *` form is the fallback for older databases (the same pattern as `ida_xref.XREF_EXACT`) |
 
 ## 2. The constants
@@ -282,6 +305,50 @@ names, 59 not in the SDK, four more fictions and one real lookup bug.
     It tries `ida_pro` first now, and a test proves the difference (`ida_pro`
     950 + `ida_idaapi` 0 answers 950).
 
+Round 64 walked the other axis: not "does this name exist" but "does the 9.5
+header discourage using it". Every function the plugin calls was looked up in
+`src/include/*.hpp` and its documentation comment searched for a deprecation
+note. 12 of the 84 came back, five of them real.
+
+20. **The segment lookups went through a deprecated quartet.** `getseg()`
+    (segment.hpp:989), `getnseg()` (:1038), `get_segm_by_name()` (:1115) and
+    `get_segm_class()` (:1611) are all `IDA_DEPRECATED` in 9.5 -- they hand out
+    a `segment_t *` whose lifetime is the caller's problem, and the comment of
+    `getnseg()` adds "Obsoleted because it can slow down the debugger". The
+    plugin used all four in `pci_utils` (8 call sites: the pointer width of an
+    offset, the end of a vftable, `.text`/`.data`/`.rdata`, the bitness of
+    segment 0, and the class-based fallback of the search area). They are now
+    read through `get_segment_info()`, `get_segment_info_by_num()` and
+    `get_segment_ea_by_name()`, and what the plugin keeps is a small
+    `segment_view` value (range, bitness, name, class, header flag) instead of
+    the pointer. The deprecated four stay as the fallback for older IDAs, and a
+    test asks every question both ways and compares the answers.
+21. **One function enumeration went through another.** `getn_func()`
+    (funcs.hpp:343) is deprecated for the same reason; `get_func_colors` used it
+    twice to find a library function and a user function for the colour
+    comparison, and read `.flags` off the `func_t *`. It now asks
+    `get_func_ea_by_num()` (:865) and `get_func_flags()` (:884) -- the address
+    form, exactly what §4.10 did for `FUNC_LIB`. `get_func_color()` takes the
+    address instead of the object. `get_func_qty()` (:348) is **not**
+    deprecated and stays.
+22. **The annotator used the pair the port had already left.** Round 56 moved
+    `pci_port` to `get_func_cmt_ea`/`set_func_cmt_ea` and kept the `func_t *`
+    forms as the fallback; `pci_annotate` kept calling `get_func_cmt(func, …)`/
+    `set_func_cmt(func, …)`, which 9.5 deprecates (:390/:403, "Use
+    get_func_cmt_ea() for safer access"). Both modules now share
+    `ida_compat.get_func_comment()`/`set_func_comment()`, so the choice is made
+    once, and a test spies on both calls to prove which one the annotator uses.
+    The model was wrong about the pair as well: its `get_func_cmt_ea(…)`/
+    `set_func_cmt_ea(…)` accepted an address that is not in a function (`""` and
+    `True`); the header says "any address in a function chunk" (:955-966), so
+    the model answers `""`/`False` now.
+
+The deliberate non-change: `ida_funcs.get_func()` is deprecated too (:326) and
+stays, for the twelve "is there a function at this address" questions
+(a `func_t *` that is only dereferenced inside the same call is not the problem
+the deprecation describes, and `get_func_start()` would have to be checked for
+the same address range). It is listed in §7.
+
 ## 5. The message channel (`print`)
 
 The plugin writes every warning and note with `print()`. That is a deliberate
@@ -331,6 +398,18 @@ header what "a name" is:
   promises it; only an installed IDA shows it in the Functions window);
 * what `is_ident()` says about the *composed* names (`Puppy::speak`,
   `?speak@Puppy@@UEAAXXZ`) in a real database -- the model says yes for both;
+* that `get_segment_info()` really leaves the name and the class empty without
+  `GSI_NAME`/`GSI_SCLASS` (the header says so and the model follows it, but the
+  plugin's "is this a CODE segment" test would answer "no" for every segment if
+  it did not) -- and that the flags are accepted together with `GSI_UPDATED`
+  set by the kernel rather than by the caller;
+* that `get_segment_ea_by_name()` returns `BADADDR` for a name no segment has
+  (the header promises it; the model does the same, so a real database can only
+  confirm it);
+* that `set_func_cmt_ea()` refuses an address that is not in a function (the
+  header says "any address in a function chunk" but does not spell out the
+  failure; the model answers `False`, the plugin never relies on it because it
+  looks the function up first);
 * that a 9.5 chooser built with `CH_HAS_DIRTREE` (`0x02000000`, the
   `OBSOLETE_` bit) really shows the class tree -- the Python shim re-exports
   the name, the header calls the bit deprecated, and only an installed IDA

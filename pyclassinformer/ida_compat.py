@@ -29,6 +29,7 @@ changed, the parser keeps working and the user only loses the nice listing.
 
 import idc
 import ida_bytes
+import ida_funcs
 import ida_idaapi
 import ida_nalt
 import ida_typeinf
@@ -352,6 +353,42 @@ def build_val_repr(vtype=ida_typeinf.FRB_OFFSET, flags=ida_nalt.REF_OFF64):
     vrepr.set_vtype(vtype)
     vrepr.ri.init(flags)
     return vrepr
+
+
+def get_func_comment(ea, repeatable):
+    """The (repeatable) function comment at ``ea``; ``""`` without a function.
+
+    IDA 9.5 marks ``get_func_cmt(func_t *pfn, bool rptble)`` as
+    ``IDA_DEPRECATED`` and points at ``get_func_cmt_ea(ea_t, bool)``
+    ("Use get_func_cmt_ea() for safer access", funcs.hpp:390 -- the declaration
+    of the deprecated one is :392, the replacement :958).  The address form is
+    used when the running IDA has it, and the ``func_t *`` form stays as the
+    fallback for older versions (the same pattern as ``ida_xref.XREF_EXACT``).
+    ``pci_port`` and ``pci_annotate`` both write function comments, so both go
+    through here.
+    """
+    getter = getattr(ida_funcs, "get_func_cmt_ea", None)
+    if getter is not None:
+        return getter(ea, repeatable) or ""
+    func = ida_funcs.get_func(ea)
+    if func is None:
+        return ""
+    return ida_funcs.get_func_cmt(func, repeatable) or ""
+
+
+def set_func_comment(ea, text, repeatable):
+    """Write a function comment; ``False`` when there is no function or IDA says no.
+
+    The address form (``set_func_cmt_ea``, funcs.hpp:968) is preferred over the
+    deprecated ``set_func_cmt(func_t *, ...)`` (funcs.hpp:403), like above.
+    """
+    setter = getattr(ida_funcs, "set_func_cmt_ea", None)
+    if setter is not None:
+        return bool(setter(ea, text, repeatable))
+    func = ida_funcs.get_func(ea)
+    if func is None:
+        return False
+    return bool(ida_funcs.set_func_cmt(func, text, repeatable))
 
 
 def as_text(value, default=""):

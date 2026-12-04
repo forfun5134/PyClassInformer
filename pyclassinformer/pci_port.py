@@ -96,10 +96,12 @@ import ida_kernwin
 import ida_name
 
 ida_idaapi.require("pyclassinformer")
+ida_idaapi.require("pyclassinformer.ida_compat")
 ida_idaapi.require("pyclassinformer.pci_utils")
 ida_idaapi.require("pyclassinformer.msvc_rtti")
 ida_idaapi.require("pyclassinformer.pci_report")
 ida_idaapi.require("pyclassinformer.pci_annotate")
+import pyclassinformer.ida_compat as ida_compat
 import pyclassinformer.pci_utils as pci_utils
 import pyclassinformer.msvc_rtti as msvc_rtti
 import pyclassinformer.pci_report as pci_report
@@ -417,29 +419,16 @@ def analyst_comment(text):
 def _get_func_cmt(ea, repeatable):
     """The (repeatable) function comment at ``ea``; ``""`` without a function.
 
-    IDA 9 deprecated ``get_func_cmt`` in favour of ``get_func_cmt_ea`` ("safer
-    access"), so the address form is used when the database has it and the
-    ``func_t *`` form is the fallback for older versions (the same pattern as
-    ``ida_xref.XREF_EXACT``).
+    The version handling (``get_func_cmt_ea`` when the IDA has it, the
+    deprecated ``func_t *`` form otherwise) is shared with ``pci_annotate``
+    through ``ida_compat.get_func_comment``.
     """
-    getter = getattr(ida_funcs, "get_func_cmt_ea", None)
-    if getter is not None:
-        return getter(ea, repeatable) or ""
-    func = ida_funcs.get_func(ea)
-    if func is None:
-        return ""
-    return ida_funcs.get_func_cmt(func, repeatable) or ""
+    return ida_compat.get_func_comment(ea, repeatable)
 
 
 def _set_func_cmt(ea, text, repeatable):
     """Write a function comment; ``False`` when there is no function or IDA says no."""
-    setter = getattr(ida_funcs, "set_func_cmt_ea", None)
-    if setter is not None:
-        return bool(setter(ea, text, repeatable))
-    func = ida_funcs.get_func(ea)
-    if func is None:
-        return False
-    return bool(ida_funcs.set_func_cmt(func, text, repeatable))
+    return ida_compat.set_func_comment(ea, text, repeatable)
 
 
 def _method_comment(vfea, repeatable):

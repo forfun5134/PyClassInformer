@@ -25,15 +25,15 @@ def get_chooser_data(chooser="Functions"):
     return cri
 
 
-def get_func_color(cri, f):
-    """The color IDA uses for ``f`` in the Functions chooser, or -1.
+def get_func_color(cri, ea):
+    """The color IDA uses for the function at ``ea``, or -1.
 
     Every cell of a row is tried: the Functions chooser has been rearranged
     between IDA versions (and the user can rearrange it), so the index of the
     address column is not something to rely on.  A cell that is not a hex
     number (a name, a segment, a demangled signature) simply does not parse.
     """
-    if f is None:
+    if ea is None:
         return -1
     for r in cri:
         for text in getattr(r, "texts", ()) or ():
@@ -41,19 +41,35 @@ def get_func_color(cri, f):
                 fea = int(text, 16)
             except (ValueError, TypeError):
                 continue
-            if fea == f.start_ea:
+            if fea == ea:
                 attrs = getattr(r, "attrs", None)
                 return getattr(attrs, "color", -1) if attrs is not None else -1
     return -1
 
 
+def get_func_ea(n):
+    """The address of function number ``n`` (0..get_func_qty()-1).
+
+    ``getn_func()`` is ``IDA_DEPRECATED`` in 9.5 (``funcs.hpp:343``) because it
+    hands out a ``func_t *``; the documented replacement is
+    ``get_func_ea_by_num()`` (``funcs.hpp:865``).  That one returns an address
+    and the flags are read with ``get_func_flags()`` (``funcs.hpp:884``), which
+    is not deprecated.  Older IDAs only have ``getn_func()``.
+    """
+    getter = getattr(ida_funcs, "get_func_ea_by_num", None)
+    if getter is not None:
+        return getter(n)
+    f = ida_funcs.getn_func(n)
+    return f.start_ea if f is not None else ida_idaapi.BADADDR
+
+
 def get_libfunc():
-    """The first function of the database that IDA marks as library code."""
+    """The address of the first function IDA marks as library code, or None."""
 
     for n in range(ida_funcs.get_func_qty()):
-        f = ida_funcs.getn_func(n)
-        if f.flags & ida_funcs.FUNC_LIB:
-            return f
+        ea = get_func_ea(n)
+        if ida_funcs.get_func_flags(ea) & ida_funcs.FUNC_LIB:
+            return ea
     return None
 
 
@@ -64,9 +80,10 @@ def get_genfunc():
     row of this function shows what the user color is.
     """
     for n in range(ida_funcs.get_func_qty()):
-        f = ida_funcs.getn_func(n)
-        if not f.flags & ida_funcs.FUNC_LIB and not f.flags & ida_funcs.FUNC_LUMINA and not f.flags & ida_funcs.FUNC_THUNK:
-            return f
+        ea = get_func_ea(n)
+        flags = ida_funcs.get_func_flags(ea)
+        if not flags & ida_funcs.FUNC_LIB and not flags & ida_funcs.FUNC_LUMINA and not flags & ida_funcs.FUNC_THUNK:
+            return ea
     return None
 
 

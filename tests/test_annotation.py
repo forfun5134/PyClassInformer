@@ -593,6 +593,65 @@ class TestIdempotence(AnnotationBase):
         tif.set_type_cmt("")
 
 
+class TestTheFunctionCommentAPI(AnnotationBase):
+    """``set_function_comment`` reads and writes through the documented pair.
+
+    ``get_func_cmt``/``set_func_cmt`` take a ``func_t *`` and are
+    ``IDA_DEPRECATED`` in 9.5 ("Use get_func_cmt_ea() for safer access",
+    funcs.hpp:390/401); the annotator used them directly while ``pci_port``
+    already preferred the address form.  Both go through
+    ``ida_compat.get_func_comment``/``set_func_comment`` now.
+    """
+
+    def method(self):
+        animal = [ea for ea, col in self.result.items() if col.name == "Animal"][0]
+        return self.result[animal].vfeas[0]
+
+    def test_the_address_form_is_used_when_the_ida_has_it(self):
+        import ida_funcs
+        called = []
+        real_get = ida_funcs.get_func_cmt_ea
+        real_set = ida_funcs.set_func_cmt_ea
+
+        def get(ea, repeatable):
+            called.append(("get", ea, repeatable))
+            return real_get(ea, repeatable)
+
+        def set_(ea, text, repeatable):
+            called.append(("set", ea, repeatable))
+            return real_set(ea, text, repeatable)
+
+        ida_funcs.get_func_cmt_ea = get
+        ida_funcs.set_func_cmt_ea = set_
+        try:
+            self.ann.annotate(self.result)
+        finally:
+            ida_funcs.get_func_cmt_ea = real_get
+            ida_funcs.set_func_cmt_ea = real_set
+        method = self.method()
+        self.assertIn(("get", method, False), called)
+        self.assertIn(("set", method, False), called)
+        self.assertTrue(self.func_cmts.get((method, False), "").startswith(self.ann.PREFIX))
+
+    def test_an_older_ida_still_gets_the_comment(self):
+        import unittest.mock as mock
+        import ida_funcs
+        with mock.patch.object(ida_funcs, "get_func_cmt_ea", None), \
+                mock.patch.object(ida_funcs, "set_func_cmt_ea", None):
+            counters = self.ann.annotate(self.result)
+        method = self.method()
+        self.assertGreater(counters["func_comments"], 0)
+        self.assertTrue(self.func_cmts.get((method, False), "").startswith(self.ann.PREFIX))
+
+    def test_no_function_is_no_comment(self):
+        import ida_funcs
+        import pyclassinformer.ida_compat as ida_compat
+        method = self.method()
+        ida_funcs.del_func(method)
+        self.assertEqual(ida_compat.get_func_comment(method, False), "")
+        self.assertFalse(ida_compat.set_func_comment(method, "x", False))
+
+
 class TestRoles(AnnotationBase):
 
     def test_one_comment_lists_every_role(self):

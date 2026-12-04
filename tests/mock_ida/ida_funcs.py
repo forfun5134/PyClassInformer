@@ -53,16 +53,23 @@ def get_func_cmt(f, rptble):
     return image.IMAGE.get_func_cmt(fea, rptble)
 
 
-# IDA 9 has the same two calls by address (set_func_cmt is deprecated there);
-# the plugin uses these when they exist (see pci_port._get_func_cmt)
+# IDA 9 has the same two calls by address (the func_t * forms are deprecated
+# there); the plugin uses these when they exist (see ida_compat.get_func_comment).
+# Both take "any address in a function chunk" (funcs.hpp:955-966), so an address
+# that is not in a function has no comment and cannot get one -- the func_t *
+# forms answer the same way for a null pointer.
 def set_func_cmt_ea(ea, cmt, rptble):
     func = get_func(ea)
-    return set_func_cmt(func if func is not None else ea, cmt, rptble)
+    if func is None:
+        return False
+    return set_func_cmt(func, cmt, rptble)
 
 
 def get_func_cmt_ea(ea, rptble):
     func = get_func(ea)
-    return get_func_cmt(func if func is not None else ea, rptble)
+    if func is None:
+        return ""
+    return get_func_cmt(func, rptble)
 
 
 def get_func(ea):
@@ -116,6 +123,16 @@ def get_func_qty():
 def getn_func(n):
     keys = sorted(image.IMAGE.funcs)
     return image.IMAGE.funcs[keys[n]] if 0 <= n < len(keys) else None
+
+
+def get_func_ea_by_num(n):
+    """``funcs.hpp:865`` -- the address of function number ``n``.
+
+    The documented replacement for ``getn_func()`` (deprecated in 9.5,
+    ``funcs.hpp:343``): it returns an address instead of a ``func_t *``.
+    """
+    keys = sorted(image.IMAGE.funcs)
+    return keys[n] if 0 <= n < len(keys) else image.BADADDR
 
 
 def del_func(ea):

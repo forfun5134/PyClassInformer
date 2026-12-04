@@ -18,6 +18,101 @@ import pyclassinformer.ida_compat as ida_compat
 ida_9_or_later = ida_compat.IS_IDA_9_OR_LATER
 
 
+class segment_view(object):
+    """The parts of a segment the plugin needs, read through the documented API.
+
+    IDA 9.5 marks ``getseg()``, ``getnseg()``, ``get_segm_by_name()`` and
+    ``get_segm_class()`` as ``IDA_DEPRECATED`` (``segment.hpp:989``, ``:1038``,
+    ``:1115`` and ``:1611``): they hand out a ``segment_t *`` whose lifetime is
+    the caller's problem, and ``getnseg()`` may have to refresh the whole
+    segmentation.  The replacements are ``get_segment_info()`` (``:1010``),
+    ``get_segment_info_by_num()`` (``:1052``), ``get_segment_ea_by_name()``
+    (``:1121``) and ``segment_info_t::get_sclass()`` (``:203``), all of which
+    fill or return values instead of pointers.
+
+    Older IDAs only have the pointer calls, so those stay as the fallback: the
+    helpers below pick whichever the running IDA offers, and both paths return
+    this same value type.  ``SFL_HEADER`` is ``0x40`` (``segment.hpp:87``).
+    """
+
+    __slots__ = ("start_ea", "end_ea", "bitness", "name", "sclass", "header")
+
+    def __init__(self, start_ea, end_ea, bitness, name="", sclass="", header=False):
+        self.start_ea = start_ea
+        self.end_ea = end_ea
+        self.bitness = bitness
+        self.name = name
+        self.sclass = sclass
+        self.header = header
+
+    def is_header_segm(self):
+        return self.header
+
+    def as_tuple(self):
+        """The fields, for comparing two views read through different APIs."""
+        return tuple(getattr(self, a) for a in self.__slots__)
+
+    def __repr__(self):
+        return "<segment %s %#x-%#x bitness=%d>" % (self.name, self.start_ea, self.end_ea, self.bitness)
+
+
+def _has_segment_info():
+    """Is the documented (9.5) segment API available?"""
+    return hasattr(ida_segment, "get_segment_info") and hasattr(ida_segment, "segment_info_t")
+
+
+def _gsi_flags():
+    """GSI_NAME|GSI_SCLASS (segment.hpp:996-999): the two strings we read."""
+    return getattr(ida_segment, "GSI_NAME", 0) | getattr(ida_segment, "GSI_SCLASS", 0)
+
+
+def _view_from_info(si):
+    return segment_view(
+        si.start_ea, si.end_ea, si.get_bitness(),
+        ida_compat.as_text(si.get_name()), ida_compat.as_text(si.get_sclass()),
+        (si.get_flags() & getattr(ida_segment, "SFL_HEADER", 0x40)) != 0)
+
+
+def _view_from_segment(seg):
+    if seg is None:
+        return None
+    return segment_view(
+        seg.start_ea, seg.end_ea, seg.bitness,
+        ida_compat.as_text(getattr(seg, "name", "")),
+        ida_compat.as_text(ida_segment.get_segm_class(seg)),
+        bool(seg.is_header_segm()))
+
+
+def get_segment_at(ea):
+    """The segment containing ``ea``, or None."""
+    if _has_segment_info():
+        si = ida_segment.segment_info_t()
+        if ida_segment.get_segment_info(si, ea, _gsi_flags()):
+            return _view_from_info(si)
+        return None
+    return _view_from_segment(ida_segment.getseg(ea))
+
+
+def get_segment_by_num(n):
+    """Segment number ``n`` (0..get_segm_qty()-1), or None."""
+    if _has_segment_info():
+        si = ida_segment.segment_info_t()
+        if ida_segment.get_segment_info_by_num(si, n, _gsi_flags()):
+            return _view_from_info(si)
+        return None
+    return _view_from_segment(ida_segment.getnseg(n))
+
+
+def get_segment_by_name(name):
+    """The first segment named ``name``, or None."""
+    if hasattr(ida_segment, "get_segment_ea_by_name"):
+        ea = ida_segment.get_segment_ea_by_name(name)
+        if ea == ida_idaapi.BADADDR:
+            return None
+        return get_segment_at(ea)
+    return _view_from_segment(ida_segment.get_segm_by_name(name))
+
+
 def copy_udm(member):
     """Copy a structure member into a ``udm_t`` of our own.
 
@@ -87,7 +182,7 @@ def get_offset_ptr(v, force_bitness=False):
     elif not force_bitness and ida_bytes.is_dword(flags):
         target_ea = ida_bytes.get_dword(v)
     else:
-        seg = ida_segment.getseg(v)
+        seg = get_segment_at(v)
         if seg is None:
             return target_ea
         off_size = 1 << (seg.bitness + 1)
@@ -193,7 +288,7 @@ def get_vtbl_methods(target_ea, u=None, max_entries=8192):
     if u is None:
         u = utils.get()
 
-    seg = ida_segment.getseg(target_ea)
+    seg = get_segment_at(target_ea)
     if seg is None:
         return
 
@@ -283,15 +378,15 @@ class utils(object):
         #: and covers every data segment, while the default search area is
         #: ``.rdata`` only -- a report must not claim more than was read
         self.scanned_ranges = None
-        self.text = ida_segment.get_segm_by_name(".text")
+        self.text = get_segment_by_name(".text")
         if self.text is None:
             # some binaries rename sections (packed/protected samples).  Fall
             # back to the first code segment so that vftables can still be
             # validated.
             self.text = self._get_code_segment()
 
-        self.data = ida_segment.get_segm_by_name(".data")
-        self.rdata = ida_segment.get_segm_by_name(".rdata")
+        self.data = get_segment_by_name(".data")
+        self.rdata = get_segment_by_name(".rdata")
         # try to use rdata if there actually is an rdata segment, otherwise just use data
         if self.rdata is not None and self.data is not None:
             self.valid_ranges = [(self.rdata.start_ea, self.rdata.end_ea), (self.data.start_ea, self.data.end_ea)]
@@ -302,7 +397,7 @@ class utils(object):
                 self.valid_ranges.append((seg.start_ea, seg.end_ea))
 
         # importing the plugin does not require an open database
-        seg0 = ida_segment.getnseg(0)
+        seg0 = get_segment_by_num(0)
         self.x64 = (seg0 is not None and seg0.bitness == 2)
         if self.x64:
             self.PTR_TYPE = ida_bytes.FF_QWORD
@@ -346,16 +441,16 @@ class utils(object):
     @staticmethod
     def _get_code_segment():
         for n in range(ida_segment.get_segm_qty()):
-            seg = ida_segment.getnseg(n)
-            if seg and ida_compat.as_text(ida_segment.get_segm_class(seg)) == "CODE":
+            seg = get_segment_by_num(n)
+            if seg and ida_compat.as_text(seg.sclass) == "CODE":
                 return seg
         return None
 
     @staticmethod
     def get_data_segments():
         for n in range(ida_segment.get_segm_qty()):
-            seg = ida_segment.getnseg(n)
-            if seg and ida_compat.as_text(ida_segment.get_segm_class(seg)) == "DATA" \
+            seg = get_segment_by_num(n)
+            if seg and ida_compat.as_text(seg.sclass) == "DATA" \
                     and not seg.is_header_segm():
                 yield seg
 

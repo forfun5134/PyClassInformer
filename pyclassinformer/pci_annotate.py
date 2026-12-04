@@ -239,7 +239,7 @@ def set_func_comment(funcea, text, counters=None):
                 "the address is not in a function")
         return False
     try:
-        old = ida_funcs.get_func_cmt(func, False) or ""
+        old = ida_compat.get_func_comment(funcea, False)
     except Exception as e:
         _failed(counters, "func_comments_failed",
                 "function comment of {:#x}".format(funcea),
@@ -252,7 +252,7 @@ def set_func_comment(funcea, text, counters=None):
         _count(counters, "skipped")
         return False
     try:
-        ida_funcs.set_func_cmt(func, cmt, False)
+        ida_compat.set_func_comment(funcea, cmt, False)
     except Exception as e:
         _failed(counters, "func_comments_failed",
                 "function comment of {:#x}".format(funcea),
