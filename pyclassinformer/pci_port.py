@@ -523,8 +523,8 @@ def document_problem(document):
         if not isinstance(slots, int) or not isinstance(methods, list):
             return "vftable entry {} has no slots".format(index)
         if len(methods) != slots:
-            return "vftable entry {} says {} slots and carries {}".format(
-                index, slots, len(methods))
+            return "vftable entry {} says {} and carries {}".format(
+                index, msvc_rtti.plural(slots, "slot"), len(methods))
         if "comment" in row and not isinstance(row["comment"], str):
             return "vftable entry {} has a comment that is not text".format(index)
         for slot in methods:
@@ -1093,22 +1093,36 @@ def apply_plan(answer, options=None, dry_run=False):
     return counters
 
 
+#: the words of the counter line: ``(key, one)`` or ``(key, one, many)``.  A
+#: label that is a verb or a status (``renamed``, ``refused by IDA``) is written
+#: the same after any number -- the number is the count, not the subject -- and
+#: a label that is a noun takes the number with it: "1 pure slot", never
+#: "1 pure slots"
+COUNTER_WORDS = (
+    ("renamed", "renamed"),
+    ("same", "already named"),
+    ("kept", "kept their name"),
+    ("no_function", "not in a function"),
+    ("no_name", "had no name in the port file"),
+    ("pure", "pure slot", "pure slots"),
+    ("ctor", "constructor of another class", "constructors of another class"),
+    ("not_a_name", "could not be named here"),
+    ("failed", "refused by IDA"),
+    ("library", "marked library"),
+    ("hierarchy", "hierarchy comment", "hierarchy comments"),
+)
+
+
 def format_counters(counters, dry_run=False):
     """What the port did (or would do), in one line; only what happened."""
     parts = []
-    for key, text in (("renamed", "renamed"),
-                      ("same", "already named"),
-                      ("kept", "kept their name"),
-                      ("no_function", "not in a function"),
-                      ("no_name", "no name in the port file"),
-                      ("pure", "pure slots"),
-                      ("ctor", "constructors of another class"),
-                      ("not_a_name", "not a name of this class"),
-                      ("failed", "refused by IDA"),
-                      ("library", "marked library"),
-                      ("hierarchy", "hierarchy comments")):
-        if counters.get(key):
-            parts.append("{} {}".format(counters[key], text))
+    for entry in COUNTER_WORDS:
+        key, singular = entry[0], entry[1]
+        many = entry[2] if len(entry) > 2 else singular
+        count = counters.get(key)
+        if count:
+            parts.append("{} {}".format(
+                count, msvc_rtti.plural_word(count, singular, many)))
     # a comment and an annotation are counted in words: "1 comments carried"
     # would be a sentence nobody writes
     if counters.get("comment"):

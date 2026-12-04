@@ -424,6 +424,9 @@ class TestThePortFile(unittest.TestCase):
         wrong_slots["vftables"][0]["slots"] = 99
         self.assertIn("says 99 slots and carries 2",
                       pci_port.document_problem(wrong_slots))
+        wrong_slots["vftables"][0]["slots"] = 1
+        self.assertIn("says 1 slot and carries 2",
+                      pci_port.document_problem(wrong_slots))
 
         no_name = json.loads(json.dumps(self.document))
         no_name["vftables"][0]["methods"][0].pop("name")
@@ -902,6 +905,9 @@ class TestApplying(unittest.TestCase):
         counters, out = harness.capture_stdout(
             pci_port.apply_document, document, result)
         self.assertEqual(counters["pure"], 1)
+        # one slot is one *slot*, not "1 pure slots"
+        self.assertIn("1 pure slot.", out)
+        self.assertNotIn("1 pure slots", out)
         # the slot holds the CRT's stub, which belongs to no class: it is not
         # renamed to a method of this class
         animal = [col for col in result.values() if col.name == "Animal"][0]
@@ -1025,7 +1031,7 @@ class TestApplying(unittest.TestCase):
         self.assertIn("IDA refused the name", out)
 
     def test_a_name_the_file_has_and_this_tool_may_not_write(self):
-        """The counter says *that*, not "no name in the port file"."""
+        """The counter says *that*, not "had no name in the port file"."""
         document = json.loads(json.dumps(self.document))
         for row in document["vftables"]:
             if row["class"] == "Dog":
@@ -1041,7 +1047,7 @@ class TestApplying(unittest.TestCase):
         self.assertEqual(puppy[1], "Puppy::fetch")
         self.assertEqual(counters["not_a_name"], 1)
         self.assertNotIn("no_name", counters)
-        self.assertIn("1 not a name of this class", out)
+        self.assertIn("1 could not be named here", out)
         # the class that has the name keeps it: it is the file's name
         self.assertEqual(names_of(result)["Dog"][0], "Dog::operator=")
 
@@ -1138,15 +1144,47 @@ class TestApplying(unittest.TestCase):
         self.assertEqual(
             pci_port.format_counters({"vftables": 2, "renamed": 4, "same": 1,
                                       "no_name": 2}),
-            "Ported the names of 2 vftables: 4 renamed, 1 already named, 2 no name "
-            "in the port file.")
+            "Ported the names of 2 vftables: 4 renamed, 1 already named, 2 had no "
+            "name in the port file.")
         # a name the file has and this tool may not write is not a missing name
         self.assertEqual(
             pci_port.format_counters({"vftables": 1, "renamed": 1, "not_a_name": 2}),
-            "Ported the names of 1 vftable: 1 renamed, 2 not a name of this class.")
+            "Ported the names of 1 vftable: 1 renamed, 2 could not be named here.")
         self.assertEqual(
             pci_port.format_counters({"vftables": 1, "renamed": 1}, dry_run=True),
             "Would port the names of 1 vftable: 1 renamed.")
+
+    def test_every_counter_agrees_with_its_number(self):
+        """A label that is a noun takes the number with it: `1 pure slot`."""
+        import pyclassinformer.pci_port as pci_port
+        for entry in pci_port.COUNTER_WORDS:
+            key, singular = entry[0], entry[1]
+            many = entry[2] if len(entry) > 2 else singular
+            one = pci_port.format_counters({"vftables": 1, key: 1})
+            two = pci_port.format_counters({"vftables": 1, key: 2})
+            self.assertIn(singular, one, key)
+            self.assertIn(many, two, key)
+            if many != singular:                        # never "1 pure slots"
+                self.assertNotIn(many, one, key)
+            self.assertNotIn("1 " + many, two, key)     # never "2 1 pure slot"
+            self.assertEqual(
+                pci_port.format_counters({"vftables": 1, key: 0}),
+                "Nothing to apply: every slot of the matched vftables is already "
+                "right.")
+            self.assertNotIn("{", one, key)
+
+    def test_a_counter_that_counts_a_noun_has_a_singular(self):
+        import pyclassinformer.pci_port as pci_port
+        self.assertEqual(
+            pci_port.format_counters({"vftables": 1, "pure": 1, "ctor": 1,
+                                      "hierarchy": 1}),
+            "Ported the names of 1 vftable: 1 pure slot, 1 constructor of another "
+            "class, 1 hierarchy comment.")
+        self.assertEqual(
+            pci_port.format_counters({"vftables": 2, "pure": 2, "ctor": 3,
+                                      "hierarchy": 4}),
+            "Ported the names of 2 vftables: 2 pure slots, 3 constructors of "
+            "another class, 4 hierarchy comments.")
 
 
 class TestTheComments(unittest.TestCase):
