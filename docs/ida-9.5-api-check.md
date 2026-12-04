@@ -85,7 +85,7 @@ and all of them are visibly model-only: the fake database
 | `ida_typeinf.get_named_type_tid(name)` | typeinf.hpp:6488 | ✅ |
 | `tif.create_ptr(target)`, `create_ptr(ptd)` | typeinf.hpp:3992/4002 | ✅ |
 | `arr.create_array(result)` | `create_array(const tinfo_t &tif, uint32 nelems=0, …)` — typeinf.hpp:4003 | ✅ `nelems` defaults to 0 |
-| `vrepr.set_vtype(FRB_OFFSET)`; `vrepr.ri.init(REF_OFF64\|REFINFO_RVAOFF)` | `set_vtype(uint64)` — typeinf.hpp:5422; `refinfo_t::init(reft_and_flags, base=0, target=BADADDR, tdelta=0)` — nalt.hpp:1094 | ✅ and it is exactly what `examples/types/modify_struct_member.py` does for `RTTICompleteObjectLocator` |
+| `vrepr.set_vtype(FRB_OFFSET)`; `vrepr.ri.init(REF_OFF64\|REFINFO_RVAOFF)` | `set_vtype(uint64)` — typeinf.hpp:5423 (the getter is :5422; an earlier round looked for the name and did not find it, see §4.24); `refinfo_t::init(reft_and_flags, base=0, target=BADADDR, tdelta=0)` — nalt.hpp:1094 | ✅ and it is exactly what `examples/types/modify_struct_member.py` does for `RTTICompleteObjectLocator` |
 | `ida_bytes.create_struct(ea, size, tid)` | `create_struct(ea_t, asize_t, tid_t, bool force=false)` → `create_data(FF_STRUCT…)` — bytes.hpp:1678 | ✅ |
 | `ida_bytes.del_items(ea, DELIT_SIMPLE, size)` | bytes.hpp:822 (`DELIT_SIMPLE 0x0000`) | ✅ |
 | `ida_bytes.get_strlit_contents(ea, -1, STRTYPE_C)` | bytes.hpp:1814; "if `len` is `size_t(-1)` it is computed from the item" | ✅ |
@@ -259,8 +259,10 @@ opened -- `bytes.hpp`, `kernwin.hpp`, `typeinf.hpp`, `dirtree.hpp`, `xref.hpp`,
     `pywraps/py_kernwin_choose.py:443-451` re-exports them under the historical
     names, so `ida_kernwin.CH_HAS_DIRTREE` *does* answer at runtime. The same
     file maps `CHCOL_INODENAME` onto `OBSOLETE_CHCOL_INODENAME`. `mc_tree`'s
-    `_kernwin_flag()` tries both spellings, which is what makes it work; the
-    mock now models the alias rather than a name that never existed.
+    `_kernwin_flag()` tries both spellings, which is what makes the *name*
+    reachable; what makes the tree appear in 9.5 is the overridden
+    `OnGetDirTree()` -- see §4.23. The mock now models the alias rather than a
+    name that never existed.
 15. **Three names the model invented are not IDA API at all.**
     `ida_name.VNT_DEMANGLED` (9.5 has `VNT_IDENT = UCDR_NAME|UCDR_MANGLED`),
     `ida_typeinf.NTF_MAKE_UNIQUE` / `NTF_NO_DUP` (in no header) and
@@ -348,6 +350,43 @@ stays, for the twelve "is there a function at this address" questions
 (a `func_t *` that is only dereferenced inside the same call is not the problem
 the deprecation describes, and `get_func_start()` would have to be checked for
 the same address range). It is listed in §7.
+
+Round 65 finished two loose ends of the rounds before it, and found that one of
+them was a wrong *explanation* rather than a wrong call.
+
+23. **The Method Classifier's tree flags are inert in 9.5, and the comment said
+    otherwise.** `TREE_FLAGS` passes `CH_HAS_DIRTREE | CH_TM_FULL_TREE |
+    CH_NON_PERSISTED_TREE | CH_RENAME_IS_EDIT`, and the comment claimed the
+    flags are "passed so that the tree shows up on old and new IDA versions
+    alike". The first three are `OBSOLETE_CH_HAS_DIRTREE` (`0x02000000`,
+    kernwin.hpp:3258), `OBSOLETE_CH_TM_FULL_TREE` (`0x08000000`, :3261) and
+    `OBSOLETE_CH_NON_PERSISTED_TREE` (`0x80000000`, :3274), all marked
+    "Deprecated"; the last one, `CH_RENAME_IS_EDIT` (`0x00040000`, :3251), is
+    the only live bit of the four. What a 9.5 chooser reads is the *callback*:
+    the SWIG wrapper walks a table of `On*` methods
+    (`pywraps/py_kernwin_choose.hpp:280-304`) and, for each one the Python
+    object overrides, sets a feature bit and ORs the matching flag into the
+    chooser's own flags (`:313-320`) -- `OnGetDirTree`/`OnIndexToInode` give
+    `CFEAT_GETDIRTREE`/`CFEAT_INDEX2INODE` (`:302-303`, enum at `:15-34`) plus
+    `OBSOLETE_CH_HAS_DIRTREE`, which the plugin had already passed. So the tree
+    works because `mc_tree_t` overrides those two callbacks (and would work
+    with `TREE_FLAGS` set to 0), while on 7.x/8.x the bits were the mechanism --
+    which is why they are still passed. Nothing behaves differently; the
+    docstrings that said the flags do the work now say what does, and three
+    tests pin it: the four bits of `TREE_FLAGS`, the fact that the obsolete
+    three collide with no live `CH_*` bit (a collision would be a real bug),
+    and a bare chooser that gets `OBSOLETE_CH_HAS_DIRTREE` without ever asking
+    for it. The model grew the same table (`Choose.mock_features`, the two
+    mandatory callbacks `OnGetSize`/`OnGetLine` required as the wrapper
+    requires them at `:289-290`/`:327`, and two flags it was missing,
+    `CH_CAN_REFRESH`/`CH_HAS_DIFF`), so the mechanism is testable instead of
+    described.
+24. **`value_repr_t::set_vtype` does exist -- the name had been looked for in
+    the wrong place.** An earlier round could not find `vtype`/`set_vtype` in
+    `typeinf.hpp` and left the question open; the member is there:
+    `uint64 get_vtype() const` (typeinf.hpp:5422) and `void set_vtype(uint64 vt)`
+    (:5423), inside `value_repr_t`, exactly as §1 has been citing it. The §1
+    row now names the right line.
 
 ## 5. The message channel (`print`)
 

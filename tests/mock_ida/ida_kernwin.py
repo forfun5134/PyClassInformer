@@ -248,7 +248,9 @@ CH_FORCE_DEFAULT = 0x00000080
 CH_CAN_INS = 0x00000100
 CH_CAN_DEL = 0x00000200
 CH_CAN_EDIT = 0x00000400
+CH_CAN_REFRESH = 0x00000800
 CH_RENAME_IS_EDIT = 0x00040000
+CH_HAS_DIFF = 0x10000000
 CH_NO_SORT = 0x20000000
 
 # The dirtree bits are "obsolete" in 9.5 (kernwin.hpp:3258-3274) but the Python
@@ -283,6 +285,34 @@ CHCOL_FORMAT = 0x000F0000
 CHCOL_DEFHIDDEN = 0x00100000
 CHCOL_DRAGHINT = 0x00200000
 CHCOL_CHECKBOX = 0x00800000
+
+
+#: The callback table of the SWIG chooser wrapper (py_kernwin_choose.hpp:280-304):
+#: (callback, feature bit the wrapper derives from it, flag bits it then adds,
+#: "is this callback mandatory?").  A feature of 0 marks a mandatory callback
+#: (:289-290); the wrapper raises "Missing or invalid mandatory '%s' callback"
+#: (:327) for one of those, and ORs the flag bits into the chooser flags itself
+#: (:320) -- which is why a 9.5 chooser shows a tree without being asked to.
+_CHOOSER_CALLBACKS = (
+    ("OnInit", 0x0001, 0, False),
+    ("OnGetSize", 0, 0, True),
+    ("OnGetLine", 0, 0, True),
+    ("OnGetIcon", 0x0002, 0, False),
+    ("OnGetLineAttr", 0x0004, 0, False),
+    ("OnInsertLine", 0x0008, CH_CAN_INS, False),
+    ("OnDeleteLine", 0x0010, CH_CAN_DEL, False),
+    ("OnEditLine", 0x0020, CH_CAN_EDIT, False),
+    ("OnSelectLine", 0x0040, 0, False),
+    ("OnCheckedLine", 0x10000, 0, False),
+    ("OnRefresh", 0x0080, CH_CAN_REFRESH, False),
+    ("OnSelectionChange", 0x0100, 0, False),
+    ("OnClose", 0x0200, 0, False),
+    ("OnGetEA", 0x0800, 0, False),
+    ("OnGetDirTree", 0x1000, CH_HAS_DIRTREE, False),
+    ("OnIndexToInode", 0x2000, CH_HAS_DIRTREE, False),
+    ("OnIndexToDiffpos", 0x4000, CH_HAS_DIFF, False),
+    ("OnLazyLoadDir", 0x8000, CH_HAS_DIRTREE, False),
+)
 
 
 class Choose(object):
@@ -320,6 +350,17 @@ class Choose(object):
         self.flags = flags
         self.icon = icon
         self.shown = False
+        #: what the wrapper derives from the callbacks the object overrides
+        #: (py_kernwin_choose.hpp:313-320). It is internal to the wrapper there
+        #: and named after the model here.
+        self.mock_features = 0
+        for callback, feature, flag, mandatory in _CHOOSER_CALLBACKS:
+            if callable(getattr(self, callback, None)):
+                self.mock_features |= feature
+                self.flags |= flag
+            elif mandatory:
+                raise ValueError(
+                    "Missing or invalid mandatory '%s' callback" % callback)
         CHOSERS.append(self)
 
     def Show(self, modal=False):

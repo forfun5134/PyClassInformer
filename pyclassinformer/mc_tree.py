@@ -125,9 +125,15 @@ class my_dirspec_t(ida_dirtree.dirspec_t):
 def _kernwin_flag(name, default=0):
     """Resolve a ``CH_*`` flag, also under its ``OBSOLETE_`` alias.
 
-    IDA keeps renaming chooser flags (``CH_HAS_DIRTREE`` is the documented way
-    to present a tree in 9.5, ``CH_TM_FULL_TREE`` is the bit older versions
-    used), so the flags are looked up instead of being hard-coded.
+    A chooser shows a tree in 9.5 because it overrides ``OnGetDirTree()`` and
+    ``OnIndexToInode()``: the SWIG wrapper turns an overridden callback into a
+    feature bit (``CFEAT_GETDIRTREE``/``CFEAT_INDEX2INODE``,
+    ``pywraps/py_kernwin_choose.hpp:15-32`` and ``:283-315``) and adds the flag
+    itself.  ``CH_HAS_DIRTREE`` and friends are ``OBSOLETE_*`` bits in 9.5
+    (``kernwin.hpp:3258``, ``:3261``, ``:3274``, all marked "Deprecated") that
+    older versions did read, so they are still passed -- and looked up by name,
+    because the Python shim re-exports them under the historical spelling
+    (``pywraps/py_kernwin_choose.py:443-449``).
     """
     for prefix in ("", "OBSOLETE_"):
         value = getattr(ida_kernwin, prefix + name, None)
@@ -136,8 +142,12 @@ def _kernwin_flag(name, default=0):
     return default
 
 
-#: the tree needs OnGetDirTree()/OnIndexToInode(); both flag spellings are
-#: passed so that the tree shows up on old and new IDA versions alike
+#: The bits the older IDAs read to show a tree.  In 9.5 they are OBSOLETE_* and
+#: inert: ``OnGetDirTree()``/``OnIndexToInode()`` below are what makes the tree
+#: appear (the wrapper adds ``OBSOLETE_CH_HAS_DIRTREE`` to the flags itself,
+#: ``py_kernwin_choose.hpp:302-303`` + ``:311``), and ``CH_RENAME_IS_EDIT`` is
+#: the only live bit here.  Both spellings are looked up so that one source
+#: works on 7.x/8.x and on 9.5.
 TREE_FLAGS = (_kernwin_flag("CH_HAS_DIRTREE") | _kernwin_flag("CH_TM_FULL_TREE")
               | _kernwin_flag("CH_NON_PERSISTED_TREE")
               | _kernwin_flag("CH_RENAME_IS_EDIT"))
