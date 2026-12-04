@@ -92,7 +92,9 @@ def _auto_name(ea):
     return "off_%X" % ea
 
 
-def get_name(ea):
+def get_name(ea, gtn_flags=0):
+    # idc.get_name(ea, gtn_flags=0) is the documented form (python/idc.py:1671),
+    # so `gtn_flags` is optional and the mock has to accept it (round 77).
     name = image.IMAGE.get_name(ea)
     if name:
         return name
@@ -126,8 +128,12 @@ def is_uname(name):
         ("sub_", "loc_", "off_", "byte_", "word_", "dword_", "qword_"))
 
 
-def demangle_name(name, disable_mask=0, demangle=None):
+def demangle_name(name, disable_mask, demangle=None):
     """A miniature MSVC demangler: enough for RTTI type descriptors.
+
+    `disable_mask` is required: `idc.demangle_name(name, disable_mask)` passes
+    both positionally to `ida_name.demangle_name` (python/idc.py:1684), so a
+    call with the name alone raises in IDA and must raise here too (round 77).
 
     Understands ``??_R0?AVFoo@Bar@@`` -> ``class Bar::Foo `RTTI Type Descriptor'``
     """
