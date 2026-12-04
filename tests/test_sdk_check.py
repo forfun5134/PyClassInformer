@@ -232,6 +232,110 @@ class TestThePythonFilesThatCannotBeRead(unittest.TestCase):
         self.assertEqual([("python/broken.py", 1)], unparsed)
 
 
+class TestTheSameFunctionUnderAnotherName(unittest.TestCase):
+    """`near_miss`: `ida_bytes.is_code` is documented as `idc.is_code` (§4.37).
+
+    `signatures` called the 63 unresolved keys "documented only for another
+    module or class", and 33 of them were `__init__` matching `qfile_t.__init__`.
+    A short name is not evidence; the owner and the first parameter are.
+    """
+
+    SIGNATURES = {
+        "idc.is_code": (["f"], 1, False),
+        "idc.prev_head": (["ea", "minea"], 1, False),
+        "idc.set_func_cmt": (["ea", "cmt", "repeatable"], 3, False),
+        "idc.jumpto": (["ea"], 1, False),
+        "ida_typeinf.is_struct": ([], 0, False),
+        "ida_typeinf.get_named_type": (["til", "name", "ntf_flags"], 3, False),
+        "idc.create_struct": (["ea", "size", "strname"], 3, False),
+    }
+
+    def miss(self, key, names):
+        return sdk_check.near_miss(key, names, self.SIGNATURES)
+
+    def test_a_legacy_module_documents_the_same_function(self):
+        self.assertEqual("idc.is_code", self.miss("ida_bytes.is_code", ["f"]))
+
+    def test_a_second_parameter_does_not_stop_the_match(self):
+        self.assertEqual("idc.prev_head", self.miss("ida_bytes.prev_head",
+                                                    ["ea", "minea"]))
+
+    def test_a_different_first_parameter_is_not_the_same_function(self):
+        """`set_func_cmt(f, cmt, rptble)` takes a pointer, `idc`'s an address."""
+        self.assertIsNone(self.miss("ida_funcs.set_func_cmt", ["f", "cmt", "rptble"]))
+
+    def test_a_method_is_not_a_module_level_function(self):
+        """`tinfo_t.get_named_type(til, ...)` and `get_named_type(til, ...)` are two."""
+        self.assertIsNone(self.miss("ida_typeinf.tinfo_t.get_named_type",
+                                    ["til", "name", "btf_flags"]))
+
+    def test_a_name_with_no_parameters_is_no_evidence(self):
+        self.assertIsNone(self.miss("ida_bytes.jumpto", []))
+
+    def test_the_third_parameter_may_have_another_name(self):
+        """`tid` against `strname`: the wrapper resolves a name to a tid."""
+        self.assertEqual("idc.create_struct",
+                         self.miss("ida_bytes.create_struct",
+                                   ["ea", "size", "tid", "use_offsets"]))
+
+    def test_two_candidates_are_not_a_match(self):
+        signatures = dict(self.SIGNATURES, **{"py_bytes.is_code": (["f"], 1, False)})
+        self.assertIsNone(sdk_check.near_miss("ida_bytes.is_code", ["f"], signatures))
+
+
+class TestTheSignatureUnderTheLegacyName(unittest.TestCase):
+    """`check_signatures`: a near miss is *compared*, not just reported (§4.37).
+
+    Only the comparison can say that `ida_name.demangle_name` needs one
+    argument fewer than the function `idc.demangle_name` wraps.
+    """
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root)
+        base = os.path.join(self.root, "plugins", "idapython")
+        for name in ("apidoc", "python", "pywraps"):
+            os.makedirs(os.path.join(base, name))
+        open(os.path.join(base, "api_contents.brief"), "w").close()
+        with open(os.path.join(base, "python", "idc.py"), "w") as handle:
+            handle.write("def get_name(ea, gtn_flags):\n    pass\n")
+
+    def test_the_permissive_get_name_is_a_failure(self):
+        """The model's `gtn_flags=0` against a mask that has to be passed."""
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            status = sdk_check.check_signatures(sdk_check.Sdk(self.root))
+        self.assertEqual(1, status)
+        self.assertIn("model takes 1, SDK requires 2 (permissive)", buffer.getvalue())
+        self.assertIn("(documented as idc.get_name)", buffer.getvalue())
+
+
+class TestWhatTheModelAccepts(unittest.TestCase):
+    """`signature_fits`: which direction a difference goes (§4.37).
+
+    `ida_name.demangle_name(name, disable_mask=0)` accepted `demangle_name("?x")`
+    while IDA needs the mask -- a mock more permissive than IDA is the dangerous
+    direction, because the test passes and the plugin raises.
+    """
+
+    def verdict(self, names, required, sdk_names, sdk_required):
+        return sdk_check.signature_fits(names, required, sdk_names, sdk_required)
+
+    def test_the_same_signature_fits(self):
+        self.assertEqual("fits", self.verdict(["ea", "name"], 2, ["ea", "name"], 2))
+
+    def test_requiring_fewer_is_permissive(self):
+        self.assertEqual("permissive",
+                         self.verdict(["name", "disable_mask"], 1, ["name", "disable_mask"], 2))
+
+    def test_requiring_more_is_stricter(self):
+        self.assertEqual("stricter",
+                         self.verdict(["ea", "name", "flags"], 3, ["ea", "name"], 2))
+
+    def test_taking_fewer_parameters_is_narrow(self):
+        self.assertEqual("narrow", self.verdict(["ea"], 1, ["ea", "gtn_flags"], 1))
+
+
 class TestWhereANameComesFrom(unittest.TestCase):
     """`name_route`: the export list, a header, or the module's Python source (§4.36).
 
@@ -290,6 +394,31 @@ class TestTheModelDoesNotInventAPI(unittest.TestCase):
 
     def functions(self, tree):
         return {node.name for node in tree.body if isinstance(node, ast.FunctionDef)}
+
+    def test_demangle_name_needs_the_mask_ida_needs(self):
+        """`idc.demangle_name` passes both positionally (python/idc.py:1684)."""
+        path = os.path.join(self.root, "tests", "mock_ida", "ida_name.py")
+        with open(path, encoding="utf-8") as handle:
+            tree = ast.parse(handle.read())
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef) and node.name == "demangle_name":
+                args = node.args
+                break
+        else:
+            self.fail("no demangle_name in the mock")
+        self.assertEqual(["name", "disable_mask"],
+                         [a.arg for a in args.args[:len(args.args) - len(args.defaults)]])
+
+    def test_get_name_accepts_the_flags_ida_accepts(self):
+        path = os.path.join(self.root, "tests", "mock_ida", "ida_name.py")
+        with open(path, encoding="utf-8") as handle:
+            tree = ast.parse(handle.read())
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef) and node.name == "get_name":
+                break
+        else:
+            self.fail("no get_name in the mock")
+        self.assertEqual(["ea", "gtn_flags"], [a.arg for a in node.args.args])
 
     def test_the_kernel_version_is_where_ida_has_it(self):
         self.assertIn("get_kernel_version",

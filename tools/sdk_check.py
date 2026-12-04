@@ -995,6 +995,54 @@ def resolve_signature(key, signatures):
     return None
 
 
+def signature_shape(key):
+    """Module-level function or method of a named class -- the owner, not the name."""
+    parts = key.split(".")
+    return ("module",) if len(parts) == 2 else ("method", parts[-2])
+
+
+def near_miss(key, names, signatures):
+    """The same function documented under another module's name, or ``None``.
+
+    `ida_bytes.is_code(f)` is documented as `idc.is_code(f)`: the legacy module
+    re-states `bytes.hpp`, and `ida_bytes.is_code` is in the export list without
+    a signature of its own.  A short name is not evidence -- `tinfo_t.is_struct()`
+    and `idc.is_struct(f)` share a name and nothing else -- so the owner shape
+    (a module-level function, a method of a class of the same name) and the
+    first parameter name have to match too, and there must be exactly one
+    candidate (round 77).
+    """
+    short = key.rsplit(".", 1)[-1]
+    if not names:
+        return None
+    mine = signature_shape(key)
+    found = [other for other, (theirs, _required, _vararg) in signatures.items()
+             if other != key and other.rsplit(".", 1)[-1] == short
+             and signature_shape(other) == mine
+             and theirs and theirs[0] == names[0]]
+    return found[0] if len(found) == 1 else None
+
+
+def signature_fits(names, required, sdk_names, sdk_required):
+    """How the model's signature sits next to the documented one.
+
+    ``permissive`` -- the model requires *fewer* arguments, so it accepts a call
+    IDA rejects: the dangerous direction (`ida_name.demangle_name`, §4.37).
+    ``stricter`` -- the model requires more, so it refuses a call IDA accepts.
+    ``narrow`` -- the model takes fewer parameters, so a keyword IDA knows is
+    unknown here (`ida_name.get_name(ea)` had no `gtn_flags`).
+    ``fits`` -- nothing to see; the parameter names are compared separately,
+    because a wrapper may rename one (`tid` against `strname`, §4.37).
+    """
+    if required < sdk_required:
+        return "permissive"
+    if required > sdk_required:
+        return "stricter"
+    if len(names) < len(sdk_names):
+        return "narrow"
+    return "fits"
+
+
 def model_name_routes(sdk):
     """[(key, route, where)] for the module-level functions the model defines.
 
@@ -1019,36 +1067,63 @@ def check_signatures(sdk, verbose=False):
     """
     signatures = harvest_signatures(sdk)
     compared, required_diff, name_diff, unknown, swig = 0, [], [], [], []
-    #: short name -> is it documented *somewhere*? (a report, not a match)
-    elsewhere = {key.rsplit(".", 1)[-1] for key in signatures}
+    legacy_compared, narrow = [], []
+    #: every short name the Python layer documents, with a signature or not
+    mentioned = {key.rsplit(".", 1)[-1] for key in signatures}
     for key, module, names, required, where in _mock_definitions():
         signature = resolve_signature(key, signatures)
+        legacy = None
         if signature is None:
-            unknown.append((key, where, key.rsplit(".", 1)[-1] in elsewhere))
+            legacy = near_miss(key, names, signatures)
+            if legacy is not None:
+                signature = signatures[legacy]
+        if signature is None:
+            short = key.rsplit(".", 1)[-1]
+            if short.startswith("__") and short.endswith("__"):
+                kind = "protocol"
+            elif short in mentioned:
+                kind = "elsewhere"
+            else:
+                kind = "never"
+            unknown.append((key, where, kind))
             continue
         if not signature[0] and signature[2]:
             # `def add_udm(self, *args)`: the SWIG wrapper documents the
             # overloads in the docstring, not in the signature
             swig.append((key, where))
             continue
-        compared += 1
+        if legacy is None:
+            compared += 1
+        else:
+            legacy_compared.append((key, where, legacy))
         sdk_names, sdk_required, _vararg = signature[:3]
-        if required != sdk_required:
-            required_diff.append((key, where, required, sdk_required, sdk_names))
+        verdict = signature_fits(names, required, sdk_names, sdk_required)
+        if verdict in ("permissive", "stricter"):
+            required_diff.append((key, where, required, sdk_required, sdk_names,
+                                  legacy, verdict))
+        elif verdict == "narrow":
+            narrow.append((key, where, len(names), len(sdk_names), legacy))
         elif names[:len(sdk_names)] != sdk_names[:len(names)]:
             name_diff.append((key, where, names, sdk_names))
-    named_elsewhere = sum(1 for _key, _where, known in unknown if known)
-    print("signatures: %d callables in the model, %d compared with a documented "
-          "signature, %d with a different number of required arguments, "
-          "%d with different parameter names, %d are SWIG `*args`, "
-          "%d not resolvable (%d names the Python layer never mentions, "
-          "%d documented only for another module or class)"
-          % (len(_mock_definitions()), compared, len(required_diff),
-             len(name_diff), len(swig), len(unknown), len(unknown) - named_elsewhere,
-             named_elsewhere))
-    for key, where, ours, theirs, sdk_names in required_diff:
-        print("  %-34s %-22s model takes %d, SDK requires %d  %s"
-              % (key, where, ours, theirs, sdk_names))
+    kinds = [kind for _key, _where, kind in unknown]
+    print("signatures: %d callables in the model: %d compared with a documented "
+          "signature, %d compared with the same function documented under "
+          "another module's name, %d with a different number of required "
+          "arguments, %d with different parameter names, %d accepting fewer "
+          "arguments than the SDK, %d are SWIG `*args`, %d not resolvable "
+          "(%d names the Python layer never mentions, %d Python protocol "
+          "methods, %d a name that belongs elsewhere)"
+          % (len(_mock_definitions()), compared, len(legacy_compared),
+             len(required_diff), len(name_diff), len(narrow), len(swig),
+             len(unknown), kinds.count("never"), kinds.count("protocol"),
+             kinds.count("elsewhere")))
+    for key, where, ours, theirs, sdk_names, legacy, verdict in required_diff:
+        print("  %-34s %-22s model takes %d, SDK requires %d (%s)  %s%s"
+              % (key, where, ours, theirs, verdict, sdk_names,
+                 " (documented as %s)" % legacy if legacy else ""))
+    for key, where, ours, theirs, legacy in narrow:
+        print("  - %-34s %-22s model accepts %d, SDK accepts %d  %s"
+              % (key, where, ours, theirs, legacy or ""))
     routes = model_name_routes(sdk)
     counts = {}
     for _key, route, _where in routes:
@@ -1062,11 +1137,14 @@ def check_signatures(sdk, verbose=False):
     if verbose:
         for key, where, ours, theirs in name_diff:
             print("  ? %-34s %-22s model %s, SDK %s" % (key, where, ours, theirs))
-        for key, where, known in unknown:
+        for key, where, legacy in legacy_compared:
+            print("  = %-34s %-22s documented as %s" % (key, where, legacy))
+        for key, where, kind in unknown:
             print("  %s %-34s %-22s %s"
-                  % ("~" if known else "?", key, where,
-                     "only another module documents this name" if known
-                     else "no documented signature"))
+                  % ({"never": "?", "protocol": "~", "elsewhere": ">"}[kind], key, where,
+                     {"never": "no documented signature",
+                      "protocol": "a Python protocol method: no signature is documented",
+                      "elsewhere": "the name is documented, with another signature"}[kind]))
     return 1 if required_diff or nowhere else 0
 
 
