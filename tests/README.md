@@ -15,7 +15,7 @@ Requires nothing but Python 3.8+ (the standard library only).
 
 | File | Purpose |
 | --- | --- |
-| `mock_ida/` | A small model of the IDAPython 9.5 API: segments (both the documented `get_segment_info()`/`get_segment_info_by_num()`/`get_segment_ea_by_name()` and the `IDA_DEPRECATED` `getseg()`/`getnseg()`/`get_segm_by_name()` they replace, so either path can be exercised), bytes, names, xrefs, functions, comments, `ida_typeinf` structures and type comments, `ida_kernwin.Choose`/`Form` (its controls are readable, so a form class can be exercised without a UI)/actions, `ida_dirtree` (including the dynamic Functions/Names trees), ... |
+| `mock_ida/` | A small model of the IDAPython 9.5 API: the chooser wrapper's callback table (`Choose.mock_features`, the two mandatory callbacks `OnGetSize`/`OnGetLine`, and the `OBSOLETE_*` bits it adds by itself when a callback is overridden), segments (both the documented `get_segment_info()`/`get_segment_info_by_num()`/`get_segment_ea_by_name()` and the `IDA_DEPRECATED` `getseg()`/`getnseg()`/`get_segm_by_name()` they replace, so either path can be exercised), bytes, names, xrefs, functions, comments, `ida_typeinf` structures and type comments, `ida_kernwin.Choose`/`Form` (its controls are readable, so a form class can be exercised without a UI)/actions, `ida_dirtree` (including the dynamic Functions/Names trees), ... |
 | `fakepe.py` | Builds synthetic MSVC RTTI data (TD, CHD, BCA, BCD, COL, vftables) for x86 and x64, with correct MSVC layouts and RVAs, and returns the expected result |
 | `harness.py` | Helpers: build an image, reset the global state between tests, run the parser quietly |
 | `test_symbols.py` | The vftables that only a symbol names (a PDB, no RTTI for them): both spellings of the symbol (`??_7Dog@@6B@`, `const Dog::vftable`, a nested class, a name only a demangler can read), the search (ranges, order, a name that is not a vftable), the parser (the notes, the option, the RTTI winning over a symbol, a symbol on data that is not a vftable, the base classes from the types), the object (no structures, no hierarchy, the vftable itself real, a pure slot, two classes not mixed, the one `has_rtti()` answer), the summary counter `from_symbols` (mixed and pure images), and every surface (empty CSV cells, `null` in the JSON, the dump, the tree without `COL at`/`TD at`, the comments, the three export formats and `run_pci` writing them) |
@@ -61,6 +61,10 @@ files that do not import it (`test_apidocs`, `test_qtutils`,
   fewer arguments) really answers, by removing that API from the mock
 - that the IDA API calls match the official 9.5 SDK (argument order, the
   documented constants, the two failure conventions of `idc.add_struc`)
+- that the Method Classifier's tree is requested the way 9.5 actually reads it
+  (the overridden `OnGetDirTree()`/`OnIndexToInode()`, not the `OBSOLETE_*`
+  flag bits, which are kept only for older IDAs and must not collide with a
+  live `CH_*` bit)
 - that the plugin does not depend on a call the 9.5 headers mark
   `IDA_DEPRECATED` where an address-based replacement exists: the four segment
   lookups, the function enumeration, and the function-comment pair (the

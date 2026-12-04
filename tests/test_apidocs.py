@@ -208,7 +208,16 @@ class TestDocumentedConstants(unittest.TestCase):
             self.assertTrue(hasattr(ida_kernwin, name), name)
 
     def test_the_method_classifier_requests_the_documented_tree_flag(self):
-        """IDA 9.5 presents a tree through CH_HAS_DIRTREE + OnGetDirTree()."""
+        """In 9.5 a tree comes from OnGetDirTree(), not from the flag bits.
+
+        ``CH_HAS_DIRTREE``/``CH_TM_FULL_TREE``/``CH_NON_PERSISTED_TREE`` are
+        ``OBSOLETE_*`` bits there (kernwin.hpp:3258/3261/3274, "Deprecated");
+        what the wrapper looks at is the overridden callback
+        (``CFEAT_GETDIRTREE``, py_kernwin_choose.hpp:302) and it adds the bit
+        itself (:320).  The bits are still passed for the older IDAs, where
+        they were live, and ``CH_RENAME_IS_EDIT`` is the only live bit among
+        them (kernwin.hpp:3251).
+        """
         import ida_kernwin
         import pyclassinformer.mc_tree as mc_tree
         self.assertEqual(mc_tree.TREE_FLAGS & ida_kernwin.CH_HAS_DIRTREE,
@@ -217,6 +226,74 @@ class TestDocumentedConstants(unittest.TestCase):
         self.assertTrue(mc_tree.TREE_FLAGS & ida_kernwin.CH_TM_FULL_TREE)
         self.assertTrue(hasattr(mc_tree.mc_tree_t, "OnGetDirTree"))
         self.assertTrue(hasattr(mc_tree.mc_tree_t, "OnIndexToInode"))
+
+    def test_the_tree_flags_are_the_documented_bits(self):
+        """The four bits ``TREE_FLAGS`` is composed of, and no live collision."""
+        import ida_kernwin
+        import pyclassinformer.mc_tree as mc_tree
+        obsolete = (ida_kernwin.OBSOLETE_CH_HAS_DIRTREE
+                    | ida_kernwin.OBSOLETE_CH_TM_FULL_TREE
+                    | ida_kernwin.OBSOLETE_CH_NON_PERSISTED_TREE)
+        self.assertEqual(mc_tree.TREE_FLAGS, obsolete | ida_kernwin.CH_RENAME_IS_EDIT)
+        # the live bits of kernwin.hpp:3202-3272 that the model carries; the
+        # three CH_ names of the obsolete bits must not be counted as live ones
+        live = 0
+        for name in ("CH_MODAL", "CH_KEEP", "CH_MULTI", "CH_MULTI_EDIT",
+                     "CH_NOBTNS", "CH_ATTRS", "CH_UNUSED", "CH_FORCE_DEFAULT",
+                     "CH_CAN_INS", "CH_CAN_DEL", "CH_CAN_EDIT", "CH_CAN_REFRESH",
+                     "CH_RENAME_IS_EDIT", "CH_HAS_DIFF", "CH_NO_SORT"):
+            live |= getattr(ida_kernwin, name)
+        self.assertEqual(obsolete & live, 0,
+                         "an obsolete bit would be read as a live flag")
+
+    def test_the_wrapper_adds_the_tree_flag_from_the_callback(self):
+        """py_kernwin_choose.hpp:320: an overridden OnGetDirTree adds the bit.
+
+        A chooser that asks for no tree flag at all still ends up with
+        ``OBSOLETE_CH_HAS_DIRTREE``, which is why the plugin's own ``TREE_FLAGS``
+        cannot be what makes the tree appear in 9.5.
+        """
+        import ida_kernwin
+
+        class Bare(ida_kernwin.Choose):
+            def OnGetSize(self):
+                return 0
+
+            def OnGetLine(self, n):
+                return []
+
+            def OnGetDirTree(self):
+                return None
+
+        chooser = Bare("bare", [])
+        self.assertTrue(chooser.flags & ida_kernwin.OBSOLETE_CH_HAS_DIRTREE)
+        # ...and the feature bits are derived from every overridden callback
+        self.assertTrue(chooser.mock_features & 0x1000)      # CFEAT_GETDIRTREE
+        self.assertTrue(chooser.mock_features & 0x0001)      # CFEAT_INIT (OnInit)
+        self.assertFalse(chooser.mock_features & 0x2000)     # no OnIndexToInode
+
+    def test_the_two_mandatory_callbacks_are_required(self):
+        """py_kernwin_choose.hpp:289-290/327: OnGetSize and OnGetLine are it."""
+        import ida_kernwin
+        import pyclassinformer.mc_tree as mc_tree
+        import pyclassinformer.pci_chooser as pci_chooser
+        with self.assertRaises(ValueError) as caught:
+            ida_kernwin.Choose("no callbacks", [])
+        self.assertIn("OnGetSize", str(caught.exception))
+
+        # ...both of them: a chooser that only implements the first is refused
+        # with the name of the second
+        class OnlySize(ida_kernwin.Choose):
+            def OnGetSize(self):
+                return 0
+
+        with self.assertRaises(ValueError) as caught:
+            OnlySize("half a chooser", [])
+        self.assertIn("OnGetLine", str(caught.exception))
+        for cls in (mc_tree.mc_tree_t, pci_chooser.pci_chooser_t):
+            for name in ("OnGetSize", "OnGetLine"):
+                self.assertTrue(callable(getattr(cls, name, None)),
+                                "%s.%s" % (cls.__name__, name))
 
     def test_obsolete_flag_names_are_still_accepted(self):
         """_kernwin_flag() falls back to the OBSOLETE_* spelling."""
