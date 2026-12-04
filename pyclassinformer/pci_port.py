@@ -1048,6 +1048,10 @@ def apply_plan(answer, options=None, dry_run=False):
         options = port_options()
     counters = {"vftables": len(answer.get("matched") or []),
                 "unmatched": len(answer.get("unmatched") or [])}
+    # one line for the names this database cannot keep, whatever else shares the
+    # counter with them (a name the file has and this tool may not compose is
+    # counted under the same word)
+    said = set()
     for entry in answer.get("matched") or []:
         if entry.get("hierarchy_differs"):
             _count(counters, "hierarchy_differs")
@@ -1062,11 +1066,14 @@ def apply_plan(answer, options=None, dry_run=False):
                 if action.get("refused"):
                     # the difference between "the port file has no name" and
                     # "it has one this database cannot keep" is worth a line
-                    _failed(counters, action.get("reason") or "not_a_name",
-                            "the name {} would be stored with '_' in it here "
-                            "(ida.cfg decides which characters a name may have), "
-                            "so the function at {:#x} keeps its own."
-                            .format(action["refused"], action["ea"]))
+                    _count(counters, action.get("reason") or "not_a_name")
+                    if "refused" not in said:
+                        said.add("refused")
+                        print("[PyClassInformer] Warning: the name {} would be "
+                              "stored with '_' in it here (ida.cfg decides which "
+                              "characters a name may have), so the function at "
+                              "{:#x} keeps its own."
+                              .format(action["refused"], action["ea"]))
                 else:
                     _count(counters, action.get("reason") or "no_name")
                 continue
