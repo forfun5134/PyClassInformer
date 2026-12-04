@@ -1011,6 +1011,11 @@ the walk stopped.
   an analyst's name, a symbol -- is *not* replaced (the run counts it as "kept
   their name"); `force` exists for a script, and the menu entry does not use it.
   A name this tool wrote is not touched again, so a second run writes nothing.
+- a name this database **already holds at another address** is a failure of that
+  slot (the counter says `1 failed` and the warning names the address), never a
+  variation of it: IDA's `SN_FORCE` flag would store `Dog::speak_1`
+  (`name.hpp`, line 81), and a name nobody asked for is worse than no name. The name is
+  read back after the write, so the counter is about what the database holds.
 - the names are carried **as the string this database holds**, whichever way it
   got it: a name a person typed, a name from a PDB (mangled `?speak@Dog@@UEAAXXZ`
   or demangled `Dog::speak`), a name from a map file. The tool does not tell
@@ -1333,7 +1338,7 @@ rounds, the widgets and the exports.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 38 things that comparison fixed.
+each one — and the 39 things that comparison fixed.
 
 ## Note
 - I **WILL NOT** support parsing GCC's RTTI. **DO NOT** open an issue about it.

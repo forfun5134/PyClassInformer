@@ -176,6 +176,21 @@ class Image(object):
     def get_name(self, ea):
         return self.names.get(ea)
 
+    def delete_name(self, ea):
+        """Forget the name at ``ea`` -- what the empty name means (``set_name``)."""
+        self.names.pop(ea, None)
+
+    def owner_of_name(self, name):
+        """The address that holds ``name`` (``None`` when no address does).
+
+        One name, one address: that is what makes ``SN_FORCE`` ("try variations
+        with a numerical suffix", name.hpp:81) mean anything.
+        """
+        for ea, held in sorted(self.names.items()):
+            if held == name:
+                return ea
+        return None
+
     def set_func_cmt(self, ea, cmt, repeatable):
         key = (ea, bool(repeatable))
         old = self.func_cmts.get(key)

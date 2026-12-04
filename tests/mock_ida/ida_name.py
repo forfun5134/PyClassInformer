@@ -105,14 +105,55 @@ def get_short_name(ea):
     return get_name(ea)
 
 
+def _free_variation(name, ea):
+    """``name`` with the numerical suffix ``SN_FORCE`` documents.
+
+    The suffix of ``SN_FORCE`` (name.hpp:81): the header promises variations of the
+    name with a numerical suffix, so this model tries ``_1``, ``_2``, ... -- the
+    shape of the documented one, not its exact numbering, which no header states.
+    """
+    number = 1
+    while True:
+        candidate = "{}_{}".format(name, number)
+        owner = image.IMAGE.owner_of_name(candidate)
+        if owner is None or owner == ea:
+            return candidate
+        number += 1
+
+
 def set_name(ea, name, flags=0):
-    old = image.IMAGE.get_name(ea)
-    if old and not (flags & SN_FORCE) and not (flags & SN_NOCHECK):
+    """``name.hpp:51`` -- set the name of an item, with the flags of ``:56-86``.
+
+    The documented behaviour this model keeps, and the round-80 corrections:
+
+    - the name already at ``ea`` is *replaced*: renaming needs no flag (the model
+      used to demand ``SN_FORCE`` or ``SN_NOCHECK`` for it, which no flag says);
+    - ``SN_CHECK`` (``0x00``): "Fail if the name contains invalid characters"
+      (``:56``) -- ``0``, no write;
+    - ``SN_NOCHECK`` (``0x01``): "Replace invalid characters silently ... replaced
+      by '_'" (``:57``);
+    - ``SN_FORCE`` (``0x800``): a name another address holds is answered with the
+      variation the header promises there -- a numerical suffix on the name --
+      instead of the name itself.
+      Without it a name another address holds is a failure (``:49``: "retval 0
+      failure"), never a quiet ``_1`` -- and the model used to accept it and
+      overwrite, so the flags the plugin passed were never exercised.
+    """
+    # name.hpp:40-42 -- the name parameter: None does nothing, "" deletes it
+    if name is None:
         return False
+    if name == "":
+        image.IMAGE.delete_name(ea)
+        return True
     if not _is_valid_name(name):
         if not (flags & SN_NOCHECK):
-            return False                   # SN_CHECK: fail on an invalid char
+            return False                    # SN_CHECK: fail on an invalid char
         name = _fix_name(name)              # SN_NOCHECK: replace them silently
+    owner = image.IMAGE.owner_of_name(name)
+    if owner is not None and owner != ea:
+        if not (flags & SN_FORCE):
+            return False                    # the name belongs to another address
+        name = _free_variation(name, ea)
     image.IMAGE.set_name(ea, name)
     return True
 

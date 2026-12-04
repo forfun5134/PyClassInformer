@@ -1194,6 +1194,64 @@ class TestApplying(unittest.TestCase):
         self.assertIn("the confirmation could not be asked", out)
         self.assertIn("nothing was written", out)
 
+    def test_a_name_this_database_already_holds_is_not_varied(self):
+        """No ``SN_FORCE``: a duplicate is a failure, never ``Dog::speak_1``.
+
+        "if the specified name is already present in the database, try
+        variations with a numerical suffix like '_123'" (name.hpp:81) -- a name
+        nobody asked for is worse than no name, which is this tool's own rule, so
+        the flag is not passed and the duplicate keeps its own name and says so
+        with its address.
+        """
+        import ida_name
+        import pyclassinformer.pci_port as pci_port
+        img, result = target_of(harness.SI_CLASSES)
+        animal = [col for col in result.values() if col.name == "Animal"][0]
+        self.assertTrue(ida_name.set_name(animal.vfeas[0], "Dog::speak",
+                                          ida_name.SN_NOWARN))
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, self.document, result)
+        import ida_funcs
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        # the slot was not given a variation of the name: it keeps its own
+        self.assertTrue(ida_funcs.get_func_name(dog.vfeas[0]).startswith("sub_"),
+                        ida_funcs.get_func_name(dog.vfeas[0]))
+        self.assertEqual([ida_funcs.get_func_name(ea) for ea in dog.vfeas[1:]],
+                         ["Dog::fetch"])
+        self.assertEqual(counters["failed"], 1)
+        # the four slots: two renamed, the one I named by hand is "kept", and
+        # the duplicate is the failure (not a "_1" that would look renamed)
+        self.assertEqual((counters["renamed"], counters["kept"]), (2, 1))
+        self.assertIn("IDA refused the name Dog::speak for the function at "
+                      "{:#x}".format(dog.vfeas[0]), out)
+        # the address that held the name still holds it
+        self.assertEqual(ida_funcs.get_func_name(animal.vfeas[0]), "Dog::speak")
+
+    def test_a_name_stored_differently_is_a_failure(self):
+        """The counter is about what the database holds, not what was asked.
+
+        Whatever a flag does inside IDA, the name is read back: a database that
+        stores something else is a failure with the name it stored, and the tool
+        never reports a name it did not verify.
+        """
+        import ida_name
+        saved = ida_name.set_name
+
+        def storing_another(ea, name, flags=0):
+            saved(ea, name + "_x", flags)
+            return True
+
+        ida_name.set_name = storing_another
+        try:
+            _img, _result, counters, out = self.run_port()
+        finally:
+            ida_name.set_name = saved
+        self.assertEqual(counters["failed"], 4)
+        self.assertNotIn("renamed", counters)
+        self.assertIn("IDA stored the name", out)
+        self.assertIn("instead of Animal::speak", out)
+        self.assertIn("4 refused by IDA", out)
+
     def test_a_refused_name_is_counted_and_said(self):
         import ida_name
         saved = ida_name.set_name

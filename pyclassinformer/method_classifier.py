@@ -211,7 +211,13 @@ def rename_func(ea, prefix="", fn="", is_lib=False):
         # change the function name to the specific name
         if fn:
             func_name = fn
-        if ida_name.set_name(ea, prefix + func_name, ida_name.SN_NOCHECK | ida_name.SN_FORCE):
+        # SN_FORCE (name.hpp:81) would answer a duplicate with a "_123"
+        # variation and SN_NOCHECK (:57) would replace an invalid character with
+        # "_": either way the function would carry a name nobody asked for, so
+        # the name is read back instead of trusted (round 80)
+        wanted = prefix + func_name
+        if ida_name.set_name(ea, wanted, ida_name.SN_NOWARN) \
+                and (ida_name.get_name(ea) or "") == wanted:
             renamed = True
 
     # add FUNC_LIB to make ida recognize the function as a part of static linked libraries

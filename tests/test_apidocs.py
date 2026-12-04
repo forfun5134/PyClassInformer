@@ -552,6 +552,44 @@ class TestDocumentedConstants(unittest.TestCase):
                                                  ida_name.SN_CHECK))
         self.assertIsNone(ida_name.validate_name(None, ida_name.VNT_IDENT))
 
+    def test_set_name_models_the_documented_flags(self):
+        """``name.hpp:51`` and the flags -- rename, ``SN_CHECK``, ``SN_FORCE``.
+
+        The model used to read ``SN_FORCE`` as "overwrite the name at this
+        address", which no flag means, and it never gave a duplicate the
+        numerical suffix the header promises.  The plugin passed
+        ``SN_NOCHECK | SN_FORCE`` at three call sites, so neither flag was ever
+        exercised as IDA would: a port of ``Dog::speak`` into a database that
+        already held that name stored ``Dog::speak_1`` and counted it renamed
+        (round 80).
+        """
+        import harness
+        harness.reset_modules()
+        import ida_name
+        # the name at this address is replaced: renaming needs no flag, and
+        # writing the same name again is not a duplicate either
+        self.assertTrue(ida_name.set_name(0x1000, "one"))
+        self.assertTrue(ida_name.set_name(0x1000, "two"))
+        self.assertEqual(ida_name.get_name(0x1000), "two")
+        self.assertTrue(ida_name.set_name(0x1000, "two"))
+        # SN_CHECK ("fail if the name contains invalid characters", name.hpp:56)
+        # writes nothing; SN_NOCHECK (":57") replaces the character with '_'
+        self.assertFalse(ida_name.set_name(0x3000, "Dog speak", ida_name.SN_CHECK))
+        self.assertNotEqual(ida_name.get_name(0x3000), "Dog speak")
+        self.assertTrue(ida_name.set_name(0x3000, "Dog speak", ida_name.SN_NOCHECK))
+        self.assertEqual(ida_name.get_name(0x3000), "Dog_speak")
+        # a name another address holds is a failure without SN_FORCE ...
+        self.assertTrue(ida_name.set_name(0x4000, "Dog::speak"))
+        self.assertFalse(ida_name.set_name(0x5000, "Dog::speak"))
+        self.assertNotEqual(ida_name.get_name(0x5000), "Dog::speak")
+        # ... and the documented variation with it (":81", "_123")
+        self.assertTrue(ida_name.set_name(0x5000, "Dog::speak", ida_name.SN_FORCE))
+        self.assertEqual(ida_name.get_name(0x5000), "Dog::speak_1")
+        # "" deletes the name, None does nothing (":40-42")
+        self.assertTrue(ida_name.set_name(0x4000, ""))
+        self.assertNotEqual(ida_name.get_name(0x4000), "Dog::speak")
+        self.assertFalse(ida_name.set_name(0x6000, None))
+
     def test_the_search_flags_are_the_documented_bits(self):
         """``search.hpp:20-32`` -- ``SEARCH_IDENT`` is ``0x080``, not ``0x010``."""
         import ida_search
