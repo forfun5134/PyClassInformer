@@ -132,6 +132,11 @@ class TestTheDestinationName(unittest.TestCase):
         self.assertEqual(self.port.destination_name("Dog", "Dog", "Dog::speak"),
                          ("Dog::speak", ""))
 
+    def test_the_same_class_keeps_a_name_without_a_class(self):
+        """A slot a PDB named without a class (a thunk, a helper) keeps it."""
+        self.assertEqual(self.port.destination_name("Dog", "Dog", "speak"),
+                         ("speak", ""))
+
     def test_a_signature_is_reduced_to_a_name(self):
         self.assertEqual(
             self.port.destination_name("Dog", "Dog",
@@ -140,10 +145,73 @@ class TestTheDestinationName(unittest.TestCase):
 
     def test_another_class_puts_the_method_under_its_own_name(self):
         """A sub-class the port file does not know: the base's method name."""
-        self.assertEqual(self.port.destination_name("Dog", "Puppy", "?speak@Dog@@UEAAXXZ"),
-                         ("Puppy::speak", ""))
         self.assertEqual(self.port.destination_name("Dog", "Puppy", "Dog::speak"),
                          ("Puppy::speak", ""))
+
+    def test_a_mangled_name_is_rewritten_to_this_class(self):
+        """A PDB name carries the class *and* the signature: only the class moves."""
+        self.assertEqual(self.port.destination_name("Dog", "Puppy", "?speak@Dog@@UEAAXXZ"),
+                         ("?speak@Puppy@@UEAAXXZ", ""))
+        # the signature comes along untouched (a method that returns a pointer)
+        self.assertEqual(
+            self.port.destination_name("Dog", "Puppy", "?fetch@Dog@@UEAAPEAUDog@@XZ"),
+            ("?fetch@Puppy@@UEAAPEAUDog@@XZ", ""))
+
+    def test_a_nested_class_is_rewritten_in_both_directions(self):
+        self.assertEqual(
+            self.port.destination_name("Outer::Inner", "Puppy",
+                                       "?speak@Inner@Outer@@UEAAXXZ"),
+            ("?speak@Puppy@@UEAAXXZ", ""))
+        self.assertEqual(
+            self.port.destination_name("Dog", "Outer::Puppy",
+                                       "?speak@Dog@@UEAAXXZ"),
+            ("?speak@Puppy@Outer@@UEAAXXZ", ""))
+
+    def test_a_mangled_name_of_another_class_is_not_rewritten(self):
+        """The name in the port file says which class it belongs to."""
+        self.assertEqual(
+            self.port.destination_name("Dog", "Puppy", "?speak@Cat@@UEAAXXZ"),
+            ("Puppy::speak", ""))
+
+    def test_a_name_that_cannot_become_a_name_is_refused(self):
+        """``Puppy::<lambda_1>`` is not a name: IDA would write ``Puppy::_lambda_1_``."""
+        self.assertEqual(
+            self.port.destination_name("Dog", "Puppy", "?<lambda_invoker_cdecl_1>@Dog@@UEAAXXZ"),
+            ("", "no_name"))
+        self.assertEqual(self.port.destination_name("Dog", "Puppy", "Dog::operator="),
+                         ("", "no_name"))
+        # a template method: the mangled class is the template's, so no rewrite,
+        # and "$Vector" is not the method's name
+        self.assertEqual(self.port.destination_name("Dog", "Puppy", "?$Vector@H@@QEAAXXZ"),
+                         ("", "no_name"))
+
+    def test_a_class_that_is_not_a_name_is_refused_too(self):
+        """``Vector<int>::speak`` is a name IDA would have to store with ``_``."""
+        self.assertEqual(self.port.destination_name("Dog", "Outer::<lambda>",
+                                                    "?speak@Dog@@UEAAXXZ"),
+                         ("", "no_name"))
+        self.assertEqual(self.port.destination_name("Dog", "Outer::<lambda>",
+                                                    "Dog::speak"),
+                         ("", "no_name"))
+        self.assertTrue(self.port.can_be_a_class("Dog"))
+        self.assertTrue(self.port.can_be_a_class("Outer::Inner"))
+        self.assertFalse(self.port.can_be_a_class("Vector<int>"))
+        self.assertFalse(self.port.can_be_a_class(""))
+
+    def test_a_mangled_name_without_a_signature_is_not_rewritten(self):
+        """``?speak`` is not the member form: the rewrite says so, not a guess."""
+        self.assertEqual(self.port.rewrite_mangled("?speak", "Dog", "Puppy"), "")
+        self.assertEqual(self.port.rewrite_mangled("?speak@Dog@@UEAAXXZ", "Dog", "Puppy"),
+                         "?speak@Puppy@@UEAAXXZ")
+
+    def test_a_plain_name_is_composed_without_a_doubt(self):
+        self.assertEqual(self.port.destination_name("Dog", "Puppy", "Dog::speak(int)"),
+                         ("Puppy::speak", ""))
+        self.assertTrue(self.port.is_identifier("speak"))
+        self.assertTrue(self.port.is_identifier("speak_2"))
+        self.assertFalse(self.port.is_identifier("2speak"))
+        self.assertFalse(self.port.is_identifier("<lambda_1>"))
+        self.assertFalse(self.port.is_identifier(""))
 
     def test_a_constructor_of_another_class_has_no_name(self):
         self.assertEqual(self.port.destination_name("Dog", "Puppy", "??0Dog@@QEAA@XZ"),
@@ -1339,6 +1407,165 @@ class TestTheComments(unittest.TestCase):
             pci_port.apply_document, document, result)
         self.assertEqual(counters["comment_failed"], 1)
         self.assertIn("there is no function at 0x", out)
+
+
+class TestTheNamesOfAPdb(unittest.TestCase):
+    """The names a PDB gives are knowledge like any other: they travel.
+
+    A PDB names the methods (mangled, or demangled when the database demangles
+    them) and it names the vftables of a binary that has no RTTI at all.  The
+    port does not care where a name came from -- it moves the string -- so the
+    cases that matter are the two spellings, and the database that only a PDB
+    describes.
+    """
+
+    def mangled_source(self):
+        """A database whose methods are named the way a PDB names them."""
+        import ida_name
+        import pyclassinformer.pci_port as pci_port
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        result = harness.quiet(harness.parse, img)
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        for ea, name in zip(dog.vfeas, ("?speak@Dog@@UEAAXXZ", "?fetch@Dog@@UEAAXXZ")):
+            ida_name.set_name(ea, name, ida_name.SN_FORCE | ida_name.SN_NOCHECK)
+        return result, pci_port.collect(result)
+
+    def test_the_mangled_names_are_in_the_file(self):
+        _result, document = self.mangled_source()
+        rows = {row["class"]: row for row in document["vftables"]}
+        self.assertEqual([slot["name"] for slot in rows["Dog"]["methods"]],
+                         ["?speak@Dog@@UEAAXXZ", "?fetch@Dog@@UEAAXXZ"])
+        self.assertEqual([slot["method"] for slot in rows["Dog"]["methods"]],
+                         ["speak", "fetch"])
+
+    def test_the_mangled_names_are_written(self):
+        import ida_funcs
+        import pyclassinformer.pci_port as pci_port
+        _result, document = self.mangled_source()
+        img, result = target_of(harness.SI_CLASSES)
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, document, result)
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        self.assertEqual([ida_funcs.get_func_name(ea) for ea in dog.vfeas],
+                         ["?speak@Dog@@UEAAXXZ", "?fetch@Dog@@UEAAXXZ"])
+        self.assertEqual(counters["renamed"], 4)
+
+    def test_a_database_that_only_a_pdb_names_is_a_source(self):
+        """No RTTI at all: the vftable symbol names the class, and it travels."""
+        import ida_funcs
+        import pyclassinformer.pci_port as pci_port
+
+        def symbol(img):
+            img.add_symbol_vftable("Dog", ["?speak@Dog@@UEAAXXZ", "?fetch@Dog@@UEAAXXZ"])
+
+        img, _expected = harness.build([], x64=True, extra_setup=symbol)
+        result = harness.quiet(harness.parse, img)
+        self.assertEqual([col.name for col in result.values()], ["Dog"])
+        self.assertFalse(result[list(result)[0]].has_rtti)
+        document = pci_port.collect(result)
+        row = document["vftables"][0]
+        self.assertEqual((row["class"], row["slots"], row["complete"]), ("Dog", 2, True))
+        # there is no type descriptor in that database, so no mangled class name
+        self.assertEqual(row["mangled"], "")
+        self.assertEqual(row["bases"], [])
+        # ... and the names are the PDB's ones
+        self.assertEqual([slot["name"] for slot in row["methods"]],
+                         ["?speak@Dog@@UEAAXXZ", "?fetch@Dog@@UEAAXXZ"])
+        # applying it to a database that does have the class gives it the names
+        img2, target = target_of(harness.SI_CLASSES)
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, document, target)
+        dog = [col for col in target.values() if col.name == "Dog"][0]
+        self.assertEqual([ida_funcs.get_func_name(ea) for ea in dog.vfeas],
+                         ["?speak@Dog@@UEAAXXZ", "?fetch@Dog@@UEAAXXZ"])
+        self.assertEqual(counters["renamed"], 2)
+
+    def test_a_nested_class_of_a_pdb_travels(self):
+        """``??_7Inner@Outer@@6B@``: the symbol's components are the class path."""
+        import ida_funcs
+        import pyclassinformer.pci_port as pci_port
+
+        def symbol(img):
+            img.add_symbol_vftable("Outer::Inner", ["?speak@Inner@Outer@@UEAAXXZ"])
+
+        img, _expected = harness.build([], x64=True, extra_setup=symbol)
+        result = harness.quiet(harness.parse, img)
+        self.assertEqual([col.name for col in result.values()], ["Outer::Inner"])
+        document = pci_port.collect(result)
+        self.assertEqual(document["vftables"][0]["class"], "Outer::Inner")
+        classes = [{"name": "Outer::Inner", "bases": [], "vftables": [
+            {"offset": 0, "methods": ["Outer::Inner::speak"]}]}]
+        img2, target = target_of(classes)
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, document, target)
+        col = list(target.values())[0]
+        self.assertEqual([ida_funcs.get_func_name(ea) for ea in col.vfeas],
+                         ["?speak@Inner@Outer@@UEAAXXZ"])
+
+    def test_a_demangled_vftable_symbol_names_the_class(self):
+        """IDA shows the symbol of a demangled database as ``const Dog::vftable``."""
+        import pyclassinformer.pci_port as pci_port
+
+        def symbol(img):
+            img.add_symbol_vftable("Dog", ["Dog::speak", "Dog::fetch"], demangled=True)
+
+        img, _expected = harness.build([], x64=True, extra_setup=symbol)
+        result = harness.quiet(harness.parse, img)
+        self.assertEqual([col.name for col in result.values()], ["Dog"])
+        document = pci_port.collect(result)
+        self.assertEqual([slot["name"] for slot in document["vftables"][0]["methods"]],
+                         ["Dog::speak", "Dog::fetch"])
+
+    def test_a_mangled_name_of_a_subclass_keeps_its_signature(self):
+        """The rewrite of the class component, end to end."""
+        import ida_funcs
+        import pyclassinformer.pci_port as pci_port
+        _result, document = self.mangled_source()
+        classes = harness.SI_CLASSES + [
+            {"name": "Puppy", "bases": ["Dog", "Animal"], "vftables": [
+                {"offset": 0, "methods": ["Puppy::speak", "Puppy::fetch"]}]}]
+        img, result = target_of(classes)
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, document, result)
+        puppy = [col for col in result.values() if col.name == "Puppy"][0]
+        self.assertEqual([ida_funcs.get_func_name(ea) for ea in puppy.vfeas],
+                         ["?speak@Puppy@@UEAAXXZ", "?fetch@Puppy@@UEAAXXZ"])
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        self.assertEqual([ida_funcs.get_func_name(ea) for ea in dog.vfeas],
+                         ["?speak@Dog@@UEAAXXZ", "?fetch@Dog@@UEAAXXZ"])
+
+    def test_a_pdb_name_of_this_database_is_not_replaced(self):
+        """The receiving database's own PDB names are for its own build."""
+        import ida_name
+        import ida_funcs
+        import pyclassinformer.pci_port as pci_port
+        _result, document = self.mangled_source()
+        img, result = target_of(harness.SI_CLASSES)
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        ida_name.set_name(dog.vfeas[0], "?speak@Dog@@UEAAXH@Z",
+                          ida_name.SN_FORCE | ida_name.SN_NOCHECK)
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, document, result)
+        self.assertEqual(ida_funcs.get_func_name(dog.vfeas[0]), "?speak@Dog@@UEAAXH@Z")
+        self.assertEqual(counters["kept"], 1)
+        self.assertEqual(counters["renamed"], 3)
+
+    def test_a_pdb_that_names_a_vftable_whose_walk_stops_is_still_short(self):
+        """The count is the count of the slots, whatever named the class."""
+        import pyclassinformer.pci_port as pci_port
+
+        def symbol(img):
+            vtable = img.add_symbol_vftable("Dog", ["Dog::speak", "Dog::fetch"])
+            slot = vtable + img.ptr_size
+            img.img.write_uint(slot, img.text.start_ea + 0x900, img.ptr_size)
+            img._define_offset(slot, img.text.start_ea + 0x900)
+
+        img, _expected = harness.build([], x64=True, extra_setup=symbol)
+        result = harness.quiet(harness.parse, img)
+        document = pci_port.collect(result)
+        row = document["vftables"][0]
+        self.assertFalse(row["complete"])
+        self.assertIsNotNone(row["walk_stopped_at"])
 
 
 class TestTheMenu(unittest.TestCase):
