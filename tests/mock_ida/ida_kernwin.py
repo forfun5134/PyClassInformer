@@ -43,25 +43,33 @@ CHOSERS = []
 DOCK_CALLS = []
 
 
-def msg(text):
-    MESSAGES.append(text)
-    print(text, end="")
+def msg(message):
+    MESSAGES.append(message)
+    print(message, end="")
 
 
-def warning(text):
-    MESSAGES.append(text)
+def warning(message):
+    MESSAGES.append(message)
 
 
-def set_dock_pos(widget, dock_to, position, size=0, x=0, y=0):
-    DOCK_CALLS.append((widget, dock_to, position))
+def set_dock_pos(src_ctrl, dest_ctrl, orient, left=0, top=0, right=0, bottom=0):
+    """``set_dock_pos()`` -- kernwin.hpp:5495, ``apidoc/ida_kernwin.py``.
+
+    The model used to take ``(widget, dock_to, position, size, x, y)``: the
+    first three were the same thing under other names, but ``size``/``x``/``y``
+    do not exist and ``left``/``top``/``right``/``bottom`` (the optional pixel
+    adjustments) did, so a call the model accepted could be a call IDA rejects.
+    """
+    DOCK_CALLS.append((src_ctrl, dest_ctrl, orient))
     return True
 
 
-def load_custom_icon(data=None, format="png", path=None):
+def load_custom_icon(file_name=None, data=None, format=None):
+    """``(file_name, data, format)`` -- the model had them as (data, format, path)."""
     return 0x1234
 
 
-def free_custom_icon(icon):
+def free_custom_icon(icon_id):
     return True
 
 
@@ -102,7 +110,14 @@ def get_screen_ea():
     return image.IMAGE.segments[0].start_ea if image.IMAGE.segments else 0
 
 
-def ask_file(save, default_name="", filters="", caption=""):
+def ask_file(for_saving, defval, prompt):
+    """``apidoc/ida_kernwin.py`` -- three *required* arguments.
+
+    The model had ``ask_file(save, default_name="", filters="", caption="")``,
+    so a call with one argument passed here and would be a TypeError inside
+    IDA.  Nothing in the plugin calls it that way, which is exactly why the
+    model has to be as strict as the real function.
+    """
     return None
 
 
@@ -112,8 +127,9 @@ ASKED = []
 ASK_YN_ANSWER = {"value": 1}
 
 
-def ask_yn(default, format, *args):
-    ASKED.append(format % args if args else format)
+def ask_yn(deflt, prompt, *args):
+    # ``*args`` is the C ``AS_PRINTF(2, 3)`` printf form (kernwin.hpp:8391)
+    ASKED.append(prompt % args if args else prompt)
     return ASK_YN_ANSWER["value"]
 
 
