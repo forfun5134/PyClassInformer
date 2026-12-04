@@ -130,6 +130,50 @@ class TestTerrOk(CompatTestCase):
         self.assertTrue(self.ida_compat.terr_ok("TERR_OK is not here"))
 
 
+class TestTheFunctionStart(CompatTestCase):
+    """``func_start``: the address form of the deprecated ``get_func()`` (§4.29).
+
+    ``get_func(ea)`` hands out a ``func_t *`` and is ``IDA_DEPRECATED`` in 9.5
+    (funcs.hpp:324); ``get_func_start(ea)`` returns the same address (:822).
+    The plugin's 13 call sites only ever wanted ``.start_ea`` or "is there a
+    function here", so the compat helper answers both -- and falls back to the
+    pointer when the running IDA has no address form.
+    """
+
+    def setUp(self):
+        CompatTestCase.setUp(self)
+        import ida_funcs
+        self.ida_funcs = ida_funcs
+        self.saved = ida_funcs.get_func_start
+        ida_funcs.add_func(0x1000, 0x1020)
+
+    def tearDown(self):
+        self.ida_funcs.get_func_start = self.saved
+        self.ida_funcs.del_func(0x1000)
+
+    def test_the_start_of_the_function_that_contains_ea(self):
+        import ida_idaapi
+        self.assertEqual(self.ida_compat.func_start(0x1000), 0x1000)
+        self.assertEqual(self.ida_compat.func_start(0x1010), 0x1000)
+        self.assertEqual(self.ida_compat.func_start(0x5000), ida_idaapi.BADADDR)
+
+    def test_the_pointer_form_answers_when_the_address_form_is_gone(self):
+        import ida_idaapi
+        del self.ida_funcs.get_func_start
+        self.assertEqual(self.ida_compat.func_start(0x1010), 0x1000)
+        self.assertEqual(self.ida_compat.func_start(0x5000), ida_idaapi.BADADDR)
+
+    def test_both_forms_answer_the_same_thing(self):
+        for ea in (0x1000, 0x1010, 0x5000):
+            with_address = self.ida_compat.func_start(ea)
+            del self.ida_funcs.get_func_start
+            try:
+                with_pointer = self.ida_compat.func_start(ea)
+            finally:
+                self.ida_funcs.get_func_start = self.saved
+            self.assertEqual(with_address, with_pointer, hex(ea))
+
+
 class TestTheXrefFlags(CompatTestCase):
     """IDA 9.5 added ``XREF_EXACT``; older versions must still ask for xrefs."""
 

@@ -433,7 +433,7 @@ def _set_func_cmt(ea, text, repeatable):
 
 def _method_comment(vfea, repeatable):
     """The (repeatable) function comment at ``vfea``, if the analyst wrote it."""
-    if ida_funcs.get_func(vfea) is None:
+    if ida_compat.func_start(vfea) == ida_idaapi.BADADDR:
         return ""
     return analyst_comment(_get_func_cmt(vfea, repeatable))
 
@@ -1016,7 +1016,7 @@ def _port_item_comment(ea, text, repeatable, counters):
 
 def _port_func_comment(ea, text, repeatable, counters):
     """The function comment of the function at ``ea`` (nothing without one)."""
-    if ida_funcs.get_func(ea) is None:
+    if ida_compat.func_start(ea) == ida_idaapi.BADADDR:
         if _has_text(text):
             _failed(counters, "comment_failed",
                     "there is no function at {:#x} to take a comment.".format(ea))
@@ -1067,11 +1067,11 @@ def apply_plan(answer, options=None, dry_run=False):
                     _count(counters, action.get("reason") or "no_name")
                 continue
             ea = action["ea"]
-            func = ida_funcs.get_func(ea)
-            if func is None and options.add_funcs:
+            start = ida_compat.func_start(ea)
+            if start == ida_idaapi.BADADDR and options.add_funcs:
                 ida_funcs.add_func(ea)
-                func = ida_funcs.get_func(ea)
-            if func is None:
+                start = ida_compat.func_start(ea)
+            if start == ida_idaapi.BADADDR:
                 _count(counters, "no_function")
                 continue
             current = msvc_rtti.func_name(ea) or ""
@@ -1080,13 +1080,13 @@ def apply_plan(answer, options=None, dry_run=False):
             elif is_auto_name(current) or options.force:
                 if dry_run:
                     _count(counters, "renamed")
-                elif ida_name.set_name(func.start_ea, action["name"],
+                elif ida_name.set_name(start, action["name"],
                                        ida_name.SN_NOCHECK | ida_name.SN_FORCE):
                     _count(counters, "renamed")
                 else:
                     _failed(counters, "failed",
                             "IDA refused the name {} for the function at {:#x}."
-                            .format(action["name"], func.start_ea))
+                            .format(action["name"], start))
             else:
                 # the name of the analyst or of a symbol: it stays
                 _count(counters, "kept")

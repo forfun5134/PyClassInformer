@@ -36,7 +36,6 @@ data) - so every kind can be produced, tested and read on its own.
 """
 
 import ida_bytes
-import ida_funcs
 import ida_idaapi
 
 ida_idaapi.require("pyclassinformer.ida_compat")
@@ -226,14 +225,14 @@ def set_func_comment(funcea, text, counters=None):
         counters = {}
     cmt = _compose(text)
     try:
-        func = ida_funcs.get_func(funcea)
+        in_func = ida_compat.func_start(funcea) != ida_idaapi.BADADDR
     except Exception as e:
         _failed(counters, "func_comments_failed",
                 "function comment of {:#x}".format(funcea),
                 "the function could not be looked up, {}: {}".format(
                     type(e).__name__, e))
         return False
-    if func is None:
+    if not in_func:
         _failed(counters, "func_comments_failed",
                 "function comment of {:#x}".format(funcea),
                 "the address is not in a function")
@@ -417,7 +416,7 @@ def comment_rtti_structures(col, counters=None):
 def in_a_function(ea):
     """True when ``ea`` is inside a function (a reference from code)."""
     try:
-        return ida_funcs.get_func(ea) is not None
+        return ida_compat.func_start(ea) != ida_idaapi.BADADDR
     except Exception:
         return True
 

@@ -11,12 +11,14 @@ SDK, so they run without a checkout of it.  The real thing is compared by
 running the script (`python3 tools/sdk_check.py --sdk <sdk>/src`).
 """
 
+import ast
 import contextlib
 import io
 import os
 import shutil
 import sys
 import tempfile
+import textwrap
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -107,6 +109,120 @@ class TestCitationRule(unittest.TestCase):
         for text in ("int x;", "  ///< comment", "struct udm_t",
                      "  },  ///< a member, not a brace"):
             self.assertFalse(sdk_check.BLANKISH.match(text), text)
+
+
+class TestFallbackRegions(unittest.TestCase):
+    """Which deprecated calls only run on IDAs without the documented replacement.
+
+    The plugin keeps the old call for older IDAs and takes the new one when
+    `getattr`/`hasattr` finds it, so "8 deprecated calls" says nothing about
+    what runs on 9.5.  The walk reads the guard idioms; these tests pin the
+    reading, including the direction it must *not* take -- calling an
+    unguarded call a fallback.
+    """
+
+    def _flags(self, source):
+        walk = sdk_check._FallbackWalk("m", ast.parse(textwrap.dedent(source)))
+        return {name: fallback for (_line, name), (_owner, fallback)
+                in walk.sites.items()}
+
+    def test_the_rest_of_the_function_after_a_getattr_guard_is_a_fallback(self):
+        flags = self._flags("""
+            def f(ea):
+                getter = getattr(ida_funcs, "get_func_cmt_ea", None)
+                if getter is not None:
+                    return getter(ea, False)
+                func = ida_funcs.get_func(ea)
+                return ida_funcs.get_func_cmt(func, False)
+        """)
+        self.assertFalse(flags["getter"])
+        self.assertTrue(flags["ida_funcs.get_func"])
+        self.assertTrue(flags["ida_funcs.get_func_cmt"])
+
+    def test_the_else_of_a_hasattr_guard_is_a_fallback_and_the_body_is_not(self):
+        flags = self._flags("""
+            def f(si, ea):
+                if hasattr(ida_segment, "get_segment_info"):
+                    ida_segment.get_segment_info(si, ea, 0)
+                else:
+                    ida_segment.getseg(ea)
+        """)
+        self.assertFalse(flags["ida_segment.get_segment_info"])
+        self.assertTrue(flags["ida_segment.getseg"])
+
+    def test_a_guard_whose_branch_can_fall_through_protects_nothing(self):
+        flags = self._flags("""
+            def f(ea):
+                getter = getattr(ida_funcs, "get_func_cmt_ea", None)
+                if getter is not None:
+                    note = getter(ea, False)
+                ida_funcs.get_func(ea)
+        """)
+        self.assertFalse(flags["ida_funcs.get_func"])
+
+    def test_a_helper_that_only_tests_hasattr_is_a_guard(self):
+        flags = self._flags("""
+            def has_segment_info():
+                \"\"\"A docstring is not a statement.\"\"\"
+                return hasattr(ida_segment, "get_segment_info")
+
+            def f(si, ea):
+                if has_segment_info():
+                    return ida_segment.get_segment_info(si, ea, 0)
+                return ida_segment.getseg(ea)
+        """)
+        self.assertTrue(flags["ida_segment.getseg"])
+
+    def test_an_unreadable_condition_is_not_a_guard(self):
+        flags = self._flags("""
+            def f(ea):
+                if options.wide:
+                    return None
+                ida_funcs.get_func(ea)
+        """)
+        self.assertFalse(flags["ida_funcs.get_func"])
+
+
+class TestDeprecatedCallsOnlyRunInFallbacks(unittest.TestCase):
+    """The 8 deprecation notes of this tree, and the one that would bite.
+
+    `docs/ida-9.5-api-check.md` §4.29 claims that every deprecated call in the
+    plugin is a fallback for an IDA without the documented replacement.  This
+    is the claim, checked against the plugin's sources -- and the control,
+    `get_func_flags`, which the plugin calls with no guard at all.
+    """
+
+    DEPRECATED = [
+        ("ida_funcs.get_func", "funcs.hpp", 326, ""),
+        ("ida_funcs.get_func_cmt", "funcs.hpp", 392, ""),
+        ("ida_funcs.getn_func", "funcs.hpp", 343, ""),
+        ("ida_funcs.set_func_cmt", "funcs.hpp", 403, ""),
+        ("ida_segment.get_segm_by_name", "segment.hpp", 1115, ""),
+        ("ida_segment.get_segm_class", "segment.hpp", 1611, ""),
+        ("ida_segment.getnseg", "segment.hpp", 1038, ""),
+        ("ida_segment.getseg", "segment.hpp", 989, ""),
+    ]
+
+    def test_every_one_of_them_is_a_fallback(self):
+        verdicts = sdk_check.deprecated_verdicts(self.DEPRECATED)
+        live = sorted(key for key, (verdict, _places) in verdicts.items()
+                      if verdict != "fallback")
+        self.assertEqual([], live, "reached on 9.5: %r" % (live,))
+        self.assertEqual(len(self.DEPRECATED), len(verdicts))
+
+    def test_the_control_is_not_a_fallback(self):
+        verdicts = sdk_check.deprecated_verdicts(
+            [("ida_funcs.get_func_flags", "funcs.hpp", 884, "")])
+        self.assertEqual("live", verdicts["ida_funcs.get_func_flags"][0])
+
+    def test_the_documentation_has_a_row_for_each_of_them(self):
+        with open(os.path.join(ROOT, "docs", "ida-9.5-api-check.md"),
+                  encoding="utf-8") as handle:
+            text = handle.read()
+        start = text.index("29. **Eight deprecation notes")
+        section = text[start:text.index("## 5. The message channel")]
+        for key, header, lineno, _note in self.DEPRECATED:
+            self.assertIn("`%s`" % key, section, key)
 
 
 class TestTheAuditCoversEveryCall(unittest.TestCase):

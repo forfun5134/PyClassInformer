@@ -81,6 +81,17 @@ def get_func(ea):
     return best
 
 
+def get_func_start(ea):
+    """``funcs.hpp:822`` -- the start of the function containing ``ea``.
+
+    "If ea is in a tail chunk, returns the owning function's start address.
+    \\return function start_ea, or BADADDR if no function at ea" -- the
+    documented replacement for the deprecated ``get_func()`` (:326).
+    """
+    f = get_func(ea)
+    return f.start_ea if f is not None else image.BADADDR
+
+
 def get_func_name(ea):
     f = get_func(ea)
     if f is None:
@@ -89,10 +100,21 @@ def get_func_name(ea):
 
 
 def add_func(ea, end=image.BADADDR):
+    """``funcs.hpp:1789`` -- ``add_func(ea_t ea1, ea_t ea2=BADADDR)``.
+
+    "If the function end address is BADADDR, then IDA will try to determine the
+    function bounds by calling find_func_bounds()" (:1783-1784) -- so an
+    explicit ``end`` is used as given, and the model's stand-in for the
+    bounds-finding is a 16 byte function.  The model used to ignore ``end``
+    altogether, the same way ``get_chooser_rows()`` ignored ``what`` before
+    round 68.
+    """
     if get_func(ea) is not None:
         return True
-    image.IMAGE.funcs[ea] = func_t(ea, ea + 0x10)
-    image.IMAGE.define(ea, image.KIND_CODE, 0x10)
+    if end == image.BADADDR or end <= ea:
+        end = ea + 0x10
+    image.IMAGE.funcs[ea] = func_t(ea, end)
+    image.IMAGE.define(ea, image.KIND_CODE, end - ea)
     return True
 
 

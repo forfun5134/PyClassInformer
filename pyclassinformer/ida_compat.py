@@ -391,6 +391,25 @@ def set_func_comment(ea, text, repeatable):
     return bool(ida_funcs.set_func_cmt(func, text, repeatable))
 
 
+def func_start(ea):
+    """The start address of the function containing ``ea``; ``BADADDR`` if none.
+
+    ``get_func(ea_t)`` hands out a ``func_t *`` and is ``IDA_DEPRECATED`` in
+    9.5 ("Use get_func_start() or get_func_entry_info() for safer access",
+    funcs.hpp:324, declaration :326).  ``get_func_start()`` returns the same
+    address that ``get_func(ea)->start_ea`` used to (:822, "if ea is in a tail
+    chunk, returns the owning function's start address"), so the callers that
+    only ever wanted the address -- "is there a function here?", "which one?" --
+    need nothing else.  Older IDAs have no address form, so the pointer call
+    stays as the fallback.
+    """
+    getter = getattr(ida_funcs, "get_func_start", None)
+    if getter is not None:
+        return getter(ea)
+    func = ida_funcs.get_func(ea)
+    return func.start_ea if func is not None else ida_idaapi.BADADDR
+
+
 def as_text(value, default=""):
     """Return ``value`` as a ``str``.
 

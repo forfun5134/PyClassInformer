@@ -562,6 +562,28 @@ class TestDocumentedConstants(unittest.TestCase):
                             ("SEARCH_BRK", 0x100)):
             self.assertEqual(getattr(ida_search, name), value, name)
 
+    def test_add_func_uses_the_end_it_is_given(self):
+        """``funcs.hpp:1789`` -- an explicit ``ea2`` is the function's end.
+
+        The model ignored the second argument and always made a 16 byte
+        function, so a test could not build a function longer than that.
+        """
+        import ida_funcs
+        ida_funcs.add_func(0x9000, 0x9040)
+        try:
+            func = ida_funcs.get_func(0x9030)
+            self.assertIsNotNone(func)
+            self.assertEqual(0x9000, func.start_ea)
+            self.assertEqual(0x9040, func.end_ea)
+            self.assertEqual(0x9000, ida_funcs.get_func_start(0x9030))
+            # BADADDR asks the kernel to find the bounds; the model's stand-in
+            # is a 16 byte function
+            ida_funcs.add_func(0x9100)
+            self.assertEqual(0x9110, ida_funcs.get_func(0x9100).end_ea)
+        finally:
+            ida_funcs.del_func(0x9000)
+            ida_funcs.del_func(0x9100)
+
     def test_get_chooser_rows_what_is_a_flag_or_a_row_index(self):
         """``kernwin.hpp:7458`` -- ``what`` is "either one of the GCRF_ flags, or
         a row index"; ``GCRF_HIGH_BIT`` (:3402) is what tells them apart.
