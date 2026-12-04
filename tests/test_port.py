@@ -1632,6 +1632,25 @@ class TestTheNamesOfAPdb(unittest.TestCase):
         self.assertEqual(counters["renamed"], 2)
         self.assertEqual(counters["vftables"], 1)
 
+    def test_a_second_run_writes_nothing_over_a_rewritten_name(self):
+        """The rewrite is a function of the file: run twice, it is the same name."""
+        import pyclassinformer.pci_port as pci_port
+        _result, document = self.mangled_source()
+        classes = harness.SI_CLASSES + [
+            {"name": "Puppy", "bases": ["Dog", "Animal"], "vftables": [
+                {"offset": 0, "methods": ["Puppy::speak", "Puppy::fetch"]}]}]
+        img, result = target_of(classes)
+        first, _out = harness.capture_stdout(
+            pci_port.apply_document, document, result)
+        names = names_of(result)
+        second, _out = harness.capture_stdout(
+            pci_port.apply_document, document, result)
+        self.assertEqual(first["renamed"], 6)
+        self.assertEqual(second, {"vftables": 3, "unmatched": 0, "same": 6})
+        self.assertEqual(names_of(result), names)
+        self.assertEqual(names["Puppy"],
+                         ["?speak@Puppy@@UEAAXXZ", "?fetch@Puppy@@UEAAXXZ"])
+
     def test_a_pdb_name_of_this_database_is_not_replaced(self):
         """The receiving database's own PDB names are for its own build."""
         import ida_name
