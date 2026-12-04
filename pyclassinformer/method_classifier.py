@@ -214,11 +214,12 @@ def rename_func(ea, prefix="", fn="", is_lib=False):
             renamed = True
 
     # add FUNC_LIB to make ida recognize the function as a part of static linked libraries
-    if is_lib:
-        f = ida_funcs.get_func(ea)
-        if f is not None and not f.flags & ida_funcs.FUNC_LIB:
-            f.flags |= ida_funcs.FUNC_LIB
-            ida_funcs.update_func(f)
+    # (funcs.hpp:884/917: the address form; func_t.flags + update_func() is
+    # what IDA 9.5 deprecates, funcs.hpp:326/413)
+    if is_lib and ida_funcs.get_func(ea) is not None:
+        flags = ida_funcs.get_func_flags(ea)
+        if not flags & ida_funcs.FUNC_LIB:
+            ida_funcs.set_func_flags(ea, flags | ida_funcs.FUNC_LIB)
     return renamed
 
 

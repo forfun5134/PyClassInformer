@@ -926,6 +926,26 @@ class TestApplying(unittest.TestCase):
         self.assertEqual(counters["library"], 2)
         self.assertIn("2 marked library", out)
 
+    def test_a_library_flag_ida_refuses_is_counted(self):
+        """The flag is written through ida_funcs.set_func_flags (funcs.hpp:917)."""
+        import ida_funcs
+        document = json.loads(json.dumps(self.document))
+        for row in document["vftables"]:
+            row["library"] = row["class"] == "Dog"
+        saved = ida_funcs.set_func_flags
+        ida_funcs.set_func_flags = lambda *args: False
+        try:
+            img, result, counters, out = self.run_port(document=document)
+        finally:
+            ida_funcs.set_func_flags = saved
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        for ea in dog.vfeas:
+            self.assertFalse(ida_funcs.get_func(ea).flags & ida_funcs.FUNC_LIB)
+        self.assertNotIn("library", counters)
+        self.assertEqual(counters["failed"], 2)
+        self.assertIn("IDA refused to mark the function at {:#x} as a library "
+                      "function.".format(dog.vfeas[0]), out)
+
     def test_a_comment_that_cannot_be_read_is_a_warning(self):
         import ida_bytes
         import pyclassinformer.pci_port as pci_port
@@ -1030,8 +1050,12 @@ class TestApplying(unittest.TestCase):
         self.assertEqual(out.count("Warning:"), 1)
         self.assertIn("IDA refused the name", out)
 
-    def test_a_name_the_file_has_and_this_tool_may_not_write(self):
-        """The counter says *that*, not "had no name in the port file"."""
+    def test_a_name_the_file_has_and_this_database_cannot_keep(self):
+        """``Dog::operator=`` is not a name any database keeps: it is not written.
+
+        The counter says *that* ("could not be named here"), not "had no name in
+        the port file", and the first one is named in a warning with its address.
+        """
         document = json.loads(json.dumps(self.document))
         for row in document["vftables"]:
             if row["class"] == "Dog":
@@ -1041,15 +1065,50 @@ class TestApplying(unittest.TestCase):
                 {"offset": 0, "methods": ["Puppy::speak", "Puppy::fetch"]}]}]
         img, result, counters, out = self.run_port(classes=classes,
                                                    document=document)
+        import ida_funcs
         import pyclassinformer.pci_port as pci_port
+        dog = [col for col in result.values() if col.name == "Dog"][0]
         puppy = names_of(result)["Puppy"]
         self.assertTrue(pci_port.is_auto_name(puppy[0]), puppy[0])
         self.assertEqual(puppy[1], "Puppy::fetch")
-        self.assertEqual(counters["not_a_name"], 1)
+        # ... and the class that *has* the name does not get it either: IDA
+        # would store "Dog::operator_" there, which is a wrong name
+        self.assertTrue(pci_port.is_auto_name(ida_funcs.get_func_name(dog.vfeas[0])))
+        self.assertEqual(ida_funcs.get_func_name(dog.vfeas[1]), "Dog::fetch")
+        self.assertEqual(counters["not_a_name"], 2)
         self.assertNotIn("no_name", counters)
-        self.assertIn("1 could not be named here", out)
-        # the class that has the name keeps it: it is the file's name
-        self.assertEqual(names_of(result)["Dog"][0], "Dog::operator=")
+        self.assertIn("2 could not be named here", out)
+        self.assertIn("the name Dog::operator= would be stored with '_' in it here", out)
+        self.assertIn("the function at {:#x} keeps its own".format(dog.vfeas[0]), out)
+        # the names the file has and this database accepts are still written
+        self.assertEqual(counters["renamed"], 4)
+
+    def test_a_database_without_the_check_writes_the_name(self):
+        """An older IDA has no is_ident(): nothing is known, the name is written."""
+        import ida_name
+        import pyclassinformer.pci_port as pci_port
+        saved = ida_name.is_ident
+        del ida_name.is_ident
+        try:
+            self.assertTrue(pci_port.name_ida_can_keep("Dog::operator="))
+        finally:
+            ida_name.is_ident = saved
+        self.assertFalse(pci_port.name_ida_can_keep("Dog::operator="))
+
+    def test_the_names_of_a_pdb_are_names_ida_keeps(self):
+        """The gate that refused ``Dog::operator=`` lets a mangled name through."""
+        import pyclassinformer.pci_port as pci_port
+        for name in ("?speak@Dog@@UEAAXXZ", "?f@Dog@@QEAAXPEAVDog@@@Z",
+                     "Dog::speak", "Outer::Inner::speak", "_purecall",
+                     "?fetch@Puppy@@UEAAPEAUDog@@XZ"):
+            self.assertTrue(pci_port.name_ida_can_keep(name), name)
+        for name in ("Dog::operator=", "Dog::speak(int)",
+                     "public: virtual void __cdecl Dog::speak(void)",
+                     "Dog travel", "Dog::speak\\"):
+            self.assertFalse(pci_port.name_ida_can_keep(name), name)
+        # the *composition* rule is stricter than this database's own rule: a
+        # template name would be kept by IDA, but this tool does not build one
+        self.assertTrue(pci_port.name_ida_can_keep("Vector<int>::speak"))
 
     def test_the_hierarchy_comment_of_a_class_without_rtti(self):
         """A damaged class hierarchy descriptor: the port file knows the bases."""

@@ -286,6 +286,51 @@ class TestDocumentedConstants(unittest.TestCase):
         self.assertEqual(ida_bytes.FF_DATA, 0x00000400)          # bytes.hpp:753
         self.assertFalse(hasattr(ida_bytes, "BADADDR"))          # only ida_idaapi has it
 
+    def test_name_flags_are_the_documented_ones(self):
+        """``name.hpp:56-86`` -- the SN_* bits, and the maximum length."""
+        import ida_name
+        self.assertEqual(ida_name.SN_CHECK, 0x00)         # "fail on a bad char"
+        self.assertEqual(ida_name.SN_NOCHECK, 0x01)       # "replace them with '_'"
+        self.assertEqual(ida_name.SN_PUBLIC, 0x02)
+        self.assertEqual(ida_name.SN_NON_PUBLIC, 0x04)
+        self.assertEqual(ida_name.SN_WEAK, 0x08)
+        self.assertEqual(ida_name.SN_NON_WEAK, 0x10)
+        self.assertEqual(ida_name.SN_AUTO, 0x20)
+        self.assertEqual(ida_name.SN_NON_AUTO, 0x40)
+        self.assertEqual(ida_name.SN_NOLIST, 0x80)
+        self.assertEqual(ida_name.SN_NOWARN, 0x100)
+        self.assertEqual(ida_name.SN_LOCAL, 0x200)
+        self.assertEqual(ida_name.SN_IDBENC, 0x400)
+        self.assertEqual(ida_name.SN_FORCE, 0x800)
+        self.assertEqual(ida_name.SN_NODUMMY, 0x1000)
+        self.assertEqual(ida_name.SN_DELTAIL, 0x2000)
+        self.assertEqual(ida_name.SN_MULTI, 0x4000)
+        self.assertEqual(ida_name.SN_MULTI_FORCE, 0x8000)
+        self.assertEqual(ida_name.MAXNAMELEN, 512)        # name.hpp:26
+        # the pre-9.0 numbering the mock used to carry; a name flag that is
+        # not in the SDK must not come back
+        self.assertFalse(hasattr(ida_name, "SN_NON_PERSISTENT"))
+        self.assertFalse(hasattr(ida_name, "SN_AUTO_OK"))
+
+    def test_a_valid_name_is_asked_of_the_database(self):
+        """``name.hpp:233`` ``is_ident()`` -- the port's gate before it writes."""
+        import ida_name
+        self.assertTrue(ida_name.is_ident("Dog::speak"))
+        self.assertTrue(ida_name.is_ident("?speak@Dog@@UEAAXXZ"))
+        self.assertFalse(ida_name.is_ident("Dog::speak(int)"))
+        self.assertFalse(ida_name.is_ident("Dog travel"))
+
+    def test_function_flags_are_written_through_the_address_api(self):
+        """``funcs.hpp:884/917``; ``update_func`` is deprecated (funcs.hpp:413)."""
+        import ida_funcs
+        self.assertTrue(hasattr(ida_funcs, "get_func_flags"))
+        self.assertTrue(hasattr(ida_funcs, "set_func_flags"))
+        for filename, path, source in plugin_sources():
+            self.assertNotIn("ida_funcs.update_func", source,
+                             "{}: use ida_funcs.set_func_flags()".format(filename))
+            self.assertNotIn(".flags |=", source,
+                             "{}: use ida_funcs.set_func_flags()".format(filename))
+
     def test_ida_version(self):
         """The macro is exported by ida_pro, not by ida_idaapi (9.5 export list)."""
         import ida_idaapi

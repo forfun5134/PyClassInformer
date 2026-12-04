@@ -1,18 +1,58 @@
-"""Mock of ida_name."""
+"""Mock of ida_name.
+
+The ``SN_*`` flags carry the values of the IDA 9.5 SDK (``name.hpp:56-86``),
+not the pre-9.0 numbering this mock used to have: a test that pins the flags
+the plugin passes is then pinning what IDA would receive.
+
+``set_name()`` models the documented meaning of ``SN_NOCHECK`` (``name.hpp:57``):
+"Replace invalid characters silently.  If this bit is set, all invalid chars
+(not in NameChars or MangleChars) will be replaced by '_'".  The character set
+below is a *model* of a default ``ida.cfg`` -- the real list is the user's
+configuration -- and it holds what a C++ name needs (``Dog::speak``,
+``?speak@Puppy@@UEAAXXZ``, ``vector<int>::size``).  Without ``SN_NOCHECK`` an
+invalid character makes ``set_name()`` fail, as ``SN_CHECK`` (``0x00``,
+"Fail if the name contains invalid characters") promises.
+"""
+
+import string
 
 import image
 
-SN_NOWARN = 0x0001
-SN_NOCHECK = 0x0002
-SN_FORCE = 0x0004
-SN_PUBLIC = 0x0008
-SN_WEAK = 0x0010
-SN_NON_PUBLIC = 0x0020
-SN_NON_AUTO = 0x0040
-SN_NOLIST = 0x0080
-SN_NON_PERSISTENT = 0x0100
-SN_AUTO_OK = 0x0200
+SN_CHECK = 0x00
+SN_NOCHECK = 0x01
+SN_PUBLIC = 0x02
+SN_NON_PUBLIC = 0x04
+SN_WEAK = 0x08
+SN_NON_WEAK = 0x10
+SN_AUTO = 0x20
+SN_NON_AUTO = 0x40
+SN_NOLIST = 0x80
+SN_NOWARN = 0x100
+SN_LOCAL = 0x200
+SN_IDBENC = 0x400
+SN_FORCE = 0x800
+SN_NODUMMY = 0x1000
+SN_DELTAIL = 0x2000
+SN_MULTI = 0x4000
+SN_MULTI_FORCE = 0x8000
 VNT_DEMANGLED = 0x0001
+
+#: ``name.hpp:26`` -- "the maximum length of a name"
+MAXNAMELEN = 512
+
+#: a model of the default ``ida.cfg``: ASCII letters, digits, ``_``, and the
+#: characters a C++ name is written with.  ``ida.cfg`` is the authority in a
+#: real database, so this is only what the tests hold the plugin to
+NAME_CHARS = frozenset(string.ascii_letters + string.digits + "_?@$:.<>~")
+
+
+def is_valid_name(name):
+    """Would ``ida.cfg`` accept every character of ``name``?"""
+    return all(char in NAME_CHARS for char in name)
+
+
+def _fix_name(name):
+    return "".join(char if char in NAME_CHARS else "_" for char in name)
 
 
 def _auto_name(ea):
@@ -37,11 +77,28 @@ def set_name(ea, name, flags=0):
     old = image.IMAGE.get_name(ea)
     if old and not (flags & SN_FORCE) and not (flags & SN_NOCHECK):
         return False
+    if not is_valid_name(name):
+        if not (flags & SN_NOCHECK):
+            return False                   # SN_CHECK: fail on an invalid char
+        name = _fix_name(name)              # SN_NOCHECK: replace them silently
+    if len(name) > MAXNAMELEN:
+        name = name[:MAXNAMELEN]
     image.IMAGE.set_name(ea, name)
     return True
 
 
-def demangle_name(name, disable_mask=0, mdem=None):
+def is_ident(name):
+    """``name.hpp:233`` -- "Is a valid name? (including ::MangleChars)"."""
+    return is_valid_name(name or "")
+
+
+def is_uname(name):
+    """``name.hpp:239`` -- a valid name without a dummy prefix."""
+    return bool(name) and is_valid_name(name) and not name.startswith(
+        ("sub_", "loc_", "off_", "byte_", "word_", "dword_", "qword_"))
+
+
+def demangle_name(name, disable_mask=0, demangle=None):
     """A miniature MSVC demangler: enough for RTTI type descriptors.
 
     Understands ``??_R0?AVFoo@Bar@@`` -> ``class Bar::Foo `RTTI Type Descriptor'``
