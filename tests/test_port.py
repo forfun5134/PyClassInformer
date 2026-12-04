@@ -372,18 +372,21 @@ class TestThePortFile(unittest.TestCase):
         finally:
             shutil.rmtree(tmpdir, ignore_errors=True)
 
-    def test_a_report_is_not_a_port_file(self):
-        """The marker is the whole point: a report must not be applied."""
+    def test_a_report_is_read_as_a_source(self):
+        """A report is not a port file, but its names are the same names (round 78)."""
         import pyclassinformer.pci_port as pci_port
         import pyclassinformer.pci_report as pci_report
         tmpdir = tempfile.mkdtemp(prefix="pci_port_")
         try:
             path = os.path.join(tmpdir, "report.json")
             pci_report.write(path, self.result, "json")
-            _, out = harness.capture_stdout(pci_port.read_document, path)
-            self.assertIn("is not a port file", out)
-            self.assertIn("not a PyClassInformer port file", out)
-            self.assertIn("[PyClassInformer] Warning:", out)
+            document, out = harness.capture_stdout(pci_port.read_document, path)
+            self.assertIn("is a report of this plugin, not a port file", out)
+            self.assertIn("carries no comment of the analyst's", out)
+            self.assertNotIn("[PyClassInformer] Warning:", out)
+            self.assertEqual(document["converted_from"], "report")
+            self.assertEqual(document["format"], pci_port.KIND)
+            self.assertEqual(pci_port.document_problem(document), "")
         finally:
             shutil.rmtree(tmpdir, ignore_errors=True)
 
@@ -468,6 +471,151 @@ class TestThePortFile(unittest.TestCase):
         self.assertIn("Failed to write the port file", out)
 
 
+class TestAReportAsTheSource(unittest.TestCase):
+    """A report is not a port file, but it carries the same names (round 78).
+
+    The database that had the names may be gone, and the report it exported is
+    then the only file there is.  What a report cannot carry is said before the
+    plan: no comment of the analyst's, and a method list is only complete when
+    neither the walk nor the end check stopped.
+    """
+
+    def setUp(self):
+        import pyclassinformer.pci_port as pci_port
+        import pyclassinformer.pci_report as pci_report
+        self.port = pci_port
+        self.report = pci_report
+
+    def report_of(self, classes=None, **kwargs):
+        """``(result, report as JSON)`` of a database that has the names."""
+        img, _expected = harness.build(classes or harness.SI_CLASSES, x64=True, **kwargs)
+        result = harness.quiet(harness.parse, img)
+        return result, json.loads(self.report.build_json(result))
+
+    def document_of(self, classes=None, **kwargs):
+        _result, report = self.report_of(classes, **kwargs)
+        document, why_not = self.port.document_from_report(report)
+        self.assertEqual(why_not, "")
+        return document
+
+    def test_it_is_a_port_document(self):
+        document = self.document_of()
+        self.assertEqual(document["format"], self.port.KIND)
+        self.assertEqual(document["format_version"], self.port.FORMAT_VERSION)
+        self.assertEqual(document["converted_from"], "report")
+        self.assertEqual(self.port.document_problem(document), "")
+        self.assertEqual(document["architecture"], "x64")
+
+    def test_the_class_offset_and_slots_come_from_the_report(self):
+        rows = {row["class"]: row for row in self.document_of()["vftables"]}
+        self.assertEqual(sorted(rows), ["Animal", "Dog"])
+        self.assertEqual(rows["Dog"]["slots"], 2)
+        self.assertEqual(rows["Dog"]["offset"], 0)
+        self.assertEqual(rows["Dog"]["bases"], ["Dog", "Animal"])
+        self.assertTrue(rows["Dog"]["complete"])
+
+    def test_the_names_are_the_names_of_the_report(self):
+        rows = {row["class"]: row for row in self.document_of()["vftables"]}
+        self.assertEqual([slot["name"] for slot in rows["Dog"]["methods"]],
+                         ["Dog::speak", "Dog::fetch"])
+        self.assertEqual([slot["method"] for slot in rows["Dog"]["methods"]],
+                         ["speak", "fetch"])
+        self.assertEqual([slot["pure"] for slot in rows["Dog"]["methods"]],
+                         [False, False])
+
+    def test_the_mangled_name_and_the_library_flag(self):
+        _result, report = self.report_of()
+        for row in report["vftables"]:
+            row["library_state"] = "lib" if row["class"] == "Dog" else "user"
+        document, _why = self.port.document_from_report(report)
+        rows = {row["class"]: row for row in document["vftables"]}
+        self.assertEqual(rows["Dog"]["mangled"], ".?AVDog@@")
+        self.assertTrue(rows["Dog"]["library"])
+        self.assertFalse(rows["Animal"]["library"])
+
+    def test_a_short_method_list_is_not_complete(self):
+        """The walk stopped: the report says so, and the conversion carries it."""
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True,
+                                       extra_setup=stop_a_slot)
+        result = harness.quiet(harness.parse, img)
+        report = json.loads(self.report.build_json(result))
+        document, _why = self.port.document_from_report(report)
+        short = [row for row in document["vftables"] if not row["complete"]]
+        self.assertEqual(len(short), 1)
+        self.assertIsNotNone(short[0]["walk_stopped_at"])
+        self.assertEqual(short[0]["slots"], 1)
+
+    def test_an_end_check_that_raised_is_not_complete(self):
+        """The tail of a list whose end check raised may be the next structure."""
+        _result, report = self.report_of()
+        for row in report["vftables"]:
+            row["end_check_failed_at"] = {"slot": 0x10, "error": "ValueError"}
+        document, _why = self.port.document_from_report(report)
+        self.assertFalse(any(row["complete"] for row in document["vftables"]))
+
+    def test_a_report_of_a_newer_version_is_refused(self):
+        _result, report = self.report_of()
+        report["format_version"] = self.report.FORMAT_VERSION + 1
+        document, why_not = self.port.document_from_report(report)
+        self.assertIsNone(document)
+        self.assertIn("newer version", why_not)
+
+    def test_something_that_is_not_a_report_is_refused(self):
+        for document, why_not in (({}, "not a report of this plugin"),
+                                  ({"tool": "PyClassInformer", "format_version": 1},
+                                   "no list of vftables")):
+            converted, why = self.port.document_from_report(document)
+            self.assertIsNone(converted)
+            self.assertIn(why_not, why)
+
+    def test_a_vftable_without_a_class_name_is_carried(self):
+        """Neither route drops it: the mangled name still finds it, and both agree."""
+        result, report = self.report_of()
+        for row in report["vftables"]:
+            row["class"] = ""
+        document, why_not = self.port.document_from_report(report)
+        self.assertEqual(why_not, "")
+        self.assertEqual([row["class"] for row in document["vftables"]], ["", ""])
+        port_document = self.port.collect(result)
+        for row in port_document["vftables"]:
+            row["class"] = ""
+        _img, target = target_of(harness.SI_CLASSES)
+        from_report = self.port.plan(document, target)
+        from_port = self.port.plan(port_document, target)
+        # the mangled type name is what still finds the vftable -- in both
+        self.assertEqual({entry["tier"] for entry in from_report["matched"]},
+                         {"mangled"})
+        self.assertEqual(
+            [(entry["class"], entry["tier"]) for entry in from_port["matched"]],
+            [(entry["class"], entry["tier"]) for entry in from_report["matched"]])
+        self.assertEqual([entry["reason"] for entry in from_port["unmatched"]],
+                         [entry["reason"] for entry in from_report["unmatched"]])
+
+    def test_the_two_routes_give_the_same_plan(self):
+        """The report route and the port-file route must not disagree.
+
+        A conversion that loses a fact would name fewer slots (or other ones),
+        and this is the cheapest way to see it: build one database, take its
+        port file and its report, and apply both to one target.
+        """
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        result = harness.quiet(harness.parse, img)
+        port_document = self.port.collect(result)
+        report_document, _why = self.port.document_from_report(
+            json.loads(self.report.build_json(result)))
+        _img, target = target_of(harness.SI_CLASSES)
+        from_port = self.port.plan(port_document, target)
+        from_report = self.port.plan(report_document, target)
+        self.assertEqual(
+            [(entry["class"], entry["tier"], entry["slots"]) for entry in from_port["matched"]],
+            [(entry["class"], entry["tier"], entry["slots"]) for entry in from_report["matched"]])
+        self.assertEqual(
+            from_port["unmatched"], from_report["unmatched"])
+        for one, other in zip(from_port["matched"], from_report["matched"]):
+            self.assertEqual([(a["ea"], a["name"], a["reason"]) for a in one["actions"]],
+                             [(a["ea"], a["name"], a["reason"]) for a in other["actions"]])
+
+
 class TestTheHeaderOfTheFile(unittest.TestCase):
     """What the port file says about itself before anything is applied."""
 
@@ -483,6 +631,14 @@ class TestTheHeaderOfTheFile(unittest.TestCase):
             "PyClassInformer "), text)
         self.assertIn(self.document["generated"], text)
         self.assertTrue(text.endswith("."))
+
+    def test_a_converted_file_says_so(self):
+        """The reader of a converted report must know it is not a port file."""
+        document = dict(self.document)
+        document["converted_from"] = "report"
+        text = self.port.header_text(document)
+        self.assertTrue(text.endswith(", converted from a report."), text)
+        self.assertNotIn("converted", self.port.header_text(self.document))
 
     def test_a_file_without_a_header_still_says_something(self):
         """An older file, or one written by hand: no field is required."""
@@ -1812,6 +1968,9 @@ class TestTheMenu(unittest.TestCase):
         harness.reset_modules()
         import pyclassinformer.pci_port as pci_port
         self.port = pci_port
+        # the file the user picked last is module state: one test's file must
+        # not be the default of the next test's dialog
+        self.port.LAST_PATH["path"] = ""
         self.port._REGISTER_FAILED.clear()
         self.port.register_port_actions(register=True)
 
@@ -1990,15 +2149,52 @@ class TestTheMenu(unittest.TestCase):
         self.assertEqual(out, "")
 
     def test_a_wrong_file_writes_nothing(self):
-        path = os.path.join(self.tmpdir, "report.json")
-        from pyclassinformer import pci_report
-        img, result = target_of(harness.SI_CLASSES)
-        pci_report.write(path, result, "json")
+        """Neither a port file nor a report: refused, and nothing is parsed."""
+        path = os.path.join(self.tmpdir, "wrong.json")
+        with open(path, "w") as handle:
+            handle.write('{"format": "something-else", "vftables": []}')
         counters, out = harness.capture_stdout(self.port.import_port, path)
         self.assertIsNone(counters)
         self.assertIn("is not a port file", out)
+        self.assertIn("not a report of this plugin either", out)
+
+    def test_a_report_of_a_database_without_names_writes_nothing(self):
+        """The report is read, the plan runs, and every slot says why it cannot."""
+        path = os.path.join(self.tmpdir, "report.json")
+        from pyclassinformer import pci_report
+        _img, result = target_of(harness.SI_CLASSES)
+        pci_report.write(path, result, "json")
+        counters, out = harness.capture_stdout(self.port.import_port, path)
+        self.assertIsNotNone(counters)
+        self.assertIn("is a report of this plugin, not a port file", out)
+        self.assertEqual(counters.get("vftables"), 2)
+        self.assertEqual(counters.get("renamed", 0), 0)
         self.assertTrue(all(name.startswith("sub_")
                             for names in names_of(result).values() for name in names))
+
+    def test_the_file_used_last_is_offered_again(self):
+        """The preview is followed by the apply; the dialog should not ask twice."""
+        import ida_kernwin
+        path = os.path.join(self.tmpdir, "saved.json")
+        _img, result, _document = port_of()
+        self.port.write_document(result, path)
+        asked = []
+        saved = ida_kernwin.ask_file
+        try:
+            ida_kernwin.ask_file = lambda *args: (asked.append(args), None)[1]
+            counters, _out = harness.capture_stdout(self.port.import_port)
+            self.assertIsNone(counters)
+            # the first dialog of a session offers a new file name, not a path
+            self.assertEqual(asked[0][1], self.port._default_name())
+            _counters, _out = harness.capture_stdout(self.port.import_port, path,
+                                                     None, None, True)
+            _counters, _out = harness.capture_stdout(self.port.import_port)
+        finally:
+            ida_kernwin.ask_file = saved
+        self.assertEqual(self.port.LAST_PATH["path"], path)
+        # the documented defval is "the initial file name", not a path
+        self.assertEqual(asked[-1][1], os.path.basename(path))
+        self.port.LAST_PATH["path"] = ""
 
     def test_the_plugin_loads_and_unloads_them(self):
         import importlib
