@@ -49,7 +49,14 @@ What is applied
 * the function names of the matched vftables.  A name IDA did not generate (an
   analyst's name, a symbol) is **not** replaced unless ``force`` is set, and a
   name this tool wrote is not touched again (the second run counts it as
-  "already named").
+  "already named").  The name is carried as the string the source holds,
+  whichever way it got it: what a person typed, what a PDB gave the database
+  (mangled ``?speak@Dog@@UEAAXXZ`` or demangled ``Dog::speak``), what a map file
+  gave it.  A mangled name is the better one to carry -- it *is* the signature --
+  so a slot matched through a base class has the class component of its mangling
+  rewritten (``?speak@Puppy@@UEAAXXZ``) instead of being recomposed as
+  ``Puppy::speak``; a name that cannot become a name of this class (an operator,
+  a lambda invoker, a constructor) is not written at all.
 * ``FUNC_LIB`` on those functions when the class is a library class in the port
   file: the answer came from the class name, so it is the same fact in both
   databases.
@@ -225,17 +232,70 @@ def looks_like_a_name(name):
     return bool(name) and not any(char in name for char in _SIGNATURE_CHARS)
 
 
+def is_identifier(text):
+    """A plain C++ name: letters, digits and ``_``, not starting with a digit.
+
+    The rule for a *composed* name (one the tool builds itself).  A name that
+    came from a compiler is taken as it is; but ``Puppy::<lambda_1>`` or
+    ``Puppy::?4Dog`` is not a name, and IDA would store it with the characters it
+    does not accept replaced by ``_`` -- a wrong name is worse than none.
+    """
+    if not text or text[0].isdigit():
+        return False
+    return all(char.isalnum() or char == "_" for char in text)
+
+
+def can_be_a_class(name):
+    """Can ``name`` stand in front of ``::`` in a name this tool composes?"""
+    parts = (name or "").split("::")
+    return bool(parts) and all(is_identifier(part) for part in parts)
+
+
+def rewrite_mangled(name, source_class, target_class):
+    """``?speak@Dog@@UEAAXXZ`` -> ``?speak@Puppy@@UEAAXXZ``, or ``""``.
+
+    A mangled name carries the class *and* the signature, so for a slot that is
+    matched through a base class the same name with another class in it is the
+    method of the sub-class -- not a guess: the name of a virtual method that a
+    sub-class overrides differs from its base's only in that component.  Only
+    the plain member form (``?name@Class@@signature``) is rewritten; an
+    operator (``??4Dog@@``), a template (``?$...``) or anything this function
+    cannot take apart gives ``""`` and the caller falls back.
+    """
+    if not name.startswith("?") or name.startswith("??"):
+        return ""
+    pieces = name[1:].split("@")
+    if "" not in pieces:
+        return ""
+    end = pieces.index("")            # the "@@" in front of the signature
+    method = pieces[0]
+    classes = pieces[1:end]
+    if not classes or not is_identifier(method):
+        return ""
+    if "::".join(reversed(classes)) != source_class:
+        return ""
+    if not can_be_a_class(target_class):
+        return ""
+    target_parts = target_class.split("::")
+    signature = "@".join(pieces[end:])          # "@" + the signature
+    return "?" + "@".join([method] + list(reversed(target_parts))) + "@" + signature
+
+
 def destination_name(source_class, target_class, slot_name, pure=False):
     """``(the name to write, why there is none)`` for one slot.
 
     The same class keeps the name of the port file as it is (a mangled name is
-    what IDA stores, and it carries the class and the signature).  A slot that
-    is matched through a *base* class cannot keep it: the base class's method
-    name would name the wrong class, so the method part is put under the class
-    of this database (``Puppy::speak``).  A constructor or destructor of another
-    class cannot be renamed at all (its name *is* the class name), an
-    auto-generated name of the port file is not knowledge, and a pure slot holds
-    the CRT stub, which belongs to no class.
+    what IDA stores, and it carries the class and the signature; a name from a
+    PDB and a name a person typed are the same thing here -- the tool does not
+    tell them apart).  A slot that is matched through a *base* class cannot keep
+    it: the base class's method name would name the wrong class, so a mangled
+    name is rewritten to name this database's class (``?speak@Puppy@@...``, the
+    same method and signature) and a name that is not mangled is put under the
+    class (``Puppy::speak``).  What cannot become a name of this class is
+    refused: a constructor or destructor (its name *is* the class name), a
+    method name that is not a plain name (``<lambda_1>``), an auto-generated
+    name (it is not knowledge), and a pure slot (the CRT stub belongs to no
+    class).
     """
     if not slot_name:
         return ("", "no_name")
@@ -248,7 +308,15 @@ def destination_name(source_class, target_class, slot_name, pure=False):
     _klass, method, kind = split_name(slot_name)
     if kind in ("ctor", "dtor"):
         return ("", "ctor")
+    rewritten = rewrite_mangled(slot_name, source_class, target_class)
+    if rewritten:
+        return (rewritten, "")
     if not method:
+        return ("", "no_name")
+    if not is_identifier(method) or not can_be_a_class(target_class):
+        # IDA would store a name it cannot keep with ``_`` in place of the
+        # characters it does not accept: an operator, a lambda invoker or a
+        # template of another class is not a name this tool can compose
         return ("", "no_name")
     return ("{}::{}".format(target_class, method), "")
 

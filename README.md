@@ -899,6 +899,13 @@ symbol table, or an hour of analysis. The port tool moves what one database
 knows into the other. It is a second, independent entry of the plugin: three
 entries in *Edit/Plugins*, and nothing of the run described above.
 
+The database being read needs no RTTI at all: a release build with a PDB has no
+type descriptors, but the PDB names its vftables -- `??_7Dog@@6B@`, or
+`const Dog::vftable` when the database demangles the symbols -- so the parse of
+that database lists those classes from the symbols, and the port carries their
+method names like any other. (The *receiving* database must have the classes:
+its own RTTI is what the match is checked against.)
+
 1. **PyClassInformer: Save the RTTI names for another database...** -- in the
    database that knows the names. It asks for a file and writes the port file
    (a JSON document, `<input file>_pci_port.json` by default): per vftable the
@@ -979,6 +986,20 @@ the walk stopped.
   an analyst's name, a symbol -- is *not* replaced (the run counts it as "kept
   their name"); `force` exists for a script, and the menu entry does not use it.
   A name this tool wrote is not touched again, so a second run writes nothing.
+- the names are carried **as the string this database holds**, whichever way it
+  got it: a name a person typed, a name from a PDB (mangled `?speak@Dog@@UEAAXXZ`
+  or demangled `Dog::speak`), a name from a map file. The tool does not tell
+  them apart and does not prefer one: it moves the name. A **mangled** name is
+  the better of the two to carry, because it *is* the signature -- two methods of
+  one class with the same parameters differ in the mangled string, and IDA shows
+  the demangled form of exactly that string. When a slot is matched through a
+  base class and the name is mangled, the class component of the mangling is
+  rewritten, so the signature survives: `?speak@Dog@@UEAAXXZ` becomes
+  `?speak@Puppy@@UEAAXXZ` (a demangled name can only be recomposed as
+  `Puppy::speak`). What cannot become a name of this class is refused: a
+  constructor or destructor, an operator, a lambda invoker (`<lambda_1>`), a
+  template class (`Vector<int>::speak`), and anything else this tool would
+  have to let IDA store with `_` in place of a character it does not accept.
 - **`FUNC_LIB`** on those functions when the class is a library class in the
   port file: the answer came from the class name, so it is the same fact in both
   databases (the same flag the *Virtual method classification* sets).
