@@ -128,6 +128,8 @@ program, one with names and one without.
 | 9.25 | A local PDB name is not replaced | In the receiving database, one matched function already has a name from *its* PDB | The counter says `1 kept their name`; the function still has the name of its own build (which is the better one) |
 | 9.26 | A name the tool may not write is counted, not dropped | In the port file, change one slot name of a base class by hand: `Dog::operator=` (or a mangled operator `??4Dog@@QEAAAEAV0@AEBV0@@Z`), and apply the file in a database that has a sub-class of `Dog` | The counter says `1 could not be named here` (not `1 had no name in the port file`), the sub-class's function keeps the name it had, and the class that has the name still gets it |
 | 9.27 | A constructor of another class is not renamed | Change one slot name of the base class to `Dog::Dog` by hand, apply | Nothing is written for that slot (`1 constructor of another class`), never `Puppy::Dog` |
+| 9.28 | A name this database cannot keep is not written | In the port file, change one slot name to `Dog::speak now` (a space) or `Dog::speak(int)`, and apply it -- also for the class that has the name | A warning names it (`the name ... would be stored with '_' in it here`), the function keeps the name it had, and the counter says `could not be named here` |
+| 9.29 | The library flag is written through the documented call | Apply a port file whose class is a library class, then look at the Functions window (library functions are shown in the library colour) | The functions are marked as library, the counter says `N marked library`, and no `func_t.flags` shortcut is involved (`ida_funcs.set_func_flags()`, funcs.hpp:917) |
 
 ## How to report
 

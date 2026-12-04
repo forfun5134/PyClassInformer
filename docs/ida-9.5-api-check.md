@@ -66,6 +66,12 @@ checked against `python/idc.py` directly. Constants that only exist in
 | `ida_kernwin.ask_yn(1, ...)` (round 55: the port asks before it writes) | `AS_PRINTF(2, 3) inline int ask_yn(int deflt, const char *format, ...)` — kernwin.hpp:8391; "\return the selected button (one of \ref ASKBTN_)"; `ASKBTN_YES 1` / `ASKBTN_NO 0` / `ASKBTN_CANCEL -1` — kernwin.hpp:8359-8361 | ✅ the answer is compared with `1`, so No and Esc both mean "write nothing" |
 | `ida_bytes.set_cmt(ea, text, True)` (round 55: the port's hierarchy comment) | `set_cmt(ea_t ea, const char *comm, bool rptble)` — bytes.hpp:2285; `rptble` "is repeatable?" | ✅ the repeatable comment is the one the plugin's own non-repeatable comment of the same address does not use (`set_cmt(..., False)` in `pci_annotate`), so the ported hierarchy cannot replace the description |
 | `ida_name.set_name(ea, name, SN_NOCHECK \| SN_FORCE)` (the port's names, and `method_classifier`'s) | `set_name(ea_t ea, const char *name, int flags=0)` — name.hpp:51; `SN_NOCHECK 0x01` "Replace invalid characters silently … all invalid chars (not in NameChars or MangleChars) will be replaced by '_'"; `SN_FORCE 0x800` — name.hpp:57, 81 | ⚠️ the flag does **not** mean "skip the check": IDA stores the name with the characters it does not accept replaced by `_`. A composed name (`Dog::speak`) therefore depends on the database's name characters — see the README's *Porting the names to another database* |
+| `ida_name.is_ident(name)` (round 60: the gate before a name is written) | `bool is_ident(const char *name)` — name.hpp:233, "Is a valid name? (including ::MangleChars)"; exported at api_contents.brief:14046 | ✅ the database's own `ida.cfg` answers which characters a name may have — the only authority, see §7 |
+| `ida_name.demangle_name(symbol, 0)` (the class of a vftable symbol) | `int32 demangle_name(qstring *out, const char *name, uint32 disable_mask, demreq_type_t demreq=DQT_FULL)` — name.hpp:792; `DQT_FULL 2` "really demangle", `DQT_COMPILER 0` — name.hpp:778-780 | ✅ `0` disables no part of the name and `DQT_FULL` is the default, so the whole symbol is demangled |
+| `ida_funcs.get_func_name(ea)` / `ida_name.get_short_name(ea)` (the name of a slot) | `ssize_t get_func_name(qstring *out, ea_t ea)` — funcs.hpp:516; `get_short_name(qstring *out, ea_t ea, int gtn_flags=0)` — name.hpp:389 | ✅ the Python wrapper returns the string; both are the name **as the database stores it**, which is what the port file carries |
+| `ida_funcs.add_func(ea)` (the port's `add_funcs` option) | `inline bool add_func(ea_t ea1, ea_t ea2=BADADDR)` — funcs.hpp:1789 | ✅ the second address defaults to "let IDA find the end" |
+| `ida_funcs.get_func_flags(ea)` / `set_func_flags(ea, flags)` (round 60: `FUNC_LIB`) | `uint64 get_func_flags(ea_t ea)` — funcs.hpp:884, "flags, or 0 if no chunk at ea"; `bool set_func_flags(ea_t ea, uint64 flags)` — funcs.hpp:917; exported at api_contents.brief:6622 / 6735 | ✅ the address form. `func_t.flags |= …` + `update_func()` is what 9.5 **deprecates** (funcs.hpp:326 for `get_func`, :413 for `update_func`, "Use get_func_start() or get_func_entry_info()") — see §7 |
+| `idautils.Names()` (the vftable symbols) | `def Names()` — `plugins/idapython/python/idautils.py:261` | ✅ pure Python over `ida_name`, no version risk |
 | `ida_funcs.get_func_cmt_ea(ea, repeatable)` / `set_func_cmt_ea(ea, text, repeatable)` (round 56: the analyst's comments) | `ssize_t get_func_cmt_ea(qstring *buf, ea_t ea, bool repeatable)` — funcs.hpp:958; `bool set_func_cmt_ea(ea_t ea, const char *cmt, bool repeatable)` — funcs.hpp:968. The `func_t *` forms are **deprecated** in 9.5 ("Use get_func_cmt_ea() for safer access", funcs.hpp:390 / 401) but still exported | ✅ the address form is preferred when the module has it and the `func_t *` form is the fallback for older databases (the same pattern as `ida_xref.XREF_EXACT`) |
 
 ## 2. The constants
@@ -88,6 +94,8 @@ receive:
 | `ida_nalt.REFINFO_RVAOFF` / `REFINFO_NOBASE` | `0x10` / `0x80` | nalt.hpp:1038-1048 |
 | `ida_bytes.FF_0OFF` / `FF_STRLIT` | `0x00500000` / `0x50000000` | pywraps/py_bytes.hpp:102, bytes.hpp:1503 |
 | `ida_bytes.BADADDR` | **does not exist** (only `ida_idaapi.BADADDR`) | absent from api_contents.brief; 99 official uses of `ida_idaapi.BADADDR` |
+| `ida_name.SN_*` | `SN_CHECK 0x00`, `SN_NOCHECK 0x01`, `SN_PUBLIC 0x02`, `SN_NON_PUBLIC 0x04`, `SN_WEAK 0x08`, `SN_NON_WEAK 0x10`, `SN_AUTO 0x20`, `SN_NON_AUTO 0x40`, `SN_NOLIST 0x80`, `SN_NOWARN 0x100`, `SN_LOCAL 0x200`, `SN_IDBENC 0x400`, `SN_FORCE 0x800`, `SN_NODUMMY 0x1000`, `SN_DELTAIL 0x2000`, `SN_MULTI 0x4000`, `SN_MULTI_FORCE 0x8000` | name.hpp:56-86 (round 60: the mock carried a pre-9.0 numbering — `SN_NOCHECK 0x02`, `SN_FORCE 0x04`, `SN_NOWARN 0x01`, and `SN_NON_PERSISTENT`/`SN_AUTO_OK`, which 9.5 does not have) |
+| `ida_name.MAXNAMELEN` | `512` | name.hpp:26 |
 
 ## 3. The version claims
 
@@ -131,6 +139,34 @@ receive:
 
 All six are covered by `tests/test_ida_9_5_api.py` (15 tests).
 
+Round 60 compared the *port tool* (rounds 55-59) against the same headers and
+found four more (they are covered by `tests/test_port.py` and
+`tests/test_apidocs.py`, not by the 15 above):
+
+7. **The mock carried the pre-9.0 `SN_*` numbering.** `SN_NOCHECK` was `0x02`,
+   `SN_FORCE` `0x04`, `SN_NOWARN` `0x01`, and it offered `SN_NON_PERSISTENT` and
+   `SN_AUTO_OK`, which 9.5 does not define. The flags are the real ones now
+   (name.hpp:56-86) and a test pins them, so a name flag the plugin passes can be
+   compared with the header.
+8. **`SN_NOCHECK` had no meaning in the mock.** The header says it *replaces*
+   invalid characters with `_` (name.hpp:57) and that without it `set_name()`
+   *fails* (`SN_CHECK`, name.hpp:56). The mock now does both, over a modelled
+   `ida.cfg` character set, and that is what exposed the next one.
+9. **A name the receiving database cannot keep was written anyway.** With the
+   mock following the header, `Dog::operator=` (a name a port file may well hold
+   -- an operator that a previous round refused to *compose*) came back as
+   `Dog::operator_`: a wrong name, silently. The port now asks
+   `ida_name.is_ident()` -- the database's own `ida.cfg` -- before it writes, and
+   a name that would come back changed is not written at all: it is counted
+   (`could not be named here`) and the first one is named in a warning with its
+   address. See §6.
+10. **`FUNC_LIB` went through a deprecated pair.** `func_t.flags |= …` +
+   `update_func()` is what 9.5 deprecates (funcs.hpp:326/413); the plugin now
+   uses `get_func_flags()` + `set_func_flags()` (funcs.hpp:884/917) in the port
+   and in `method_classifier`, and a test refuses `ida_funcs.update_func` and
+   `.flags |=` in any plugin source. A refused `set_func_flags()` is counted
+   (`refused by IDA`) and said once, instead of being dropped.
+
 ## 5. The message channel (`print`)
 
 The plugin writes every warning and note with `print()`. That is a deliberate
@@ -146,7 +182,20 @@ choice, and the SDK says it is the right one:
 same window, a newline per message, and no `printf` format-string risk for the
 class names (which come from the file under analysis).
 
-## 6. What still needs a real IDA
+## 6. The names a PDB gives, and the characters a name may have
+
+Round 58 made the port carry the *string* a database holds -- mangled
+(`?speak@Dog@@UEAAXXZ`) or demangled (`Dog::speak`) -- and round 60 asked the
+header what "a name" is:
+
+| Question | 9.5 answer | What the plugin does |
+| --- | --- | --- |
+| What happens to a name with a character `ida.cfg` does not accept? | `SN_NOCHECK` "replace invalid chars silently … by `_`" — name.hpp:57 | never writes such a name: `ida_name.is_ident()` is asked first (name.hpp:233) |
+| How long may a name be? | `MAXNAMELEN 512` — name.hpp:26 | every name written is a method name of a C++ class, far below it |
+| Does a mangled name belong to the names a database keeps? | `is_ident()` accepts `NameChars` **and** `MangleChars`; the mangling characters (`?`, `@`, `$`) are what a PDB name is made of | yes for the names tested (`?speak@Dog@@UEAAXXZ`, `?f@Dog@@QEAAXPEAVDog@@@Z`, `Outer::Inner::speak`); the tests hold the model to it |
+| Is a *composed* name held to the same rule? | the same rule, but the tool composes only plain ASCII names (`Puppy::speak`) | stricter on purpose: `Vector<int>::speak` would be kept by IDA, and the tool still refuses to build one (a template name it cannot verify) |
+
+## 7. What still needs a real IDA
 
 * that `ida_pro.IDA_SDK_VERSION` is really `950` in a shipping 9.5 (the SDK says
   so; the export list says so; only an installed IDA proves it);
@@ -158,4 +207,12 @@ class names (which come from the file under analysis).
 * that IDA stores `udm_t.repr` across a save/load of the database (the type
   library serialises it — `TA_VALUE_REPR`, typeinf.hpp:678);
 * that IDA 9.3's `get_chooser_rows(GCRF_ALL)` crash still exists (the workaround
-  in `get_func_colors.py` is harmless either way).
+  in `get_func_colors.py` is harmless either way);
+* that a default `ida.cfg` accepts the characters of a mangled name -- the port
+  now asks `ida_name.is_ident()` before it writes, and a database whose
+  `MangleChars` lacked `?` or `@` would refuse to take PDB names (that is the
+  honest answer of *that* database, but it is worth knowing which one it is);
+* that `set_func_flags()` sticks the way `func_t.flags |= …` used to (the header
+  promises it; only an installed IDA shows it in the Functions window);
+* what `is_ident()` says about the *composed* names (`Puppy::speak`,
+  `?speak@Puppy@@UEAAXXZ`) in a real database -- the model says yes for both.

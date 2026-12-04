@@ -1006,9 +1006,17 @@ the walk stopped.
   this tool may not write (the function keeps its name here).  A counter is
   written with the number it counts, and in the singular when that number is
   one: `1 pure slot`, `2 pure slots`, `1 constructor of another class`.
+  Before a name is written, the database is asked: `ida_name.is_ident()` knows
+  the characters `ida.cfg` accepts, and a name that would come back with `_` in
+  it (a demangled prototype, an operator, a name with a space) is **not
+  written** -- the function keeps its name, the run counts it as
+  `could not be named here`, and the first one is named in a warning with its
+  address.
 - **`FUNC_LIB`** on those functions when the class is a library class in the
   port file: the answer came from the class name, so it is the same fact in both
-  databases (the same flag the *Virtual method classification* sets).
+  databases (the same flag the *Virtual method classification* sets, and the same
+  `ida_funcs.set_func_flags()` a real IDA 9.5 documents). A database that refuses
+  the flag is counted (`refused by IDA`) and said once, not silently skipped.
 - the **class hierarchy**, as a *repeatable* comment on the vftable, and only for
   a class whose own hierarchy this database could not read (a vftable that only a
   symbol names, a damaged class hierarchy descriptor, and no PDB type to fill

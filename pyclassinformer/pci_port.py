@@ -268,6 +268,24 @@ def can_be_a_class(name):
     return bool(parts) and all(is_identifier(part) for part in parts)
 
 
+def name_ida_can_keep(name):
+    """Would this database store ``name`` as it is?
+
+    ``ida_name.is_ident()`` -- "Is a valid name? (including ::MangleChars)",
+    name.hpp:233 -- answers with the database's own ``ida.cfg``, which is the
+    only authority on the characters of a name.  ``SN_NOCHECK`` (name.hpp:57)
+    does not check a name: it *replaces* every character the database does not
+    accept with ``_``, so a name that comes back with ``_`` in it is a wrong
+    name and is better not written at all.  A database whose IDA is too old to
+    have the call (or the offline harness) lets the name through: nothing is
+    known about its characters, and the port has always written names there.
+    """
+    check = getattr(ida_name, "is_ident", None)
+    if check is None:
+        return True
+    return bool(check(name))
+
+
 def rewrite_mangled(name, source_class, target_class):
     """``?speak@Dog@@UEAAXXZ`` -> ``?speak@Puppy@@UEAAXXZ``, or ``""``.
 
@@ -314,6 +332,10 @@ def destination_name(source_class, target_class, slot_name, pure=False):
     auto-generated name (it is not knowledge), and a pure slot (the CRT stub
     belongs to no class).  The reason is what the counter prints, so a name the
     file has and this tool may not write is not counted as a missing name.
+
+    This function answers about the *file*; the database has the last word (even
+    a name kept as it is must be one this database can store -- see
+    :func:`name_ida_can_keep`), which :func:`plan` asks before it plans a write.
     """
     if not slot_name:
         return ("", "no_name")
@@ -807,7 +829,14 @@ def plan(document, result, u=None):
             name, reason = destination_name(record.get("class", ""), tname,
                                             slot.get("name", ""),
                                             bool(slot.get("pure")))
+            refused = ""
+            if name and not name_ida_can_keep(name):
+                # this database would store the name with '_' where ida.cfg does
+                # not accept a character: the file has a name, this database
+                # cannot keep it as it is
+                refused, name, reason = name, "", "not_a_name"
             actions.append({"index": i, "ea": vfea, "name": name, "reason": reason,
+                            "refused": refused,
                             # the function comments of the analyst's, carried with
                             # the slot because the slot is what identifies the
                             # function in the other build
@@ -1030,7 +1059,16 @@ def apply_plan(answer, options=None, dry_run=False):
                               ", ".join(difference["here"]) or "nothing"))
         for action in entry["actions"]:
             if not action["name"]:
-                _count(counters, action.get("reason") or "no_name")
+                if action.get("refused"):
+                    # the difference between "the port file has no name" and
+                    # "it has one this database cannot keep" is worth a line
+                    _failed(counters, action.get("reason") or "not_a_name",
+                            "the name {} would be stored with '_' in it here "
+                            "(ida.cfg decides which characters a name may have), "
+                            "so the function at {:#x} keeps its own."
+                            .format(action["refused"], action["ea"]))
+                else:
+                    _count(counters, action.get("reason") or "no_name")
                 continue
             ea = action["ea"]
             func = ida_funcs.get_func(ea)
@@ -1057,10 +1095,17 @@ def apply_plan(answer, options=None, dry_run=False):
                 # the name of the analyst or of a symbol: it stays
                 _count(counters, "kept")
             if entry.get("library") and not dry_run \
-                    and not (func.flags & ida_funcs.FUNC_LIB):
-                func.flags |= ida_funcs.FUNC_LIB
-                ida_funcs.update_func(func)
-                _count(counters, "library")
+                    and not (ida_funcs.get_func_flags(ea) & ida_funcs.FUNC_LIB):
+                # funcs.hpp:884/917 -- the address form is the documented one;
+                # func_t.flags + update_func() is what 9.5 deprecates
+                # (funcs.hpp:326/413)
+                if ida_funcs.set_func_flags(
+                        ea, ida_funcs.get_func_flags(ea) | ida_funcs.FUNC_LIB):
+                    _count(counters, "library")
+                else:
+                    _failed(counters, "failed",
+                            "IDA refused to mark the function at {:#x} as a "
+                            "library function.".format(ea))
         if options.comments:
             if _has_text(entry.get("comment")):
                 if dry_run:

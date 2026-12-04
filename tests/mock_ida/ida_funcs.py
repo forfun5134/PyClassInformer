@@ -71,6 +71,21 @@ def add_func(ea, end=image.BADADDR):
     return True
 
 
+def get_func_flags(ea):
+    """``funcs.hpp:884`` -- the flags of the function chunk at ``ea``, 0 if none."""
+    f = get_func(ea)
+    return f.flags if f is not None else 0
+
+
+def set_func_flags(ea, flags):
+    """``funcs.hpp:917`` -- write the flags of the function chunk at ``ea``."""
+    f = get_func(ea)
+    if f is None:
+        return False
+    f.flags = flags
+    return True
+
+
 def update_func(f):
     image.IMAGE.funcs[f.start_ea] = f
     return True
