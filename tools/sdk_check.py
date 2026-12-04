@@ -11,7 +11,8 @@ of ``github.com/HexRaysSA/ida-sdk`` at the commit the documentation names
     git -C /tmp/ida-sdk checkout 04c0a98
     python3 tools/sdk_check.py --sdk /tmp/ida-sdk/src
 
-Seven checks, each of which the documentation cites:
+Seven checks, each of which the documentation cites, and an eighth (``counts``)
+that checks the documentation:
 
 ``arguments``
     Every parameter the model (``tests/mock_ida/``) declares and never reads,
@@ -47,8 +48,15 @@ Seven checks, each of which the documentation cites:
 
 ``citations``
     Every ``file.hpp:line`` citation in the documentation, the plugin and the
-    tests against the SDK: the line has to exist (a hard error otherwise) and
-    is printed for a human when nothing in the citing sentence appears near it.
+    tests against the SDK: the line has to exist (a hard error otherwise), and
+    it has to be a line a reader can check -- a header line that names a symbol
+    that header's module exports, or the comment for the parameter the citing
+    sentence names (§4.32).
+
+``counts``
+    The numbers the checks print against the block in ``docs/`` that quotes
+    them verbatim, so the tables in the documentation cannot go stale without
+    the script saying so.  ``--update`` rewrites the block (§4.33).
 
 The script is stdlib only, so it runs anywhere Python 3.8+ does.  The exit
 status is 1 when a check finds a problem, 0 otherwise.
@@ -56,7 +64,10 @@ status is 1 when a check finds a problem, 0 otherwise.
 
 import argparse
 import ast
+import contextlib
 import glob
+import io
+import itertools
 import os
 import re
 import sys
@@ -1099,33 +1110,154 @@ def check_citations(sdk, verbose=False):
     return 1 if (hard or blank) else 0
 
 
+# --------------------------------------------------------------------------
+# counts: the numbers this script prints are the numbers the documentation
+# quotes, and the documentation is edited by hand
+# --------------------------------------------------------------------------
+#: the line each check prints first, and the only one `counts` compares.
+SUMMARY = re.compile(r"^(arguments|calls|surface|constants|coverage|signatures|citations): ")
+
+#: the block in the documentation that holds that output verbatim.
+COUNTS_BEGIN = "<!-- sdk_check:begin"
+COUNTS_END = "<!-- sdk_check:end"
+
+COUNT_DOC = os.path.join(REPO, "docs", "ida-9.5-api-check.md")
+
+
+def _runners():
+    """Every check, with the same ``(sdk, verbose)`` signature."""
+    return (
+        ("arguments", lambda sdk, v: check_arguments(sdk, v)),
+        ("calls", lambda sdk, v: check_calls(sdk, v)),
+        ("surface", lambda sdk, v: check_surface(sdk)),
+        ("constants", lambda sdk, v: check_constants(sdk)),
+        ("coverage", lambda sdk, v: check_coverage(sdk, v)),
+        ("signatures", lambda sdk, v: check_signatures(sdk, v)),
+        ("citations", lambda sdk, v: check_citations(sdk, v)),
+    )
+
+
+def run_check(runner, sdk, verbose, sink):
+    """Run one check, print what it prints, and keep its summary line in ``sink``."""
+    buffer = io.StringIO()
+    with contextlib.redirect_stdout(buffer):
+        status = runner(sdk, verbose)
+    text = buffer.getvalue()
+    sys.stdout.write(text)
+    sink.extend(line for line in text.splitlines() if SUMMARY.match(line))
+    return status
+
+
+def documented_counts(path=None):
+    """The summary block of the documentation: its lines and where it starts.
+
+    ``(None, 0)`` when the file has no block -- the caller reports that as a
+    failure, because a check that silently stops running is worse than one that
+    is red.
+    """
+    path = path or COUNT_DOC
+    lines = open(path, encoding="utf-8", errors="replace").read().split("\n")
+    for index, line in enumerate(lines):
+        if not line.startswith(COUNTS_BEGIN):
+            continue
+        body = []
+        for offset in range(index + 1, len(lines)):
+            if lines[offset].startswith(COUNTS_END):
+                return body, index + 1
+            if lines[offset].startswith("```"):
+                continue
+            body.append(lines[offset])
+        return None, 0
+    return None, 0
+
+
+def write_documented_counts(fresh, path=None):
+    """Replace the block in the documentation with ``fresh``."""
+    path = path or COUNT_DOC
+    lines = open(path, encoding="utf-8", errors="replace").read().split("\n")
+    out, index, inside = [], 0, False
+    while index < len(lines):
+        line = lines[index]
+        if line.startswith(COUNTS_BEGIN) and not inside:
+            for offset in range(index + 1, len(lines)):
+                if lines[offset].startswith(COUNTS_END):
+                    break
+            else:
+                raise ValueError("`%s` has a `%s` with no `%s`"
+                                 % (os.path.relpath(path, REPO), COUNTS_BEGIN,
+                                    COUNTS_END))
+            out.append(line)
+            out.append("```text")
+            out.extend(fresh)
+            out.append("```")
+            inside = True
+            index += 1
+            while index < len(lines) and not lines[index].startswith(COUNTS_END):
+                index += 1
+            continue
+        out.append(line)
+        index += 1
+    open(path, "w", encoding="utf-8").write("\n".join(out))
+    return path
+
+
+def check_counts(fresh, verbose=False, update=False, path=None):
+    """Compare what the checks print with the block the documentation quotes."""
+    path = path or COUNT_DOC
+    documented, first = documented_counts(path)
+    if update:
+        try:
+            path = write_documented_counts(fresh, path)
+        except ValueError as problem:
+            print("counts: %s" % problem)
+            return 1
+        print("counts: rewrote %d summary lines in %s"
+              % (len(fresh), os.path.relpath(path, REPO)))
+        return 0
+    if documented is None:
+        print("counts: no `%s` block in %s -- the documentation has no copy of "
+              "what the checks print" % (COUNTS_BEGIN, os.path.relpath(path, REPO)))
+        return 1
+    stale = [(number, old, new)
+             for number, (old, new) in enumerate(
+                 itertools.zip_longest(documented, fresh), first + 2)
+             if old != new]
+    print("counts: %d summary lines in %s, %d agree, %d stale"
+          % (len(fresh), os.path.relpath(path, REPO),
+             len(fresh) - len(stale), len(stale)))
+    for number, old, new in stale:
+        print("  ! %s:%d" % (os.path.relpath(path, REPO), number))
+        print("      the doc:    %s" % (old if old is not None else "(no such line)"))
+        print("      the script: %s" % (new if new is not None else "(no such line)"))
+    if stale and verbose:
+        print("  run `sdk_check.py --sdk <sdk>/src counts --update` to rewrite the block")
+    return 1 if stale else 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--sdk", required=True,
                         help="the src/ directory of an ida-sdk checkout (commit 04c0a98)")
     parser.add_argument("check", nargs="?", default="all",
                         choices=("all", "arguments", "calls", "surface", "constants",
-                                 "coverage", "signatures", "citations"))
+                                 "coverage", "signatures", "citations", "counts"))
     parser.add_argument("--verbose", action="store_true")
+    parser.add_argument("--update", action="store_true",
+                        help="with `counts`: rewrite the documentation's block")
     args = parser.parse_args()
     if not os.path.isdir(os.path.join(args.sdk, "include")):
         parser.error("%s does not look like the SDK's src/ directory" % args.sdk)
     sdk = Sdk(args.sdk)
     status = 0
-    if args.check in ("all", "arguments"):
-        status |= check_arguments(sdk, args.verbose)
-    if args.check in ("all", "calls"):
-        status |= check_calls(sdk, args.verbose)
-    if args.check in ("all", "surface"):
-        status |= check_surface(sdk)
-    if args.check in ("all", "constants"):
-        status |= check_constants(sdk)
-    if args.check in ("all", "coverage"):
-        status |= check_coverage(sdk, args.verbose)
-    if args.check in ("all", "signatures"):
-        status |= check_signatures(sdk, args.verbose)
-    if args.check in ("all", "citations"):
-        status |= check_citations(sdk, args.verbose)
+    # `counts` compares the documentation with what the seven checks print, so
+    # it has to run them -- which `all` does anyway, hence the shared sink.
+    wanted = args.check in ("all", "counts")
+    summary = []
+    for name, runner in _runners():
+        if wanted or args.check == name:
+            status |= run_check(runner, sdk, args.verbose, summary)
+    if wanted:
+        status |= check_counts(summary, args.verbose, args.update)
     return status
 
 
