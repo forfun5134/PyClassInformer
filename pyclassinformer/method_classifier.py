@@ -3,6 +3,8 @@ import ida_funcs
 import ida_name
 import idautils
 
+import pyclassinformer.ida_compat as ida_compat
+
 try:
     ModuleNotFoundError
 except NameError:
@@ -92,11 +94,11 @@ def get_ref_funcs(data, vftable_ea):
     result = []
     seen = set()
     for refea in idautils.DataRefsTo(vftable_ea):
-        f = ida_funcs.get_func(refea)
-        if f is None or f.start_ea in seen:
+        start = ida_compat.func_start(refea)
+        if start == ida_idaapi.BADADDR or start in seen:
             continue
-        seen.add(f.start_ea)
-        result.append(f.start_ea)
+        seen.add(start)
+        result.append(start)
     return result
 
 
@@ -164,8 +166,7 @@ def change_dir_of_vfuncs(paths, data, dirtree):
             # try to fix it or skip it
             if func_name is None:
                 ida_funcs.add_func(vfea)
-                f = ida_funcs.get_func(vfea)
-                if f is None:
+                if ida_compat.func_start(vfea) == ida_idaapi.BADADDR:
                     print("[PyClassInformer] Warning: a virtual method at {:#x} in {} is not a function and "
                           "failed to add it as a function. Skipping...".format(vfea, class_name))
                     continue
@@ -216,7 +217,7 @@ def rename_func(ea, prefix="", fn="", is_lib=False):
     # add FUNC_LIB to make ida recognize the function as a part of static linked libraries
     # (funcs.hpp:884/917: the address form; func_t.flags + update_func() is
     # what IDA 9.5 deprecates, funcs.hpp:326/413)
-    if is_lib and ida_funcs.get_func(ea) is not None:
+    if is_lib and ida_compat.func_start(ea) != ida_idaapi.BADADDR:
         flags = ida_funcs.get_func_flags(ea)
         if not flags & ida_funcs.FUNC_LIB:
             ida_funcs.set_func_flags(ea, flags | ida_funcs.FUNC_LIB)

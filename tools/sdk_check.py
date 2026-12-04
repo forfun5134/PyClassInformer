@@ -18,7 +18,8 @@ Six checks, each of which the documentation cites:
     against the Python signature the SDK spells out (``apidoc/ida_*.py`` and
     ``pywraps/py_*.py``): too many positional arguments, a missing required
     argument, an unknown keyword.  Also sweeps every *function* the plugin
-    calls for a deprecation note in its header.
+    calls for a deprecation note in its header, and says which of those call
+    sites only run on an IDA that lacks the documented replacement (§4.29).
 
 ``surface``
     Every name the model (``tests/mock_ida/``) exposes against the 9.5 export
@@ -240,14 +241,226 @@ def check_calls(sdk, verbose=False):
         print("  %-22s:%-5d %-38s %s" % (name, lineno, key, why))
     print("calls: %d of the %d called names are not in the export list: %s"
           % (len(unknown), len({s[2] for s in sites}), ", ".join(unknown)))
-    print("calls: %d of the %d called functions carry a deprecation note:"
-          % (len(deprecated), len({s[2] for s in sites})))
+    verdicts = deprecated_verdicts(deprecated) if deprecated else {}
+    fallback = [key for key, (verdict, _p) in verdicts.items() if verdict == "fallback"]
+    print("calls: %d of the %d called functions carry a deprecation note "
+          "(%d only in fallbacks for older IDAs, %d reached on this SDK):"
+          % (len(deprecated), len({s[2] for s in sites}), len(fallback),
+             len(verdicts) - len(fallback)))
     for key, header, lineno, note in deprecated:
-        print("  %-34s %s:%d  %s" % (key, header, lineno, note[:90]))
+        verdict = verdicts.get(key, ("?", []))[0]
+        print("  %-34s %-5s %s:%d  %s"
+              % (key, verdict, header, lineno, note[:80]))
+        if verbose:
+            for module, line, owner, in_fallback in verdicts.get(key, ("", []))[1]:
+                print("        %-10s %s:%-5d %s"
+                      % ("fallback" if in_fallback else "reached", module, line,
+                         owner or "<module>"))
     if verbose:
         for name, lineno, key, nargs in uncovered:
             print("  no signature: %-22s:%-5d %s (%d args)" % (name, lineno, key, nargs))
     return 1 if problems else 0
+
+
+# --------------------------------------------------------------------------
+# deprecated calls: reached on 9.5, or only in a fallback?
+# --------------------------------------------------------------------------
+def _exits(stmts):
+    """Does every path through ``stmts`` leave the block?"""
+    if not stmts:
+        return False
+    last = stmts[-1]
+    if isinstance(last, (ast.Return, ast.Raise, ast.Continue, ast.Break)):
+        return True
+    if isinstance(last, ast.If) and last.orelse:
+        return _exits(last.body) and _exits(last.orelse)
+    return False
+
+
+def _call_name(node):
+    """``foo`` or ``module.foo`` for a call, ``None`` for anything fancier."""
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+        return node.value.id + "." + node.attr
+    return None
+
+
+def _getattr_names(body):
+    """Names bound to ``getattr(module, "name", None)`` anywhere in ``body``."""
+    names = set()
+    roots = body if isinstance(body, list) else [body]
+    for node in [child for root in roots for child in ast.walk(root)]:
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
+            call = node.value
+            if _call_name(call.func) == "getattr" and len(call.args) == 3 \
+                    and isinstance(call.args[2], ast.Constant) \
+                    and call.args[2].value is None:
+                for target in node.targets:
+                    if isinstance(target, ast.Name):
+                        names.add(target.id)
+    return names
+
+
+def _guard_shape(test, getattrs, guard_names):
+    """Is this ``if`` asking "is the documented API there?"?
+
+    Three shapes, and no others: ``hasattr(obj, "name")``, a call to a helper
+    that is nothing but such a test (``pci_utils._has_segment_info()``), and
+    ``name is not None`` for a ``name`` bound to ``getattr(obj, "x", None)``.
+    Anything else -- a plain truth test, a comparison of two values -- is a
+    decision the walk cannot read, and the calls under it stay "live".
+    """
+    if isinstance(test, ast.Call):
+        name = _call_name(test.func)
+        return name == "hasattr" or (name is not None and name.split(".")[-1] in guard_names)
+    if isinstance(test, ast.Name):
+        return test.id in getattrs
+    if isinstance(test, ast.Compare) and len(test.ops) == 1 \
+            and isinstance(test.ops[0], (ast.Is, ast.IsNot)) \
+            and isinstance(test.comparators[0], ast.Constant) \
+            and test.comparators[0].value is None \
+            and isinstance(test.left, ast.Name):
+        return test.left.id in getattrs
+    if isinstance(test, ast.BoolOp):
+        return any(_guard_shape(value, getattrs, guard_names) for value in test.values)
+    return False
+
+
+def _guard_functions(tree):
+    """Module-level helpers that are only a guard: ``def has_x(): return hasattr(...)``."""
+    guards = set()
+    for node in tree.body:
+        if not isinstance(node, ast.FunctionDef):
+            continue
+        body = list(node.body)
+        if body and isinstance(body[0], ast.Expr) \
+                and isinstance(body[0].value, ast.Constant) \
+                and isinstance(body[0].value.value, str):
+            body = body[1:]                     # a docstring is not a statement
+        if len(body) == 1 and isinstance(body[0], ast.Return) \
+                and body[0].value is not None \
+                and _guard_shape(body[0].value, set(), set()):
+            guards.add(node.name)
+    return guards
+
+
+class _FallbackWalk(object):
+    """Marks the calls that only run when the documented API is missing.
+
+    The idiom in this plugin is always the same::
+
+        getter = getattr(ida_funcs, "get_func_cmt_ea", None)
+        if getter is not None:
+            return getter(ea, repeatable)      # the 9.5 path
+        func = ida_funcs.get_func(ea)          # <- fallback
+        ...
+
+    or ``if _has_segment_info(): ... return ...`` followed by the fallback.  A
+    region is a fallback when it is the ``else`` of such a guard, or when it
+    comes after a guard whose branch always leaves the block.  A call the walk
+    cannot place is **not** a fallback: guessing "fallback" is the dangerous
+    direction, since it would excuse a call that does run on 9.5.
+    """
+
+    BLOCKS = ("body", "orelse", "finalbody")
+
+    def __init__(self, module, tree):
+        self.module = module
+        self.guards = _guard_functions(tree)
+        self.functions = {node.name for node in tree.body
+                          if isinstance(node, ast.FunctionDef)}
+        #: (line, dotted name) -> (owner, in a fallback region)
+        self.sites = {}
+        self._block([n for n in tree.body
+                     if not isinstance(n, (ast.FunctionDef, ast.ClassDef))],
+                    False, set(), "")
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef):
+                self._block(node.body, False, _getattr_names(node.body), node.name)
+
+    def _block(self, stmts, fallback, getattrs, owner):
+        for index, stmt in enumerate(stmts):
+            if isinstance(stmt, ast.If) \
+                    and _guard_shape(stmt.test, getattrs, self.guards):
+                self._block(stmt.body, False, getattrs, owner)
+                self._block(stmt.orelse, True, getattrs, owner)
+                left = _exits(stmt.body) or _exits(stmt.orelse)
+                self._block(stmts[index + 1:], True if left else fallback,
+                            getattrs, owner)
+                return
+            for node in ast.walk(stmt):
+                if isinstance(node, ast.Call):
+                    name = _call_name(node.func)
+                    if name is not None:
+                        self.sites[(node.lineno, name)] = (owner, fallback)
+            self._children(stmt, fallback, getattrs, owner)
+
+    def _children(self, stmt, fallback, getattrs, owner):
+        for field in self.BLOCKS:
+            block = getattr(stmt, field, None)
+            if isinstance(block, list) and block:
+                self._block(block, fallback, getattrs, owner)
+        for handler in getattr(stmt, "handlers", None) or []:
+            self._block(handler.body, fallback, getattrs, owner)
+
+
+def _analysis():
+    """({(module, line, dotted name): (owner, fallback)}, fallback-only helpers)."""
+    walks, functions = {}, {}
+    for path in plugin_sources():
+        module = os.path.basename(path)[:-3]
+        tree = ast.parse(open(path, encoding="utf-8", errors="replace").read())
+        walk = _FallbackWalk(module, tree)
+        walks[module] = walk
+        functions[module] = walk.functions
+
+    def target(name, module):
+        """(module, function) for a call to one of the plugin's own functions."""
+        short = name.split(".")[-1]
+        if "." not in name:
+            return (module, short) if short in functions[module] else None
+        owner = name.split(".")[0]
+        if owner in functions and short in functions[owner]:
+            return (owner, short)
+        return None
+
+    # A helper that is only ever called from fallback regions is itself a
+    # fallback; `pci_utils._view_from_segment` is reached from the `getseg()`,
+    # `getnseg()` and `get_segm_by_name()` branches and from nowhere else.
+    sites, called = {}, {}
+    for module, walk in walks.items():
+        for (line, name), (owner, fallback) in walk.sites.items():
+            sites[(module, line, name)] = (owner, fallback)
+            key = target(name, module)
+            if key is not None:
+                called.setdefault(key, []).append(fallback)
+    fallback_only = {key for key, seen in called.items() if seen and all(seen)}
+    return sites, fallback_only
+
+
+def deprecated_verdicts(deprecated):
+    """{key: (verdict, [(module, line, owner, in_fallback), ...])}.
+
+    ``verdict`` is ``"fallback"`` when every call site of the deprecated name
+    only runs on IDAs that lack the documented replacement, and ``"live"``
+    otherwise -- including when the walk could not place a site.
+    """
+    sites, fallback_only = _analysis()
+    out = {}
+    for key, _header, _lineno, _note in deprecated:
+        places = []
+        for module, line, name, _node in call_sites():
+            if name != key:
+                continue
+            stem = module[:-3] if module.endswith(".py") else module
+            owner, fallback = sites.get((stem, line, name), ("", False))
+            if not fallback and (stem, owner) in fallback_only:
+                fallback = True
+            places.append((module, line, owner, fallback))
+        if places:
+            out[key] = ("fallback" if all(p[3] for p in places) else "live", places)
+    return out
 
 
 # --------------------------------------------------------------------------

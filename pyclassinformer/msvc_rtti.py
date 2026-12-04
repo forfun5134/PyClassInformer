@@ -1782,15 +1782,15 @@ class rtti_parser(object):
 
         for refea in refeas:
             try:
-                f = ida_funcs.get_func(refea)
+                start = ida_compat.func_start(refea)
             except Exception:
-                f = None
-            if f is None:
+                start = None
+            if start is None or start == ida_idaapi.BADADDR:
                 continue
-            if f.start_ea in seen:
+            if start in seen:
                 continue
-            seen.add(f.start_ea)
-            result.append(f.start_ea)
+            seen.add(start)
+            result.append(start)
         return sorted(result)
 
     @staticmethod

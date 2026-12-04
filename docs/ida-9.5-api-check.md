@@ -48,12 +48,12 @@ round does not have to trust this file. It has six checks:
 
 | Check | What it compares | Result on this tree |
 | --- | --- | --- |
-| `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` (252 call sites) against the Python signature in `apidoc/` and `pywraps/` (349 signatures): too many positional arguments, a missing required argument, an unknown keyword; then every called name (90) against `api_contents.brief`, and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header | **0 problems**, 0 names absent from the export list, **8 deprecated** functions (below) |
-| `surface` | every name the mock exposes (546) against the headers, the Python layer and the export list | **61 not in the SDK**, all visibly model-only (§4.17) |
+| `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` (253 call sites) against the Python signature in `apidoc/` and `pywraps/` (349 signatures): too many positional arguments, a missing required argument, an unknown keyword; then every called name (91) against `api_contents.brief`, and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**, 0 names absent from the export list, **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
+| `surface` | every name the mock exposes (547) against the headers, the Python layer and the export list | **61 not in the SDK**, all visibly model-only (§4.17) |
 | `constants` | every integer constant of the mock (246) against every `#define`, `enum` and `const` of the headers and the `pywraps/` layer | **238 compared** (4 of them through their `OBSOLETE_*` original), **0 disagree**, 8 have no integer form in the SDK |
-| `signatures` | every callable the mock defines (241, of which 14 have a signature the SDK spells out) against `apidoc/`+`pywraps/`: a different number of *required* arguments, then different parameter names | **0 with a different required count**, 0 with different names, 3 are SWIG `*args` (not comparable), 227 undocumented (§4.27) |
+| `signatures` | every callable the mock defines (242, of which 14 have a signature the SDK spells out) against `apidoc/`+`pywraps/`: a different number of *required* arguments, then different parameter names | **0 with a different required count**, 0 with different names, 3 are SWIG `*args` (not comparable), 228 undocumented (§4.27) |
 | `coverage` | every IDAPython name the plugin calls (75) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (479 of them) against the cited line | **0 hard errors** (no such file, line past the end), **0 at a blank or brace line**; 149 are flagged "worth a look" because the doc's words and the cited line share no word -- all of those were read by hand in rounds 65-66, and 20 of them pointed at the wrong line (§4.25) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (508 of them) against the cited line | **0 hard errors** (no such file, line past the end), **0 at a blank or brace line**; 157 are flagged "worth a look" because the doc's words and the cited line share no word -- all of those were read by hand in rounds 65-66, and 20 of them pointed at the wrong line (§4.25) |
 
 The `calls` check is what round 64 did by hand. Only **7 of the 252 call sites**
 land on a function whose signature the `apidoc` spells out
@@ -103,6 +103,7 @@ see §7.
 | `ida_bytes.set_cmt(ea, text, True)` (round 55: the port's hierarchy comment) | `set_cmt(ea_t ea, const char *comm, bool rptble)` — bytes.hpp:2285; `rptble` "is repeatable?" | ✅ the repeatable comment is the one the plugin's own non-repeatable comment of the same address does not use (`set_cmt(..., False)` in `pci_annotate`), so the ported hierarchy cannot replace the description |
 | `ida_name.set_name(ea, name, SN_NOCHECK \| SN_FORCE)` (the port's names, and `method_classifier`'s) | `set_name(ea_t ea, const char *name, int flags=0)` — name.hpp:51; `SN_NOCHECK 0x01` "Replace invalid characters silently … all invalid chars (not in NameChars or MangleChars) will be replaced by '_'"; `SN_FORCE 0x800` — name.hpp:57, 81 | ⚠️ the flag does **not** mean "skip the check": IDA stores the name with the characters it does not accept replaced by `_`. A composed name (`Dog::speak`) therefore depends on the database's name characters — see the README's *Porting the names to another database* |
 | `ida_name.is_ident(name)` (round 60: the gate before a name is written) | `bool is_ident(const char *name)` — name.hpp:233, "Is a valid name? (including ::MangleChars)"; exported at api_contents.brief:14046 | ✅ the database's own `ida.cfg` answers which characters a name may have — the only authority, see §7 |
+| `ida_funcs.get_func_start(ea)` (through `ida_compat.func_start()`) | `idaman ea_t ida_export get_func_start(ea_t ea);` -- funcs.hpp:822, "if `ea` is in a tail chunk, returns the owning function's start address" (:818), `BADADDR` when there is no function (:820); the documented replacement for the deprecated `get_func()` (:326) | ✅ same answer as `get_func(ea)->start_ea` for every call site (§4.29); the pointer form stays for IDAs without the address API |
 | `ida_kernwin.action_desc_t(name, label, handler, shortcut, tooltip)` + `register_action(desc)` / `unregister_action(name)` | `struct action_desc_t` — kernwin.hpp:5053; `bool register_action(const action_desc_t &desc)` — :5647; `bool unregister_action(const char *name)` — :5657; the apidoc builds one with three arguments for a dynamic action (`apidoc/ida_kernwin.py:401`) | ✅ the plugin passes `(name, label, handler, None, label)`, so `shortcut` is empty and the tooltip repeats the label; a `False` answer is the "not registered" case the plugin reports once |
 | `attach_action_to_menu("Edit/Plugins/", name, SETMENU_APP)` / `detach_action_from_menu("Edit/Plugins/", name)` | `attach_action_to_menu(const char *menupath, const char *name, int flags=0)` — kernwin.hpp:5754-5760; `detach_action_from_menu(const char *menupath, const char *name)` — :5768-5774 | ✅ the pair is symmetric (same path, same name), which is what makes the unregister path work |
 | `attach_action_to_popup(widget, popup_handle, name)` | `attach_action_to_popup(TWidget *, TPopupMenu *, const char *name, const char *popuppath=nullptr, int flags=0)` — kernwin.hpp:6090-6095 | ✅ the two optional arguments default to "append to the popup", which is what a plugin wants |
@@ -536,6 +537,66 @@ them was a wrong *explanation* rather than a wrong call.
       (:582, :601), so the constant and the field belong together; that was
       worth checking, because a name from the wrong attribute family would have
       been silently ignored by the type system.
+
+29. **Eight deprecation notes, and what the eighth one cost (round 69).**
+    Since round 66 `calls` has printed "8 of the called functions carry a
+    deprecation note", and the number was unhelpful in a specific way: **seven of
+    the eight only appear in the branch the plugin takes when the running IDA
+    does not have the documented replacement.** The audit was counting names in
+    the source, not calls on 9.5. It says which now:
+
+    ```
+    calls: 8 of the 91 called functions carry a deprecation note
+           (8 only in fallbacks for older IDAs, 0 reached on this SDK):
+    ```
+
+    | Deprecated call | Header | Where it survives | Verdict |
+    | --- | --- | --- | --- |
+    | `ida_funcs.get_func` | funcs.hpp:326, "use `get_func_start()` or `get_func_entry_info()`" | `ida_compat.func_start()` (ida_compat.py:409) and the two comment helpers (ida_compat.py:373, ida_compat.py:388) | **fallback** -- 9.5 takes `get_func_start()` (:822); round 69 moved the last 13 call sites onto the helper, because every one of them only ever wanted `func_t.start_ea` or "is there a function here?" |
+    | `ida_funcs.get_func_cmt` | funcs.hpp:392 | `ida_compat.get_func_comment` (ida_compat.py:376) | **fallback** -- `get_func_cmt_ea()` (:958) when it exists |
+    | `ida_funcs.set_func_cmt` | funcs.hpp:403 | `ida_compat.set_func_comment` (ida_compat.py:391) | **fallback** -- `set_func_cmt_ea()` (:968) |
+    | `ida_funcs.getn_func` | funcs.hpp:343 | `get_func_colors.get_func_ea` (get_func_colors.py:62) | **fallback** -- `get_func_ea_by_num()` (:865) |
+    | `ida_segment.getseg` | segment.hpp:989 | `pci_utils.get_segment_at` (pci_utils.py:93) | **fallback** -- `get_segment_info()` (:1012) |
+    | `ida_segment.getnseg` | segment.hpp:1038 | `pci_utils.get_segment_by_num` (pci_utils.py:103) | **fallback** -- `get_segment_info_by_num()` (:1048) |
+    | `ida_segment.get_segm_by_name` | segment.hpp:1115 | `pci_utils.get_segment_by_name` (pci_utils.py:113) | **fallback** -- `get_segment_ea_by_name()` (:1122) |
+    | `ida_segment.get_segm_class` | segment.hpp:1611 | `pci_utils._view_from_segment` (pci_utils.py:82) | **fallback** -- `get_segment_info()` + `segment_info_t::get_sclass()`; reached only from the three fallbacks above |
+
+    The verdicts come from a syntax-tree walk (`tools/sdk_check.py`,
+    `_FallbackWalk`), and it errs towards *reached*: a call is a fallback only
+    when it is the `else` of a guard the walk can read (`hasattr(...)`, a helper
+    that is nothing but one, or `name is not None` for
+    `name = getattr(module, "x", None)`), or sits after such a guard whose
+    branch always leaves the block, or lives in a helper that only the fallbacks
+    call. Anything else -- a truth test on an option, a comparison of two values
+    -- stays "reached", because mistaking a live call for a fallback is the
+    mistake that makes an audit lie. `tests/test_sdk_check.py` pins both
+    directions: the guard idioms, an unguarded call, and the eight names of this
+    tree.
+
+    **Why move `get_func` at all.** The deprecation is about pointer lifetime
+    (`funcs.hpp:807-808`: "These functions use ea_t instead of func_t pointers,
+    avoiding pointer-lifetime issues"), and this plugin holds a `func_t` only
+    across one statement, so it was never going to be the victim of that. The
+    reason to move is duller and better: `get_func()` is the only one of the
+    eight that still runs on 9.5, and "every deprecated call is a fallback" is a
+    sentence a maintainer can check, while "the seven that do not run are
+    fallbacks" invites the reader to assume the eighth does not either. The
+    helper returns exactly what the call sites used, `BADADDR` included
+    (`get_func_start()` "returns the owning function's start address" for a tail
+    chunk, :818, and `BADADDR` when there is none, :820 -- what
+    `get_func(ea)->start_ea` gave), and
+    `ida_compat.func_start` keeps the pointer form for IDAs that have no address
+    form.
+
+    **A second model hole of the round-68 shape.** `tests/mock_ida/ida_funcs.py`
+    also ignored an argument: `add_func(ea, end)` stored a 16 byte function
+    whatever `end` said. The header is explicit -- "if the function end address
+    is BADADDR, then IDA will try to determine the function bounds"
+    (funcs.hpp:1783-1784, `add_func(ea_t ea1, ea_t ea2=BADADDR)` at :1789) -- so
+    an explicit end is half of the call's meaning. No plugin call site passes
+    one, which is why nothing failed; a test could not build a function longer
+    than 16 bytes, and the new `func_start` test wanted one. The model now uses
+    the end it is given and keeps a 16 byte guess for `BADADDR`.
 
 ## 5. The message channel (`print`)
 
