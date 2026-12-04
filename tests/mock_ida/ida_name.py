@@ -81,8 +81,6 @@ def set_name(ea, name, flags=0):
         if not (flags & SN_NOCHECK):
             return False                   # SN_CHECK: fail on an invalid char
         name = _fix_name(name)              # SN_NOCHECK: replace them silently
-    if len(name) > MAXNAMELEN:
-        name = name[:MAXNAMELEN]
     image.IMAGE.set_name(ea, name)
     return True
 

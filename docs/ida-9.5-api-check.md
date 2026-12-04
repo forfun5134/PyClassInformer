@@ -96,6 +96,7 @@ receive:
 | `ida_bytes.BADADDR` | **does not exist** (only `ida_idaapi.BADADDR`) | absent from api_contents.brief; 99 official uses of `ida_idaapi.BADADDR` |
 | `ida_name.SN_*` | `SN_CHECK 0x00`, `SN_NOCHECK 0x01`, `SN_PUBLIC 0x02`, `SN_NON_PUBLIC 0x04`, `SN_WEAK 0x08`, `SN_NON_WEAK 0x10`, `SN_AUTO 0x20`, `SN_NON_AUTO 0x40`, `SN_NOLIST 0x80`, `SN_NOWARN 0x100`, `SN_LOCAL 0x200`, `SN_IDBENC 0x400`, `SN_FORCE 0x800`, `SN_NODUMMY 0x1000`, `SN_DELTAIL 0x2000`, `SN_MULTI 0x4000`, `SN_MULTI_FORCE 0x8000` | name.hpp:56-86 (round 60: the mock carried a pre-9.0 numbering — `SN_NOCHECK 0x02`, `SN_FORCE 0x04`, `SN_NOWARN 0x01`, and `SN_NON_PERSISTENT`/`SN_AUTO_OK`, which 9.5 does not have) |
 | `ida_name.MAXNAMELEN` | `512` | name.hpp:26 |
+| `ida_funcs.FUNC_*` | `FUNC_NORET 0x1`, `FUNC_FAR 0x2`, `FUNC_LIB 0x4`, `FUNC_STATICDEF 0x8`, `FUNC_FRAME 0x10`, `FUNC_USERFAR 0x20`, `FUNC_HIDDEN 0x40`, `FUNC_THUNK 0x80`, `FUNC_BOTTOMBP 0x100`, `FUNC_NORET_PENDING 0x200`, `FUNC_SP_READY 0x400`, `FUNC_FUZZY_SP 0x800`, `FUNC_PROLOG_OK 0x1000`, `FUNC_PURGED_OK 0x4000`, `FUNC_TAIL 0x8000`, `FUNC_LUMINA 0x10000`, `FUNC_OUTLINE 0x20000`, `FUNC_REANALYZE 0x40000`, `FUNC_UNWIND 0x80000`, `FUNC_CATCH 0x100000`, `FUNC_OVERSIZED 0x200000`, `FUNC_RESERVED 0x8000000000000000` | funcs.hpp:112-153 (round 60: the mock had `FUNC_LUMINA 0x8000`, which is `FUNC_TAIL`, and a `FUNC_STATIC` the SDK does not define — `get_func_colors.py` compares `FUNC_LUMINA`, so the wrong bit modelled a Lumina function as a tail chunk) |
 
 ## 3. The version claims
 
@@ -166,6 +167,21 @@ found four more (they are covered by `tests/test_port.py` and
    and in `method_classifier`, and a test refuses `ida_funcs.update_func` and
    `.flags |=` in any plugin source. A refused `set_func_flags()` is counted
    (`refused by IDA`) and said once, instead of being dropped.
+
+The audit of that round itself (a second pass over the same headers) added two:
+
+11. **The mock's `FUNC_*` set was partly wrong.** `FUNC_LUMINA` was `0x8000`
+   (that bit is `FUNC_TAIL`; the real `FUNC_LUMINA` is `0x10000`), `FUNC_STATIC`
+   does not exist in 9.5 (`FUNC_STATICDEF` does), and 13 documented flags were
+   missing. The mock now carries all 22 of funcs.hpp:112-153 and a test pins the
+   three the plugin reads (`FUNC_LIB`, `FUNC_THUNK`, `FUNC_LUMINA`) and the name
+   of the static flag.
+12. **A warning was lost when another refusal shared its counter.** The line that
+   explains a name this database cannot keep hung on "the counter is 1", but the
+   counter is also incremented by the *other* kind of refusal (a name the tool
+   may not compose). A run that met the composition first never printed the
+   explanation. The line now has its own "said once" flag, and a test builds a
+   plan with one of each kind to prove the second is still said.
 
 ## 5. The message channel (`print`)
 

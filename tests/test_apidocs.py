@@ -316,6 +316,19 @@ class TestDocumentedConstants(unittest.TestCase):
         self.assertFalse(hasattr(ida_name, "SN_NON_PERSISTENT"))
         self.assertFalse(hasattr(ida_name, "SN_AUTO_OK"))
 
+    def test_function_flag_constants_are_the_documented_ones(self):
+        """``funcs.hpp:112-153`` -- the flags the plugin reads and writes."""
+        import ida_funcs
+        self.assertEqual(ida_funcs.FUNC_LIB, 0x4)         # funcs.hpp:114
+        self.assertEqual(ida_funcs.FUNC_THUNK, 0x80)      # :122
+        self.assertEqual(ida_funcs.FUNC_TAIL, 0x8000)     # :141
+        # the mock used to call 0x8000 FUNC_LUMINA; in 9.5 that bit is FUNC_TAIL
+        # and FUNC_LUMINA is 0x10000 (get_func_colors.py compares both)
+        self.assertEqual(ida_funcs.FUNC_LUMINA, 0x10000)  # :144
+        self.assertEqual(ida_funcs.FUNC_STATICDEF, 0x8)   # :116
+        # 9.5's name is FUNC_STATICDEF; FUNC_STATIC is not in the SDK
+        self.assertFalse(hasattr(ida_funcs, "FUNC_STATIC"))
+
     def test_a_valid_name_is_asked_of_the_database(self):
         """``name.hpp:233`` ``is_ident()`` -- the port's gate before it writes."""
         import ida_name

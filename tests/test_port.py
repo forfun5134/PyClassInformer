@@ -1083,6 +1083,25 @@ class TestApplying(unittest.TestCase):
         # the names the file has and this database accepts are still written
         self.assertEqual(counters["renamed"], 4)
 
+    def test_the_warning_is_not_lost_to_another_refusal(self):
+        """A name the tool may not compose must not swallow the other warning.
+
+        Both are counted under one word ("could not be named here"), so the line
+        cannot hang on the counter being 1: a plan whose first refusal is a
+        composition and whose second is a character still has to say the second.
+        """
+        import pyclassinformer.pci_port as pci_port
+        plan = {"unmatched": [], "matched": [{"class": "Dog", "actions": [
+            {"index": 0, "ea": 0x1000, "name": "", "reason": "not_a_name",
+             "refused": ""},
+            {"index": 1, "ea": 0x1010, "name": "", "reason": "not_a_name",
+             "refused": "Dog::operator="}]}]}
+        counters, out = harness.capture_stdout(pci_port.apply_plan, plan)
+        self.assertEqual(counters["not_a_name"], 2)
+        self.assertIn("the name Dog::operator= would be stored with '_' in it here",
+                      out)
+        self.assertEqual(out.count("Warning:"), 1)
+
     def test_a_database_without_the_check_writes_the_name(self):
         """An older IDA has no is_ident(): nothing is known, the name is written."""
         import ida_name
