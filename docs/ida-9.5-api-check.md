@@ -49,7 +49,7 @@ round does not have to trust this file. It has seven checks, and an eighth
 
 | Check | What it compares | Result on this tree |
 | --- | --- | --- |
-| `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` (253 call sites) against the Python signature in `apidoc/`, `pywraps/` and `python/` (873 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name (91) against `api_contents.brief`, and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**, 0 names absent from the export list, **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
+| `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` (253 call sites) against the Python signature in `apidoc/`, `pywraps/` and `python/` (877 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name against `api_contents.brief`, and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**; **59 of the 253 call sites are compared** (10 names), 42 call this repository's own `ida_compat`, 28 construct an SDK type, and 124 (54 names) have no documented signature (§4.35); 0 names absent from the export list, **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
 | `surface` | every name the mock exposes (548) against the headers, the Python layer and the export list | **62 not in the SDK**, all visibly model-only (§4.17; the newest is `structstore.rename_struct`, §4.30) |
 | `constants` | every integer constant of the mock (246) against every `#define`, `enum` and `const` of the headers and the `pywraps/` layer | **238 compared** (4 of them through their `OBSOLETE_*` original), **0 disagree**, 8 have no integer form in the SDK |
 | `signatures` | every callable the mock defines (242) against the Python signatures of `apidoc/`+`pywraps/`+`python/`: a different number of *required* arguments, then different parameter names | **0 with a different required count**, 0 with different names, 3 are SWIG `*args` (not comparable), 25 compared, 214 undocumented (151 names the Python layer never mentions, 63 documented only for another module, §4.27/§4.31) |
@@ -64,9 +64,9 @@ compares, so it cannot go stale without the script saying so:
 <!-- sdk_check:begin -- written by `sdk_check.py ... counts --update`, checked by `sdk_check.py ...` -->
 ```text
 arguments: 66 parameters of the model are never read, 66 of them are on the §4.30 list, 0 are not
-calls: 253 call sites, 873 signatures, 0 problems, 237 without a documented signature
-calls: 0 of the 91 called names are not in the export list: 
-calls: 8 of the 91 called functions carry a deprecation note (8 only in fallbacks for older IDAs, 0 reached on this SDK):
+calls: 253 call sites: 59 compared with a documented signature, 0 problems; 42 call this repository's own module (not IDAPython), 28 construct an SDK type, 124 have no documented signature (54 names)
+calls: 0 of the 75 called names are not in the export list: 
+calls: 8 of the 75 called functions carry a deprecation note (8 only in fallbacks for older IDAs, 0 reached on this SDK):
 surface: 548 names the model exposes, 62 of them not in the SDK:
 constants: 246 in the model, 238 compared (4 through their OBSOLETE_* original), 238 agree, 0 disagree, 8 not found in a header
 coverage: 75 IDAPython names are called, 75 of them are named in the documentation, 0 are not
@@ -75,16 +75,22 @@ citations: 562 resolved, 0 hard errors, 0 at a blank/brace line; of the header c
 ```
 <!-- sdk_check:end -->
 
-The `calls` check is what round 64 did by hand. **16 of the 253 call sites**
-land on a function whose Python signature the SDK spells out (9 names:
-`ida_kernwin.ask_file`, `ida_kernwin.set_dock_pos`, `ida_bytes.get_bytes`,
-`ida_bytes.get_strlit_contents`, `idc.add_struc`, `idc.add_struc_member`,
-`idc.del_struc`, `idc.get_struc_id`, `idc.get_struc_size`). Until round 71 that
-was 7 call sites over 4 names: the SDK documents `idc.*` in
-`plugins/idapython/python/idc.py`, which this check did not read (§4.31). The
-rest -- `ida_bytes.get_32bit`, `ida_funcs.get_func`, `ida_name.set_name`, … --
-are in the headers and in `api_contents.brief` but have no Python signature
-anywhere, so they stay hand checked, as in §1 below.
+The `calls` check is what round 64 did by hand. **59 of the 253 call sites**
+land on a function whose Python signature the SDK spells out, over ten names:
+43 are `ida_idaapi.require` (the pywrap's `py_idaapi.require`), and the rest
+are `idc.add_struc`, `idc.add_struc_member`, `idc.del_struc`,
+`idc.get_struc_id`, `idc.get_struc_size`, `ida_kernwin.ask_file`,
+`ida_kernwin.set_dock_pos`, `ida_bytes.get_bytes` and
+`ida_bytes.get_strlit_contents`. Until round 71 that was 7 call sites over 4
+names -- the SDK documents `idc.*` in `plugins/idapython/python/idc.py`, which
+this check did not read (§4.31) -- and until round 75 it was 16, because the
+check looked the call up by its own name and never tried the `py_*.py` fragment
+of its module (§4.35).
+
+The other 124 call sites (54 names: `ida_bytes.get_32bit`,
+`ida_funcs.get_func_name`, `ida_name.set_name`, …) are in the headers and in
+`api_contents.brief` but have no Python signature anywhere, so they stay hand
+checked, as in §1 below.
 
 The 8 deprecated functions the plugin calls are `get_func` (funcs.hpp:326),
 `get_func_cmt` (:392), `getn_func` (:343), `set_func_cmt` (:403),
@@ -570,9 +576,13 @@ them was a wrong *explanation* rather than a wrong call.
     the source, not calls on 9.5. It says which now:
 
     ```
-    calls: 8 of the 91 called functions carry a deprecation note
+    calls: 8 of the 75 called functions carry a deprecation note
            (8 only in fallbacks for older IDAs, 0 reached on this SDK):
     ```
+
+    (The denominator read 91 until round 75, when the 16 calls into this
+    repository's own `ida_compat` stopped being counted as IDAPython calls --
+    §4.35. The eight, and the analysis, are unchanged.)
 
     | Deprecated call | Header | Where it survives | Verdict |
     | --- | --- | --- | --- |
@@ -882,6 +892,36 @@ them was a wrong *explanation* rather than a wrong call.
     * anything about the first cell of a table row, which states the claim the
       later cells cite the source for (§3), or about a quotation of fewer than
       three words, which cannot be told from emphasis.
+
+35. **Most of the uncovered call sites were never going to be covered (round
+    75).** `calls` said "237 without a documented signature", which reads like
+    237 unanswered questions. It is not: three quarters of them are calls that
+    no signature could ever answer, and the check now says which is which.
+
+    | The call site | Count | Why no signature applies |
+    | --- | --- | --- |
+    | compared with a documented Python signature | **59** (10 names) | -- |
+    | calls this repository's own `ida_compat` | 42 (16 names) | not IDAPython at all; the model's own module |
+    | constructs an SDK type (`tinfo_t()`, `udm_t()`, `segment_info_t()`, …) | 28 (11 names) | no `apidoc` gives a *class* a signature; comparing a constructor with a function would be comparing two different things |
+    | an IDAPython function with no Python signature | **124** (54 names) | the honest remainder: `ida_bytes.get_32bit`, `ida_funcs.get_func_name`, `ida_name.set_name`, … |
+
+    The 59 is also new. The check looked a call site up by its own name
+    (`ida_idaapi.require`) and never tried the `py_*.py` fragment of its module,
+    although `signatures` has mapped `py_<module>` to `ida_<module>` since
+    round 71 (§4.31) -- so 43 `ida_idaapi.require` calls and 16 others were
+    reported as blind when the SDK documents them. They all fit: 0 problems.
+
+    Two more silent holes went with it. `python/idaapi.py` is a SWIG *template*
+    -- it starts with `${IMPORTS}` -- so it did not parse, and its signatures
+    were dropped without a word; placeholders and `<%! %>` guards are now
+    stripped before parsing, and a file that still will not parse is reported
+    (`calls` prints "could not be read"), because a file the harvester skips in
+    silence is a hole neither check can see.
+
+    What is left is the number to read: **54 names, 124 call sites**, each in
+    the headers but with no Python signature anywhere. Getting at them means
+    parsing C++ declarations, which is a guess dressed as a check (§7) -- so
+    they stay listed, not checked.
 
 ## 5. The message channel (`print`)
 

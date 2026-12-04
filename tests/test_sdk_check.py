@@ -158,6 +158,80 @@ class TestWhatACitationLandsOn(unittest.TestCase):
         self.assertNotIn("ida_funcs", exports)
 
 
+class TestWhatACallSiteCanBeComparedWith(unittest.TestCase):
+    """`call_kind`: which of the 253 call sites a signature could ever answer (§4.35).
+
+    `calls` said "237 without a documented signature", which reads like 237
+    unanswered questions.  Two thirds of them are calls no signature could
+    answer -- this repository's own `ida_compat`, and the construction of SDK
+    classes, which no `apidoc` gives a signature.
+    """
+
+    SIGNATURES = {"py_idaapi.require": (["modulename", "package"], 1, False),
+                  "idc.add_struc": (["index", "name", "is_union"], 3, False)}
+    MODULES = {"ida_idaapi", "idc", "ida_bytes", "ida_typeinf", "ida_segment"}
+    TYPES = {"ida_typeinf.tinfo_t", "ida_segment.segment_info_t"}
+
+    def kind(self, key):
+        return sdk_check.call_kind(key, self.SIGNATURES, self.MODULES, self.TYPES)
+
+    def test_a_documented_call_is_compared(self):
+        self.assertEqual("compared", self.kind("idc.add_struc"))
+
+    def test_the_py_fragment_of_the_module_answers_for_it(self):
+        self.assertEqual("compared", self.kind("ida_idaapi.require"))
+
+    def test_a_call_into_our_own_module_is_not_idapython(self):
+        self.assertEqual("local", self.kind("ida_compat.func_start"))
+
+    def test_a_class_construction_is_not_a_function(self):
+        self.assertEqual("type", self.kind("ida_typeinf.tinfo_t"))
+        self.assertEqual("type", self.kind("ida_segment.segment_info_t"))
+
+    def test_the_rest_is_the_honest_remainder(self):
+        self.assertEqual("uncovered", self.kind("ida_bytes.get_32bit"))
+
+    def test_a_type_is_a_name_the_export_list_gives_members(self):
+        class Fake(object):
+            def brief(self):
+                return {"ida_typeinf.tinfo_t.get_size", "ida_typeinf.TERR_OK",
+                        "ida_bytes.get_32bit"}
+        self.assertEqual({"ida_typeinf.tinfo_t"}, sdk_check.sdk_types(Fake()))
+
+
+class TestThePythonFilesThatCannotBeRead(unittest.TestCase):
+    """`harvest_signatures`: a template is not a syntax error (§4.35).
+
+    `python/idaapi.py` starts with `${IMPORTS}` and did not parse, so its
+    signatures were dropped without a word.
+    """
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root)
+        base = os.path.join(self.root, "plugins", "idapython")
+        for name in ("apidoc", "python", "pywraps"):
+            os.makedirs(os.path.join(base, name))
+        with open(os.path.join(base, "python", "idaapi.py"), "w") as handle:
+            handle.write("import sys\n${IMPORTS}\n\n"
+                         "class idaapi_Cvar(object):\n"
+                         "    def __getattr__(self, name, flag=0):\n        pass\n")
+        with open(os.path.join(base, "python", "broken.py"), "w") as handle:
+            handle.write("def f(\n")
+        self.sdk = sdk_check.Sdk(self.root)
+
+    def test_a_template_placeholder_is_not_a_syntax_error(self):
+        signatures = sdk_check.harvest_signatures(self.sdk)
+        self.assertIn("idaapi.idaapi_Cvar.__getattr__", signatures)
+        self.assertEqual((["name", "flag"], 1, False),
+                         signatures["idaapi.idaapi_Cvar.__getattr__"])
+
+    def test_a_file_that_still_will_not_parse_is_reported(self):
+        unparsed = []
+        sdk_check.harvest_signatures(self.sdk, unparsed)
+        self.assertEqual([("python/broken.py", 1)], unparsed)
+
+
 class TestTheWordsInQuotationMarks(unittest.TestCase):
     """`quoted_phrases`/`normalise`/`table_cells`: is the quotation the SDK's (§4.34)?
 

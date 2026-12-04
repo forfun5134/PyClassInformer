@@ -1259,14 +1259,17 @@ is not part of the suite, because the SDK is not vendored here):
 
 ```bash
 git clone https://github.com/HexRaysSA/ida-sdk /tmp/ida-sdk      # commit 04c0a98
-python3 tools/sdk_check.py --sdk /tmp/ida-sdk/src                # all seven checks, and counts
+python3 tools/sdk_check.py --sdk /tmp/ida-sdk/src                # all eight checks, and counts
 python3 tools/sdk_check.py --sdk /tmp/ida-sdk/src citations -v   # the citations into code
 ```
 
 It is standard library only and compares, in both directions: every IDAPython
 call in the plugin against the Python signature in the SDK's `apidoc/`,
-`pywraps/` and `python/` (arity, missing required arguments, unknown keywords),
-the names the
+`pywraps/` and `python/` (arity, missing required arguments, unknown keywords)
+-- and says of every other call site which of three things it is: a call into
+this repository's own `ida_compat`, the construction of an SDK class, or a
+function the SDK documents in C++ only -- so the uncovered count is a list of
+known blind spots, not a remainder. It also compares the names the
 plugin calls against the export list, every constant the model defines against
 the headers, the *signature* of every callable the model defines against the
 documented one, every parameter the model declares and never reads against the
