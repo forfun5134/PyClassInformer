@@ -1000,6 +1000,10 @@ the walk stopped.
   constructor or destructor, an operator, a lambda invoker (`<lambda_1>`), a
   template class (`Vector<int>::speak`), and anything else this tool would
   have to let IDA store with `_` in place of a character it does not accept.
+  A name like that is **counted, not dropped silently**, and the counter keeps
+  the two cases apart: `no name in the port file` is a slot the source database
+  had no name for, `not a name of this class` is a name the file has and this
+  tool may not write (the function keeps its name here).
 - **`FUNC_LIB`** on those functions when the class is a library class in the
   port file: the answer came from the class name, so it is the same fact in both
   databases (the same flag the *Virtual method classification* sets).

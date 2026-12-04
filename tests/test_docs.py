@@ -60,6 +60,10 @@ DOCUMENTED = (
      "pci_annotate.py", '"{} could not be written"'),
     ("the comment at 0x",
      "pci_annotate.py", '"comment at {:#x}"'),
+    # a name of the port tool that may not be written (round 58): the two
+    # counters of a refusal, which the README keeps apart
+    ("no name in the port file", "pci_port.py", '"no name in the port file"'),
+    ("not a name of this class", "pci_port.py", '"not a name of this class"'),
     # the key names, which are the API of the reports
     ("method_walk_stopped_at", "pci_report.py", '"method_walk_stopped_at"'),
     ("end_check_failed_at", "pci_report.py", '"end_check_failed_at"'),

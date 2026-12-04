@@ -126,6 +126,8 @@ program, one with names and one without.
 | 9.23 | A PDB name of a sub-class keeps the signature | A newer build that adds a sub-class of a class both builds have, the source database with mangled names | The sub-class's methods are named `?speak@Puppy@@UEAAXXZ` (the class component rewritten, the signature untouched) -- not `Puppy::speak` |
 | 9.24 | A database that only a PDB names is a source | A release build **without RTTI** and with a PDB: run the plugin, then *Save the RTTI names...* | The port file lists the classes the PDB names (one row per vftable symbol, `mangled` empty, `bases` from the type information), and applying it in a database that has the classes gives the methods their PDB names |
 | 9.25 | A local PDB name is not replaced | In the receiving database, one matched function already has a name from *its* PDB | The counter says `1 kept their name`; the function still has the name of its own build (which is the better one) |
+| 9.26 | A name the tool may not write is counted, not dropped | In the port file, change one slot name of a base class by hand: `Dog::operator=` (or a mangled operator `??4Dog@@QEAAAEAV0@AEBV0@@Z`), and apply the file in a database that has a sub-class of `Dog` | The counter says `1 not a name of this class` (not `no name in the port file`), the sub-class's function keeps the name it had, and the class that has the name still gets it |
+| 9.27 | A constructor of another class is not renamed | Change one slot name of the base class to `Dog::Dog` by hand, apply | Nothing is written for that slot (`1 constructors of another class`), never `Puppy::Dog` |
 
 ## How to report
 

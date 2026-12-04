@@ -192,8 +192,9 @@ def split_name(name):
     ``kind`` is ``member``, ``ctor``, ``dtor`` or ``other`` (a form this parser
     does not understand).  The spellings that matter are the mangled one
     (``?speak@Dog@@UEAAXXZ``, ``??0Dog@@QEAA@XZ``), the demangled one
-    (``Dog::speak``, or the whole prototype with "demangle in place") and IDA's
-    auto-generated one (``sub_140001000``), which has no class and no method.
+    (``Dog::speak``, ``Dog::Dog``, ``Dog::~Dog``, or the whole prototype with
+    "demangle in place") and IDA's auto-generated one (``sub_140001000``), which
+    has no class and no method.
     """
     if not name:
         return ("", "", "other")
@@ -222,6 +223,15 @@ def split_name(name):
         klass = words[-1] if words else ""
         if not method or not klass:
             return ("", "", "other")
+        # "Dog::Dog" is the constructor of Dog in the demangled spelling, and a
+        # method cannot have the name of its class; the other class's
+        # constructor or destructor is a name this tool may not write (see
+        # destination_name)
+        short = klass.split("::")[-1]
+        if method == short:
+            return (klass, method, "ctor")
+        if method == "~" + short:
+            return (klass, method, "dtor")
         return (klass, method, "member")
 
     return ("", "", "other")
@@ -300,9 +310,10 @@ def destination_name(source_class, target_class, slot_name, pure=False):
     same method and signature) and a name that is not mangled is put under the
     class (``Puppy::speak``).  What cannot become a name of this class is
     refused: a constructor or destructor (its name *is* the class name), a
-    method name that is not a plain name (``<lambda_1>``), an auto-generated
-    name (it is not knowledge), and a pure slot (the CRT stub belongs to no
-    class).
+    method name that is not a plain name (``<lambda_1>``, ``operator=``), an
+    auto-generated name (it is not knowledge), and a pure slot (the CRT stub
+    belongs to no class).  The reason is what the counter prints, so a name the
+    file has and this tool may not write is not counted as a missing name.
     """
     if not slot_name:
         return ("", "no_name")
@@ -319,12 +330,16 @@ def destination_name(source_class, target_class, slot_name, pure=False):
     if rewritten:
         return (rewritten, "")
     if not method:
-        return ("", "no_name")
+        # the file has a name this parser cannot read as "class::method" (an
+        # operator, a vftable symbol, a bare name): it is not a missing name
+        return ("", "not_a_name")
     if not is_identifier(method) or not can_be_a_class(target_class):
         # IDA would store a name it cannot keep with ``_`` in place of the
         # characters it does not accept: an operator, a lambda invoker or a
-        # template of another class is not a name this tool can compose
-        return ("", "no_name")
+        # template of another class is not a name this tool can compose.  The
+        # port file *has* a name -- it is this tool that may not write it, so
+        # the counter says that and does not blame the file
+        return ("", "not_a_name")
     return ("{}::{}".format(target_class, method), "")
 
 
@@ -1088,6 +1103,7 @@ def format_counters(counters, dry_run=False):
                       ("no_name", "no name in the port file"),
                       ("pure", "pure slots"),
                       ("ctor", "constructors of another class"),
+                      ("not_a_name", "not a name of this class"),
                       ("failed", "refused by IDA"),
                       ("library", "marked library"),
                       ("hierarchy", "hierarchy comments")):
