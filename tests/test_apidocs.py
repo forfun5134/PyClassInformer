@@ -211,6 +211,49 @@ class TestMessages(unittest.TestCase):
         self.assertIn("[PyClassInformer] Warning: something failed.", text)
         self.assertIn("ValueError: boom", text)
 
+    def test_the_default_button_is_the_one_enter_gives(self):
+        """``ask_yn(deflt, prompt)``: "the default choice" (apidoc/ida_kernwin.py:202).
+
+        The three answers are ASKBTN_YES 1, ASKBTN_NO 0 and ASKBTN_CANCEL -1
+        (kernwin.hpp:8359-8361), and Esc is the cancel one (:204-205).  The model
+        ignored ``deflt``, so no test could tell a question whose Enter meant Yes
+        from one whose Enter meant No (round 86).
+        """
+        import ida_kernwin
+        self.assertEqual(1, ida_kernwin.ASKBTN_YES)
+        self.assertEqual(0, ida_kernwin.ASKBTN_NO)
+        self.assertEqual(-1, ida_kernwin.ASKBTN_CANCEL)
+        saved = ida_kernwin.ASK_YN_ANSWER["value"]
+        try:
+            ida_kernwin.ASK_YN_ANSWER["value"] = None          # Enter
+            self.assertEqual(ida_kernwin.ASKBTN_NO, ida_kernwin.ask_yn(
+                ida_kernwin.ASKBTN_NO, "a question?"))
+            self.assertEqual(ida_kernwin.ASKBTN_YES, ida_kernwin.ask_yn(
+                ida_kernwin.ASKBTN_YES, "a question?"))
+            ida_kernwin.ASK_YN_ANSWER["value"] = ida_kernwin.ASKBTN_CANCEL
+            self.assertEqual(ida_kernwin.ASKBTN_CANCEL, ida_kernwin.ask_yn(
+                ida_kernwin.ASKBTN_NO, "a question?"))
+        finally:
+            ida_kernwin.ASK_YN_ANSWER["value"] = saved
+
+    def test_a_file_dialog_keeps_what_it_was_asked(self):
+        """Three arguments, and two of them change the dialog (ida_kernwin.py:245).
+
+        ``for_saving`` is "Whether the file will be used for saving" (:245) and
+        ``prompt`` is "The dialog title, optionally prefixed with a filter" (:247):
+        a model that drops them cannot see a save dialog that opens as a read one.
+        """
+        import ida_kernwin
+        saved = ida_kernwin.FILE_ANSWER["value"]
+        ida_kernwin.FILE_ANSWER["value"] = "C:/tmp/x.json"
+        try:
+            self.assertEqual("C:/tmp/x.json", ida_kernwin.ask_file(
+                1, "x.json", "FILTER Port files|*.json\nSave it"))
+        finally:
+            ida_kernwin.FILE_ANSWER["value"] = saved
+        self.assertEqual((1, "x.json", "FILTER Port files|*.json\nSave it"),
+                         ida_kernwin.ASKED_FILES[-1])
+
 
 class TestDocumentedConstants(unittest.TestCase):
     """Constants whose value the plugin depends on must be the documented ones."""

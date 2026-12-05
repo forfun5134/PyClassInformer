@@ -1432,12 +1432,23 @@ def format_counters(counters, dry_run=False):
 # the two entry points
 # --------------------------------------------------------------------------
 def _confirm(text):
-    """Ask a yes/no question; ``False`` (and a sentence) when that is impossible."""
+    """Ask a yes/no question; ``False`` (and a sentence) when that is impossible.
+
+    The default button is **No**.  ``ask_yn(deflt, prompt)`` documents ``deflt``
+    as "the default choice, one of the ASKBTN_ constants" (apidoc/ida_kernwin.py:202)
+    and the three answers are `ASKBTN_YES` 1, `ASKBTN_NO` 0, `ASKBTN_CANCEL` -1
+    (kernwin.hpp:8359-8361).  This question writes names into the user's
+    database, so a stray Enter has to cancel it, not confirm it -- the answer is
+    compared with `ASKBTN_YES` because a click on Cancel is not a yes either.
+    The model threw ``deflt`` away and always answered yes, so a question whose
+    Enter meant Yes looked exactly like one whose Enter meant No (round 86).
+    """
     ask = getattr(ida_kernwin, "ask_yn", None)
     if ask is None:
         return True
     try:
-        return ask(1, text) == 1
+        return ask(getattr(ida_kernwin, "ASKBTN_NO", 0), text) \
+            == getattr(ida_kernwin, "ASKBTN_YES", 1)
     except Exception as e:
         print("[PyClassInformer] Warning: the confirmation could not be asked ({}: {}); "
               "nothing was written.".format(type(e).__name__, e))

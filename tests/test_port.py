@@ -1209,6 +1209,75 @@ class TestApplying(unittest.TestCase):
         self.assertIn("Port plan: 2 vftables can take names", seen[0])
         self.assertEqual(counters["renamed"], 4)
 
+    def test_a_stray_enter_does_not_write_names(self):
+        """The default button of the question is No.
+
+        ``ask_yn(deflt, prompt)``: "``deflt`` -- the default choice, one of the
+        ASKBTN_ constants" (apidoc/ida_kernwin.py:202), and the answers are
+        ASKBTN_YES 1, ASKBTN_NO 0, ASKBTN_CANCEL -1 (kernwin.hpp:8359-8361).  The
+        question this tool asks writes into the user's database, so Enter has to
+        cancel it.  The model threw ``deflt`` away and answered yes, so the two
+        questions looked alike (round 86).
+        """
+        import ida_kernwin
+        import ida_name
+        import pyclassinformer.pci_port as pci_port
+        img, result = target_of(harness.SI_CLASSES)
+        saved = ida_kernwin.ASK_YN_ANSWER["value"]
+        ida_kernwin.ASK_YN_ANSWER["value"] = None          # the user pressed Enter
+        try:
+            counters, out = harness.capture_stdout(
+                pci_port.apply_document, self.document, result,
+                options=pci_port.port_options(confirm=True))
+        finally:
+            ida_kernwin.ASK_YN_ANSWER["value"] = saved
+        self.assertIsNone(counters)
+        self.assertIn("Canceled", out)
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        self.assertTrue(ida_name.get_name(dog.vfeas[0]).startswith("sub_"))
+
+    def test_a_click_on_cancel_is_not_a_yes(self):
+        """Cancel is -1, so it is neither a yes nor "the default" (0).
+
+        "``\\returns`` -- the selected button, one of the ASKBTN_ constants.
+        Esc returns ASKBTN_CANCEL" (apidoc/ida_kernwin.py:204-205), and
+        `ASKBTN_YES` 1 / `ASKBTN_NO` 0 / `ASKBTN_CANCEL` -1 are kernwin.hpp:8359-8361.
+        Comparing with Yes rather than with "not No" is what keeps a click on
+        Cancel from writing -- the model had no way to say Cancel at all.
+        """
+        import ida_kernwin
+        import ida_name
+        import pyclassinformer.pci_port as pci_port
+        img, result = target_of(harness.SI_CLASSES)
+        saved = ida_kernwin.ASK_YN_ANSWER["value"]
+        ida_kernwin.ASK_YN_ANSWER["value"] = ida_kernwin.ASKBTN_CANCEL
+        try:
+            counters, out = harness.capture_stdout(
+                pci_port.apply_document, self.document, result,
+                options=pci_port.port_options(confirm=True))
+        finally:
+            ida_kernwin.ASK_YN_ANSWER["value"] = saved
+        self.assertIsNone(counters)
+        self.assertIn("Canceled", out)
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        self.assertTrue(ida_name.get_name(dog.vfeas[0]).startswith("sub_"))
+
+    def test_a_click_on_yes_still_ports_the_names(self):
+        """The other half: the question can still be answered."""
+        import ida_kernwin
+        import pyclassinformer.pci_port as pci_port
+        img, result = target_of(harness.SI_CLASSES)
+        saved = ida_kernwin.ASK_YN_ANSWER["value"]
+        ida_kernwin.ASK_YN_ANSWER["value"] = ida_kernwin.ASKBTN_YES
+        try:
+            counters, out = harness.capture_stdout(
+                pci_port.apply_document, self.document, result,
+                options=pci_port.port_options(confirm=True))
+        finally:
+            ida_kernwin.ASK_YN_ANSWER["value"] = saved
+        self.assertEqual(counters["renamed"], 4)
+        self.assertNotIn("Canceled", out)
+
     def test_a_confirmation_that_cannot_be_asked_writes_nothing(self):
         import ida_kernwin
         import pyclassinformer.pci_port as pci_port
@@ -2257,6 +2326,39 @@ class TestTheMenu(unittest.TestCase):
             self.assertIn("saved to", out)
         finally:
             ida_kernwin.ask_file = saved
+
+    def test_the_two_dialogs_say_what_they_are_for(self):
+        """``for_saving`` and the ``FILTER `` title, as the plugin passes them.
+
+        "``for_saving`` -- Whether the file will be used for saving"
+        (apidoc/ida_kernwin.py:245) and "``prompt`` -- The dialog title, optionally
+        prefixed with a filter" (:247).  The model threw all three arguments away,
+        so a dialog that said the wrong thing -- a save that opened as a read, a
+        title that was a file mask -- could not be seen (round 86).
+        """
+        import ida_kernwin
+        path = os.path.join(self.tmpdir, "asked-by-the-model.json")
+        saved = ida_kernwin.FILE_ANSWER["value"]
+        ida_kernwin.FILE_ANSWER["value"] = path
+        try:
+            img, result = target_of(harness.SI_CLASSES)   # the save needs a result
+            action = [a for a in ida_kernwin.ACTIONS.values()
+                      if a.label.startswith("PyClassInformer: Save")][0]
+            harness.capture_stdout(action.handler.activate, None)
+            saving = ida_kernwin.ASKED_FILES[-1]
+            self.assertTrue(os.path.isfile(path))
+            harness.capture_stdout(self.port.import_port, result=result,
+                                   options=self.port.port_options(confirm=False))
+            reading = ida_kernwin.ASKED_FILES[-1]
+        finally:
+            ida_kernwin.FILE_ANSWER["value"] = saved
+        self.assertEqual(1, saving[0])
+        self.assertEqual(0, reading[0])
+        for for_saving, defval, prompt in (saving, reading):
+            self.assertTrue(prompt.startswith("FILTER "), prompt)
+            title = prompt.split("\n", 1)[1]
+            self.assertTrue(title, prompt)          # a title, not just a filter
+            self.assertTrue(defval, "no file name offered")
 
     def test_apply_asks_the_file_and_confirms(self):
         import ida_kernwin
