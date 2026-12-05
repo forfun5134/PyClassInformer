@@ -53,6 +53,12 @@ def reset_modules():
     import idc
     if hasattr(idc, "JUMPED"):
         del idc.JUMPED[:]
+    ida_kernwin.REFUSED_JUMPS.clear()      # the addresses jumpto() says False for
+    del ida_kernwin.JUMP_CALLS[:]
+    #: "the cursor did not move" is said once per session, so a reset forgets it
+    import pyclassinformer.mc_tree as mc_tree
+    pci_chooser._JUMP_WARNED["said"] = False
+    mc_tree._JUMP_WARNED["said"] = False
 
     ida_compat.PREFER_LEGACY_STRUCT_API = None   # automatic (per IDA version)
     #: the mock keeps its ACTIONS across a reset (in IDA they belong to the

@@ -45,34 +45,38 @@ comes from (§4.15). A name is only checked when it was found in the headers
 These checks are a script since round 66: `tools/sdk_check.py --sdk <sdk>/src`
 runs all of them against a checkout of the SDK and prints a number, so the next
 round does not have to trust this file. It has seven checks, and an eighth
-(`counts`) that compares what they print with the block below them:
+(`counts`) that compares what they print with the block below them *and*
+with the numbers the table quotes:
 
 | Check | What it compares | Result on this tree |
 | --- | --- | --- |
-| `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` (253 call sites) against the Python signature in `apidoc/`, `pywraps/` and `python/` (877 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name against the export list, the module's header *and* its Python source (§4.36), and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**; **59 of the 253 call sites are compared** (10 names), 42 call this repository's own `ida_compat`, 28 construct an SDK type, and 124 (54 names) have no documented signature (§4.35); **0 of the 75 called names unknown** (69 in the export list, 6 only in `python/idc.py`, which the export list does not list at all, §4.36), **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
-| `surface` | every name the mock exposes (556) against the headers, the Python layer and the export list | **66 not in the SDK**, all visibly model-only (§4.17; the newest are `image.name_kind` (§4.42), `image.owner_of_name`, `image.delete_name` and `ida_name._free_variation`, §4.39) |
-| `constants` | every integer constant of the mock (246) against every `#define`, `enum` and `const` of the headers and the `pywraps/` layer | **238 compared** (4 of them through their `OBSOLETE_*` original), **0 disagree**, 8 have no integer form in the SDK |
-| `signatures` | every callable the mock defines (242) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (109) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 25 compared directly and **18 through their `idc` name** (§4.37), 196 undocumented (150 names the Python layer never mentions, 34 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 109 module-level functions exists** (94 in the export list, 15 only in the Python source, §4.36) |
-| `arguments` | every parameter the model declares and never reads (67, in 40 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- 61 were found by the round-70 sweep, 5 arrived with round 71's `idc.set_member_type()` signature (§4.31), 1 with round 77's `gtn_flags` (§4.37) |
+| `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` (261 call sites) against the Python signature in `apidoc/`, `pywraps/` and `python/` (877 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name against the export list, the module's header *and* its Python source (§4.36), and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**; **61 of the 261 call sites are compared** with a documented signature, 54 call this repository's own module (not IDAPython), 27 construct an SDK type, and 119 (54 names) have no documented signature (§4.35); **0 of the 75 called names unknown** (70 in the export list, 5 only in the module's Python source, which the export list does not list at all, §4.36), **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
+| `surface` | every name the mock exposes (568) against the headers, the Python layer and the export list | **72 not in the SDK**, all visibly model-only (§4.17; the newest are `ida_kernwin.JUMPED`, `JUMP_CALLS` and `REFUSED_JUMPS` (§49), then `image.name_kind` (§4.42), `image.owner_of_name`, `image.delete_name` and `ida_name._free_variation`, §4.39) |
+| `constants` | every integer constant of the mock (252) against every `#define`, `enum` and `const` of the headers and the `pywraps/` layer | **244 compared** (4 of them through their `OBSOLETE_*` original), **0 disagree**, 8 have no integer form in the SDK |
+| `signatures` | every callable the mock defines (247) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (112) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 25 compared directly and **18 through their `idc` name** (§4.37), 201 not resolvable (155 names the Python layer never mentions, 34 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 112 module-level functions exists** (98 in the export list, 14 only in the Python source, §4.36) |
+| `arguments` | every parameter the model declares and never reads (61, in 37 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (75) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (624 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **491 name a symbol their module exports**, 13 are the `\param` comment for the parameter the sentence names, 120 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **34 quoted phrases, all of them in the file they cite** (§4.34) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (817 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **614 name a symbol their module exports**, 61 are the comment for the parameter the sentence names, 142 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **55 quoted phrases, all of them in the file they cite** (§4.34) |
 
-The block below is what the seven checks print on this tree, verbatim -- the
-column above is the same numbers in prose, and this is the copy `counts`
-compares, so it cannot go stale without the script saying so:
+The block below is what the seven checks print on this tree, verbatim; the column
+above is the same numbers in prose.  `counts` compares the block line by line and
+every figure of the column against what its check prints -- the column was
+compared with nothing until round 90, by which time the `calls` row said 253 call
+sites where the check printed 261 and the `citations` row 624 where it printed
+817.  Neither can go stale now without the script saying so:
 
 <!-- sdk_check:begin -- written by `sdk_check.py ... counts --update`, checked by `sdk_check.py ...` -->
 ```text
-arguments: 63 parameters of the model are never read, 63 of them are on the §4.30 list, 0 are not
-calls: 259 call sites: 60 compared with a documented signature, 0 problems; 52 call this repository's own module (not IDAPython), 27 construct an SDK type, 120 have no documented signature (54 names)
-calls: 75 called names: 69 in the export list, 6 only in the module's Python source, 0 unknown: 
+arguments: 61 parameters of the model are never read, 61 of them are on the §4.30 list, 0 are not
+calls: 261 call sites: 61 compared with a documented signature, 0 problems; 54 call this repository's own module (not IDAPython), 27 construct an SDK type, 119 have no documented signature (54 names)
+calls: 75 called names: 70 in the export list, 5 only in the module's Python source, 0 unknown: 
 calls: 8 of the 75 called functions carry a deprecation note (8 only in fallbacks for older IDAs, 0 reached on this SDK):
-surface: 563 names the model exposes, 70 of them not in the SDK:
-constants: 249 in the model, 241 compared (4 through their OBSOLETE_* original), 241 agree, 0 disagree, 8 not found in a header
+surface: 568 names the model exposes, 72 of them not in the SDK:
+constants: 252 in the model, 244 compared (4 through their OBSOLETE_* original), 244 agree, 0 disagree, 8 not found in a header
 coverage: 75 IDAPython names are called, 75 of them are named in the documentation, 0 are not
 signatures: 247 callables in the model: 25 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 201 not resolvable (155 names the Python layer never mentions, 34 Python protocol methods, 12 a name that belongs elsewhere)
-signatures: of the 112 module-level functions the model defines, 97 are in the export list, 15 only in the SDK's Python source, 0 nowhere: 
-citations: 787 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 599 name a symbol their module exports, 51 are the comment for the parameter the sentence names, 137 point into code (behaviour, not a name); 52 quoted phrases, 52 of them in the cited file; 0 worth a look
+signatures: of the 112 module-level functions the model defines, 98 are in the export list, 14 only in the SDK's Python source, 0 nowhere: 
+citations: 817 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 614 name a symbol their module exports, 61 are the comment for the parameter the sentence names, 142 point into code (behaviour, not a name); 55 quoted phrases, 55 of them in the cited file; 0 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -126,7 +130,7 @@ see §7.
 | `ida_kernwin.get_chooser_rows(cri, caption, what)` + `row.texts` / `row.attrs.color` | kernwin.hpp:7462 (out parameter first) and `chooser_row_info_t{texts, attrs, icon}` — kernwin.hpp:3379, exported at api_contents.brief:11242-11251; `\param what` is "**Either one of the GCRF_ flags, or a row index**" — kernwin.hpp:7458, and `GCRF_HIGH_BIT` is what separates the two (:3402) | ✅ out-parameter first; ⚠️ the plugin's first call passes `0`, so it asks for **row index 0** (a cheap probe for whether the chooser has rows), not for a flag — §4.28, and §7 for the append question |
 | `ida_idp.ph.id == PLFM_ARM` | `processor_t ph`; example `disassembler/ana_emu_out.py:50` does the same | ✅ |
 | `ida_dirtree.DIRTREE_FUNCS` / `DIRTREE_NAMES` | `dirtype_t` — dirtree.hpp:681-682 | ✅ |
-| `idc.jumpto(ea)` | `idc.py:573 — jumpto = ida_kernwin.jumpto` | ✅ |
+| `jumpto(ea)` | `bool jumpto(ea_t ea, int opnum=-1, int uijmp_flags=UIJMP_ACTIVATE)` — kernwin.hpp:5337, doc :5331, `opnum` :5333, `uijmp_flags` :5334, "``\return`` success" :5335; `idc.jumpto` is an alias (idc.py:573). The answer is read through `ida_compat.jump_to()` and said when it is `False` | ✅ two arguments defaulted, and the two that are not passed are the ones the model now records (§49) |
 | `ida_idaapi.PLUGIN_DRAW` / `PLUGIN_MULTI` | py_idaapi.py:335 / 342 (+ loader.hpp:624) | ✅ |
 | `ida_kernwin.ask_yn(1, ...)` (round 55: the port asks before it writes) | `AS_PRINTF(2, 3) inline int ask_yn(int deflt, const char *format, ...)` — kernwin.hpp:8391; "\return the selected button (one of \ref ASKBTN_)"; `ASKBTN_YES 1` / `ASKBTN_NO 0` / `ASKBTN_CANCEL -1` — kernwin.hpp:8359-8361 | ✅ the answer is compared with `1`, so No and Esc both mean "write nothing" |
 | `ida_bytes.set_cmt(ea, text, True)` (round 55: the port's hierarchy comment) | `set_cmt(ea_t ea, const char *comm, bool rptble)` — bytes.hpp:2285; `rptble` "is repeatable?" | ✅ the repeatable comment is the one the plugin's own non-repeatable comment of the same address does not use (`set_cmt(..., False)` in `pci_annotate`), so the ported hierarchy cannot replace the description |
@@ -245,7 +249,7 @@ reads.
    never observable. The mock now keeps it, and the tests assert the exact
    combination the official example uses.
 
-All six are covered by `tests/test_ida_9_5_api.py` (17 tests).
+All six are covered by `tests/test_ida_9_5_api.py` (20 tests).
 
 Round 60 compared the *port tool* (rounds 55-59) against the same headers and
 found four more (they are covered by `tests/test_port.py` and
@@ -688,7 +692,6 @@ them was a wrong *explanation* rather than a wrong call.
 | `ida_kernwin.attach_action_to_popup(flags)` | Same, for the context menu. | harmless |
 | `ida_kernwin.Choose.__init__(popup_names)` | The model's choosers are initialised by the plugin's subclass. | harmless |
 | `ida_kernwin.Choose.Show(modal)` | The model runs `OnGetSize`/`OnGetLine` directly instead of opening a dialog. | harmless |
-| `idc.jumpto(opnum, uFlags)` | The model records the address; a cursor position is all a test can see of it anyway. | harmless |
 | `ida_dirtree.dirspec_t.rename_inode(inode, newname)` | The plugin's own `dirspec_t` (`mc_tree.py:115`) overrides it; the mock base answers `True`. | harmless |
 | `ida_dirtree._StdDirtree.chdir(path)` | This fake keeps folders in `self.folders` and finds them by `_path()`, so no working directory is needed. | harmless inside the fake; a test of `chdir()` itself would be blind |
 | `ida_dirtree._StdDirtree.link(inode)` | Same fake: an entry's folder comes from `_path()`, not from `cwd`. | harmless inside the fake |
@@ -962,9 +965,13 @@ them was a wrong *explanation* rather than a wrong call.
 
     The alias case is what a `def` scan misses: `idc.jumpto` is not a function
     in `python/idc.py`, it is one line at :573 -- `jumpto = ida_kernwin.jumpto`
-    -- and the plugin calls `idc.jumpto(ea)` twice (mc_tree.py:388,
+    -- and the plugin called `idc.jumpto(ea)` twice (mc_tree.py:388,
     pci_chooser.py:159). The first draft of this round's scan said it was
-    missing; the parser that reads assignment targets says it is there.
+    missing; the parser that reads assignment targets says it is there. Round 90
+    followed the alias to its home: the function is `jumpto(ea_t, int, int)`
+    (kernwin.hpp:5337), the model defines it in `ida_kernwin` and leaves `idc`
+    with the same one-line alias 9.5 has, and its two unread arguments are read
+    now (§49).
 
     The same three homes test the other direction, which is the one the docs
     care about more: **a name the model invents**. `signatures` now resolves
@@ -1479,16 +1486,52 @@ them was a wrong *explanation* rather than a wrong call.
     py_idaapi.py:64).  Items 9.54 and 9.55 of `docs/real-ida-checks.md` are the
     measurement on a real IDA.
 
-    Written down, not fixed: the same survey found `jumpto()`
-    (kernwin.hpp:6019) in `pci_chooser` and `mc_tree`, `add_func()`
-    (funcs.hpp:1787) in `method_classifier` and `pci_port`, `update()`
-    (segment.hpp:514) in `msvc_rtti` and `pci_annotate`, and `set_dock_pos()`
-    (kernwin.hpp:5493) in `pyclassinformer.pyclassinformer` -- all "``\return``
-    success", all unread.  None of them is an entry that silently disappears: a
-    jump that fails, a function that was not created, a segment that did not
-    update.  Each deserves its own round
-    (and its own evidence about *when* the answer is ``False``), not a sentence
-    added here.
+    Written down, not fixed: the same survey found `set_dock_pos()`
+    (kernwin.hpp:5493) in `pyclassinformer.pyclassinformer` unread -- a docking
+    position is cosmetic, and the widget opens either way.
+
+    Round 90 took the rest of that list apart, and two of its sentences were
+    wrong.  `jumpto()` was cited as kernwin.hpp:6019, which is the four-argument
+    *custom-viewer* form; the one `idc.jumpto` aliases is
+    `jumpto(ea_t, int, int)` at :5337 (now §49).  `add_func()` (funcs.hpp:1787)
+    is unread, but its *effect* is not: each caller asks `func_start()`
+    afterwards and says so when the function was not created
+    (`method_classifier` skips the method, `pci_port` counts `no_function`).
+    The two `update()` matches were `set.update()` and `dict.update()` on Python
+    collections -- the survey matched an attribute *name*, not a `segment_t`.  A
+    survey is a net, not an answer.
+
+49. **A double-click that does not move the cursor (round 90).**
+    `jumpto()` is "``\return`` success" (kernwin.hpp:5335; the declaration is
+    :5337): "Jump to the specified address (::ui_jumpto)", `opnum` -1 is "don't
+    change x coord" (:5333) and `uijmp_flags` is a `UIJMP_` flag (:5334).
+    `idc.jumpto` is that same function -- one line of assignment,
+    `jumpto = ida_kernwin.jumpto` (idc.py:573) -- and the two choosers called it
+    and threw the answer away: double-click a row whose address IDA will not
+    show, and the cursor did not move and nothing said why.
+
+    Both go through `ida_compat.jump_to()` now, and each chooser says it once per
+    session: the row is clicked again and again, and one sentence is enough
+    (`_JUMP_WARNED`, the same rule as the context menu of the list).  The Method
+    Classifier still does not jump to a row that has no address of its own --
+    BADADDR is not a jump that failed, it is the absence of one.
+
+    The model could not answer ``False`` at all: `jumpto()` recorded the address
+    and returned ``True`` from every call, and it was defined in `idc` rather
+    than in `ida_kernwin`, where 9.5 has it (`idc.jumpto` being an alias is
+    exactly what a `def` scan misses -- §4.33).  It now lives in `ida_kernwin`,
+    `idc` aliases it (one function, one list of jumps), it records
+    `(ea, opnum, uijmp_flags)` so that a test can pin the two arguments the
+    plugin does *not* pass, and `REFUSED_JUMPS` is how a test asks for the other
+    answer -- the same shape as round 87's `REFUSED_COMMENTS`.  Those two
+    recorded arguments also left the §4.30 list: nothing is undecided about a
+    call whose every argument is read.
+
+    Tests: `test_ui.TestChooser` (a refused jump is said once, with the address
+    and the reason; a jump that works says nothing), `test_symbols` (the Method
+    Classifier tree, the same two), `test_ida_9_5_api.TestTheJump` (the alias,
+    both answers, and the two defaults the plugin relies on).  Item 9.56 of
+    `docs/real-ida-checks.md` is the measurement on a real IDA.
 
 ## 5. The message channel (`print`)
 

@@ -690,6 +690,70 @@ class TestTheNumbersTheDocumentationQuotes(unittest.TestCase):
             sdk_check.write_documented_counts(["calls: 2"], path)
 
 
+class TestTheProseColumn(unittest.TestCase):
+    """The table above the block quotes the same numbers, in sentences.
+
+    It is not the block, so `counts` compared the block and left the column
+    alone -- for four rounds, until round 90 read it: the `calls` row still said
+    253 call sites where the check printed 261, and the `citations` row 624
+    where it printed 817.
+    """
+
+    def _write(self, text):
+        handle = tempfile.NamedTemporaryFile("w", suffix=".md", delete=False)
+        handle.write(text)
+        handle.close()
+        self.addCleanup(os.unlink, handle.name)
+        return handle.name
+
+    def _run(self, fresh, path):
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            status = sdk_check.check_prose(fresh, path)
+        return status, buffer.getvalue()
+
+    def test_a_version_is_not_a_figure(self):
+        """``9.5`` and ``§4.31`` are not counts of anything."""
+        self.assertEqual(["261", "61"],
+                         sdk_check.prose_figures(
+                             ["calls: 261 call sites, 61 compared, §4.31 "
+                              "and 9.5"], "calls"))
+
+    def test_a_row_that_quotes_every_figure_passes(self):
+        path = self._write("| `calls` | every call (261 call sites), 61 compared |\n")
+        status, output = self._run(["calls: 261 call sites, 61 compared"], path)
+        self.assertEqual(0, status)
+        self.assertIn("1 rows, 0 with a figure", output)
+
+    def test_a_row_that_does_not_is_a_failure_and_names_the_figure(self):
+        path = self._write("| `calls` | every call (261 call sites), 61 compared |\n")
+        status, output = self._run(["calls: 262 call sites, 61 compared"], path)
+        self.assertEqual(1, status)
+        self.assertIn("the `calls` row does not quote 262", output)
+
+    def test_a_file_without_the_table_is_not_a_failure(self):
+        path = self._write("# a file with no table\n")
+        status, output = self._run(["calls: 262 call sites"], path)
+        self.assertEqual(0, status)
+        self.assertIn("0 rows", output)
+
+    def test_the_real_documentation_has_every_row_the_check_reads(self):
+        text = open(sdk_check.COUNT_DOC, encoding="utf-8").read()
+        for row in sdk_check.PROSE_ROWS:
+            self.assertIn("| `%s` |" % row, text)
+
+    def test_a_stale_prose_row_fails_the_whole_check(self):
+        path = self._write("a\n" + TestTheNumbersTheDocumentationQuotes.BLOCK
+                           % "calls: 261 call sites\n"
+                           + "| `calls` | (261 call sites) |\n")
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            status = sdk_check.check_counts(["calls: 261 call sites, 61 compared"],
+                                            path=path, readme=False)
+        self.assertEqual(1, status)
+        self.assertIn("does not quote 61", buffer.getvalue())
+
+
 class TestFallbackRegions(unittest.TestCase):
     """Which deprecated calls only run on IDAs without the documented replacement.
 

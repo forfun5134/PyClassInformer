@@ -806,6 +806,32 @@ class TestTheTreeOfASymbolVftable(unittest.TestCase):
         result = harness.quiet(harness.parse, self.img)
         self.assertIn("base class from types: Animal", self._names(result))
 
+    def test_a_refused_jump_of_the_tree_is_said_once(self):
+        """The tree reads the answer too: ``jumpto()`` is "success" (:5335).
+
+        A double-click whose jump IDA refuses moved the cursor nowhere, and the
+        three choosers used to be silent about that (round 90).
+        """
+        import ida_idaapi
+        import ida_kernwin
+        import pyclassinformer.mc_tree as mc_tree
+        tree = harness.quiet(mc_tree.show_mc_tree_t, self.result, {})
+        index = [i for i in range(tree.OnGetSize())
+                 if tree.OnGetEA(i) != ida_idaapi.BADADDR][0]
+        ea = tree.OnGetEA(index)
+        ida_kernwin.REFUSED_JUMPS.add(ea)
+        mc_tree._JUMP_WARNED["said"] = False
+        try:
+            _, first = harness.capture_stdout(tree.OnSelectLine, index)
+            _, second = harness.capture_stdout(tree.OnSelectLine, index)
+        finally:
+            ida_kernwin.REFUSED_JUMPS.discard(ea)
+            mc_tree._JUMP_WARNED["said"] = False
+        self.assertEqual(first.count("[PyClassInformer] Warning:"), 1)
+        self.assertIn("could not jump to {:#x}".format(ea), first)
+        self.assertIn("jumpto() answered False", first)
+        self.assertEqual(second, "")
+
     def test_the_explaining_item_is_not_jumped_to(self):
         """The sentence has no address: double-clicking it must not jump."""
         import idc

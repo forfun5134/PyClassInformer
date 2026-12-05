@@ -1,4 +1,3 @@
-import idc
 import ida_kernwin
 import ida_idaapi
 
@@ -21,6 +20,26 @@ CURRENT = {"chooser": None}
 #: whether the context-menu failure has been said (once is enough: the menu is
 #: shown every time the user right-clicks)
 _POPUP_WARNED = {"said": False}
+
+#: the same for a double-click that cannot move the cursor (once per session:
+#: the row is clicked again and again, and the sentence would be noise)
+_JUMP_WARNED = {"said": False}
+
+
+def _jump(ea):
+    """Double-click a row: jump to ``ea``, say it once if IDA refuses.
+
+    ``jumpto()`` answers "success" (kernwin.hpp:5335) and the answer used to be
+    thrown away: the cursor did not move and nothing said why (round 90).
+    """
+    if ida_compat.jump_to(ea):
+        return True
+    if not _JUMP_WARNED.get("said"):
+        _JUMP_WARNED["said"] = True
+        print("[PyClassInformer] Warning: could not jump to {:#x} (jumpto() answered "
+              "False). The cursor did not move.".format(ea))
+    return False
+
 
 EXPORT_ACTIONS = (
     ("pyclassinformer:export_json", "PyClassInformer: Export RTTI report as JSON...", "json"),
@@ -172,7 +191,7 @@ class pci_chooser_t(ida_kernwin.Choose):
         # Change it to integer before passing to jumpto.
         if isinstance(n, list):
             n = n[0]
-        idc.jumpto(self.items[n][-1])
+        _jump(self.items[n][-1])
         return (ida_kernwin.Choose.NOTHING_CHANGED, )
 
     def OnGetEA(self, n):

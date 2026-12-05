@@ -556,6 +556,23 @@ def unregister_menu_action(name, menu_path):
     record["attaches"].discard((menu_path, name))
 
 
+def jump_to(ea):
+    """Move the cursor to ``ea``; ``False`` when IDA would not go there.
+
+    ``jumpto()`` is "``\return`` success" (kernwin.hpp:5335; the declaration is
+    :5337): "Jump to the specified address (::ui_jumpto)", ``opnum`` -1 is
+    "don't change x coord" (:5333), ``uijmp_flags`` is a ``UIJMP_`` flag (:5334).
+    The two choosers called it and threw the answer away, so a double-click whose
+    jump was refused moved the cursor nowhere and said nothing about it
+    (round 90).
+
+    ``idc.jumpto`` is the same function (idc.py:573) -- it is an assignment, not
+    a definition, which is why a scan for ``def`` misses it.
+    """
+    import ida_kernwin
+    return bool(ida_kernwin.jumpto(ea))
+
+
 def terr_ok(rc):
     """Interpret a ``terr_t``/bool return value of a type API call.
 
