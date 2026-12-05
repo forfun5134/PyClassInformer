@@ -521,6 +521,32 @@ class TestExportActions(unittest.TestCase):
         self.assertIn("another action may already be using that name", why)
         self.assertNotIn("pyclassinformer:round88a", ida_kernwin.MENU_ATTACHMENTS)
 
+    def test_a_name_that_cannot_be_taken_back_is_reported(self):
+        """The retry is a call of its own: it can raise, and then the caller says so."""
+        import ida_kernwin
+        import pyclassinformer.ida_compat as ida_compat
+        name = "pyclassinformer:round104a"
+        saved_register = ida_kernwin.register_action
+        saved_unregister = ida_kernwin.unregister_action
+
+        def refused(desc):
+            return False
+
+        def cannot_be_unregistered(aname):
+            raise RuntimeError("there is no action called " + aname)
+
+        ida_kernwin.register_action = refused
+        ida_kernwin.unregister_action = cannot_be_unregistered
+        try:
+            ok, why = ida_compat.register_menu_action(
+                name, "Round 104", None, "Edit/Plugins/", 0)
+        finally:
+            ida_kernwin.register_action = saved_register
+            ida_kernwin.unregister_action = saved_unregister
+            ida_compat._registry()["actions"].discard(name)
+        self.assertFalse(ok)
+        self.assertIn("another action may already be using that name", why)
+
     def test_an_entry_that_cannot_be_added_is_undone(self):
         """The SDK's own helper does the cleanup: ``kernwin.hpp:5821-5827``.
 
@@ -852,6 +878,82 @@ class TestWhereTheEntriesAre(unittest.TestCase):
             del self.entry.attach_to_menu_and_toolbar
         self.assertEqual(seen, [False])
         self.assertIs(self.plugin._entry_owner(), self.entry.plugin_mod)
+
+    def test_a_name_an_older_copy_left_behind_is_taken_back(self):
+        """Updating the plugin files leaves the old copy's actions registered.
+
+        ``register_action()`` answers ``False`` for a name somebody holds, and
+        the name holder here is this plugin's *previous* load: the six JSON and
+        export entries were reported as refused and never reached the menu while
+        the old ones stayed, pointing at the old code (round 104).
+        """
+        import ida_kernwin
+        import pyclassinformer.ida_compat as ida_compat
+        previous = self.plugin.PLUGIN_ENTRY()
+        previous.init()                    # a load whose record is about to be lost
+        record = ida_compat._registry()
+        record["actions"].clear()
+        record["attaches"].clear()
+        _value, out = harness.capture_stdout(self.entry.init)
+        self.assertNotIn("Warning", out)
+        self.assertEqual(len(ida_kernwin.ACTIONS), 7)
+        self.assertEqual(len(ida_kernwin.MENU_ATTACHMENTS), 7)
+        self.assertIs(self.plugin._entry_owner(), self.entry.plugin_mod)
+
+    def test_a_name_that_is_somebody_elses_is_reported(self):
+        """The name is taken back once; a second refusal is somebody else's."""
+        import ida_kernwin
+        import pyclassinformer.ida_compat as ida_compat
+        import pyclassinformer.pci_chooser as pci_chooser
+        record = ida_compat._registry()
+        saved = ida_kernwin.register_action
+        name = "pyclassinformer:export_json"
+        record["actions"].discard(name)
+        record["attaches"].discard(("Edit/Plugins/", name))
+        pci_chooser._REGISTER_FAILED.discard(name)
+        ida_kernwin.register_action = lambda desc: False
+        try:
+            _value, out = harness.capture_stdout(pci_chooser.register_export_actions,
+                                                 True)
+        finally:
+            ida_kernwin.register_action = saved
+            pci_chooser._REGISTER_FAILED.discard(name)
+        self.assertIn("could not be registered (another action may already be "
+                      "using that name)", out)
+
+    def test_the_entries_of_a_module_that_will_not_import_are_skipped(self):
+        """``_menu_entries()`` is a report: one broken module must not stop it."""
+        import builtins
+        saved = builtins.__import__
+
+        def failing(name, *args, **kwargs):
+            if name == "pyclassinformer.pci_port":
+                raise ImportError("not on this machine")
+            return saved(name, *args, **kwargs)
+
+        builtins.__import__ = failing
+        try:
+            entries = self.plugin._menu_entries()
+        finally:
+            builtins.__import__ = saved
+        self.assertEqual([name for _where, _label, name in entries],
+                         ["pyclassinformer:execute", "pyclassinformer:export_json",
+                          "pyclassinformer:export_csv", "pyclassinformer:export_text"])
+
+    def test_the_report_still_says_who_loaded_without_a_version(self):
+        """The version line is a nicety; the report is not (round 104 coverage)."""
+        import sys
+        saved = sys.modules.get("pyclassinformer.pci_report", "absent")
+        sys.modules["pyclassinformer.pci_report"] = None   # makes the import fail
+        try:
+            _value, out = harness.capture_stdout(self.plugin.report_menu_entries)
+        finally:
+            if saved == "absent":
+                sys.modules.pop("pyclassinformer.pci_report", None)
+            else:
+                sys.modules["pyclassinformer.pci_report"] = saved
+        self.assertTrue(out.startswith("[PyClassInformer], loaded from "), out)
+        self.assertNotIn("[PyClassInformer]  ", out)
 
     def test_the_banner_says_where_the_entries_are(self):
         _value, out = harness.capture_stdout(self.entry.init)

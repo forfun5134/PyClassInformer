@@ -993,7 +993,11 @@ class TestPluginEntry(unittest.TestCase):
         self.entry.init()
         desc = ida_kernwin.ACTIONS["pyclassinformer:execute"]
         self.assertEqual(desc.icon, self.plugin.pci_plugin_t.act_icon)
-        self.assertEqual(desc.label, self.plugin.pci_plugin_t.comment)
+        # the label is the *menu* text, which is grouped with the six others
+        # under "PyClassInformer: ..." (round 104); the plugin's comment is what
+        # IDA's own plugin list shows
+        self.assertEqual(desc.label, self.plugin.pci_plugin_t.menu_label)
+        self.assertEqual(desc.label, "PyClassInformer: Yet Another RTTI Parser")
         self.assertEqual(desc.tooltip, self.plugin.pci_plugin_t.wanted_name)
         self.entry.term()
 
