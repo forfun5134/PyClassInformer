@@ -464,6 +464,25 @@ class TestDocumentedConstants(unittest.TestCase):
         # 9.5's name is FUNC_STATICDEF; FUNC_STATIC is not in the SDK
         self.assertFalse(hasattr(ida_funcs, "FUNC_STATIC"))
 
+    def test_set_cmt_answers_whether_it_wrote(self):
+        """``bytes.hpp:2277-2285`` -- the answer is "``\\return`` success".
+
+        Its ``comm`` parameter may be null -- "nullptr: do nothing (return 0)",
+        see ``comm`` in bytes.hpp:2279 -- which Python spells ``None``.  The model used to answer ``True`` from every
+        call, so a caller that dropped the answer looked like one that read it
+        (round 87).
+        """
+        import ida_bytes
+        import image
+        ea = 0x140005000
+        before = len(ida_bytes.REFUSED_COMMENTS)
+        self.assertFalse(ida_bytes.set_cmt(ea, None, True))
+        self.assertEqual(len(ida_bytes.REFUSED_COMMENTS), before + 1)
+        self.assertEqual(ida_bytes.REFUSED_COMMENTS[-1], (ea, None, True))
+        self.assertFalse(image.IMAGE.get_cmt(ea, True))
+        self.assertTrue(ida_bytes.set_cmt(ea, "a note", True))
+        self.assertEqual(image.IMAGE.get_cmt(ea, True), "a note")
+
     def test_a_valid_name_is_asked_of_the_database(self):
         """``name.hpp:233`` ``is_ident()`` -- the port's gate before it writes."""
         import ida_name

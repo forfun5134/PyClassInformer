@@ -175,12 +175,27 @@ def create_struct(ea, size, tid, use_offsets=True):
     return image.IMAGE.apply_struct(ea, size, tid)
 
 
-def set_cmt(ea, comment, rptble):
-    """Set a (non)repeatable comment; True like IDA (which returns success).
+#: the comments the model refused, in order: (ea, comment, repeatable)
+REFUSED_COMMENTS = []
 
-    The image keeps the previous text for the callers that want it; the API
-    answer of IDA is a bool, and the port tool reads it.
+
+def set_cmt(ea, comment, rptble):
+    """Set a (non)repeatable comment; the answer is the one ``bytes.hpp`` documents.
+
+    ``set_cmt(ea_t, const char *, bool)`` is "``\\return`` success"
+    (bytes.hpp:2283, the declaration is :2285), and its ``comm`` may be null --
+    "nullptr: do nothing (return 0)" (``comm``, :2279).  ``None`` says null in
+    Python,
+    so that call writes nothing and answers ``False`` -- the one refusal the
+    header spells out.  A test that needs another one swaps this function out,
+    which is also the only way to see that the caller *read* the answer.
+
+    The model used to answer True from every call, so a caller that threw the
+    answer away looked exactly like one that checked it (round 87).
     """
+    if comment is None:
+        REFUSED_COMMENTS.append((ea, comment, rptble))
+        return False
     image.IMAGE.set_cmt(ea, comment, rptble)
     return True
 

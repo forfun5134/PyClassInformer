@@ -1133,11 +1133,20 @@ def _set_repeatable_comment(ea, text, counters):
         _count(counters, "hierarchy_skipped")
         return
     try:
-        ida_bytes.set_cmt(ea, text, True)
+        written = ida_bytes.set_cmt(ea, text, True)
     except Exception as e:
         _failed(counters, "hierarchy_failed",
                 "the hierarchy comment at {:#x} could not be written ({}: {})."
                 .format(ea, type(e).__name__, e))
+        return
+    if not written:
+        # "\return success" (bytes.hpp:2283, the declaration is :2285): a False
+        # is a hierarchy comment the database refused, and the counter must not
+        # call it written -- the item comments of this run already read the same
+        # answer (round 87)
+        _failed(counters, "hierarchy_failed",
+                "the hierarchy comment at {:#x} was refused by the database "
+                "(set_cmt answered False).".format(ea))
         return
     _count(counters, "hierarchy")
 

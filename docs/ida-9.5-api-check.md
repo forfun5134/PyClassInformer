@@ -67,12 +67,12 @@ arguments: 63 parameters of the model are never read, 63 of them are on the §4.
 calls: 258 call sites: 59 compared with a documented signature, 0 problems; 48 call this repository's own module (not IDAPython), 28 construct an SDK type, 123 have no documented signature (54 names)
 calls: 75 called names: 69 in the export list, 6 only in the module's Python source, 0 unknown: 
 calls: 8 of the 75 called functions carry a deprecation note (8 only in fallbacks for older IDAs, 0 reached on this SDK):
-surface: 562 names the model exposes, 69 of them not in the SDK:
+surface: 563 names the model exposes, 70 of them not in the SDK:
 constants: 249 in the model, 241 compared (4 through their OBSOLETE_* original), 241 agree, 0 disagree, 8 not found in a header
 coverage: 75 IDAPython names are called, 75 of them are named in the documentation, 0 are not
 signatures: 247 callables in the model: 25 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 201 not resolvable (155 names the Python layer never mentions, 34 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 112 module-level functions the model defines, 97 are in the export list, 15 only in the SDK's Python source, 0 nowhere: 
-citations: 707 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 567 name a symbol their module exports, 13 are the comment for the parameter the sentence names, 127 point into code (behaviour, not a name); 50 quoted phrases, 50 of them in the cited file; 0 worth a look
+citations: 733 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 577 name a symbol their module exports, 29 are the comment for the parameter the sentence names, 127 point into code (behaviour, not a name); 50 quoted phrases, 50 of them in the cited file; 0 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -1343,6 +1343,43 @@ them was a wrong *explanation* rather than a wrong call.
     writes nothing either, which is what comparing with Yes rather than with
     "not No" buys) and `test_port.TestTheMenu` (the save
     dialog asks with `for_saving` 1 and the apply dialog with 0).
+
+46. **"Did the comment get written?" is an answer, and three places dropped it
+    (round 87).** `ida_bytes.set_cmt(ea, comm, rptble)` says, in the header,
+    "``\return`` success" (bytes.hpp:2283; the declaration is :2285), and its
+    ``comm`` parameter carries its own two empty cases: null means "do nothing
+    (return 0)", an empty string deletes the comment (``comm``, ``bytes.hpp:2279``).
+    The function-comment
+    form answers the same way: ``set_func_cmt_ea()`` is "``\return`` success"
+    (funcs.hpp:966, declaration :968), and ``ida_compat.set_func_comment()``
+    passes that bool through.
+
+    Four places in the plugin write a comment.  One read the answer from the
+    start -- ``pci_port._carry_comment()`` says "IDA refused a comment" and
+    counts a failure.  The other three threw it away: ``pci_annotate``'s
+    ``set_code_comment()`` and ``set_func_comment()``, and the hierarchy comment
+    of ``pci_port._set_repeatable_comment()``.  So a database that answered
+    ``False`` got "1 data comment", "1 function comment" or "1 hierarchy
+    comment" in the summary of a run whose comments are not there, and
+    ``set_code_comment()`` told its caller the write had happened.
+
+    Round 52 fixed the write that *raises*; this is the other half of the same
+    question -- an answer of ``False`` without an exception.  Nothing in the SDK
+    says *when* ``set_cmt()`` refuses, so the plugin only has to believe the
+    answer, not predict it.
+
+    The model was no help: ``set_cmt()`` answered ``True`` from every call, with
+    a docstring that said the port reads the answer.  It now models the one
+    refusal the header spells out (a null comment answers 0, recorded in
+    ``REFUSED_COMMENTS``); a test that needs another refusal swaps the function
+    out, which is also the only way to show that the caller *read* the answer.
+
+    Tests: `test_apidocs` (the model's two answers), `test_annotation` (a
+    refused data comment and a refused function comment are counted as failures,
+    and ``set_code_comment()`` answers ``False``), `test_port.TestApplying` (the
+    hierarchy comment refused end to end, while the item comments of the same
+    run still write).  Item 9.52 of `docs/real-ida-checks.md` is the measurement
+    on a real IDA.
 
 ## 5. The message channel (`print`)
 

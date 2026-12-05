@@ -189,7 +189,10 @@ def _note(col, *prefixes):
 def set_code_comment(ea, text, counters=None):
     """Set a comment on the item at ``ea`` (shown in the disassembly/pseudocode).
 
-    Returns False when a comment of the user is already there.
+    Returns False when a comment of the user is already there, and when the
+    database refuses the write: ``ida_bytes.set_cmt()`` answers "success"
+    (``bytes.hpp:2283``), so a False is an answer and not something to swallow
+    (round 87).
     """
     if counters is None:
         counters = {}
@@ -210,17 +213,30 @@ def set_code_comment(ea, text, counters=None):
         _count(counters, "skipped")
         return False
     try:
-        ida_bytes.set_cmt(ea, cmt, False)
+        written = ida_bytes.set_cmt(ea, cmt, False)
     except Exception as e:
         _failed(counters, "comments_failed", "comment at {:#x}".format(ea),
                 "{}: {}".format(type(e).__name__, e))
+        return False
+    if not written:
+        # set_cmt() answers "success" (bytes.hpp:2283, the declaration is
+        # :2285), and a False is a comment the database refused -- counting it
+        # would make the line say "1 data comment" about a place that has none
+        # (round 87)
+        _failed(counters, "comments_failed", "comment at {:#x}".format(ea),
+                "the database refused it (set_cmt answered False)")
         return False
     _count(counters, "comments")
     return True
 
 
 def set_func_comment(funcea, text, counters=None):
-    """Set the non repeatable comment of a function (shown above its pseudocode)."""
+    """Set the non repeatable comment of a function (shown above its pseudocode).
+
+    ``ida_compat.set_func_comment()`` answers whether the comment was written
+    (``set_func_cmt_ea()`` is "``\\return`` success", ``funcs.hpp:966``), and
+    that answer is what this returns (round 87).
+    """
     if counters is None:
         counters = {}
     cmt = _compose(text)
@@ -251,11 +267,19 @@ def set_func_comment(funcea, text, counters=None):
         _count(counters, "skipped")
         return False
     try:
-        ida_compat.set_func_comment(funcea, cmt, False)
+        written = ida_compat.set_func_comment(funcea, cmt, False)
     except Exception as e:
         _failed(counters, "func_comments_failed",
                 "function comment of {:#x}".format(funcea),
                 "{}: {}".format(type(e).__name__, e))
+        return False
+    if not written:
+        # the same answer as above, one API over: set_func_cmt_ea() is
+        # "\return success" too (funcs.hpp:966, the declaration is :968), and
+        # ida_compat.set_func_comment() passes that bool through (round 87)
+        _failed(counters, "func_comments_failed",
+                "function comment of {:#x}".format(funcea),
+                "the database refused it (set_func_cmt answered False)")
         return False
     _count(counters, "func_comments")
     return True

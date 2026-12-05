@@ -1584,6 +1584,44 @@ class TestApplying(unittest.TestCase):
             pci_port.apply_document, document, result)
         self.assertEqual(counters["hierarchy_same"], 1)
 
+    def test_a_hierarchy_comment_ida_refuses_is_not_counted(self):
+        """The repeatable write reads the answer too (``bytes.hpp:2283``).
+
+        ``set_cmt(ea, comm, rptble)`` is "``\\return`` success" (:2283, the
+        declaration is :2285).  The item comments of this run already read it;
+        the hierarchy comment counted itself as written whatever came back, so
+        a database that refused it still got "1 hierarchy comment" in the line
+        (round 87).
+        """
+        import ida_bytes
+        damaged = [{"name": "Animal", "bases": [], "vftables": [
+            {"offset": 0, "methods": ["Animal::speak", "Animal::eat"]}]},
+            {"name": "Dog", "bases": ["Animal"], "bad_chd_signature": True,
+             "vftables": [{"offset": 0, "methods": ["Dog::speak", "Dog::fetch"]}]}]
+        _img, _result, document = port_of(harness.SI_CLASSES)
+        import pyclassinformer.pci_port as pci_port
+        img, result = target_of(damaged)
+        dog_ea = [ea for ea, col in result.items() if col.name == "Dog"][0]
+        saved = ida_bytes.set_cmt
+        # only the repeatable one is refused: the item comments still write, so
+        # the run has a failure of one kind next to a success of another
+        ida_bytes.set_cmt = lambda ea, text, rptble: False if rptble \
+            else saved(ea, text, rptble)
+        try:
+            counters, out = harness.capture_stdout(
+                pci_port.apply_document, document, result)
+        finally:
+            ida_bytes.set_cmt = saved
+        self.assertNotIn("hierarchy", counters)
+        self.assertEqual(counters["hierarchy_failed"], 1)
+        self.assertIn("the hierarchy comment at {:#x} was refused by the "
+                      "database".format(dog_ea), out)
+        self.assertFalse(ida_bytes.get_cmt(dog_ea, True) or "")
+        text = pci_port.format_counters(counters)
+        self.assertIn("1 (hierarchy comment refused)", text)
+        self.assertNotIn("hierarchy comment", text.replace(
+            "(hierarchy comment refused)", ""))
+
     def test_a_comment_of_the_analyst_is_not_replaced(self):
         import ida_bytes
         damaged = [{"name": "Animal", "bases": [], "vftables": [

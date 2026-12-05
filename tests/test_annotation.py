@@ -434,6 +434,47 @@ class TestACommentThatCouldNotBeWritten(AnnotationBase):
         self.assertIn("the comment at {:#x} could not be written".format(slots[0]), out)
         self.assertEqual(counters["comments_failed"], len(slots))
 
+    def test_a_data_comment_ida_answers_false_to_is_not_counted(self):
+        """A refusal is an answer, not an exception: ``bytes.hpp:2283``.
+
+        ``set_cmt(ea, comm, rptble)`` is "``\\return`` success" (:2283, the
+        declaration is :2285), so a False is a comment the database did not
+        write.  The run used to count it anyway -- "1 data comment" about a
+        place that has none (round 87).
+        """
+        import ida_bytes
+        saved = ida_bytes.set_cmt
+        ida_bytes.set_cmt = lambda ea, text, rptble: False
+        try:
+            counters, out = harness.capture_stdout(self.ann.annotate, self.result)
+        finally:
+            ida_bytes.set_cmt = saved
+        self.assertGreater(counters["comments_failed"], 0)
+        self.assertNotIn("comments", counters)
+        self.assertIn("the database refused it (set_cmt answered False)", out)
+        self.assertIn("could not be written", self.ann.format_counters(counters))
+        # ... and the function itself answers the database's answer
+        ida_bytes.set_cmt = lambda ea, text, rptble: False
+        try:
+            self.assertFalse(self.ann.set_code_comment(
+                sorted(self.result)[0], "a note", {}))
+        finally:
+            ida_bytes.set_cmt = saved
+
+    def test_a_function_comment_ida_answers_false_to_is_not_counted(self):
+        """``set_func_cmt_ea()`` answers success too: ``funcs.hpp:966``, decl :968."""
+        import pyclassinformer.ida_compat as ida_compat
+        saved = ida_compat.set_func_comment
+        ida_compat.set_func_comment = lambda ea, text, rptble: False
+        try:
+            counters, out = harness.capture_stdout(self.ann.annotate, self.result)
+        finally:
+            ida_compat.set_func_comment = saved
+        self.assertGreater(counters["func_comments_failed"], 0)
+        self.assertNotIn("func_comments", counters)
+        self.assertIn("the database refused it (set_func_cmt answered False)", out)
+        self.assertIn("could not be written", self.ann.format_counters(counters))
+
     def test_a_comment_is_not_written_over_what_cannot_be_read(self):
         """An unreadable existing comment may be the analyst's: leave it."""
         import ida_bytes
