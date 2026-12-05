@@ -900,12 +900,18 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         self.assertIs(self.plugin._entry_owner(), self.entry.plugin_mod)
 
     def test_entries_taken_out_during_the_load_are_put_back(self):
-        """The screenshot of round 110: three entries of seven were left.
+        """The screenshot of round 111: three entries of seven were left.
 
         A copy written before the owner record (round 103) removes all seven
         from its own teardown, and IDA collects that object *while* the new
         init() is registering: what was registered before that moment is gone,
         what came after survives.  The user saw exactly the three export ones.
+
+        The thief here is ``ida_compat.unregister_menu_action()``, which also
+        clears the session's record -- and that is *not* what a copy written
+        before round 103 does: it calls ``ida_kernwin`` directly, and the record
+        goes on saying "attached" (round 112).  This test passed because of
+        that, and the one below is the real thief.
         """
         import ida_kernwin
         import pyclassinformer.ida_compat as ida_compat
@@ -937,7 +943,6 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         One pass cannot beat a thief that is still there; the message says how
         many are still out and the banner does not claim all seven (round 110).
         """
-        import ida_kernwin
         import pyclassinformer.ida_compat as ida_compat
         real = self.plugin._load_export_actions
 
@@ -961,6 +966,236 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         _value, out = harness.capture_stdout(self.entry.init)
         self.assertEqual(self.plugin.pci_plugin_t.missing_entries(self.entry), [])
         self.assertNotIn("had been taken out while this load was running", out)
+
+    def test_the_repair_sees_a_teardown_that_leaves_the_record_alone(self):
+        """The real thief of round 112: a copy written before round 103.
+
+        It takes the entries down through ``ida_kernwin`` --
+        ``detach_action_from_menu()`` and ``unregister_action()`` -- which the
+        session's record never hears about.  The repair of round 111 asked the
+        record, found nothing missing, said nothing, and the user's menu stayed
+        at three entries out of seven.
+        """
+        import ida_kernwin
+        import pyclassinformer.ida_compat as ida_compat
+        taken = ("pyclassinformer:execute", "pyclassinformer:port_save",
+                 "pyclassinformer:port_check", "pyclassinformer:port_apply")
+        for name in taken:
+            ida_kernwin.detach_action_from_menu("Edit/Plugins/", name)
+            ida_kernwin.unregister_action(name)
+        # the record still claims them: that is the whole difficulty
+        for name in taken:
+            self.assertEqual(ida_compat.menu_action_state(name, "Edit/Plugins/"),
+                             (True, True), name)
+        self.assertEqual(sorted(self.plugin.pci_plugin_t.missing_entries(self.entry)),
+                         sorted(taken))
+        self.assertEqual(self.entry.put_the_entries_back(), len(taken))
+        self.assertEqual(self.plugin.pci_plugin_t.missing_entries(self.entry), [])
+        self.assertEqual(len(ida_kernwin.MENU_ATTACHMENTS), 7)
+        for name in taken:
+            self.assertIn(name, ida_kernwin.ACTIONS)
+
+    def test_a_teardown_that_leaves_the_record_alone_is_seen_during_the_load(self):
+        """The same thief, this time landing in the middle of ``init()``.
+
+        The shape of the user's menu: whatever was registered before the
+        teardown is gone, whatever came after survives -- four of seven here,
+        because the strike lands between the export entries and the port ones.
+        Which three survive depends on the order the copy that is *running*
+        registers them, which is why the report prints the version and the date
+        of the file it was read from.
+        """
+        import ida_kernwin
+        real = self.plugin._load_port_actions
+        done = []
+
+        def ports_with_a_pre_103_teardown():
+            if not done:
+                done.append(True)
+                for name in ("pyclassinformer:execute", "pyclassinformer:export_json",
+                             "pyclassinformer:export_csv", "pyclassinformer:export_text"):
+                    ida_kernwin.detach_action_from_menu("Edit/Plugins/", name)
+                    ida_kernwin.unregister_action(name)
+            return real()
+
+        self.plugin._load_port_actions = ports_with_a_pre_103_teardown
+        try:
+            _value, out = harness.capture_stdout(self.entry.init)
+        finally:
+            self.plugin._load_port_actions = real
+        self.assertIn("4 of the 7 entries had been taken out while this load was running",
+                      out)
+        self.assertIn("they are back now", out)
+        self.assertEqual(len(ida_kernwin.MENU_ATTACHMENTS), 7)
+        self.assertIn("The JSON entries (import, preview, save) are in Edit/Plugins", out)
+
+    def test_a_teardown_after_the_load_is_repaired_by_the_watch(self):
+        """Nothing says *when* IDA collects the old object (round 112).
+
+        If it is after ``init()`` has returned, the repair at the end of
+        ``init()`` has already run -- so a timer looks again, once a second
+        (``register_timer()``, kernwin.hpp:5575-5592), and repairs what it
+        finds.
+        """
+        import ida_kernwin
+        self.assertEqual(len(ida_kernwin.TIMERS), 1)     # the watch is up
+        taken = ("pyclassinformer:execute", "pyclassinformer:port_save",
+                 "pyclassinformer:port_check", "pyclassinformer:port_apply")
+        for name in taken:
+            ida_kernwin.detach_action_from_menu("Edit/Plugins/", name)
+            ida_kernwin.unregister_action(name)
+        _answer, out = harness.capture_stdout(harness.tick_timers)
+        self.assertIn("4 of the 7 entries were taken out after this load finished", out)
+        self.assertIn("they are back now", out)
+        self.assertEqual(len(ida_kernwin.MENU_ATTACHMENTS), 7)
+        self.assertEqual(self.plugin.pci_plugin_t.missing_entries(self.entry), [])
+
+    def test_a_teardown_the_watch_cannot_repair_says_so_and_stops(self):
+        """One sentence about it, not ten: the entry IDA refuses stays out."""
+        import ida_kernwin
+        real = self.plugin._load_port_actions
+
+        def unregister_the_plugin_entry_again():
+            real()
+            ida_kernwin.detach_action_from_menu("Edit/Plugins/",
+                                                "pyclassinformer:execute")
+            ida_kernwin.unregister_action("pyclassinformer:execute")
+
+        for name in ("pyclassinformer:execute", "pyclassinformer:port_save"):
+            ida_kernwin.detach_action_from_menu("Edit/Plugins/", name)
+            ida_kernwin.unregister_action(name)
+        self.plugin._load_port_actions = unregister_the_plugin_entry_again
+        try:
+            _answer, out = harness.capture_stdout(harness.tick_timers, 4)
+        finally:
+            self.plugin._load_port_actions = real
+        self.assertEqual(out.count("could not be put back"), 1)
+        self.assertIn("could not be put back", out)
+        self.assertEqual(dict(ida_kernwin.TIMERS), {})      # it stopped itself
+
+    def test_the_watch_stops_when_the_plugin_is_torn_down(self):
+        """A pending tick must not put entries back for an unloaded plugin."""
+        import ida_kernwin
+        self.entry.term()
+        self.assertEqual(dict(ida_kernwin.TIMERS), {})
+        ida_kernwin.unregister_action("pyclassinformer:export_json")
+        harness.tick_timers()
+        self.assertNotIn("pyclassinformer:export_json", ida_kernwin.ACTIONS)
+
+    def test_the_watch_gives_up_after_its_looks(self):
+        """Ten looks, then it unregisters itself by answering -1."""
+        import ida_kernwin
+        harness.tick_timers(self.plugin.WATCH_LOOKS - 1)
+        self.assertEqual(len(ida_kernwin.TIMERS), 1)
+        harness.tick_timers(1)
+        self.assertEqual(dict(ida_kernwin.TIMERS), {})
+
+    def test_a_watch_of_an_older_load_leaves_a_newer_one_alone(self):
+        """A tick can land after a newer load has registered the entries.
+
+        The watch belongs to the load that started it; putting an entry back
+        then would mean registering into a menu that is somebody else's.
+        """
+        import ida_kernwin
+        stale = self.plugin._entry_watch_t(self.entry)
+        newer = self.plugin.PLUGIN_ENTRY()
+        newer.init()
+        try:
+            ida_kernwin.detach_action_from_menu("Edit/Plugins/",
+                                                "pyclassinformer:export_csv")
+            ida_kernwin.unregister_action("pyclassinformer:export_csv")
+            self.assertEqual(stale.tick(), -1)
+            self.assertNotIn("pyclassinformer:export_csv", ida_kernwin.ACTIONS)
+        finally:
+            newer.term()
+
+    def test_a_watch_whose_plugin_is_gone_stops(self):
+        """IDA keeps the callback alive; the load's own object need not live."""
+        entry = self.plugin.PLUGIN_ENTRY()
+        watch = self.plugin._entry_watch_t(entry)
+        del entry
+        self.assertEqual(watch.tick(), -1)
+        self.assertIsNone(watch.timer)
+
+    def test_a_text_mode_ida_has_no_watch(self):
+        """``register_timer()`` is GUI-only: a nullptr is a text-mode IDA."""
+        import ida_kernwin
+        ida_kernwin.HEADLESS[0] = True
+        try:
+            _value, out = harness.capture_stdout(self.entry.init)
+        finally:
+            ida_kernwin.HEADLESS[0] = False
+        self.assertEqual(dict(ida_kernwin.TIMERS), {})
+        self.assertNotIn("were taken out", out)
+        self.assertEqual(len(ida_kernwin.MENU_ATTACHMENTS), 7)
+
+    def test_a_failing_watch_says_so_and_stops(self):
+        """IDAPython prints its own line and drops the timer; say what failed."""
+        import ida_kernwin
+        original = self.plugin.pci_plugin_t.missing_entries
+
+        def no_menu(entry):
+            raise RuntimeError("no menu")
+
+        self.plugin.pci_plugin_t.missing_entries = no_menu
+        try:
+            _answer, out = harness.capture_stdout(harness.tick_timers)
+        finally:
+            self.plugin.pci_plugin_t.missing_entries = original
+        self.assertIn("the watch of the menu entries stopped (RuntimeError: no menu)",
+                      out)
+        self.assertIn("report_menu_entries() says what is there", out)
+        self.assertEqual(dict(ida_kernwin.TIMERS), {})
+
+    def test_a_module_that_did_not_import_is_not_called_a_teardown(self):
+        """Its entries were never registered: that is a missing folder."""
+        import sys
+        import ida_kernwin
+        saved = sys.modules.get("pyclassinformer.pci_port")
+        sys.modules["pyclassinformer.pci_port"] = None
+        try:
+            _value, out = harness.capture_stdout(self.entry.init)
+        finally:
+            if saved is None:
+                del sys.modules["pyclassinformer.pci_port"]
+            else:
+                sys.modules["pyclassinformer.pci_port"] = saved
+        self.assertNotIn("had been taken out while this load was running", out)
+        self.assertEqual(dict(ida_kernwin.TIMERS), {})
+        self.assertIn("Only 4 of the 7 entries are in Edit/Plugins", out)
+
+    def test_a_second_teardown_does_nothing(self):
+        """``term()`` arrives twice: from IDA, and from ``__del__`` later."""
+        import ida_kernwin
+        import pyclassinformer.pci_chooser as pci_chooser
+        self.entry.term()
+        pci_chooser.register_export_actions(register=True)   # a later import
+        self.entry.plugin_mod.term()                         # ``__del__``
+        for name, _label, _what in pci_chooser.EXPORT_ACTIONS:
+            self.assertIn(name, ida_kernwin.ACTIONS, name)
+
+    def test_a_repair_step_that_raises_is_named_and_the_others_still_run(self):
+        """One step failing must not cost the other two their pass."""
+        import ida_kernwin
+        real = self.plugin._load_export_actions
+
+        def export_raises():
+            raise RuntimeError("no export module")
+
+        for name in ("pyclassinformer:execute", "pyclassinformer:export_json"):
+            ida_kernwin.detach_action_from_menu("Edit/Plugins/", name)
+            ida_kernwin.unregister_action(name)
+        self.plugin._load_export_actions = export_raises
+        try:
+            out_count, out = harness.capture_stdout(self.entry.put_the_entries_back)
+        finally:
+            self.plugin._load_export_actions = real
+        self.assertEqual(out_count, 2)                 # what was missing to begin with
+        self.assertIn("could not put the entries back (RuntimeError: no export module)",
+                      out)
+        self.assertIn("pyclassinformer:execute", ida_kernwin.ACTIONS)
+        self.assertEqual([name for name in self.plugin.pci_plugin_t.missing_entries(self.entry)],
+                         ["pyclassinformer:export_json"])
 
     def test_a_reload_installs_the_handlers_of_the_new_copy(self):
         """The entry must run the code that is loaded now, not the old object.

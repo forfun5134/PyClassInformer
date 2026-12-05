@@ -39,6 +39,13 @@ UIJMP_REVEAL = 0x1 << 16
 UIJMP_ACTIVATE = (0x2 << 16) | UIJMP_REVEAL
 
 MESSAGES = []
+#: ``{timer: interval}`` of the timers registered with ``register_timer()``, the
+#: way IDA's main loop keeps them: a callback answers the next interval, or -1
+#: to have IDA drop the timer (kernwin.hpp:5579-5582)
+TIMERS = {}
+#: model a text-mode IDA (idalib/idat), where "registration fails and nullptr is
+#: returned" (kernwin.hpp:5576).  ``HEADLESS[0]`` so a test can flip it.
+HEADLESS = [False]
 ACTIONS = {}
 POPUP_ATTACHMENTS = []
 MENU_ATTACHMENTS = []
@@ -205,6 +212,39 @@ def get_action_label(name):
     """
     desc = ACTIONS.get(name)
     return None if desc is None else desc.label
+
+
+class _timer_t(object):
+    """A registered timer: the interval and the callback IDA would call."""
+
+    def __init__(self, interval, callback):
+        self.interval = interval
+        self.callback = callback
+
+    def __repr__(self):
+        return "<timer %dms>" % (self.interval,)
+
+
+def register_timer(interval, callback):
+    """Register a timer; ``None`` where IDA has none (kernwin.hpp:5575-5592).
+
+    "GUI-only: in headless builds (idalib/idat) registration fails and nullptr
+    is returned" (:5576).  The IDAPython wrapper also answers ``None`` for a
+    callback that is not callable (pywraps/py_kernwin.hpp:41-43).
+    """
+    if HEADLESS[0] or not callable(callback):
+        return None
+    timer = _timer_t(interval, callback)
+    TIMERS[timer] = interval
+    return timer
+
+
+def unregister_timer(timer_obj):
+    """Unregister a timer; ``False`` for one IDA does not have (kernwin.hpp:5595-5598)."""
+    if timer_obj not in TIMERS:
+        return False
+    del TIMERS[timer_obj]
+    return True
 
 
 def get_kernel_version():

@@ -153,7 +153,9 @@ class Sdk(object):
 
 
 def plugin_sources():
-    return sorted(glob.glob(os.path.join(REPO, "pyclassinformer", "*.py")))
+    """The package's modules *and* the plugin file IDA loads (round 112)."""
+    return sorted(glob.glob(os.path.join(REPO, "pyclassinformer", "*.py"))) \
+        + [os.path.join(REPO, "pyclassinformer_plugin.py")]
 
 
 def mock_sources():

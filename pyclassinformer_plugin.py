@@ -3,6 +3,7 @@ import ida_kernwin
 
 import os
 import time
+import weakref
 
 dirpath = os.path.dirname(os.path.abspath(__file__))
 script_dir = os.path.join(dirpath, "pyclassinformer")
@@ -207,6 +208,129 @@ def _set_entry_owner(value):
     setattr(ida_kernwin, _OWNER, value)
 
 
+#: the watch below, hung off ``ida_kernwin`` for the reason ``_OWNER`` is -- and
+#: because that is the one place where a *later* copy of this module can find
+#: the timer an earlier one started, and stop it.
+_WATCH = "_pyclassinformer_entry_watch"
+#: how often the watch looks, in milliseconds -- ``register_timer()``'s
+#: ``interval_ms`` (kernwin.hpp:5580)
+WATCH_INTERVAL_MS = 1000
+#: how many times it looks.  What it waits for is one event -- IDA collecting
+#: the plugin object of an older copy -- and a load is over long before ten
+#: seconds are up.
+WATCH_LOOKS = 10
+#: the clause that says *when* the entries of the watch went (round 112); the
+#: sentence itself is ``say_what_was_missing()``'s, shared with ``init()``
+WATCH_WHEN = "were taken out after this load finished"
+
+
+class _entry_watch_t(object):
+    """A timer that looks at the menu again, once a second, for a few seconds.
+
+    Why a timer at all (round 112): the teardown of a copy written before round
+    103 lands *when IDA collects that object*, and nothing says when that is.
+    If it is after ``init()`` has returned, the repair at the end of ``init()``
+    has already run -- and the entries go away afterwards, silently.  A timer
+    is IDA's own answer to "do this a little later": ``register_timer(interval,
+    callback)``, whose "callback is executed in the context of the main thread"
+    and which the callback unregisters by returning ``-1``
+    (kernwin.hpp:5575-5592).  It is GUI-only -- "in headless builds
+    (idalib/idat) registration fails and nullptr is returned" (:5576) -- so a
+    ``None`` timer is a text-mode IDA and not a failure.  The pattern is the
+    SDK's own (``plugins/idapython/examples/ui/register_timer.py``: "No need to
+    unregister the timer.  It will unregister itself in the callback when it
+    returns -1"), and an exception in the callback is caught by IDAPython, which
+    prints "Exception in timer callback. This timer will be unregistered."
+    (``pywraps/py_kernwin.hpp:54``) and stops the timer -- so it is caught here
+    first, where the sentence can say *what* failed.
+    """
+
+    def __init__(self, plugin, looks=WATCH_LOOKS):
+        # a *weak* reference: the watch is kept alive by IDA (the timer holds
+        # its callback), so a strong one here would keep the plugin object of a
+        # finished load alive, and would make a reference cycle that the garbage
+        # collector can break at any moment -- with that load's ``__del__``
+        # running ``term()`` afterwards, on a menu that now belongs to a newer
+        # load
+        self.plugin = weakref.ref(plugin)
+        self.looks = looks
+        self.timer = None
+
+    def start(self):
+        """Register the timer; ``False`` when this IDA has no timers (text mode).
+
+        Stopping a timer an earlier load left up is ``init()``'s business, not
+        this method's: every load stops it, including the one that starts no
+        watch at all (a module that did not import).
+        """
+        self.timer = ida_kernwin.register_timer(WATCH_INTERVAL_MS, self)
+        if self.timer is None:
+            return False
+        setattr(ida_kernwin, _WATCH, self)
+        return True
+
+    def stop(self):
+        """Stop the timer from outside (a teardown), and unregister it."""
+        timer, self.timer = self.timer, None
+        if timer is not None:
+            ida_kernwin.unregister_timer(timer)
+        if getattr(ida_kernwin, _WATCH, None) is self:
+            setattr(ida_kernwin, _WATCH, None)
+
+    def forget(self):
+        """Drop the timer without asking IDA: its callback answered ``-1``."""
+        self.timer = None
+        if getattr(ida_kernwin, _WATCH, None) is self:
+            setattr(ida_kernwin, _WATCH, None)
+
+    def __call__(self):
+        """One tick; ``-1`` unregisters the timer, an interval keeps it up."""
+        try:
+            return self.tick()
+        except Exception as e:
+            self.forget()
+            ida_kernwin.msg("PyClassInformer: the watch of the menu entries stopped "
+                            "(%s: %s); report_menu_entries() says what is there.%s"
+                            % (type(e).__name__, e, os.linesep))
+            return -1
+
+    def tick(self):
+        """Look once: repair what is missing, say it, and answer the interval."""
+        self.looks -= 1
+        plugin = self.plugin()
+        owner = None if plugin is None else getattr(plugin, "plugin_mod", None)
+        if plugin is None or owner is None or _entry_owner() is not owner:
+            # this load does not own the entries any more -- a newer copy does,
+            # or the plugin was unloaded while this tick was pending.  Putting
+            # them back then would re-create entries for a plugin the user has
+            # just removed.
+            self.forget()
+            return -1
+        out = len(plugin.missing_entries())
+        if out:
+            plugin.put_the_entries_back()
+            plugin.say_what_was_missing(out, WATCH_WHEN)
+            if plugin.missing_entries():
+                # an entry IDA will not give back will not come back on the
+                # tenth look either, and repeating the sentence is only noise
+                self.forget()
+                return -1
+        if self.looks <= 0:
+            self.forget()
+            return -1
+        return WATCH_INTERVAL_MS
+
+
+def _stop_the_watch():
+    """Stop the timer a previous copy of this module left running, if any."""
+    watch = getattr(ida_kernwin, _WATCH, None)
+    if watch is not None:
+        try:
+            watch.stop()
+        except Exception:
+            pass
+
+
 class pci_plugin_t(ida_idaapi.plugin_t):
     flags = g_flags
     comment = "Yet Another RTTI Parser"
@@ -243,9 +367,19 @@ class pci_plugin_t(ida_idaapi.plugin_t):
             return ida_kernwin.AST_ENABLE_ALWAYS
 
     def missing_entries(self):
-        """The unreadable truth about the menu: which entries are not attached."""
+        """Which of the seven are not in the menu -- asked of IDA, not only of us.
+
+        The session's record is not enough (round 112).  A copy of the plugin
+        written before the owner record (round 103) takes the entries down with
+        ``ida_kernwin.detach_action_from_menu()`` and
+        ``ida_kernwin.unregister_action()``, which the record never hears
+        about: it goes on saying "attached" about a name IDA no longer has, so a
+        repair that asked the record found nothing to repair and said nothing --
+        the three entries of the round-111 screenshot, with no line about them.
+        ``ida_compat.entry_is_there()`` asks both.
+        """
         return [name for where, _label, name in _menu_entries()
-                if not ida_compat.menu_action_state(name, where)[1]]
+                if not ida_compat.entry_is_there(name, where)]
 
     def put_the_entries_back(self, attempts=3):
         """Register again whatever is not in the menu by now; how many were out.
@@ -257,7 +391,7 @@ class pci_plugin_t(ida_idaapi.plugin_t):
         (the object of a previous load is collected at an arbitrary moment); a
         failure in one step is said and does not stop the others.
         """
-        out = len(self.missing_entries())
+        out = len(self.missing_entries())      # asked of IDA as well (round 112)
         for _attempt in range(attempts):
             if not out:
                 break
@@ -270,6 +404,30 @@ class pci_plugin_t(ida_idaapi.plugin_t):
                                     "(%s: %s).%s" % (type(e).__name__, e, os.linesep))
         return out
 
+    def say_what_was_missing(self, out, when):
+        """Say how many entries were out, and whether they came back.
+
+        ``out`` is the count ``put_the_entries_back()`` found missing, and
+        ``when`` the clause that says when they went -- "had been taken out
+        while this load was running" at the end of ``init()``, "were taken out
+        after this load finished" for the watch that looks again a second at a
+        time.  One sentence, so the two cases cannot drift apart, and the count
+        that is said is the count *still* missing: a repair that worked only in
+        part is not reported as a success (rounds 110-112).
+        """
+        if not out:
+            return
+        still = self.missing_entries()
+        if still:
+            ida_kernwin.msg("PyClassInformer: %d of the %d entries %s and %d of them "
+                            "could not be put back; the Output window above says what "
+                            "IDA answered.%s" % (out, ENTRY_COUNT, when, len(still),
+                                                 os.linesep))
+        else:
+            ida_kernwin.msg("PyClassInformer: %d of the %d entries %s (the teardown of "
+                            "a copy from before round 103 does that); they are back "
+                            "now.%s" % (out, ENTRY_COUNT, when, os.linesep))
+
     def say_where_the_entries_are(self):
         """The banner of round 103, for the entries that are actually there.
 
@@ -280,9 +438,11 @@ class pci_plugin_t(ida_idaapi.plugin_t):
         ``report_menu_entries()``, instead of claiming what is missing.
         """
         entries = _menu_entries()
+        # the same question the repair asks (``entry_is_there()``): a banner that
+        # counted a name the record remembers but IDA has lost would claim an
+        # entry that is not in the menu -- which is what round 108 was about
         there = [name for where, _label, name in entries
-                 if ida_compat.menu_action_state(name, where)[1]
-                 and ida_compat.action_label_in_ida(name) is not None]
+                 if ida_compat.entry_is_there(name, where)]
         if not _IMPORT_FAILURES and len(there) == ENTRY_COUNT:
             ida_kernwin.msg("The JSON entries (import, preview, save) are in "
                             "Edit/Plugins and in the right-click menu of the "
@@ -388,6 +548,13 @@ class pci_plugin_t(ida_idaapi.plugin_t):
         # seven: the three exports).  Every registration here is idempotent, so
         # three passes are cheap and put back whatever is missing -- one pass is
         # not enough, because the teardown can land after it.
+        #
+        # What counts as missing is asked of IDA, not of the record (round 112):
+        # the copy that did this wrote before round 103, so it called
+        # ida_kernwin directly and the record still says "attached".  (A module
+        # that never imported cannot be reported by this: its entries have no
+        # name to ask about, which is why the banner counts against the seven
+        # instead of against what it could name -- round 108.)
         put_back = self.put_the_entries_back()
 
         # Where the JSON entries are.  A user who was told "there is a menu
@@ -397,24 +564,27 @@ class pci_plugin_t(ida_idaapi.plugin_t):
         # for the entries that made it: a copy whose folder was not replaced, or
         # an IDA that refused a name, was told right below the warning that they
         # were not there that the JSON entries were in Edit/Plugins (round 108).
-        if put_back:
-            still = self.missing_entries()
-            if still:
-                ida_kernwin.msg("PyClassInformer: %d of the %d entries had been taken "
-                                "out while this load was running and %d of them could "
-                                "not be put back; the Output window above says what IDA "
-                                "answered.%s" % (put_back, ENTRY_COUNT, len(still),
-                                                 os.linesep))
-            else:
-                ida_kernwin.msg("PyClassInformer: %d of the %d entries had been taken "
-                                "out while this load was running (the teardown of a copy "
-                                "from before round 103 does that); they are back now.%s"
-                                % (put_back, ENTRY_COUNT, os.linesep))
+        self.say_what_was_missing(put_back,
+                                  "had been taken out while this load was running")
         self.say_where_the_entries_are()
 
         r = self.flags
         self.plugin_mod = pci_plugmod_t()
         _set_entry_owner(self.plugin_mod)
+        _stop_the_watch()      # this load starts with no watch of an earlier one
+        # ``put_the_entries_back()`` named the entries (``_menu_entries()``), so a
+        # module that will not import is in ``_IMPORT_FAILURES`` by now.  Its
+        # entries were never registered, and watching for them to come back
+        # would be watching for something no load ever put in.
+        _menu_entries()
+        if not _IMPORT_FAILURES:
+            # A teardown can also land *after* this init() has returned: then the
+            # repair above has already run and nothing would ever say it.  Ten
+            # looks, a second apart, is the cheap answer to "when IDA collects
+            # the old object, nobody knows" (round 112).  A text-mode IDA has no
+            # timers (:5576) and simply does not get the second chance.
+            self.watch = _entry_watch_t(self)
+            self.watch.start()
         if g_plugmod_flag:
             r = self.plugin_mod
         return r
@@ -455,10 +625,22 @@ class pci_plugmod_t(g_obj):
         update of the plugin files does -- and it is silent, because nothing
         failed (round 103).
         """
+        # A teardown happens once.  It *arrives* twice, though: IDA calls
+        # ``pci_plugin_t.term()``, and ``pci_plugmod_t.__del__`` calls this one
+        # when the object is collected -- and a collection can land long after
+        # the load is over, when the entries that are in the menu are a newer
+        # load's (round 112).
+        if getattr(self, "_torn_down", False):
+            return
+        self._torn_down = True
         owner = _entry_owner()
         if owner is not None and owner is not self:
             return
         _set_entry_owner(None)
+        # the watch looks at *these* entries; it outlives a load by up to ten
+        # seconds, which is exactly long enough to put back entries of a plugin
+        # that has just been unloaded (round 112)
+        _stop_the_watch()
         self.detatch_from_menu_and_toolbar()
 
     def detatch_from_menu_and_toolbar(self):

@@ -45,6 +45,8 @@ def reset_modules():
     del ida_kernwin.ASKED[:]
     ida_kernwin.ASK_YN_ANSWER["value"] = 1
     del ida_kernwin.MESSAGES[:]
+    ida_kernwin.TIMERS.clear()             # no timer outlives a database
+    ida_kernwin.HEADLESS[0] = False
     del ida_kernwin.DOCK_CALLS[:]
 
     import ida_dirtree
@@ -81,6 +83,33 @@ def reset_modules():
         struc.size = 0
         struc.offsets = {}
         struc._registered_key = None
+
+
+def tick_timers(times=1):
+    """Run the registered timer callbacks, the way IDA's main loop does.
+
+    Not part of the model: ``register_timer()`` and ``unregister_timer()`` are
+    the SDK's (kernwin.hpp:5575-5603) and are modelled there, while *when* a
+    callback runs is IDA's main loop, which a test drives from here.  A callback
+    that answers -1 (or anything that is not a non-negative integer, which
+    IDAPython turns into -1: pywraps/py_kernwin.hpp:51-65) has its timer
+    dropped, exactly as IDA does.  An exception is not caught here: IDAPython
+    catches it, prints "Exception in timer callback. This timer will be
+    unregistered." and drops the timer (pywraps/py_kernwin.hpp:52-57) -- the
+    code under test is what has to keep that from happening.
+    """
+    import ida_kernwin
+    answers = []
+    for _round in range(times):
+        for timer in list(ida_kernwin.TIMERS):
+            answer = timer.callback()
+            if not isinstance(answer, int) or answer < 0:
+                ida_kernwin.TIMERS.pop(timer, None)
+                answers.append(-1)
+            else:
+                ida_kernwin.TIMERS[timer] = answer
+                answers.append(answer)
+    return answers
 
 
 def pin_modules():
