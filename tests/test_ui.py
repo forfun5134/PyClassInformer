@@ -959,6 +959,19 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         self.assertEqual(sorted(pairs), sorted(set(pairs)), pairs)
         self.assertEqual(len(pairs), 7, pairs)
 
+    def test_every_entry_is_named_after_the_plugin(self):
+        """The README says all seven start with "PyClassInformer: " (round 104).
+
+        Six did and the plugin's own did not; the sentence is now checked here,
+        so a rename cannot quietly make the README wrong again.
+        """
+        import ida_kernwin
+        labels = [desc.label for desc in ida_kernwin.ACTIONS.values()]
+        self.assertEqual(len(labels), 7)
+        for label in labels:
+            self.assertTrue(label.startswith("PyClassInformer: "), label)
+        self.assertEqual(len(set(labels)), 7)          # and all different
+
     def test_a_name_an_older_copy_left_behind_is_taken_back(self):
         """Updating the plugin files leaves the old copy's actions registered.
 
