@@ -97,6 +97,7 @@ the end check stopped.  Using the report the old database already exported is
 what makes the tool usable after that database is gone.
 """
 
+import codecs
 import json
 import os
 import time
@@ -856,14 +857,108 @@ def document_from_report(report, notes=None):
     }, "")
 
 
-def read_document(path):
-    """Read a port file, or convert a report; ``None`` (and a warning) else."""
+#: the byte order marks that say a JSON file is not UTF-8, and the encoding
+#: each one means.  The 32-bit marks come first: ``BOM_UTF32_LE`` starts with the
+#: bytes of ``BOM_UTF16_LE``, so the shorter one would claim the longer one's
+#: file.  A file with no mark is decoded as UTF-8 (``utf-8-sig``: it also takes
+#: the UTF-8 mark off), which is what this plugin writes and what RFC 8259 asks
+#: for -- so a mark here is the one thing a person's editor adds and a strict
+#: reader refuses.
+_BOMS = (
+    (codecs.BOM_UTF32_LE, "utf-32"),
+    (codecs.BOM_UTF32_BE, "utf-32"),
+    (codecs.BOM_UTF16_LE, "utf-16"),
+    (codecs.BOM_UTF16_BE, "utf-16"),
+)
+
+
+#: no JSON text holds this byte unescaped, so it is how an unmarked UTF-16
+#: file gives itself away after being decoded as UTF-8
+NUL = chr(0)
+
+
+def _read_text(path):
+    """``(text, problem)``: the text of a JSON file, whatever its byte order mark.
+
+    The bytes are read first, because what says how to decode them is a mark at
+    the front of the file and not a fact about its name.  Guessing is what a
+    reader must not do with a file of names: it hands half a file to a parser and
+    calls the result one.  So a markless file is UTF-8, and if that decode leaves
+    bytes a JSON text cannot hold it is named for what it is (an unmarked UTF-16
+    or UTF-32) rather than parsed into nonsense; anything that will not decode at
+    all is a sentence with the decoder's error, as the caller's other failures
+    are (round 96).
+    """
     try:
-        with open(path, "r", encoding="utf-8") as handle:
-            document = json.load(handle)
+        with open(path, "rb") as handle:
+            raw = handle.read()
+    except Exception as e:
+        return ("", "{}: {}".format(type(e).__name__, e))
+    for mark, encoding in _BOMS:
+        if raw.startswith(mark):
+            break
+    else:
+        # no mark: UTF-8, with or without its own mark, which ``utf-8-sig``
+        # takes off when it is there
+        encoding = "utf-8-sig"
+    try:
+        text = raw.decode(encoding)
+    except Exception as e:
+        return ("", "{}: {}".format(type(e).__name__, e))
+    if NUL in text:
+        # a JSON text cannot hold a raw NUL (it is written as an escape of
+        # six characters), so what was decoded here is UTF-16 or UTF-32
+        # nobody marked, and the parser's own sentence about it --
+        # "Expecting property name enclosed in double quotes" -- says
+        # nothing a person can act on
+        return ("", "it is UTF-16 or UTF-32 without a byte order mark; "
+                    "save it as UTF-8")
+    return (text, "")
+
+
+def _object_without_repeats(pairs, repeated):
+    """A JSON object from ``pairs``; the key that is there twice goes in ``repeated``.
+
+    ``json`` keeps the last value of a repeated key and says nothing, so a file
+    with two ``"bases"`` lists would be applied with one of them chosen by a
+    library's silent rule.  The key is recorded instead, and the file refused by
+    name: the names in it were written by a person who did not mean both
+    (round 96).
+    """
+    result = {}
+    for key, value in pairs:
+        if key in result and key not in repeated:
+            repeated.append(key)
+        result[key] = value
+    return result
+
+
+def read_document(path):
+    """Read a port file, or convert a report; ``None`` (and a warning) else.
+
+    The file is read as bytes and decoded by its byte order mark (:func:`_read_text`),
+    and an object that names a key twice is refused rather than resolved
+    (:func:`_object_without_repeats`): both are ways a JSON file a person saved
+    can be *less* than it looks, and neither is a reason to write a name into a
+    database (round 96).
+    """
+    text, problem = _read_text(path)
+    if problem:
+        print("[PyClassInformer] Warning: {} could not be read as a port file "
+              "({}).".format(path, problem))
+        return None
+    repeated = []
+    try:
+        document = json.loads(text, object_pairs_hook=lambda pairs:
+                              _object_without_repeats(pairs, repeated))
     except Exception as e:
         print("[PyClassInformer] Warning: {} could not be read as a port file "
               "({}: {}).".format(path, type(e).__name__, e))
+        return None
+    if repeated:
+        print("[PyClassInformer] Warning: {} could not be read as a port file "
+              "(it names the key '{}' twice, and this reader will not choose "
+              "between two values).".format(path, repeated[0]))
         return None
     problem = document_problem(document)
     if not problem:

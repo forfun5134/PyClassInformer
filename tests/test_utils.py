@@ -751,6 +751,37 @@ class TestLibraryClasses(unittest.TestCase):
         self.assertFalse(checker.is_class_lib("CWinApp"))
         self.assertEqual(checker.lib_class_ptns, {key: [] for key in self.libchk.RULES})
 
+    def test_a_rules_file_with_a_byte_order_mark_is_read(self):
+        """A Windows editor's mark is not a broken rules file.
+
+        ``json.load`` on a utf-8 stream refuses the mark with "Unexpected UTF-8
+        BOM", and the plugin then reports the rules as unloadable and calls
+        nothing library code -- for a file whose only fault is a byte the editor
+        wrote (round 96).
+        """
+        import codecs
+        import json
+        import tempfile
+        path = os.path.join(tempfile.mkdtemp(prefix="pci_rules_"), "rules.json")
+        with open(path, "wb") as f:
+            f.write(codecs.BOM_UTF8 + json.dumps({"startswith": ["PFX::"]}).encode("utf-8"))
+        checker, output = harness.capture_stdout(self.libchk.lib_classes_checker_t,
+                                                 rules=path)
+        self.assertEqual("", output)
+        self.assertTrue(checker.is_class_lib("PFX::Thing"))
+
+    def test_a_rules_file_with_a_name_that_is_not_ascii(self):
+        """The file is UTF-8: a name outside ASCII is a name, not a failure."""
+        import json
+        import tempfile
+        path = os.path.join(tempfile.mkdtemp(prefix="pci_rules_"), "rules.json")
+        with open(path, "wb") as f:
+            f.write(json.dumps({"=": ["測試"]}).encode("utf-8"))
+        checker, output = harness.capture_stdout(self.libchk.lib_classes_checker_t,
+                                                 rules=path)
+        self.assertEqual("", output)
+        self.assertTrue(checker.is_class_lib("測試"))
+
     def test_a_broken_file_is_reported_once(self):
         import tempfile
         path = os.path.join(tempfile.mkdtemp(prefix="pci_rules_"), "broken.json")

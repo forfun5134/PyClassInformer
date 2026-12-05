@@ -513,7 +513,7 @@ that test with a category that says why silence is right there:
 | `cleanup` | teardown: unhooking, unregistering | `qtutils.enable_toolbar_t.__del__` |
 
 A new silent handler fails the test until it is either given a message or put on
-the list, and the list fails the test when it goes stale. 74 handlers in 55
+the list, and the list fails the test when it goes stale. 76 handlers in 56
 functions are on the list today; the test checks those two numbers against the
 scan, so this sentence cannot drift away from the code.
 
@@ -618,6 +618,9 @@ A rule value that is not a string is ignored, a broken regular expression is
 reported once in the Output window and skipped, and a class name IDA could not
 demangle (`?AVFoo@@`) is compared with its template arguments removed. A
 missing or malformed file is reported once as well, and simply colours nothing.
+The file is read as UTF-8 with or without a byte order mark -- which is what a
+Windows editor writes when you add a rule to it, and which `json` alone refuses
+with a sentence about a BOM.
 
 PyClassInformer also adds the FUNC_LIB flag to the methods that match the list. Therefore, you can recognize they are a part of static linked libraries.  
 The following images are before and after PyClassInformer execution. Many known class methods are found and IDA can recognize them as a part of static linked libraries.  
@@ -997,10 +1000,16 @@ can be read before the question:
 **A file this plugin did not write** is read field by field, and a field whose
 type is wrong is refused before anything is written: `"library": "no"` is a
 *string* (and a string is true, so it would have marked every matched function as
-library code), `"bases": [1]` is not a list of class names, `"complete": "yes"` is
-not a flag. A report that converts to such a file is refused with the same
-sentence, and a truncated, empty or binary file is a sentence too -- the menu
-action never ends in a traceback.
+library code), `"bases": [1]` is not a list of class names, and
+`"complete": "yes"` is not a flag. The *bytes* are read too: a byte order mark --
+what a Windows editor adds to UTF-8, and what UTF-16 always has -- says how to
+decode the file; a markless file that decodes to NUL bytes is named as the UTF-16
+or UTF-32 it is instead of being parsed into nonsense; and a key that appears
+twice is refused by name, because `json`, left alone, keeps the last value and
+says nothing, and choosing between two `bases` lists is not a reader's business.
+A report that converts to such a file is refused with the same sentence, and a
+truncated, empty or binary file is a sentence too -- the menu action never ends
+in a traceback.
 
 A port file from **another architecture** is not refused (the class name and the
 slot count are still all the match needs), but it is said out loud before the
