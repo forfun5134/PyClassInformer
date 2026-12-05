@@ -83,6 +83,8 @@ SILENT = {
     ("pci_port.py", "_write_name"): (2, FALLBACK),
     # the same for the question "is there a function here?"
     ("pci_port.py", "_function_start"): (1, FALLBACK),
+    # auto_wait() answering False or raising: the parser says it once (round 101)
+    ("ida_compat.py", "wait_for_analysis"): (1, FALLBACK),
     ("pci_port.py", "register_port_actions"): (1, CLEANUP),
     ("pci_report.py", "_is_plain_number"): (1, FALLBACK),
     ("pci_report.py", "hierarchy_order"): (1, FALLBACK),

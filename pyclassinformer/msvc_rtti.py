@@ -13,7 +13,6 @@ happened in 8.5, 9.0 and - for some helpers - again in 9.5).
 
 import sys
 
-import ida_auto
 import ida_bytes
 import ida_funcs
 import ida_ida
@@ -1717,6 +1716,28 @@ class SymbolVftable(object):
         return self.name
 
 
+#: the line about an analysis that did not finish is worth once per run, not
+#: once per scanned range: the parser waits on every range (round 101)
+_CANCELLED_SAID = []
+
+
+def _wait_for_analysis():
+    """``auto_wait()``, and one line per run when it did not finish.
+
+    ``auto_wait()`` "return false if the user clicked cancel" (auto.hpp:234-238).
+    The bytes this parser reads are the ones the cancelled analysis did not
+    reach, so it goes on with what is there and says the result may be short --
+    once, however many waits and ranges a run has.
+    """
+    done, why_not = ida_compat.wait_for_analysis()
+    if not done and not _CANCELLED_SAID:
+        _CANCELLED_SAID.append(True)
+        print("[PyClassInformer] Warning: the analysis was not completed ({}), "
+              "so the RTTI found in this database may be incomplete."
+              .format(why_not))
+    return done
+
+
 class rtti_parser(object):
 
     platforms = [ida_idp.PLFM_386, ida_idp.PLFM_ARM]
@@ -1806,7 +1827,7 @@ class rtti_parser(object):
         data_size = end - start
 
         # for RTTI relevant structures creation
-        ida_auto.auto_wait()
+        _wait_for_analysis()
 
         # get COLs with CHDs and TDs
         result = {}
@@ -1847,9 +1868,9 @@ class rtti_parser(object):
         # may be this is a bug on IDA.
         # ida fails to apply a structure type to bytes under some conditions, although
         # create_struct returns True.  To avoid that, apply them again.
-        ida_auto.auto_wait()
+        _wait_for_analysis()
         rtti_parser.reapply_structs(result)
-        ida_auto.auto_wait()
+        _wait_for_analysis()
 
         # parse BCA.  The virtual inheritance state is per class hierarchy (see
         # vi_offs_for), so it does not matter whether the vftables of a class are
@@ -1881,9 +1902,9 @@ class rtti_parser(object):
         # may be this is a bug on IDA.
         # ida fails to apply a structure type to bytes under some conditions, although
         # create_struct returns True.  To avoid that, apply them again.
-        ida_auto.auto_wait()
+        _wait_for_analysis()
         rtti_parser.reapply_structs(result)
-        ida_auto.auto_wait()
+        _wait_for_analysis()
         return result
 
     # ------------------------------------------------------------------
@@ -2344,6 +2365,8 @@ class rtti_parser(object):
     @staticmethod
     def run(alldata=False, icon=-1, config=None):
         result = {}
+        # one run, one line about an analysis that did not finish
+        del _CANCELLED_SAID[:]
 
         # check if the binary you loaded is valid or not.
         if not rtti_parser.is_binary_allowed():

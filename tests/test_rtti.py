@@ -215,6 +215,75 @@ class TestSingleInheritance(unittest.TestCase):
                          {ea: c.name for ea, c in self.result.items()})
 
 
+class TestAnAnalysisThatDidNotFinish(unittest.TestCase):
+    """``auto_wait()``: "return false if the user clicked cancel" (auto.hpp:238).
+
+    The parser calls it five times per run -- before typing, and around each
+    re-apply of the RTTI structures -- and dropped every answer until round
+    101: a Ctrl-Break left the queues unemptied, the parser read bytes IDA had
+    not typed yet, and nothing said the result could be short.
+    """
+
+    def parse(self):
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        return harness.capture_stdout(harness.parse, img)
+
+    def test_a_cancelled_analysis_is_one_line(self):
+        import ida_auto
+        saved = ida_auto.auto_wait
+        waits = []
+        def refuse():
+            waits.append(True)
+            return False
+        ida_auto.auto_wait = refuse
+        try:
+            result, out = self.parse()
+        finally:
+            ida_auto.auto_wait = saved
+        # the parse still answers what it can ...
+        self.assertEqual(2, len(result))
+        # ... every wait is made and its answer read (five per scanned range,
+        # and this image has two) ...
+        self.assertEqual(0, len(waits) % 5)
+        self.assertGreaterEqual(len(waits), 5)
+        # ... and the line is one per run, not one per wait or per range
+        self.assertEqual(1, out.count("the analysis was not completed"))
+        self.assertIn("[PyClassInformer] Warning: the analysis was not completed "
+                      "(auto_wait() answered False: the analysis was cancelled), "
+                      "so the RTTI found in this database may be incomplete.", out)
+
+    def test_an_analysis_that_raises_says_which_call(self):
+        import ida_auto
+        saved = ida_auto.auto_wait
+        def boom():
+            raise RuntimeError("the kernel is busy")
+        ida_auto.auto_wait = boom
+        try:
+            result, out = self.parse()
+        finally:
+            ida_auto.auto_wait = saved
+        self.assertEqual(2, len(result))
+        self.assertIn("the analysis was not completed (auto_wait() raised "
+                      "RuntimeError: the kernel is busy)", out)
+
+    def test_a_finished_analysis_says_nothing(self):
+        _result, out = self.parse()
+        self.assertNotIn("the analysis was not completed", out)
+
+    def test_the_line_comes_back_in_the_next_run(self):
+        """One per *run*, not one per session: a second parse says it again."""
+        import ida_auto
+        saved = ida_auto.auto_wait
+        ida_auto.auto_wait = lambda: False
+        try:
+            _first, out_one = self.parse()
+            _second, out_two = self.parse()
+        finally:
+            ida_auto.auto_wait = saved
+        self.assertEqual(1, out_one.count("the analysis was not completed"))
+        self.assertEqual(1, out_two.count("the analysis was not completed"))
+
+
 class TestX86(unittest.TestCase):
 
     def setUp(self):

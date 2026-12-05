@@ -28,6 +28,7 @@ changed, the parser keeps working and the user only loses the nice listing.
 """
 
 import idc
+import ida_auto
 import ida_bytes
 import ida_funcs
 import ida_idaapi
@@ -389,6 +390,24 @@ def set_func_comment(ea, text, repeatable):
     if func is None:
         return False
     return bool(ida_funcs.set_func_cmt(func, text, repeatable))
+
+
+def wait_for_analysis():
+    """``(done, why not)`` of ``auto_wait()`` -- the two ways it can fail.
+
+    ``auto_wait()`` is "Process everything in the queues and return true",
+    ``\\return false if the user clicked cancel`` (auto.hpp:234-238; the
+    declaration is :238).  A ``False`` means the queues were not emptied, so the
+    bytes the parser is about to read may not be typed yet -- and a raise means
+    the same thing.  Both are answers the caller has to see: it used to call the
+    function for its side effect only (round 101).
+    """
+    try:
+        if ida_auto.auto_wait():
+            return (True, "")
+    except Exception as e:
+        return (False, "auto_wait() raised {}: {}".format(type(e).__name__, e))
+    return (False, "auto_wait() answered False: the analysis was cancelled")
 
 
 def func_start(ea):
