@@ -513,7 +513,7 @@ that test with a category that says why silence is right there:
 | `cleanup` | teardown: unhooking, unregistering | `qtutils.enable_toolbar_t.__del__` |
 
 A new silent handler fails the test until it is either given a message or put on
-the list, and the list fails the test when it goes stale. 78 handlers in 57
+the list, and the list fails the test when it goes stale. 79 handlers in 58
 functions are on the list today; the test checks those two numbers against the
 scan, so this sentence cannot drift away from the code.
 
@@ -636,6 +636,19 @@ says so once a session -- and a kernel that answers `False` counts as "cannot
 be read", not as a Functions window with no rows: the two calls it makes (row 0,
 then every row) are both read, and a refused one means the vector holds the
 probe's single row rather than the window's rows.
+
+The same rule -- read the answer, say the one line, go on -- covers the two
+calls that a run makes before it shows anything at all, and they were the last
+ones whose answer nobody looked at. `auto_wait()` is called five times per run
+to let IDA finish typing the bytes the parser is about to read; it answers
+`False` when the analysis was cancelled (Ctrl-Break), and a cancelled analysis
+means those bytes may not be typed yet, so the classes found can be fewer than
+the database holds. The run goes on and one line says so, with the reason --
+`the analysis was not completed (...), so the RTTI found in this database may be incomplete.`
+-- once per run, not once per wait or per scanned range. `set_dock_pos()`
+places the result window and answers whether it could; a
+refused float or a refused dock now says which step was refused, and the tree
+is still usable where IDA put it.
 
 PyClassInformer also adds the FUNC_LIB flag to the methods that match the list. Therefore, you can recognize they are a part of static linked libraries.  
 The following images are before and after PyClassInformer execution. Many known class methods are found and IDA can recognize them as a part of static linked libraries.  
@@ -1440,7 +1453,7 @@ rounds, the widgets and the exports.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 50 things that comparison fixed.
+each one — and the 51 things that comparison fixed.
 
 ## Note
 - I **WILL NOT** support parsing GCC's RTTI. **DO NOT** open an issue about it.

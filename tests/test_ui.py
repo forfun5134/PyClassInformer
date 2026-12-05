@@ -40,6 +40,7 @@ class _Recorder(object):
 
     def __call__(self, *args, **kwargs):
         self.calls.append((args, kwargs))
+        return True
 
 
 def classes_mixed():
@@ -1965,6 +1966,7 @@ class TestOneStepFailing(unittest.TestCase):
             calls(title, target, mode)
             if target is None:
                 raise RuntimeError("boom")
+            return True
 
         ida_kernwin.set_dock_pos = dock
         try:
@@ -1975,6 +1977,38 @@ class TestOneStepFailing(unittest.TestCase):
                       "failed.", out)
         self.assertEqual([c[0][1] for c in calls.calls], [None, "Functions"])
         self.assertIsNotNone(tree)
+
+    def test_a_refused_float_is_reported(self):
+        """``set_dock_pos()`` answers ``\\return success`` (kernwin.hpp:5493)."""
+        import ida_kernwin
+        saved = ida_kernwin.set_dock_pos
+        def refuse_float(title, target, mode):
+            return target is not None
+        ida_kernwin.set_dock_pos = refuse_float
+        try:
+            tree, out = self._run()
+        finally:
+            ida_kernwin.set_dock_pos = saved
+        self.assertIn("[PyClassInformer] Warning: the Method Classifier could "
+                      "not be made a floating widget (set_dock_pos() answered "
+                      "False).", out)
+        self.assertNotIn("could not be docked next to the Functions window", out)
+        self.assertIsNotNone(tree)
+
+    def test_a_refused_dock_is_reported(self):
+        import ida_kernwin
+        saved = ida_kernwin.set_dock_pos
+        def refuse_dock(title, target, mode):
+            return target is None
+        ida_kernwin.set_dock_pos = refuse_dock
+        try:
+            tree, out = self._run()
+        finally:
+            ida_kernwin.set_dock_pos = saved
+        self.assertIn("[PyClassInformer] Warning: the Method Classifier could "
+                      "not be docked next to the Functions window "
+                      "(set_dock_pos() answered False).", out)
+        self.assertNotIn("could not be made a floating widget", out)
 
     def test_a_failing_dock_is_reported(self):
         import ida_kernwin

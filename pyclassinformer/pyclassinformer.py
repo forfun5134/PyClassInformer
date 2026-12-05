@@ -147,12 +147,22 @@ def run_pci(config=None, icon=-1, export=None):
         # To avoid it, once create it as a floating widget, then dock it to
         # the Functions subview.  Both steps are guarded separately: if making
         # the widget floating fails, docking it to the tab can still work.
+        # `set_dock_pos()` answers "\\return success" (kernwin.hpp:5493; the
+        # declaration is :5495), so a False is a widget that is not where the
+        # next run will look for it -- read it, not only the exception (round
+        # 101)
         try:
-            ida_kernwin.set_dock_pos(tree.title, None, ida_kernwin.DP_FLOATING)
+            if not ida_kernwin.set_dock_pos(tree.title, None,
+                                            ida_kernwin.DP_FLOATING):
+                _warn("the Method Classifier could not be made a floating "
+                      "widget (set_dock_pos() answered False).")
         except Exception as e:
             _warn("floating the Method Classifier failed.", e)
         try:
-            ida_kernwin.set_dock_pos(tree.title, "Functions", ida_kernwin.DP_TAB)
+            if not ida_kernwin.set_dock_pos(tree.title, "Functions",
+                                            ida_kernwin.DP_TAB):
+                _warn("the Method Classifier could not be docked next to the "
+                      "Functions window (set_dock_pos() answered False).")
         except Exception as e:
             _warn("docking the Method Classifier failed.", e)
 
