@@ -56,7 +56,7 @@ with the numbers the table quotes:
 | `signatures` | every callable the mock defines (248) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (113) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 25 compared directly and **18 through their `idc` name** (§4.37), 202 not resolvable (156 names the Python layer never mentions, 34 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 113 module-level functions exists** (99 in the export list, 14 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (61, in 37 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (75) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (934 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **682 name a symbol their module exports**, 98 are the comment for the parameter the sentence names, 154 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **70 quoted phrases, all of them in the file they cite** (§4.34) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (936 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **682 name a symbol their module exports**, 98 are the comment for the parameter the sentence names, 156 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **70 quoted phrases, all of them in the file they cite** (§4.34) |
 
 The block below is what the seven checks print on this tree, verbatim; the column
 above is the same numbers in prose.  `counts` compares the block line by line and
@@ -77,7 +77,7 @@ constants: 252 in the model, 244 compared (4 through their OBSOLETE_* original),
 coverage: 75 IDAPython names are called, 75 of them are named in the documentation, 0 are not
 signatures: 248 callables in the model: 25 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 202 not resolvable (156 names the Python layer never mentions, 34 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 113 module-level functions the model defines, 99 are in the export list, 14 only in the SDK's Python source, 0 nowhere: 
-citations: 934 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 682 name a symbol their module exports, 98 are the comment for the parameter the sentence names, 154 point into code (behaviour, not a name); 72 quoted phrases, 72 of them in the cited file; 0 worth a look
+citations: 936 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 682 name a symbol their module exports, 98 are the comment for the parameter the sentence names, 156 point into code (behaviour, not a name); 72 quoted phrases, 72 of them in the cited file; 0 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -1854,6 +1854,16 @@ them was a wrong *explanation* rather than a wrong call.
     has no `get_action_label()` at all (7.x), so an old IDA is not read as seven
     missing entries; the banner counts a name as there only when both the record
     and IDA agree.
+
+    The answer is normalised because the published SDK has the `%apply` and not
+    the typemap behind it (swig/kernwin.i:14 is the request; the `result`
+    typemap is not shipped): a refusal may come back as ``None`` **or** as an
+    empty string, and a build without the typemap would answer the C++ ``bool``.
+    ``""``, ``None`` and ``False`` are all "no such action"; ``True`` is "IDA has
+    it, the label could not be read" -- counted as present and never printed as
+    a label; a string is the label.  Reading only ``None`` would have made the
+    whole note a no-op on a build whose typemap answers ``""``, which is the
+    kind of assumption this document exists to avoid.
 
     The second is not an API question: the report's second line is now
     `IDA <kernel version>, plugin file <path> (<date>)`, from

@@ -1134,6 +1134,35 @@ class TestWhereTheEntriesAre(unittest.TestCase):
             ida_kernwin.ACTIONS["pyclassinformer:execute"].label = saved
         self.assertIn("IDA's label is 'Yet Another RTTI Parser'", out)
 
+    def test_the_label_is_read_whatever_the_typemap_returns(self):
+        """The SDK shows the ``%apply``, not the typemap: three shapes to accept.
+
+        A refusal may be ``None`` or an empty string, and a build without the
+        ``result`` typemap answers the C++ ``bool``.  None of those may be read
+        as a label, and only the first two mean "no such action" (round 109).
+        """
+        import ida_kernwin
+        import pyclassinformer.ida_compat as ida_compat
+        saved = ida_kernwin.get_action_label
+        try:
+            for answer, expected in (("", None), (None, None), (False, None),
+                                     (True, True),
+                                     ("PyClassInformer: x", "PyClassInformer: x")):
+                ida_kernwin.get_action_label = lambda name, a=answer: a
+                self.assertIs(ida_compat.action_label_in_ida("pyclassinformer:execute"),
+                              expected)
+            ida_kernwin.get_action_label = lambda name: ""
+            _value, out = harness.capture_stdout(self.plugin.report_menu_entries)
+            ida_kernwin.get_action_label = lambda name: True
+            _value, boolean = harness.capture_stdout(self.plugin.report_menu_entries)
+        finally:
+            ida_kernwin.get_action_label = saved
+        self.assertIn("IDA has no action by that name", out)
+        self.assertNotIn("IDA's label is", out)
+        # a bool is "IDA has it, label unreadable": no note, and no "label is True"
+        self.assertNotIn("IDA has no action", boolean)
+        self.assertNotIn("IDA's label is", boolean)
+
     def test_an_ida_without_get_action_label_says_nothing_extra(self):
         """IDA 7.x has no ``get_action_label()``; that is not "no such action".
 
