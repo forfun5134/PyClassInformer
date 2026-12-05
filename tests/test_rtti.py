@@ -284,6 +284,87 @@ class TestAnAnalysisThatDidNotFinish(unittest.TestCase):
         self.assertEqual(1, out_two.count("the analysis was not completed"))
 
 
+class TestTheStructuresTheDatabaseRefused(unittest.TestCase):
+    """One line per run when the RTTI structures could not be typed in.
+
+    ``del_items()`` is "``\\return`` true on successful operation, otherwise
+    false" (bytes.hpp:811), ``create_struct()``/``create_data()`` is
+    "``\\return`` success" (:1612), ``apply_tinfo()`` is "``\\return``
+    success" too (typeinf.hpp:2793) -- and every ``apply_struct()`` answer was
+    thrown away at every one of its seven call sites (round 102).  The parse
+    does not need the types; the *listing* does, and a database that refused
+    them showed raw bytes with nothing said.
+    """
+
+    def parse(self):
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        return harness.capture_stdout(harness.parse, img)
+
+    def refuse(self):
+        import ida_bytes
+        import ida_typeinf
+        saved = (ida_bytes.create_struct, ida_typeinf.apply_tinfo)
+        ida_bytes.create_struct = lambda ea, size, tid, force=False: False
+        ida_typeinf.apply_tinfo = lambda ea, tif, flags=0: False
+        return saved
+
+    def restore(self, saved):
+        import ida_bytes
+        import ida_typeinf
+        ida_bytes.create_struct, ida_typeinf.apply_tinfo = saved
+
+    def test_a_refused_structure_is_one_line_per_run(self):
+        saved = self.refuse()
+        try:
+            result, out = self.parse()
+        finally:
+            self.restore(saved)
+        # the parse itself is unaffected ...
+        self.assertEqual(2, len(result))
+        # ... and the line is one, whatever the number of structures
+        self.assertEqual(1, out.count("could not be typed in the database"))
+        self.assertIn("[PyClassInformer] Warning: ", out)
+        self.assertIn("RTTI structures could not be typed in the database "
+                      "(the first is RTTITypeDescriptor at 0x140003000: "
+                      "create_struct() answered False; apply_tinfo() answered "
+                      "False); the listing shows those bytes untyped, and the "
+                      "parse itself is unaffected.", out)
+
+    def test_a_clean_run_says_nothing(self):
+        _result, out = self.parse()
+        self.assertNotIn("could not be typed in the database", out)
+
+    def test_the_count_is_the_number_of_structures(self):
+        saved = self.refuse()
+        try:
+            _result, out = self.parse()
+        finally:
+            self.restore(saved)
+        import re
+        match = re.search(r"Warning: (\d+) RTTI structures could not be typed",
+                          out)
+        self.assertIsNotNone(match)
+        self.assertGreaterEqual(int(match.group(1)), 5)
+
+    def test_one_structure_is_named_in_the_singular(self):
+        """The sentence is written for one, not "1 structures"."""
+        from pyclassinformer import ida_compat, msvc_rtti
+        untyped_saved = dict(ida_compat._UNTYPED)
+        ida_compat.reset_cache()
+        ida_compat._UNTYPED[0x1234] = ("RTTITypeDescriptor",
+                                       "create_struct() answered False")
+        try:
+            said, out = harness.capture_stdout(msvc_rtti._say_untyped_structures)
+        finally:
+            ida_compat._UNTYPED.clear()
+            ida_compat._UNTYPED.update(untyped_saved)
+        self.assertTrue(said)
+        self.assertIn("Warning: 1 RTTI structure could not be typed in the "
+                      "database (RTTITypeDescriptor at 0x1234: create_struct() "
+                      "answered False); the listing shows its bytes untyped, and "
+                      "the parse itself is unaffected.", out)
+
+
 class TestX86(unittest.TestCase):
 
     def setUp(self):

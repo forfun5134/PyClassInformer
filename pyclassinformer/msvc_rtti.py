@@ -1738,6 +1738,33 @@ def _wait_for_analysis():
     return done
 
 
+def _say_untyped_structures():
+    """One line per run about the RTTI structures the database did not take.
+
+    Every ``apply_struct()`` answer used to be thrown away (round 102): the
+    structures are typed into the database for the listing, the parse does not
+    need them, and a database that refuses them (an item that will not be
+    un-defined, a structure ID whose type is gone, a corrupted database) left
+    the bytes untyped with nothing said.  The line names the count, the first
+    address, and the answer each of the three calls gave, because that is what
+    a bug report needs.
+    """
+    untyped = ida_compat.untyped_structures()
+    if not untyped:
+        return False
+    ea, name, why = untyped[0]
+    if len(untyped) == 1:
+        print("[PyClassInformer] Warning: 1 RTTI structure could not be typed in "
+              "the database ({} at 0x{:X}: {}); the listing shows its bytes "
+              "untyped, and the parse itself is unaffected.".format(name, ea, why))
+    else:
+        print("[PyClassInformer] Warning: {} RTTI structures could not be typed in "
+              "the database (the first is {} at 0x{:X}: {}); the listing shows "
+              "those bytes untyped, and the parse itself is unaffected."
+              .format(len(untyped), name, ea, why))
+    return True
+
+
 class rtti_parser(object):
 
     platforms = [ida_idp.PLFM_386, ida_idp.PLFM_ARM]
@@ -2400,4 +2427,8 @@ class rtti_parser(object):
         if getattr(config, "pdbsyms", True):
             rtti_parser.add_symbol_vftables(
                 result, ranges, limited=bool(u.rdata and not alldata))
+        # last, so that it is the line left on the screen: typing the RTTI
+        # structures is a nicety, and a database that refused them looks
+        # exactly like one that took them unless it is said (round 102)
+        _say_untyped_structures()
         return result

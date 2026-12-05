@@ -588,6 +588,142 @@ class TestCreatingAStruct(CompatTestCase):
         self.assertFalse(self.ida_compat.apply_struct(0x3000, 0, info))
 
 
+class TestTypingTheBytes(CompatTestCase):
+    """``apply_struct()``: three answers, and the reason a refusal is kept.
+
+    ``del_items()`` is "``\\return`` true on successful operation, otherwise
+    false" (bytes.hpp:811), ``create_struct()``/``create_data()`` is
+    "``\\return`` success" (:1612), and ``apply_tinfo()`` is "``\\return``
+    success" too (typeinf.hpp:2793).  Every one of those answers used to be
+    dropped -- and the *callers* dropped ``apply_struct()``'s own answer as
+    well, so a database that refused the RTTI structures looked exactly like
+    one that took them (round 102).
+    """
+
+    def setUp(self):
+        CompatTestCase.setUp(self)
+        harness.build([], x64=False)
+        self.ida_compat.reset_cache()
+        self.info = self.ida_compat.create_struct(
+            "TestStruct", [{"name": "signature", "offset": 0, "kind": 0,
+                            "array": False},
+                           {"name": "type", "offset": 4, "kind": 0,
+                            "array": False},
+                           {"name": "self", "offset": 8, "kind": 0,
+                            "array": False}], False)
+        self.assertTrue(self.info.applied)
+
+    def _refuse(self, del_answer=True, create=True, apply=True):
+        import ida_bytes
+        import ida_typeinf
+        saved = (ida_bytes.del_items, ida_bytes.create_struct,
+                 ida_typeinf.apply_tinfo)
+        ida_bytes.del_items = (
+            del_answer if callable(del_answer)
+            else (lambda ea, flags=0, nbytes=1, may_destroy=None: del_answer))
+        ida_bytes.create_struct = (
+            create if callable(create) else (lambda ea, size, tid,
+                                             force=False: create))
+        ida_typeinf.apply_tinfo = apply if callable(apply) else (
+            lambda ea, tif, flags=0: apply)
+        return saved
+
+    def _restore(self, saved):
+        import ida_bytes
+        import ida_typeinf
+        ida_bytes.del_items, ida_bytes.create_struct, ida_typeinf.apply_tinfo = saved
+
+    def test_a_clean_apply_says_nothing(self):
+        self.ida_compat.apply_struct(0x6000, self.info.size, self.info)
+        self.assertEqual([], self.ida_compat.untyped_structures())
+
+    def test_a_refusal_names_the_three_calls(self):
+        saved = self._refuse(del_answer=False, create=False, apply=False)
+        try:
+            self.assertFalse(self.ida_compat.apply_struct(0x6000, self.info.size,
+                                                          self.info))
+        finally:
+            self._restore(saved)
+        self.assertEqual(
+            [(0x6000, "TestStruct",
+              "del_items() answered False; create_struct() answered False; "
+              "apply_tinfo() answered False")],
+            self.ida_compat.untyped_structures())
+
+    def test_a_raise_is_named_with_its_exception(self):
+        def broken_items(ea, flags=0, nbytes=1, may_destroy=None):
+            raise ValueError("no room")
+
+        def broken_create(ea, size, tid, force=False):
+            raise RuntimeError("not a struct")
+
+        def broken_apply(ea, tif, flags=0):
+            raise MemoryError("nope")
+
+        saved = self._refuse(del_answer=broken_items, create=broken_create,
+                             apply=broken_apply)
+        try:
+            self.assertFalse(self.ida_compat.apply_struct(0x6000, self.info.size,
+                                                          self.info))
+        finally:
+            self._restore(saved)
+        why = self.ida_compat.untyped_structures()[0][2]
+        self.assertIn("del_items() raised ValueError: no room", why)
+        self.assertIn("create_struct() raised RuntimeError: not a struct", why)
+        self.assertIn("apply_tinfo() raised MemoryError: nope", why)
+
+    def test_a_later_attempt_that_works_takes_the_entry_away(self):
+        """The parser re-applies the structures once the whole set exists."""
+        saved = self._refuse(del_answer=False, create=False, apply=False)
+        try:
+            self.assertFalse(self.ida_compat.apply_struct(0x6000, self.info.size,
+                                                          self.info))
+        finally:
+            self._restore(saved)
+        self.assertEqual(1, len(self.ida_compat.untyped_structures()))
+        self.assertTrue(self.ida_compat.apply_struct(0x6000, self.info.size,
+                                                     self.info))
+        self.assertEqual([], self.ida_compat.untyped_structures())
+
+    def test_a_later_attempt_through_the_type_api_takes_it_away_too(self):
+        """``create_struct()`` refusing is not the end: ``apply_tinfo()`` may work."""
+        saved = self._refuse(del_answer=False, create=False, apply=False)
+        try:
+            self.assertFalse(self.ida_compat.apply_struct(0x6000, self.info.size,
+                                                          self.info))
+        finally:
+            self._restore(saved)
+        self.assertEqual(1, len(self.ida_compat.untyped_structures()))
+        saved = self._refuse(create=False)  # only the data-side call refuses
+        try:
+            self.assertTrue(self.ida_compat.apply_struct(0x6000, self.info.size,
+                                                         self.info))
+        finally:
+            self._restore(saved)
+        self.assertEqual([], self.ida_compat.untyped_structures())
+
+    def test_a_new_database_forgets_them(self):
+        saved = self._refuse(del_answer=False, create=False, apply=False)
+        try:
+            self.ida_compat.apply_struct(0x6000, self.info.size, self.info)
+        finally:
+            self._restore(saved)
+        self.assertEqual(1, len(self.ida_compat.untyped_structures()))
+        self.ida_compat.reset_cache()
+        self.assertEqual([], self.ida_compat.untyped_structures())
+
+    def test_the_entries_are_in_address_order(self):
+        saved = self._refuse(del_answer=False, create=False, apply=False)
+        try:
+            for ea in (0x9000, 0x6000, 0x7000):
+                self.ida_compat.apply_struct(ea, self.info.size, self.info)
+        finally:
+            self._restore(saved)
+        self.assertEqual([0x6000, 0x7000, 0x9000],
+                         [entry[0] for entry in
+                          self.ida_compat.untyped_structures()])
+
+
 class TestTheStructureId(CompatTestCase):
     """``get_struct_tid()`` asks the newest API first and works down."""
 

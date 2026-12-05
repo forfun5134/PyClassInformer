@@ -46,7 +46,6 @@ SILENT = {
     ("ida_compat.py", "_set_member_type"): (2, FALLBACK),
     ("ida_compat.py", "_tinfo_by_name"): (2, PROBE),
     ("ida_compat.py", "_type_exists"): (1, FALLBACK),
-    ("ida_compat.py", "apply_struct"): (3, FALLBACK),
     ("ida_compat.py", "base_class_names"): (2, FALLBACK),
     ("ida_compat.py", "get_ida_version"): (1, FALLBACK),
     ("ida_compat.py", "get_sdk_version"): (2, PROBE),

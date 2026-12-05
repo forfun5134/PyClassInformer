@@ -513,12 +513,14 @@ that test with a category that says why silence is right there:
 | `cleanup` | teardown: unhooking, unregistering | `qtutils.enable_toolbar_t.__del__` |
 
 A new silent handler fails the test until it is either given a message or put on
-the list, and the list fails the test when it goes stale. 79 handlers in 58
+the list, and the list fails the test when it goes stale. 76 handlers in 57
 functions are on the list today; the test checks those two numbers against the
 scan, so this sentence cannot drift away from the code.
 
-Two of the handlers that used to be silent now speak, because what they hid was
-visible. `pci_chooser.register_export_actions()` names the export action IDA
+Handlers that used to be silent now speak, because what they hid was visible --
+two of them in `ida_compat.apply_struct()` in round 102, where the two
+`except: pass` around `del_items()` and `create_struct()` also threw away the
+answer a `bool` return gives. `pci_chooser.register_export_actions()` names the export action IDA
 refused to register -- an entry missing from *Edit/Plugins* would otherwise have
 no explanation -- one line per action, and it does not repeat itself when the
 plugin registers twice. The context-menu handler says once per session that the
@@ -638,8 +640,8 @@ then every row) are both read, and a refused one means the vector holds the
 probe's single row rather than the window's rows.
 
 The same rule -- read the answer, say the one line, go on -- covers the two
-calls that a run makes before it shows anything at all, and they were the last
-ones whose answer nobody looked at. `auto_wait()` is called five times per run
+calls that a run makes before it shows anything at all. `auto_wait()` is called
+five times per run
 to let IDA finish typing the bytes the parser is about to read; it answers
 `False` when the analysis was cancelled (Ctrl-Break), and a cancelled analysis
 means those bytes may not be typed yet, so the classes found can be fewer than
@@ -649,6 +651,17 @@ the database holds. The run goes on and one line says so, with the reason --
 places the result window and answers whether it could; a
 refused float or a refused dock now says which step was refused, and the tree
 is still usable where IDA put it.
+
+The RTTI structures are typed into the database for the *listing* -- the parser
+computes every offset in Python and does not need them -- so a database that
+refuses them leaves raw bytes behind and, until round 102, said nothing: all
+three answers of `del_items()`, `create_struct()` and `apply_tinfo()`, and the
+answer of the `apply_struct()` that wraps them, were thrown away. The run now
+ends with one line naming the count, the first structure and what each call
+answered, and a structure that the parser's second pass types anyway is not in
+that count. Nothing is passed for `create_struct()`'s `force` parameter either:
+in 9.5 the only thing it sets is the "this item has a comment" bit
+(`calc_dflags`, bytes.hpp:1621).
 
 PyClassInformer also adds the FUNC_LIB flag to the methods that match the list. Therefore, you can recognize they are a part of static linked libraries.  
 The following images are before and after PyClassInformer execution. Many known class methods are found and IDA can recognize them as a part of static linked libraries.  
@@ -1453,7 +1466,7 @@ rounds, the widgets and the exports.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 51 things that comparison fixed.
+each one — and the 52 things that comparison fixed.
 
 ## Note
 - I **WILL NOT** support parsing GCC's RTTI. **DO NOT** open an issue about it.
