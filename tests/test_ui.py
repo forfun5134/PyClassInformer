@@ -1,6 +1,7 @@
 """Tests of the UI layers: result chooser, method classifier and tree."""
 
 import contextlib
+import importlib
 import io
 import os
 import shutil
@@ -709,6 +710,160 @@ class TestExportActions(unittest.TestCase):
         for name in names:
             self.assertNotIn(name, ida_kernwin.ACTIONS)
             self.assertNotIn(("Edit/Plugins/", name), ida_kernwin.MENU_ATTACHMENTS)
+
+
+class TestWhereTheEntriesAre(unittest.TestCase):
+    """The JSON door has to be *findable*, and its absence explainable.
+
+    A user was told there is a menu entry for the JSON import, looked for it in
+    the result window, found none, and reported the entry as missing (round
+    103).  Three things came out of that:
+
+    * the entries of :mod:`pyclassinformer.pci_port` are in the context menu of
+      the list as well, the import first -- the window shows the classes, so it
+      is where a person looks;
+    * a load *after* a load keeps them: IDA collects the previous plugin object
+      at any time, and its ``__del__`` ran after the new ``init()`` and took the
+      new entries out of the menu again.  The hotkey still worked, so the
+      plugin looked loaded and had no entries at all;
+    * ``report_menu_entries()`` answers "where is it" in one line per entry,
+      from the session's own record.
+    """
+
+    def setUp(self):
+        harness.reset_modules()
+        self.plugin = importlib.import_module("pyclassinformer_plugin")
+        self.entry = self.plugin.PLUGIN_ENTRY()
+        self.entry.init()
+
+    def tearDown(self):
+        self.entry.term()
+        harness.reset_modules()
+
+    def test_the_context_menu_offers_the_import_first(self):
+        import pyclassinformer.pci_chooser as pci_chooser
+        import pyclassinformer.pci_port as pci_port
+        entries = pci_chooser.popup_entries()
+        names = [name for name, _label in entries]
+        import_name = [name for name, _label, what in pci_port.PORT_ACTIONS
+                       if what == "apply"][0]
+        self.assertEqual(names[0], import_name)
+        # all three port entries, then all three export ones
+        self.assertEqual(names[3:], [name for name, _l, _f in pci_chooser.EXPORT_ACTIONS])
+        self.assertEqual(len(names), 6)
+
+    def test_the_popup_attaches_them_all(self):
+        import ida_kernwin
+        import pyclassinformer.pci_chooser as pci_chooser
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        result = harness.quiet(harness.parse, img)
+        chooser = pci_chooser.show_pci_chooser_t(result)
+        del ida_kernwin.POPUP_ATTACHMENTS[:]
+        chooser.OnPopup(chooser, "popup_handle")
+        attached = [name for _widget, _handle, name in ida_kernwin.POPUP_ATTACHMENTS]
+        self.assertEqual(attached, [name for name, _l in pci_chooser.popup_entries()])
+
+    def test_without_the_port_module_the_export_entries_are_still_offered(self):
+        """A chooser opens even when the parser cannot be imported."""
+        import sys
+        import pyclassinformer.pci_chooser as pci_chooser
+        saved = sys.modules.get("pyclassinformer.pci_port")
+        sys.modules["pyclassinformer.pci_port"] = None   # `import` raises
+        try:
+            names = [name for name, _label in pci_chooser.popup_entries()]
+        finally:
+            if saved is None:
+                del sys.modules["pyclassinformer.pci_port"]
+            else:
+                sys.modules["pyclassinformer.pci_port"] = saved
+        self.assertEqual(names, [name for name, _l, _f in pci_chooser.EXPORT_ACTIONS])
+
+    def test_the_report_says_where_each_entry_is(self):
+        value, out = harness.capture_stdout(self.plugin.report_menu_entries)
+        self.assertIsNone(value)
+        lines = out.splitlines()
+        self.assertIn("loaded from", lines[0])
+        # one line per entry, and every line says the entry is in the menu
+        entries = [line for line in lines if line.startswith("  ")]
+        self.assertEqual(len(entries), len(self.plugin._menu_entries()))
+        for line in entries:
+            self.assertIn("in the menu", line)
+        self.assertIn("PyClassInformer: Import the RTTI names from a JSON file...",
+                      out)
+        self.assertIn("right-click menu", out)
+
+    def test_the_report_names_an_entry_that_is_not_there(self):
+        """``_menu_entries()`` is ``(where, label, name)``; unregister by name."""
+        import ida_kernwin
+        import pyclassinformer.ida_compat as ida_compat
+        for where, _label, name in self.plugin._menu_entries():
+            ida_compat.unregister_menu_action(name, where)
+        self.assertEqual(ida_kernwin.ACTIONS, {})
+        _value, out = harness.capture_stdout(self.plugin.report_menu_entries)
+        self.assertIn("not registered -- the Output window says what IDA answered",
+                      out)
+        self.assertNotIn(" in the menu", out)
+
+    def test_a_second_load_keeps_the_entries(self):
+        """The old load's teardown must not take the new load's entries away."""
+        import ida_kernwin
+        before = sorted(ida_kernwin.ACTIONS)
+        self.entry.init()          # the same plugin object loaded again
+        self.assertEqual(sorted(ida_kernwin.ACTIONS), before)
+        self.assertEqual(len(ida_kernwin.MENU_ATTACHMENTS), len(before))
+        # ... and the *previous* plugmod's __del__ is the real case: it is
+        # collected here, after the new init has registered everything
+        self.assertEqual(len(ida_kernwin.ACTIONS), 7)
+
+    def test_a_new_load_owns_the_entries_until_it_is_unloaded(self):
+        import ida_kernwin
+        import pyclassinformer.ida_compat as ida_compat
+        self.entry.term()
+        self.assertEqual(ida_kernwin.ACTIONS, {})
+        self.assertEqual(ida_kernwin.MENU_ATTACHMENTS, [])
+        # the *record* has to go with them, or a reload's False is read as
+        # "attached by an earlier load" and the entry never comes back -- for
+        # the plugin's own entry as much as for the six others
+        for name, _label, _where in (("pyclassinformer:execute", "", ""),
+                                     ("pyclassinformer:port_apply", "", ""),
+                                     ("pyclassinformer:export_json", "", "")):
+            self.assertEqual((False, False),
+                             ida_compat.menu_action_state(name, "Edit/Plugins/"),
+                             name)
+
+    def test_the_owner_is_marked_while_a_load_is_in_progress(self):
+        """``init()`` claims the entries *before* it registers them.
+
+        An old plugmod collected in the middle of a load finds ``False`` in the
+        owner and leaves the entries alone; without the mark it would find
+        itself and take out what the new load has just put in.
+        """
+        seen = []
+        original = self.entry.attach_to_menu_and_toolbar
+
+        def observe():
+            seen.append(self.plugin._entry_owner())
+            return original()
+
+        self.entry.attach_to_menu_and_toolbar = observe
+        try:
+            self.entry.init()
+        finally:
+            del self.entry.attach_to_menu_and_toolbar
+        self.assertEqual(seen, [False])
+        self.assertIs(self.plugin._entry_owner(), self.entry.plugin_mod)
+
+    def test_the_banner_says_where_the_entries_are(self):
+        _value, out = harness.capture_stdout(self.entry.init)
+        self.assertIn("The JSON entries (import, preview, save) are in "
+                      "Edit/Plugins and in the right-click menu of the result "
+                      "list.", out)
+
+    def test_a_teardown_after_an_unload_is_harmless(self):
+        self.entry.term()
+        self.entry.term()          # __del__ may run as well
+        import ida_kernwin
+        self.assertEqual(ida_kernwin.ACTIONS, {})
 
 
 class TestOptionsEntry(unittest.TestCase):

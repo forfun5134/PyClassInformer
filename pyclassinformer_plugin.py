@@ -76,6 +76,82 @@ def _load_icon():
         return -1
 
 
+def _menu_entries():
+    """``[(where, label, name)]`` of every entry this plugin adds to a menu.
+
+    The plugin's own entry, the three of :mod:`pyclassinformer.pci_port` and the
+    three of :mod:`pyclassinformer.pci_chooser`.  Each module is imported here
+    and not at the top: a plugin whose parser fails to import must still be able
+    to say *that*, which is what :func:`report_menu_entries` is for.
+
+    The import is a plain one, *not* ``ida_idaapi.require()``: ``require``
+    reloads a module it finds, and re-running ``pci_port`` would register its
+    actions again while the user is only asking where they are.  A module the
+    plugin never managed to load is imported (and so registers) here -- which is
+    the fix as well as the report.
+    """
+    entries = [("Edit/Plugins/", "Yet Another RTTI Parser", "pyclassinformer:execute")]
+    for module_name, attribute in (("pyclassinformer.pci_port", "PORT_ACTIONS"),
+                                   ("pyclassinformer.pci_chooser", "EXPORT_ACTIONS")):
+        try:
+            module = __import__(module_name, fromlist=["x"])
+        except Exception:
+            continue
+        for name, label, _what in getattr(module, attribute, ()):
+            entries.append((getattr(module, "MENU_PATH", "Edit/Plugins/"),
+                            label, name))
+    return entries
+
+
+def report_menu_entries():
+    """Print where each menu entry of this plugin is, and why one may be missing.
+
+    Paste this into IDA's Python console when an entry is not where you expect
+    it:
+
+        import pyclassinformer_plugin as plugin; plugin.report_menu_entries()
+
+    It answers with the session's own record -- the action API has no "is this
+    in a menu" call (``ida_compat.menu_action_state()``) -- so "registered, not
+    attached" is an entry IDA took out of the menu, and "not registered" is one
+    it refused, which the Output window said at load time.
+    """
+    try:
+        import pyclassinformer.pci_report as pci_report
+        version = " " + pci_report.PLUGIN_VERSION
+    except Exception:
+        version = ""
+    print("[PyClassInformer]%s, loaded from %s" % (version, os.path.abspath(dirpath)))
+    print("[PyClassInformer] the entries of this session:")
+    for where, label, name in _menu_entries():
+        registered, attached = ida_compat.menu_action_state(name, where)
+        if attached:
+            state = "in the menu"
+        elif registered:
+            state = "registered, but not in the menu"
+        else:
+            state = "not registered -- the Output window says what IDA answered"
+        print("  %-14s %-62s %s" % (where, label, state))
+    print("[PyClassInformer] the JSON entries are also in the right-click menu of "
+          "the result list; the JSON import needs a database that is open")
+
+
+#: the owner of the entries, hung off ``ida_kernwin`` for the reason
+#: ``ida_compat._REGISTRY`` is (round 89): a reload re-executes this module, and
+#: a module-level name would come back empty while the entries are still in the
+#: menu.  ``False`` means "a load is in progress": see :func:`_entry_owner`.
+_OWNER = "_pyclassinformer_entry_owner"
+
+
+def _entry_owner():
+    """The plugmod that owns the menu entries, ``False`` mid-load, or ``None``."""
+    return getattr(ida_kernwin, _OWNER, None)
+
+
+def _set_entry_owner(value):
+    setattr(ida_kernwin, _OWNER, value)
+
+
 class pci_plugin_t(ida_idaapi.plugin_t):
     flags = g_flags
     comment = "Yet Another RTTI Parser"
@@ -166,8 +242,20 @@ class pci_plugin_t(ida_idaapi.plugin_t):
                 self.unhook()
 
     def init(self):
+        # From here on the entries belong to *this* load.  IDA collects the
+        # object of a previous load at any time -- often right here, while this
+        # init() is putting the entries back -- and that object's ``__del__``
+        # would take them out again: the user then sees a plugin that is loaded
+        # and has no entries at all (round 103).
+        _set_entry_owner(False)
         ida_kernwin.msg("############### %s (%s) ###############%s" % (self.wanted_name, self.comment, os.linesep))
         ida_kernwin.msg("%s%s" % (self.help, os.linesep))
+        # Where the JSON entries are.  A user who was told "there is a menu
+        # entry" looked for it in the result window, did not find one, and
+        # reported that the entry was missing (round 103) -- so the banner says
+        # where it is, and that the right-click menu of the list has it too.
+        ida_kernwin.msg("The JSON entries (import, preview, save) are in Edit/Plugins "
+                        "and in the right-click menu of the result list.%s" % os.linesep)
 
         # attach action to menu and toolbar
         try:
@@ -188,6 +276,7 @@ class pci_plugin_t(ida_idaapi.plugin_t):
 
         r = self.flags
         self.plugin_mod = pci_plugmod_t()
+        _set_entry_owner(self.plugin_mod)
         if g_plugmod_flag:
             r = self.plugin_mod
         return r
@@ -218,6 +307,20 @@ class pci_plugmod_t(g_obj):
         pci_plugmod_t.run_pci(icon=self.act_icon)
 
     def term(self):
+        """Remove the entries -- unless a newer load owns them now.
+
+        A plugin reload builds the new plugmod before the old one is collected,
+        and ``__del__`` then runs *after* the new ``init()`` has registered
+        everything: without this check the teardown of the old load would take
+        the new load's entries out of the menu, and the plugin would be loaded
+        with no entries at all.  That is a real case -- a reload is what an
+        update of the plugin files does -- and it is silent, because nothing
+        failed (round 103).
+        """
+        owner = _entry_owner()
+        if owner is not None and owner is not self:
+            return
+        _set_entry_owner(None)
         self.detatch_from_menu_and_toolbar()
 
     def detatch_from_menu_and_toolbar(self):
@@ -228,8 +331,11 @@ class pci_plugmod_t(g_obj):
         for step in (
             lambda: ida_kernwin.detach_action_from_toolbar(self.toolbar_name, self.action_name),
             lambda: ida_kernwin.delete_toolbar(self.toolbar_name),
-            lambda: ida_kernwin.detach_action_from_menu(self.menu_path, self.action_name),
-            lambda: ida_kernwin.unregister_action(self.action_name),
+            # through ida_compat, so that the session's *record* goes with the
+            # action: it is what tells a reload's ``False`` apart from a real
+            # failure, and a record left behind says "still in the menu" about
+            # an entry that was just taken out of it (round 103)
+            lambda: ida_compat.unregister_menu_action(self.action_name, self.menu_path),
             # the export actions are registered by pci_chooser when it is
             # imported: unloading the plugin must take them away as well
             lambda: _unregister_export_actions(),

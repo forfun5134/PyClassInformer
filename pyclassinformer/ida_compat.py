@@ -575,6 +575,22 @@ def unregister_menu_action(name, menu_path):
     record["attaches"].discard((menu_path, name))
 
 
+def menu_action_state(name, menu_path):
+    """``(registered, attached)`` for this session's record of an action.
+
+    Not a question to IDA: the action API answers ``register_action()`` and
+    ``attach_action_to_menu()`` and nothing else -- there is no "is this action
+    in a menu" call, and ``get_action_label()`` says only that the *name* is
+    taken (kernwin.hpp:6235-6240).  So this reports what
+    :func:`register_menu_action` was told, which is the thing a missing entry
+    has to be explained with: a name that was never registered is a name that
+    was refused (and the warning says why), and a name registered but not
+    attached is one that fell out of the menu (round 103).
+    """
+    record = _registry()
+    return (name in record["actions"], (menu_path, name) in record["attaches"])
+
+
 def jump_to(ea):
     """Move the cursor to ``ea``; ``False`` when IDA would not go there.
 
