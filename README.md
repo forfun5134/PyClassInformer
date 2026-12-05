@@ -977,7 +977,14 @@ the class hierarchy: a report files the paths of *every* vftable of a class
 (`all_hierarchy_paths`), and the conversion reads those. The per-vftable
 `hierarchy` names only the chain of one subobject, and a class with two vftables
 used to lose the base classes the other one brought -- `Derived` at offset 0 said
-`Derived, Base1` where the port file said `Derived, Base1, Base2`.
+`Derived, Base1` where the port file said `Derived, Base1, Base2`. The same
+divergence had a louder face: since the file then disagreed with the database,
+every vftable of the class came back as *another hierarchy*, so a report of one
+database warned about two hierarchies it did not have. Both files now plan,
+count and warn the same, and a report whose hierarchy cannot be read (a key that
+is not a list, a record without a path, a list of names where a list of paths
+belongs) is still converted -- the names are what you came for -- with one line
+saying which vftable it was and what may be missing.
 
 Both of the last two start with what the file says about itself, so the answer
 can be read before the question:

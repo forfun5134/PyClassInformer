@@ -695,7 +695,43 @@ def _report_paths(row):
                 names.append(name)
         if names:
             return names
-    return [name for name in (row.get("hierarchy_from_types") or ()) if name]
+    typed = row.get("hierarchy_from_types")
+    # only a list: a dict here would hand its *keys* over as class names, and a
+    # string its characters (round 95)
+    return [name for name in (typed if isinstance(typed, list) else ()) if name]
+
+
+def _paths_damaged(row):
+    """Whether ``all_hierarchy_paths`` is there but cannot be read.
+
+    A report of an older version has no such key at all: that is the fallback
+    :func:`_report_paths` describes, and it is the best such a file has.  A key
+    that *is* there and is not the shape the report writes -- a string where a
+    list of records belongs, a record without a ``path`` list, a ``hierarchy``
+    that is not a list of lists, a ``hierarchy_from_types`` that is not a list --
+    is a file damaged under this conversion's feet.  The fallback is then the
+    chain of one subobject, the shape that used to lose the base classes another
+    vftable brings (round 94), and a ``dict`` in the last place would hand its
+    *keys* over as class names.  The conversion still runs, because the names are
+    what the analyst came for, but it is said out loud instead of being quietly
+    less right than the same database's port file (round 95).
+    """
+    raw = row.get("all_hierarchy_paths")
+    if raw is not None:
+        if not isinstance(raw, list):
+            return True
+        for record in raw:
+            if not isinstance(record, dict) or not isinstance(record.get("path"), list):
+                return True
+    chains = row.get("hierarchy")
+    if chains is not None:
+        if not isinstance(chains, list):
+            return True
+        for path in chains:
+            if not isinstance(path, list):
+                return True
+    typed = row.get("hierarchy_from_types")
+    return typed is not None and not isinstance(typed, list)
 
 
 def _report_mangled(row):
@@ -712,7 +748,7 @@ def _report_mangled(row):
     return mangled if isinstance(mangled, str) else ""
 
 
-def document_from_report(report):
+def document_from_report(report, notes=None):
     """``(a port document, why not)`` from a JSON report of this plugin.
 
     The report carries the names of the slots, which is the whole point of a
@@ -724,6 +760,11 @@ def document_from_report(report):
 
     A report from a newer version is refused: its fields may mean something
     else, and this conversion does not re-read the file field by field.
+
+    ``notes`` is a list the caller may pass: a sentence is appended for a
+    vftable whose hierarchy is there but cannot be read (see
+    :func:`_paths_damaged`), so a conversion that is less right than the port
+    file of the same database is not a silent one.
     """
     if not isinstance(report, dict):
         return (None, "it is not a JSON object")
@@ -739,6 +780,16 @@ def document_from_report(report):
     rows = report.get("vftables")
     if not isinstance(rows, list):
         return (None, "the report has no list of vftables")
+
+    # how many vftables each *named* class has: a class with one cannot lose a
+    # base class by falling back to the chain of that vftable, and two vftables
+    # only a symbol named are not one class (round 95)
+    seen_classes = {}
+    for row in rows:
+        if isinstance(row, dict):
+            name = row.get("class") or ""
+            if name:
+                seen_classes[name] = seen_classes.get(name, 0) + 1
 
     entries = []
     for index, row in enumerate(rows):
@@ -761,6 +812,14 @@ def document_from_report(report):
                               "text".format(index))
             methods.append({"name": name, "method": split_name(name)[1],
                             "pure": bool(slot.get("pure"))})
+        if notes is not None and seen_classes.get(class_name, 0) > 1 \
+                and _paths_damaged(row):
+            # one vftable is not enough to lose anything: the chain of that
+            # vftable is the class's whole hierarchy then
+            notes.append("vftable entry {} has hierarchy paths that cannot be "
+                         "read, and its class has more than one vftable: the base "
+                         "classes this conversion gives it may be fewer than the "
+                         "port file of the same database has".format(index))
         stopped = row.get("method_walk_stopped_at")
         if not isinstance(stopped, dict):
             stopped = {}
@@ -809,7 +868,8 @@ def read_document(path):
     problem = document_problem(document)
     if not problem:
         return document
-    converted, why_not = document_from_report(document)
+    notes = []
+    converted, why_not = document_from_report(document, notes)
     if converted is None:
         print("[PyClassInformer] Warning: {} is not a port file this version can "
               "apply: {} (and it is not a report of this plugin either: {})."
@@ -821,10 +881,16 @@ def read_document(path):
               "port file it converts to cannot be applied: {}.".format(
                   os.path.basename(path) or path, problem))
         return None
+    name = os.path.basename(path) or path
     print("[PyClassInformer] {} is a report of this plugin, not a port file: its "
           "names are used.  A report carries no comment of the analyst's, and a "
           "method list counts as complete only when neither the walk nor the end "
-          "check stopped.".format(os.path.basename(path) or path))
+          "check stopped.".format(name))
+    # a conversion that is less right than the port file of the same database
+    # says so, one warning per damaged vftable (round 95)
+    for note in notes:
+        print("[PyClassInformer] Warning: {} is a report of this plugin, but {}."
+              .format(name, note))
     return converted
 
 
@@ -1047,6 +1113,20 @@ def _mangled_name(col):
 
 def _address_text(address):
     return "{:#x}".format(address) if address else "an unknown slot"
+
+
+def _bases_text(names, class_name):
+    """The base classes of ``names`` without the class itself, for a sentence.
+
+    ``bases`` starts with the class it describes -- that is the base class
+    array, and the whole list is what a hierarchy comment shows -- but a
+    sentence that says a class derives from itself is not a sentence an analyst
+    can read: "Derived derives from Derived, Base1 in the port file" was what
+    the warning about two hierarchies said (round 95).  A class whose list holds
+    nothing but itself is a root class here, and is named as one.
+    """
+    others = [name for name in names or () if name != class_name]
+    return ", ".join(others) if others else "no class"
 
 
 def plan(document, result, u=None):
@@ -1401,8 +1481,9 @@ def apply_plan(answer, options=None, dry_run=False):
                 difference = entry["hierarchy_differs"]
                 print("[PyClassInformer] Warning: {} derives from {} in the port file "
                       "and from {} in this database; its names were applied anyway."
-                      .format(entry["class"], ", ".join(difference["port"]) or "nothing",
-                              ", ".join(difference["here"]) or "nothing"))
+                      .format(entry["class"],
+                              _bases_text(difference["port"], entry["class"]),
+                              _bases_text(difference["here"], entry["class"])))
         for action in entry["actions"]:
             if not action["name"]:
                 if action.get("refused"):
