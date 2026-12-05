@@ -658,6 +658,33 @@ def menu_action_state(name, menu_path):
     return (name in record["actions"], (menu_path, name) in record["attaches"])
 
 
+def entry_is_there(name, menu_path):
+    """True only when the record *and* IDA say this menu entry is there.
+
+    Two questions, and both are needed (round 112).  ``menu_action_state()`` is
+    this session's record of what it registered and attached;
+    ``action_label_in_ida()`` is what IDA has now.  The record alone cannot see
+    what the user sees: a copy of the plugin written before round 103 takes the
+    entries down with ``ida_kernwin.detach_action_from_menu()`` and
+    ``ida_kernwin.unregister_action()`` *directly*, so the record goes on saying
+    "attached" about a name IDA no longer has -- and a repair that asked the
+    record found nothing to repair, and said nothing (which is what round 111
+    did, and why its own test passed: the thief in that test was
+    ``unregister_menu_action()``, the one function that does clean the record).
+
+    No call answers whether an action is in a menu (kernwin.hpp:6235-6240 says
+    only that the *name* is taken, see :func:`menu_action_state`), so a name
+    IDA still has is the most that can be asked of it -- the same two answers
+    ``report_menu_entries()`` prints side by side.
+    """
+    registered, attached = menu_action_state(name, menu_path)
+    if not (registered and attached):
+        return False
+    # ``False`` is an IDA without get_action_label() at all (7.x), which is not
+    # a missing action: only ``None`` is "IDA has no action by that name"
+    return action_label_in_ida(name) is not None
+
+
 def jump_to(ea):
     """Move the cursor to ``ea``; ``False`` when IDA would not go there.
 

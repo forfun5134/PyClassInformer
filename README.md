@@ -1052,6 +1052,21 @@ so that no line claims an entry that is not there. If you saw only some
 entries after updating, **quit and restart IDA** before anything else -- a
 restart has no old object to collect, and all seven come from a single load.
 
+That repair had to learn to *see* before it could repair anything (round 112).
+It asked the plugin's own record, and the copy that takes the entries down is
+older than the record: it calls `detach_action_from_menu()` and
+`unregister_action()` itself, so the record still says "attached" about a name
+IDA no longer has -- `missing_entries()` answered `[]` about a menu with three
+of seven in it, and nothing was said. The question is now asked of IDA as well
+as of the record, with the same pair of answers `report_menu_entries()` prints.
+And because nothing says *when* IDA collects the old object, a timer looks
+again, once a second for ten seconds, and repairs what it finds -- a sentence
+that begins `N of the 7 entries were taken out after this load finished` and
+ends `they are back now`. If you saw only some entries after updating and the
+Output window says
+nothing at all, paste `plugin.report_menu_entries()` -- that report is what
+tells a copy that never registered an entry apart from a menu that lost one.
+
 **The round trip, on one page.** A report is enough to carry the names, and the
 two menus are all of it:
 
@@ -1545,7 +1560,11 @@ rounds, the widgets and the exports.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 57 things that comparison fixed.
+each one — and the 58 things that comparison fixed. Round 112 also turned the
+sweep on `pyclassinformer_plugin.py` itself: the file IDA loads was outside it,
+so its calls and citations were the only ones nobody had compared, and the two
+names it had never mentioned (`detach_action_from_toolbar`, `unregister_timer`)
+are documented now.
 
 ## Note
 - I **WILL NOT** support parsing GCC's RTTI. **DO NOT** open an issue about it.
