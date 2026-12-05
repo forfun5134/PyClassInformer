@@ -999,6 +999,17 @@ looks for the way in. The banner in the Output window says so at every load:
 The JSON entries (import, preview, save) are in Edit/Plugins and in the right-click menu of the result list.
 ```
 
+and says something else when they are not all there -- a copy without its
+`pyclassinformer` folder, or an action IDA refused, gets this instead:
+
+```
+Only 4 of the 7 entries are in Edit/Plugins: the Output window above says what IDA answered, and report_menu_entries() lists them.
+```
+
+The sentence is printed after the registrations, so it cannot claim what the
+warning above it just denied (round 108), and the number is compared with all
+seven: a module that will not import counts as missing rather than invisible.
+
 If an entry is not where you expect it, paste this into IDA's Python console:
 
 ```python
@@ -1508,7 +1519,7 @@ rounds, the widgets and the exports.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 54 things that comparison fixed.
+each one — and the 55 things that comparison fixed.
 
 ## Note
 - I **WILL NOT** support parsing GCC's RTTI. **DO NOT** open an issue about it.

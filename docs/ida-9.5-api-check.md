@@ -1796,6 +1796,38 @@ them was a wrong *explanation* rather than a wrong call.
     `test_utils.TestPluginEntry` (the label is the menu text).  Items 9.71 and
     9.72 of `docs/real-ida-checks.md` are the measurements on a real IDA.
 
+55. **The banner says what is there, not what should be (round 108).**  Round
+    103 answered "where is the import entry?" with a line at every load: "The
+    JSON entries (import, preview, save) are in Edit/Plugins and in the
+    right-click menu of the result list."  It was printed **before** anything
+    was registered, so an installation that had copied `pyclassinformer_plugin.py`
+    without the `pyclassinformer` folder -- the mistake the README warns about
+    twice -- read that sentence directly below
+    `could not add the export/port actions: No module named
+    'pyclassinformer.pci_port'`: the banner asserted what the line above it had
+    just denied.  The same held for an IDA that refused a name.
+
+    The sentence is now printed after the registration attempts, and only when
+    the record says all seven are attached; otherwise it says `Only N of the 7
+    entries are in Edit/Plugins: the Output window above says what IDA
+    answered, and report_menu_entries() lists them.`
+
+    Counting the entries that `_menu_entries()` returns was not enough to catch
+    this: a module that will not import contributes no entries at all, so
+    "all of the named ones are attached" was true with six entries missing --
+    the second half of the same mistake.  `_menu_entries()` now records what it
+    could not import (``_IMPORT_FAILURES``), the banner compares the count with
+    ``ENTRY_COUNT`` (7: the plugin's own, three port ones, three export ones),
+    and `report_menu_entries()` prints a line per module that would not import,
+    with the question the user needs ("is the pyclassinformer folder next to
+    pyclassinformer_plugin.py, and complete?").  The report's closing line about
+    the right-click menu is only printed when nothing failed, since that menu
+    would be missing exactly the same entries.
+
+    Tests: `test_ui.TestWhereTheEntriesAre` (the banner says `Only 4 of the 7`
+    when three registrations are refused; a module that will not import is
+    named by the report, and the right-click sentence is not printed).
+
 ## 5. The message channel (`print`)
 
 The plugin writes every warning and note with `print()`. That is a deliberate

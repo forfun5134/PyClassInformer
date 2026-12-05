@@ -82,6 +82,17 @@ def _load_icon():
         return -1
 
 
+#: the number of entries this plugin registers: its own, the three port ones and
+#: the three export ones.  ``_menu_entries()`` names them when the modules are
+#: importable; this is what the count in the banner and the report is compared
+#: with, so a module that will not import is *missing* and not invisible.
+ENTRY_COUNT = 7
+
+#: ``(module, exception)`` for each module ``_menu_entries()`` could not import
+#: on its last call.  Reset by that call; read by the banner and the report.
+_IMPORT_FAILURES = []
+
+
 def _menu_entries():
     """``[(where, label, name)]`` of every entry this plugin adds to a menu.
 
@@ -96,13 +107,18 @@ def _menu_entries():
     plugin never managed to load is imported (and so registers) here -- which is
     the fix as well as the report.
     """
+    del _IMPORT_FAILURES[:]
     entries = [(pci_plugin_t.menu_path, pci_plugin_t.menu_label,
                 pci_plugin_t.action_name)]
     for module_name, attribute in (("pyclassinformer.pci_port", "PORT_ACTIONS"),
                                    ("pyclassinformer.pci_chooser", "EXPORT_ACTIONS")):
         try:
             module = __import__(module_name, fromlist=["x"])
-        except Exception:
+        except Exception as e:
+            # its entries cannot even be named: a count of what is there would
+            # look complete, which is how the banner of round 103 came to claim
+            # six entries that a copy without its folder never had (round 108)
+            _IMPORT_FAILURES.append((module_name, e))
             continue
         for name, label, _what in getattr(module, attribute, ()):
             entries.append((getattr(module, "MENU_PATH", "Edit/Plugins/"),
@@ -139,8 +155,16 @@ def report_menu_entries():
         else:
             state = "not registered -- the Output window says what IDA answered"
         print("  %-14s %-62s %s" % (where, label, state))
-    print("[PyClassInformer] the JSON entries are also in the right-click menu of "
-          "the result list; the JSON import needs a database that is open")
+    for module_name, error in _IMPORT_FAILURES:
+        print("[PyClassInformer] %s could not be imported (%s), so its entries "
+              "are not in the menu at all: is the pyclassinformer folder next to "
+              "pyclassinformer_plugin.py, and complete?" % (module_name, error))
+    if not _IMPORT_FAILURES:
+        # the context menu would be missing exactly the entries that are
+        # missing from *Edit/Plugins*, so the sentence is not said (round 108)
+        print("[PyClassInformer] the JSON entries are also in the right-click "
+              "menu of the result list; the JSON import needs a database that is "
+              "open")
 
 
 #: the owner of the entries, hung off ``ida_kernwin`` for the reason
@@ -193,6 +217,28 @@ class pci_plugin_t(ida_idaapi.plugin_t):
 
         def update(self, ctx):
             return ida_kernwin.AST_ENABLE_ALWAYS
+
+    def say_where_the_entries_are(self):
+        """The banner of round 103, for the entries that are actually there.
+
+        ``_menu_entries()`` is the list of seven; ``menu_action_state()`` is the
+        record of what this session registered and attached.  When all seven are
+        in, the sentence names the JSON ones and the right-click menu; when they
+        are not, the count says so and points at the Output window and at
+        ``report_menu_entries()``, instead of claiming what is missing.
+        """
+        entries = _menu_entries()
+        there = [name for where, _label, name in entries
+                 if ida_compat.menu_action_state(name, where)[1]]
+        if not _IMPORT_FAILURES and len(there) == ENTRY_COUNT:
+            ida_kernwin.msg("The JSON entries (import, preview, save) are in "
+                            "Edit/Plugins and in the right-click menu of the "
+                            "result list.%s" % os.linesep)
+            return
+        ida_kernwin.msg("Only %d of the %d entries are in Edit/Plugins: the "
+                        "Output window above says what IDA answered, and "
+                        "report_menu_entries() lists them.%s"
+                        % (len(there), ENTRY_COUNT, os.linesep))
 
     def attach_to_menu_and_toolbar(self):
         """Register the action, its menu entry, and the toolbar.
@@ -263,12 +309,6 @@ class pci_plugin_t(ida_idaapi.plugin_t):
         _set_entry_owner(False)
         ida_kernwin.msg("############### %s (%s) ###############%s" % (self.wanted_name, self.comment, os.linesep))
         ida_kernwin.msg("%s%s" % (self.help, os.linesep))
-        # Where the JSON entries are.  A user who was told "there is a menu
-        # entry" looked for it in the result window, did not find one, and
-        # reported that the entry was missing (round 103) -- so the banner says
-        # where it is, and that the right-click menu of the list has it too.
-        ida_kernwin.msg("The JSON entries (import, preview, save) are in Edit/Plugins "
-                        "and in the right-click menu of the result list.%s" % os.linesep)
 
         # attach action to menu and toolbar
         try:
@@ -286,6 +326,15 @@ class pci_plugin_t(ida_idaapi.plugin_t):
         except Exception as e:
             ida_kernwin.msg("PyClassInformer: could not add the export/port actions: %s%s"
                             % (e, os.linesep))
+
+        # Where the JSON entries are.  A user who was told "there is a menu
+        # entry" looked for it in the result window, did not find one, and
+        # reported that the entry was missing (round 103) -- so the banner says
+        # where it is.  It is said *after* the registration attempts and only
+        # for the entries that made it: a copy whose folder was not replaced, or
+        # an IDA that refused a name, was told right below the warning that they
+        # were not there that the JSON entries were in Edit/Plugins (round 108).
+        self.say_where_the_entries_are()
 
         r = self.flags
         self.plugin_mod = pci_plugmod_t()

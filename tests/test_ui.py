@@ -1056,6 +1056,85 @@ class TestWhereTheEntriesAre(unittest.TestCase):
                       "Edit/Plugins and in the right-click menu of the result "
                       "list.", out)
 
+    def test_the_report_names_an_entry_that_is_registered_but_not_in_the_menu(self):
+        """The record is the only signal there is; it can say "registered, no item".
+
+        That is the state after IDA takes an entry out of the menu on its own --
+        the action stays registered, the menu does not have it, and nothing
+        raises (round 108 covers the third state of the report).
+        """
+        import ida_kernwin
+        import pyclassinformer.ida_compat as ida_compat
+        name = "pyclassinformer:export_json"
+        where = "Edit/Plugins/"
+        ida_compat.unregister_menu_action(name, where)
+        ok, _why = ida_compat.register_menu_action(
+            name, "PyClassInformer: Export RTTI report as JSON...", None, where, 0)
+        self.assertTrue(ok)
+        ida_kernwin.detach_action_from_menu(where, name)      # IDA takes the item
+        ida_compat._registry()["attaches"].discard((where, name))
+        _value, out = harness.capture_stdout(self.plugin.report_menu_entries)
+        self.assertIn("registered, but not in the menu", out)
+
+    def test_a_module_that_will_not_import_is_named_by_the_report(self):
+        """A copy without its folder is the one case a count cannot show by names.
+
+        ``_menu_entries()`` returns one line per *importable* module, so the
+        report said "the entries of this session:" and listed one, as if the
+        other six had never existed (round 108).
+        """
+        import builtins
+        saved = builtins.__import__
+
+        def failing(name, *args, **kwargs):
+            if name == "pyclassinformer.pci_port":
+                raise ImportError("No module named 'pyclassinformer.pci_port'")
+            return saved(name, *args, **kwargs)
+
+        builtins.__import__ = failing
+        try:
+            _value, loaded = harness.capture_stdout(self.plugin.PLUGIN_ENTRY().init)
+            _value, out = harness.capture_stdout(self.plugin.report_menu_entries)
+            entries = self.plugin._menu_entries()
+            failures = list(self.plugin._IMPORT_FAILURES)
+        finally:
+            builtins.__import__ = saved
+        self.assertEqual([module for module, _error in failures],
+                         ["pyclassinformer.pci_port"])
+        self.assertIn("pyclassinformer.pci_port could not be imported", out)
+        self.assertIn("is the pyclassinformer folder next to", out)
+        self.assertNotIn("the JSON entries are also in the right-click menu", out)
+        self.assertEqual(len(entries), 4)          # its three cannot be named
+        self.assertIn("Only 4 of the 7 entries are in Edit/Plugins", loaded)
+        self.assertNotIn("The JSON entries (import, preview, save) are in "
+                         "Edit/Plugins", loaded)
+
+    def test_the_banner_does_not_claim_an_entry_that_is_not_there(self):
+        """The sentence is printed for the entries that made it, not for all.
+
+        A copy whose folder was not replaced, or an IDA that refused a name, got
+        the sentence of round 103 right below the warning that the entries were
+        missing -- the banner asserted what the line above had just denied
+        (round 108).
+        """
+        import ida_kernwin
+        saved = ida_kernwin.register_action
+
+        def refuses_the_port_ones(desc):
+            if desc.name.startswith("pyclassinformer:port"):
+                return False
+            return saved(desc)
+
+        ida_kernwin.register_action = refuses_the_port_ones
+        try:
+            _value, out = harness.capture_stdout(self.plugin.PLUGIN_ENTRY().init)
+        finally:
+            ida_kernwin.register_action = saved
+        self.assertNotIn("The JSON entries (import, preview, save) are in "
+                         "Edit/Plugins", out)
+        self.assertIn("Only 4 of the 7 entries are in Edit/Plugins", out)
+        self.assertIn("report_menu_entries() lists them", out)
+
     def test_a_teardown_after_an_unload_is_harmless(self):
         self.entry.term()
         self.entry.term()          # __del__ may run as well
