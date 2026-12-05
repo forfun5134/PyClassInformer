@@ -44,6 +44,30 @@ def _kind(ea):
     return item[0] if item else image.KIND_UNKNOWN
 
 
+def _ea(f):
+    return getattr(f, "ea", f)
+
+
+def has_dummy_name(f):
+    """``bytes.hpp:927`` -- "dummy (auto-generated, with special prefix) name".
+
+    ``(F & FF_ANYNAME) == FF_LABL`` in the header; this model asks the database
+    which kind of name the address holds, because it does not keep the flag bits
+    (no caller in this plugin reads them).
+    """
+    return image.IMAGE.name_kind(_ea(f)) == "dummy"
+
+
+def has_auto_name(f):
+    """``bytes.hpp:933`` -- "auto-generated (no special prefix) name"."""
+    return image.IMAGE.name_kind(_ea(f)) == "auto"
+
+
+def has_user_name(f):
+    """``bytes.hpp:943`` -- "user-specified name"."""
+    return image.IMAGE.name_kind(_ea(f)) == "user"
+
+
 def is_code(f):
     return _kind(f.ea) == image.KIND_CODE
 

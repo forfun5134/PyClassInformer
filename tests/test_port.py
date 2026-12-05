@@ -1311,6 +1311,60 @@ class TestApplying(unittest.TestCase):
         self.assertIn("instead of Animal::speak", out)
         self.assertIn("4 refused by IDA", out)
 
+    def test_a_name_the_analyst_gave_is_kept_whatever_it_starts_with(self):
+        """A user name is not replaced, even when it looks like a dummy one.
+
+        ``has_user_name()`` is "user-specified name" (bytes.hpp:943); the tool
+        used to decide by the first characters, so an analyst's
+        ``sub_parse_header`` read exactly like IDA's ``sub_140001000`` and the
+        port overwrote a name somebody had written (round 83).
+        """
+        import ida_name
+        import pyclassinformer.pci_port as pci_port
+        img, result = target_of(harness.SI_CLASSES)
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        self.assertTrue(ida_name.set_name(dog.vfeas[0], "sub_parse_header"))
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, self.document, result)
+        self.assertEqual(counters["kept"], 1)
+        self.assertEqual(counters["renamed"], 3)
+        self.assertEqual(ida_name.get_name(dog.vfeas[0]), "sub_parse_header")
+
+    def test_a_name_ida_generated_without_a_prefix_is_replaced(self):
+        """``has_auto_name()``: "auto-generated (no special prefix)" (bytes.hpp:933).
+
+        The other half of the guess: a name IDA made that carries none of the
+        dummy prefixes is still IDA's, and the port may replace it.  It used to
+        keep it for ever, and the counter called that "kept their name".
+        """
+        import ida_name
+        import pyclassinformer.pci_port as pci_port
+        img, result = target_of(harness.SI_CLASSES)
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        self.assertTrue(ida_name.set_name(dog.vfeas[0], "speak_table_entry",
+                                          ida_name.SN_AUTO))
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, self.document, result)
+        self.assertEqual(counters["renamed"], 4)
+        self.assertEqual(ida_name.get_name(dog.vfeas[0]), "Dog::speak")
+
+    def test_a_database_that_cannot_be_asked_falls_back_to_the_prefix(self):
+        """An IDA without the predicates keeps the old guess, and nothing more."""
+        import ida_bytes
+        import pyclassinformer.pci_port as pci_port
+        saved = ida_bytes.has_dummy_name
+        del ida_bytes.has_dummy_name
+        try:
+            self.assertTrue(pci_port.name_is_ida_s_own(0x1000, "sub_140001000"))
+            self.assertFalse(pci_port.name_is_ida_s_own(0x1000, "Dog::speak"))
+            # the fallback is a rule about the *name*, so a whole port still
+            # renames the dummy names of the target database
+            img, result, counters, out = self.run_port()
+        finally:
+            ida_bytes.has_dummy_name = saved
+        # 0 would say the fallback never looked at the name itself
+        self.assertEqual(counters.get("renamed", 0), 4)
+
     def test_a_refused_name_is_counted_and_said(self):
         import ida_name
         saved = ida_name.set_name

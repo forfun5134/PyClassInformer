@@ -174,6 +174,48 @@ class TestTheFunctionStart(CompatTestCase):
             self.assertEqual(with_address, with_pointer, hex(ea))
 
 
+class TestTheKindOfAName(CompatTestCase):
+    """``name_kind``: dummy, auto or user -- the database's answer (§4.42).
+
+    ``has_dummy_name()`` is "dummy (auto-generated, with special prefix) name"
+    (bytes.hpp:927), ``has_auto_name()`` is "auto-generated (no special prefix)"
+    (``:933``) and ``has_user_name()`` is "user-specified" (``:943``).  The
+    plugin used to tell them apart by the first characters of the name, which is
+    wrong in both directions; an IDA without the predicates has to say so,
+    because then the guess is all there is.
+    """
+
+    def setUp(self):
+        CompatTestCase.setUp(self)
+        import ida_bytes
+        import ida_name
+        import image
+        self.ida_bytes = ida_bytes
+        self.ida_name = ida_name
+        self.image = image
+        self.saved = ida_bytes.has_dummy_name
+
+    def tearDown(self):
+        self.ida_bytes.has_dummy_name = self.saved
+        self.image.IMAGE.delete_name(0x1000)
+
+    def test_the_database_is_asked(self):
+        self.image.IMAGE.set_name(0x1000, "sub_1000", "dummy")
+        self.assertEqual("dummy", self.ida_compat.name_kind(0x1000))
+        self.assertTrue(self.ida_name.set_name(0x1000, "User::name"))
+        self.assertEqual("user", self.ida_compat.name_kind(0x1000))
+        self.assertTrue(self.ida_name.set_name(0x1000, "made_by_ida",
+                                               self.ida_name.SN_AUTO))
+        self.assertEqual("auto", self.ida_compat.name_kind(0x1000))
+
+    def test_an_address_with_no_name_says_nothing(self):
+        self.assertIsNone(self.ida_compat.name_kind(0x9000))
+
+    def test_an_ida_that_cannot_answer_says_so(self):
+        del self.ida_bytes.has_dummy_name
+        self.assertIsNone(self.ida_compat.name_kind(0x1000))
+
+
 class TestTheXrefFlags(CompatTestCase):
     """IDA 9.5 added ``XREF_EXACT``; older versions must still ask for xrefs."""
 

@@ -609,10 +609,14 @@ class TestMethodClassifier(unittest.TestCase):
         img, expected = harness.build(classes_mixed(), x64=True, name_functions=False)
         result = harness.quiet(harness.parse, img)
         import ida_funcs
-        import ida_name
+        import image
         import pyclassinformer.method_classifier as mc
         vfea = list(result.values())[0].vfeas[0]
-        ida_name.set_name(vfea, "nullsub_3", ida_name.SN_NOCHECK | ida_name.SN_FORCE)
+        # IDA's own name for an empty function, and IDA's own *kind* of name: a
+        # dummy name comes from the analysis, not from a script -- a set_name()
+        # call would make it a user name (bytes.hpp:943) and the classifier
+        # would rightly leave it alone (round 83)
+        image.IMAGE.set_name(vfea, "nullsub_3", "dummy")
         self.assertEqual(mc.rename_funcs([vfea], "Dog::"), 1)
         self.assertEqual(ida_funcs.get_func_name(vfea), "Dog::nullsub_3")
 
@@ -628,10 +632,14 @@ class TestMethodClassifier(unittest.TestCase):
         result = harness.quiet(harness.parse, img)
         import ida_funcs
         import ida_name
+        import image
         import pyclassinformer.method_classifier as mc
         vfea = list(result.values())[0].vfeas[0]
         other = list(result.values())[-1].vfeas[0]
-        ida_name.set_name(vfea, "nullsub_3", ida_name.SN_NOWARN)
+        # a dummy name, so that the duplicate is the *only* reason the function
+        # keeps it: a set_name() call would make it a user name, and the
+        # classifier would not touch it whatever the other address holds
+        image.IMAGE.set_name(vfea, "nullsub_3", "dummy")
         ida_name.set_name(other, "Dog::nullsub_3", ida_name.SN_NOWARN)
         self.assertEqual(mc.rename_funcs([vfea], "Dog::"), 0)
         self.assertEqual(ida_funcs.get_func_name(vfea), "nullsub_3")
@@ -646,6 +654,23 @@ class TestMethodClassifier(unittest.TestCase):
         ida_name.set_name(vfea, "MyMethod", ida_name.SN_NOCHECK | ida_name.SN_FORCE)
         self.assertEqual(mc.rename_funcs([vfea], "Dog::"), 0)
         self.assertEqual(ida_funcs.get_func_name(vfea), "MyMethod")
+
+    def test_a_user_name_that_looks_like_an_id_name_is_left_alone(self):
+        """The classifier asks the database, not the first characters (§4.42).
+
+        ``sub_parse_header`` is a name somebody wrote; IDA's own ``sub_140001000``
+        is a dummy name (bytes.hpp:927) and may be replaced.  A prefix cannot tell
+        them apart, and the classifier used to decide by the prefix.
+        """
+        img, expected = harness.build(classes_mixed(), x64=True, name_functions=False)
+        result = harness.quiet(harness.parse, img)
+        import ida_funcs
+        import ida_name
+        import pyclassinformer.method_classifier as mc
+        vfea = list(result.values())[0].vfeas[0]
+        self.assertTrue(ida_name.set_name(vfea, "sub_parse_header"))
+        self.assertEqual(mc.rename_funcs([vfea], "Dog::"), 0)
+        self.assertEqual(ida_funcs.get_func_name(vfea), "sub_parse_header")
 
     def test_disabled_config_does_nothing(self):
         img, expected = harness.build(classes_mixed(), x64=True, name_functions=False)

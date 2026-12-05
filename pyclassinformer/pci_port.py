@@ -194,6 +194,31 @@ def is_auto_name(name):
     return bool(name) and name.startswith(AUTO_NAME_PREFIXES)
 
 
+def name_is_ida_s_own(ea, name=""):
+    """Does this database say the name at ``ea`` is one IDA made?
+
+    The rule of this tool is that only a name IDA generated is replaced without
+    asking (``method_classifier.rename_func`` has the same rule).  It used to be
+    a test on the first characters of the name, which is wrong in both
+    directions (round 83):
+
+    - an analyst's ``sub_parse_header`` looks like IDA's ``sub_140001000``, and
+      the port would **overwrite a name somebody wrote**;
+    - a name IDA generated with no special prefix is "auto-generated" but carries
+      none of the prefixes, and the port would keep it for ever.
+
+    The database knows: ``has_dummy_name()`` is "dummy (auto-generated, with
+    special prefix)" (bytes.hpp:927), ``has_auto_name()`` is "auto-generated (no
+    special prefix)" (``:933``), ``has_user_name()`` is "user-specified"
+    (``:943``).  ``ida_compat.name_kind()`` asks it; a database that cannot be
+    asked (an older IDA, the offline harness) falls back to the guess.
+    """
+    kind = ida_compat.name_kind(ea)
+    if kind is not None:
+        return kind in ("dummy", "auto")
+    return is_auto_name(name)
+
+
 def is_purecall_name(name):
     """Does this name mean the CRT's pure virtual call stub?"""
     lowered = (name or "").lower()
@@ -1284,7 +1309,7 @@ def apply_plan(answer, options=None, dry_run=False):
             current = msvc_rtti.func_name(ea) or ""
             if current == action["name"]:
                 _count(counters, "same")
-            elif is_auto_name(current) or options.force:
+            elif name_is_ida_s_own(start, current) or options.force:
                 if dry_run:
                     _count(counters, "renamed")
                 else:
