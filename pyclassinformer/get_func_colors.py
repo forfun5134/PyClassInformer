@@ -11,17 +11,51 @@ DEFAULT_LIB_COLOR = 0xffffffe9
 DEFAULT_LIB_COLOR_DARK = 0xff685328
 
 
+#: a chooser read the kernel answered `False` for is worth one line a session:
+#: the answer is the same for every plugin run of that session (round 100)
+_CHOOSER_REFUSED = []
+
+
+def _chooser_refused(chooser, what):
+    """Say once that the rows of the chooser could not be read.
+
+    `get_chooser_rows()` documents ``\\return Success`` (kernwin.hpp:7460) and
+    fills its out-parameter with "one entry per returned row" (:7457): a `False`
+    is a read that did not happen, not a chooser with no rows, and the vector
+    then holds whatever the call before it left there.
+    """
+    if _CHOOSER_REFUSED:
+        return
+    _CHOOSER_REFUSED.append(True)
+    print("[PyClassInformer] Warning: the rows of the {} chooser could not be "
+          "read (get_chooser_rows() answered False for {}), so this run uses "
+          "IDA's default colors.".format(chooser, what))
+
+
 def get_chooser_data(chooser="Functions"):
-    """Return the rows of the Functions chooser (IDA 8.4 or later)."""
+    """The rows of the Functions chooser (IDA 8.4 or later), or ``None``.
+
+    Both calls are read, not only their exceptions: a `False` from either means
+    the vector does not hold the chooser's rows -- from the probe it holds
+    nothing, from ``GCRF_ALL`` it still holds the single row of the probe -- and
+    the answer is `None`, which the caller already treats as "no chooser" and
+    falls back to the theme's default colors (round 100).  An *empty* answer to
+    the probe is not a failure: that is how this plugin has always read a
+    chooser with no rows (and how it skips the 9.3 `GCRF_ALL` crash below).
+    """
     cri = ida_kernwin.chooser_row_info_vec_t()
-    ida_kernwin.get_chooser_rows(cri, chooser, 0)
+    if not ida_kernwin.get_chooser_rows(cri, chooser, 0):
+        _chooser_refused(chooser, "row 0")
+        return None
     if cri.size() == 0:
         # for IDA 9.3
         # The version might have a bug and it crashes when calling
         # get_chooser_rows with GCRF_ALL
         # To avoid that, return None if the first line returns empty.
         return None
-    ida_kernwin.get_chooser_rows(cri, chooser, ida_kernwin.GCRF_ALL)
+    if not ida_kernwin.get_chooser_rows(cri, chooser, ida_kernwin.GCRF_ALL):
+        _chooser_refused(chooser, "every row")
+        return None
     return cri
 
 
