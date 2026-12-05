@@ -508,11 +508,223 @@ class TestAReportAsTheSource(unittest.TestCase):
         result, report = self.report_of()
         for row in report["vftables"]:
             row.pop("all_hierarchy_paths", None)
-        document, why_not = self.port.document_from_report(report)
+        notes = []
+        document, why_not = self.port.document_from_report(report, notes)
         self.assertEqual(why_not, "")
         rows = {row["class"]: row for row in document["vftables"]}
         self.assertEqual(rows["Dog"]["bases"], ["Dog", "Animal"])
         self.assertEqual(rows["Animal"]["bases"], ["Animal"])
+        # a key that was never there is not damage: no warning for an old file
+        self.assertEqual(notes, [])
+
+    def test_a_damaged_hierarchy_is_said_out_loud(self):
+        """A file whose ``all_hierarchy_paths`` cannot be read still converts.
+
+        The names are what the analyst came for, so the conversion runs with the
+        chain of the damaged vftable -- but for a class with more than one
+        vftable that is exactly the shape that loses base classes, so the caller
+        is told which entry it was instead of the file being quietly less right
+        than the port file of the same database (round 95).
+        """
+        _result, report = self.report_of(harness.MI_CLASSES)
+        for row in report["vftables"]:
+            if row["class"] == "Derived":
+                row["all_hierarchy_paths"] = "no"
+                break
+        notes = []
+        document, why_not = self.port.document_from_report(report, notes)
+        self.assertEqual(why_not, "")
+        self.assertEqual(len(notes), 1)
+        self.assertIn("has hierarchy paths that cannot be read", notes[0])
+        self.assertIn("more than one vftable", notes[0])
+        rows = {(row["class"], row["offset"]): row for row in document["vftables"]}
+        # the damaged row falls back to its own chain, and says so above
+        self.assertEqual(rows[("Derived", 0)]["bases"], ["Derived", "Base1"])
+
+    def test_a_record_of_the_paths_that_cannot_be_read(self):
+        """One damaged record does not throw the good records away."""
+        _result, report = self.report_of(harness.MI_CLASSES)
+        for row in report["vftables"]:
+            if row["class"] == "Derived":
+                row["all_hierarchy_paths"] = [
+                    {"offset": 0, "path": ["Derived", "Base1"]},
+                    {"offset": 8},  # no path: the record cannot be read
+                ]
+                break
+        notes = []
+        document, why_not = self.port.document_from_report(report, notes)
+        self.assertEqual(why_not, "")
+        self.assertEqual(len(notes), 1)
+        rows = {(row["class"], row["offset"]): row for row in document["vftables"]}
+        # the readable record is used, so this is better than the fallback
+        self.assertEqual(rows[("Derived", 0)]["bases"], ["Derived", "Base1"])
+
+    def test_one_vftable_cannot_lose_a_base_class(self):
+        """A single-vftable class is not warned about: nothing can be missing."""
+        _result, report = self.report_of()
+        for row in report["vftables"]:
+            row["all_hierarchy_paths"] = "no"
+        notes = []
+        document, why_not = self.port.document_from_report(report, notes)
+        self.assertEqual(why_not, "")
+        self.assertEqual(notes, [])
+        rows = {row["class"]: row for row in document["vftables"]}
+        self.assertEqual(rows["Dog"]["bases"], ["Dog", "Animal"])
+
+    def test_a_fallback_that_is_not_a_list_is_not_read(self):
+        """A dict of names would hand its keys over; a string, its characters.
+
+        Each of the three places a report keeps the hierarchy is read only in
+        the shape the report writes: what is left is the fallback below it, and
+        the file is told apart from an old one that never had the key at all
+        (round 95).
+        """
+        _result, report = self.report_of(harness.MI_CLASSES)
+        for row in report["vftables"]:
+            if row["class"] == "Derived":
+                row.pop("all_hierarchy_paths", None)
+                row["hierarchy"] = "no"                     # not a list of lists
+                row["hierarchy_from_types"] = ["Base1", "Base2"]
+                break
+        notes = []
+        document, why_not = self.port.document_from_report(report, notes)
+        self.assertEqual(why_not, "")
+        self.assertEqual(len(notes), 1)
+        rows = {(row["class"], row["offset"]): row for row in document["vftables"]}
+        # the types are the last fallback, and they are a list: they are read
+        self.assertEqual(rows[("Derived", 0)]["bases"], ["Base1", "Base2"])
+
+        for row in report["vftables"]:
+            if row["class"] == "Derived":
+                # this time the chains are gone and only the last fallback is
+                # damaged, so the note has one reason left: a dict whose keys
+                # are not class names, and no names at all
+                row.pop("hierarchy", None)
+                row["hierarchy_from_types"] = {"Base1": 1}
+                break
+        notes = []
+        document, why_not = self.port.document_from_report(report, notes)
+        self.assertEqual(why_not, "")
+        self.assertEqual(len(notes), 1)
+        rows = {(row["class"], row["offset"]): row for row in document["vftables"]}
+        self.assertEqual(rows[("Derived", 0)]["bases"], [])
+
+    def test_vftables_only_a_symbol_named_are_not_one_class(self):
+        """Two unnamed rows are not "a class with more than one vftable"."""
+        _result, report = self.report_of(harness.MI_CLASSES)
+        for row in report["vftables"]:
+            if row["class"] == "Derived":
+                row["class"] = ""
+                row["all_hierarchy_paths"] = "no"
+        notes = []
+        document, why_not = self.port.document_from_report(report, notes)
+        self.assertEqual(why_not, "")
+        self.assertEqual(notes, [])
+        self.assertTrue(document["vftables"])
+
+    def test_the_warning_names_the_entry_it_read(self):
+        """The sentence comes out of the menu action, with the file's name."""
+        _result, report = self.report_of(harness.MI_CLASSES)
+        for row in report["vftables"]:
+            if row["class"] == "Derived":
+                row["all_hierarchy_paths"] = {"not": "a list"}
+                break
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory, True)
+        path = os.path.join(directory, "damaged_pci.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(report, handle)
+        document, out = harness.capture_stdout(self.port.read_document, path)
+        self.assertIsNotNone(document)
+        self.assertIn("is a report of this plugin, but vftable entry", out)
+        self.assertIn("has hierarchy paths that cannot be read", out)
+        self.assertIn("damaged_pci.json", out)
+
+    def test_something_that_is_not_an_object(self):
+        document, why_not = self.port.document_from_report([])
+        self.assertIsNone(document)
+        self.assertEqual(why_not, "it is not a JSON object")
+
+    def test_a_report_without_a_format_version(self):
+        _result, report = self.report_of()
+        report.pop("format_version")
+        document, why_not = self.port.document_from_report(report)
+        self.assertIsNone(document)
+        self.assertEqual(why_not, "the report has no format_version")
+
+    def test_a_row_that_is_not_an_object_is_skipped(self):
+        """A report is read row by row: a row that is not one carries nothing."""
+        _result, report = self.report_of()
+        document, why_not = self.port.document_from_report(
+            dict(report, vftables=["not a row"] + report["vftables"]))
+        self.assertEqual(why_not, "")
+        self.assertEqual(len(document["vftables"]), len(report["vftables"]))
+        # and a file of nothing but such rows has no vftable at all
+        document, why_not = self.port.document_from_report(
+            dict(report, vftables=["not a row"]))
+        self.assertIsNone(document)
+        self.assertEqual(why_not, "the report has no vftable")
+
+    def test_a_slot_without_a_name_is_carried_as_an_empty_one(self):
+        """``"name": null`` is not text, but it is not a reason to refuse either.
+
+        A port file's slot has a name; a report's slot that lost its name still
+        says how many slots the vftable has, and the plan counts it as a slot
+        with no name to write (round 95).
+        """
+        _result, report = self.report_of()
+        for row in report["vftables"]:
+            if row["class"] == "Dog":
+                row["methods"] = [5] + [{"name": None, "pure": False}] + row["methods"][1:]
+                break
+        document, why_not = self.port.document_from_report(report)
+        self.assertEqual(why_not, "")
+        rows = {row["class"]: row for row in document["vftables"]}
+        self.assertEqual(rows["Dog"]["slots"], 2)
+        self.assertEqual([slot["name"] for slot in rows["Dog"]["methods"]],
+                         ["", "Dog::fetch"])
+        self.assertEqual(self.port.document_problem(document), "")
+        # the plan counts it as a slot with no name to write, and names the rest
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True,
+                                       name_functions=False)
+        target = harness.quiet(harness.parse, img)
+        options = self.port.port_options(force=False, add_funcs=False,
+                                         comments=True, confirm=False)
+        counters, _out = harness.capture_stdout(
+            self.port.apply_plan, self.port.plan(document, target), options,
+            dry_run=True)
+        self.assertEqual(counters["no_name"], 1)
+        self.assertEqual(counters["renamed"], 3)
+
+    def test_an_older_report_of_two_vftables_is_not_damage(self):
+        """The key was never there: the fallback is the file's whole truth."""
+        _result, report = self.report_of(harness.MI_CLASSES)
+        for row in report["vftables"]:
+            row.pop("all_hierarchy_paths", None)
+        notes = []
+        document, why_not = self.port.document_from_report(report, notes)
+        self.assertEqual(why_not, "")
+        self.assertEqual(notes, [])
+        rows = {(row["class"], row["offset"]): row for row in document["vftables"]}
+        self.assertEqual(rows[("Derived", 0)]["bases"], ["Derived", "Base1"])
+
+    def test_a_type_descriptor_that_is_not_an_object(self):
+        """A report whose ``type_descriptor`` is text still converts."""
+        _result, report = self.report_of()
+        for row in report["vftables"]:
+            row["type_descriptor"] = "not an object"
+        document, why_not = self.port.document_from_report(report)
+        self.assertEqual(why_not, "")
+        self.assertEqual({row["mangled"] for row in document["vftables"]}, {""})
+
+    def test_a_report_of_this_version_is_read_whole(self):
+        """Nothing is damaged in a report this version wrote: no note at all."""
+        _result, report = self.report_of(harness.MI_CLASSES)
+        notes = []
+        document, why_not = self.port.document_from_report(report, notes)
+        self.assertEqual(why_not, "")
+        self.assertEqual(notes, [])
+        self.assertTrue(document["vftables"])
 
     def test_it_is_a_port_document(self):
         document = self.document_of()
@@ -813,6 +1025,39 @@ class TestTheTwoFilesAgree(unittest.TestCase):
         # the sentence a person reads is the same one, word for word
         self.assertEqual(pci_port.format_plan(plans[0]),
                          pci_port.format_plan(plans[1]))
+
+    def test_no_warning_about_two_hierarchies(self):
+        """Nor is one file warned about for a hierarchy the other is not.
+
+        The divergence had a second face, and a louder one: since the report
+        said ``[Derived, Base1]`` where the database showed
+        ``[Derived, Base1, Base2]``, every vftable of the class came back with
+        ``hierarchy differs`` -- two warnings and a summary line ("2 with another
+        hierarchy") for two files that describe one database (round 95).  The
+        counters and the words have to be the port file's, not merely the plan.
+        """
+        import pyclassinformer.pci_port as pci_port
+        import pyclassinformer.pci_report as pci_report
+        named_img, _expected = harness.build(harness.MI_CLASSES, x64=True)
+        named = harness.quiet(harness.parse, named_img)
+        documents = [pci_port.collect(named),
+                     pci_port.document_from_report(
+                         json.loads(pci_report.build_json(named)))[0]]
+        options = pci_port.port_options(force=False, add_funcs=False,
+                                        comments=True, confirm=False)
+        seen = []
+        for document in documents:
+            img, _expected = harness.build(harness.MI_CLASSES, x64=True,
+                                          name_functions=False)
+            target = harness.quiet(harness.parse, img)
+            answer = pci_port.plan(document, target)
+            counters, out = harness.capture_stdout(pci_port.apply_plan, answer,
+                                                   options, dry_run=True)
+            seen.append((counters, out))
+        self.assertEqual(seen[0][0], seen[1][0])
+        self.assertEqual(seen[0][1], seen[1][1])
+        self.assertNotIn("hierarchy_differs", seen[1][0])
+        self.assertNotIn("another hierarchy", seen[1][1])
 
 
 class TestTheHeaderOfTheFile(unittest.TestCase):
@@ -1155,11 +1400,27 @@ class TestApplying(unittest.TestCase):
                 row["bases"] = ["Dog", "Object"]
         img, result, counters, out = self.run_port(document=document)
         self.assertEqual(names_of(result)["Dog"], ["Dog::speak", "Dog::fetch"])
-        self.assertIn("[PyClassInformer] Warning: Dog derives from Dog, Object in the "
-                      "port file and from Dog, Animal in this database; its names "
+        # the class itself is not one of the classes it derives from: the list
+        # is the base class array, which starts with the class (round 95)
+        self.assertIn("[PyClassInformer] Warning: Dog derives from Object in the "
+                      "port file and from Animal in this database; its names "
                       "were applied anyway.", out)
+        self.assertNotIn("Dog derives from Dog", out)
         self.assertEqual(counters["hierarchy_differs"], 1)
         self.assertIn("1 with another hierarchy.", out)
+
+    def test_a_root_class_in_the_file_derives_from_no_class(self):
+        """The other way round: the file says root, this database has a base."""
+        document = json.loads(json.dumps(self.document))
+        for row in document["vftables"]:
+            if row["class"] == "Dog":
+                row["bases"] = ["Dog"]
+        img, result, counters, out = self.run_port(document=document)
+        self.assertEqual(names_of(result)["Dog"], ["Dog::speak", "Dog::fetch"])
+        self.assertIn("[PyClassInformer] Warning: Dog derives from no class in the "
+                      "port file and from Animal in this database; its names were "
+                      "applied anyway.", out)
+        self.assertEqual(counters["hierarchy_differs"], 1)
 
     def test_the_hierarchy_warnings_are_cut_after_five(self):
         import pyclassinformer.pci_port as pci_port
