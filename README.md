@@ -513,7 +513,7 @@ that test with a category that says why silence is right there:
 | `cleanup` | teardown: unhooking, unregistering | `qtutils.enable_toolbar_t.__del__` |
 
 A new silent handler fails the test until it is either given a message or put on
-the list, and the list fails the test when it goes stale. 76 handlers in 56
+the list, and the list fails the test when it goes stale. 79 handlers in 58
 functions are on the list today; the test checks those two numbers against the
 scan, so this sentence cannot drift away from the code.
 
@@ -1134,6 +1134,23 @@ If the same class name has a different hierarchy on the two sides
 anyway and the difference is printed: the class name and the slot count agree,
 but two classes with one name are not impossible, and the user has to know. At
 most five such warnings are printed, then a count.
+
+**A call that raises is a counter, not a traceback.** Writing the names asks
+the database several questions per slot -- is there a function here
+(`get_func_start()`), make one (`add_func()`), write this name (`set_name()`),
+read back what it holds now (`get_name()`), read and set the flags of the
+function (`get_func_flags()`, `set_func_flags()`). Each of them documents a
+*return value*, and each of them can also raise; a raise in the middle of a run
+of two hundred slots would end the menu action in a traceback and leave the
+database named halfway with no summary at all. So a raise is counted with the
+names it could not write, under a word of its own -- `4 raised an exception`,
+never `refused by IDA`, because a call that threw did not answer anything --
+printed once with the call, its message and the address
+(`IDA raised RuntimeError: ... while naming the function at 0x...`), and the
+run goes on: the remaining slots are still named and the summary still prints. A name that was written but cannot be read back is not counted as
+renamed either -- the read-back is the fact the counter is about -- and a
+comment whose question raises says so instead of disappearing (the comment
+paths already worked that way).
 
 **What is *not* applied**
 Prototypes, structure types and variable names, and the annotations of this

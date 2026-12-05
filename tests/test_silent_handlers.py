@@ -79,6 +79,11 @@ SILENT = {
     ("pci_port.py", "_read"): (1, FALLBACK),
     # a file that cannot be opened or decoded: the caller prints the sentence
     ("pci_port.py", "_read_text"): (2, FALLBACK),
+    # a name whose set_name()/get_name() raised: the caller counts it and says
+    # which call failed, so the tuple is the sentence (round 98)
+    ("pci_port.py", "_write_name"): (2, FALLBACK),
+    # the same for the question "is there a function here?"
+    ("pci_port.py", "_function_start"): (1, FALLBACK),
     ("pci_port.py", "register_port_actions"): (1, CLEANUP),
     ("pci_report.py", "_is_plain_number"): (1, FALLBACK),
     ("pci_report.py", "hierarchy_order"): (1, FALLBACK),

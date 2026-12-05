@@ -1495,7 +1495,17 @@ def _port_item_comment(ea, text, repeatable, counters):
 
 def _port_func_comment(ea, text, repeatable, counters):
     """The function comment of the function at ``ea`` (nothing without one)."""
-    if ida_compat.func_start(ea) == ida_idaapi.BADADDR:
+    start, why_not = _function_start(ea)
+    if why_not:
+        # the question itself failed: say which call, and do not keep counting
+        # the same address as "no function" (round 98)
+        if _has_text(text):
+            _failed(counters, "comment_failed",
+                    "whether there is a function at {:#x} could not be asked "
+                    "({}), so a comment stays where it was."
+                    .format(ea, why_not))
+        return
+    if start == ida_idaapi.BADADDR:
         if _has_text(text):
             _failed(counters, "comment_failed",
                     "there is no function at {:#x} to take a comment.".format(ea))
@@ -1507,7 +1517,7 @@ def _port_func_comment(ea, text, repeatable, counters):
 
 
 def _write_name(ea, name):
-    """Write ``name`` at ``ea``; ``(ok, why)`` -- and never a variation of it.
+    """Write ``name`` at ``ea``; ``(ok, why, raised)`` -- never a variation of it.
 
     Two flags this tool must not pass, for the same reason: they write something
     other than the name that was asked for, quietly.
@@ -1524,15 +1534,80 @@ def _write_name(ea, name):
 
     The name is then read back: whatever the flags did, the database is asked
     what it holds now, which is the fact the counter is about.
+
+    ``raised`` says which of the two failures it was: an exception is not a
+    refusal, and the summary line counts them apart ("refused by IDA" is what a
+    ``False`` is, "raised an exception" is what a call that threw is) -- the
+    difference is the whole point of round 98.
     """
-    if not ida_name.set_name(ea, name, ida_name.SN_NOWARN):
+    try:
+        written = ida_name.set_name(ea, name, ida_name.SN_NOWARN)
+    except Exception as e:
+        # an API that *raises* is not a name that was written: the run has to
+        # keep going, count it, and say which call failed where (round 98)
+        return (False, "IDA raised {}: {} while naming the function at {:#x}."
+                .format(type(e).__name__, e, ea), True)
+    if not written:
         return (False, "IDA refused the name {} for the function at {:#x}."
-                .format(name, ea))
-    written = ida_name.get_name(ea) or ""
+                .format(name, ea), False)
+    try:
+        written = ida_name.get_name(ea) or ""
+    except Exception as e:
+        return (False, "the name at {:#x} was written but cannot be read back "
+                       "({}: {}), so this run does not count it as renamed."
+                .format(ea, type(e).__name__, e), True)
     if written == name:
-        return (True, "")
+        return (True, "", False)
     return (False, "IDA stored the name {} instead of {} for the function at "
-                   "{:#x}.".format(written or "nothing", name, ea))
+                   "{:#x}.".format(written or "nothing", name, ea), False)
+
+
+def _function_start(ea):
+    """``(start, why the question failed)``; never a traceback out of a menu entry.
+
+    ``ida_compat.func_start()`` is an SDK call like any other, and an SDK call
+    that raises in the middle of writing names would end the menu action with a
+    traceback and a database half named (round 98).
+    """
+    try:
+        return (ida_compat.func_start(ea), "")
+    except Exception as e:
+        return (ida_idaapi.BADADDR, "{}: {}".format(type(e).__name__, e))
+
+
+def _library_flag(start, ea, counters):
+    """Mark a function as library code; count what the database answered.
+
+    ``get_func_flags()`` is "flags, or 0 if no chunk at ea" (funcs.hpp:884) and
+    ``set_func_flags()`` answers ``\\return success`` (funcs.hpp:915): both can
+    raise as well as answer, and neither answer may be dropped.
+    """
+    try:
+        flags = ida_funcs.get_func_flags(start)
+    except Exception as e:
+        _failed(counters, "raised",
+                "the flags of the function at {:#x} could not be read ({}: {}), "
+                "so it is not marked as library code."
+                .format(ea, type(e).__name__, e))
+        return
+    if flags & ida_funcs.FUNC_LIB:
+        return
+    try:
+        written = ida_funcs.set_func_flags(start, flags | ida_funcs.FUNC_LIB)
+    except Exception as e:
+        _failed(counters, "raised",
+                "IDA raised {}: {} while marking the function at {:#x} as a "
+                "library function.".format(type(e).__name__, e, ea))
+        return
+    if written:
+        _count(counters, "library")
+    else:
+        # the same sentence the classifier prints for the same refusal
+        # (method_classifier._flag_refused), so one event reads one way
+        # wherever it happens (round 97)
+        _failed(counters, "failed",
+                "IDA refused to mark the function at {:#x} as a "
+                "library function; it is still user code.".format(ea))
 
 
 def refusal_sentence(reason, name, ea):
@@ -1596,10 +1671,28 @@ def apply_plan(answer, options=None, dry_run=False):
                     _count(counters, action.get("reason") or "no_name")
                 continue
             ea = action["ea"]
-            start = ida_compat.func_start(ea)
+            start, why_not = _function_start(ea)
+            if why_not:
+                _failed(counters, "raised",
+                        "the function at {:#x} could not be asked about ({}), so "
+                        "its slot keeps its own name.".format(ea, why_not))
+                continue
             if start == ida_idaapi.BADADDR and options.add_funcs:
-                ida_funcs.add_func(ea)
-                start = ida_compat.func_start(ea)
+                try:
+                    ida_funcs.add_func(ea)
+                except Exception as e:
+                    _failed(counters, "raised",
+                            "IDA raised {}: {} while making a function at {:#x}; "
+                            "its slot keeps its own name."
+                            .format(type(e).__name__, e, ea))
+                    continue
+                start, why_not = _function_start(ea)
+                if why_not:
+                    _failed(counters, "raised",
+                            "the function just made at {:#x} could not be asked "
+                            "about ({}), so its slot keeps its own name."
+                            .format(ea, why_not))
+                    continue
             if start == ida_idaapi.BADADDR:
                 _count(counters, "no_function")
                 continue
@@ -1610,16 +1703,17 @@ def apply_plan(answer, options=None, dry_run=False):
                 if dry_run:
                     _count(counters, "renamed")
                 else:
-                    written, why_not = _write_name(start, action["name"])
+                    written, why_not, raised = _write_name(start, action["name"])
                     if written:
                         _count(counters, "renamed")
                     else:
-                        _failed(counters, "failed", why_not)
+                        # a raise and a False are two facts, and the summary
+                        # says which this run had
+                        _failed(counters, "raised" if raised else "failed", why_not)
             else:
                 # the name of the analyst or of a symbol: it stays
                 _count(counters, "kept")
-            if entry.get("library") and not dry_run \
-                    and not (ida_funcs.get_func_flags(start) & ida_funcs.FUNC_LIB):
+            if entry.get("library") and not dry_run:
                 # funcs.hpp:884/917 -- the address form is the documented one;
                 # func_t.flags + update_func() is what 9.5 deprecates
                 # (funcs.hpp:326/413).  The address is the function's *start*:
@@ -1627,16 +1721,7 @@ def apply_plan(answer, options=None, dry_run=False):
                 # (:881) but set_func_flags() takes "start address of the
                 # function chunk" (:913), and a vftable slot may point into the
                 # middle of one (round 84)
-                if ida_funcs.set_func_flags(
-                        start, ida_funcs.get_func_flags(start) | ida_funcs.FUNC_LIB):
-                    _count(counters, "library")
-                else:
-                    # the same sentence the classifier prints for the same
-                    # refusal (method_classifier._flag_refused), so one event
-                    # reads one way wherever it happens (round 97)
-                    _failed(counters, "failed",
-                            "IDA refused to mark the function at {:#x} as a "
-                            "library function; it is still user code.".format(ea))
+                _library_flag(start, ea, counters)
         if options.comments:
             if _has_text(entry.get("comment")):
                 if dry_run:
@@ -1685,6 +1770,7 @@ COUNTER_WORDS = (
     ("not_a_name", "could not be named here"),
     ("too_long", "too long for IDA"),
     ("failed", "refused by IDA"),
+    ("raised", "raised an exception"),
     ("library", "marked library"),
     ("hierarchy", "hierarchy comment", "hierarchy comments"),
 )
