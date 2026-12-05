@@ -72,7 +72,7 @@ constants: 246 in the model, 238 compared (4 through their OBSOLETE_* original),
 coverage: 75 IDAPython names are called, 75 of them are named in the documentation, 0 are not
 signatures: 242 callables in the model: 25 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 196 not resolvable (150 names the Python layer never mentions, 34 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 109 module-level functions the model defines, 94 are in the export list, 15 only in the SDK's Python source, 0 nowhere: 
-citations: 620 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 494 name a symbol their module exports, 13 are the comment for the parameter the sentence names, 113 point into code (behaviour, not a name); 34 quoted phrases, 34 of them in the cited file; 0 worth a look
+citations: 630 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 504 name a symbol their module exports, 13 are the comment for the parameter the sentence names, 113 point into code (behaviour, not a name); 34 quoted phrases, 34 of them in the cited file; 0 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -1148,6 +1148,37 @@ them was a wrong *explanation* rather than a wrong call.
     clock.  The seventh, anchoring a quotation window at the citation's end
     instead of its start, changes nothing here: no citation in the repository
     starts and ends in different cells of its table row.
+
+41. **No database holds a name of 512 characters (round 82).**
+    `name.hpp:26` fixes the maximum -- ``MAXNAMELEN`` 512, "with the trailing
+    zero" -- and the model carried the constant without ever using it, so it
+    stored any length at all.  A demangled C++ template is easily 600
+    characters:
+
+        ?draw@Painter@@UEAAXPEAV?$vector@V?$allocator@VShape@@@...
+
+    The port handed such a name to `set_name()` and the count called the slot
+    renamed.  A real database holds a truncated name or none at all, and either
+    is a name nobody asked for -- the round-80 rule.
+
+    The header says what the maximum *is*, not what happens past it: `name.hpp`
+    lines `:48-49` document the two return values of `set_name()` and nothing
+    else, so a refusal, a truncation and the variation `SN_FORCE` promises are
+    all consistent with the page.  The tool therefore does not ask.  `plan()`
+    refuses the slot with `too_long` **before** `set_name()` is called (a test
+    spies on the call), the warning gives the length and the maximum
+    (`MAX_NAME_LENGTH`, `pyclassinformer/pci_port.py`), and the count says
+    `1 too long for IDA` -- which is not the same as "had no name in the port
+    file".  The model refuses a name of `MAXNAMELEN` characters or more itself,
+    as one more way it can say no.
+
+    Which of the three a real IDA does is item 9.47 of
+    `docs/real-ida-checks.md`.
+
+    Tests: `test_apidocs` pins the model's boundary (511 accepted, 512 refused);
+    `test_port.TestApplying` pins both ends of it through a whole port -- 511
+    characters written and read back, 600 refused with the sentence and the
+    counter, and `set_name()` never sees the long name.
 
 ## 5. The message channel (`print`)
 

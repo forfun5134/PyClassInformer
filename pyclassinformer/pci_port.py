@@ -134,6 +134,11 @@ _SIGNATURE_CHARS = " \t()"
 #: hundreds of classes does not flood the output window
 MAX_WARNINGS = 5
 
+#: the longest name IDA keeps.  ``MAXNAMELEN`` is 512 "with the trailing zero"
+#: (name.hpp:26), so 511 characters fit and a longer name cannot be stored by
+#: any database -- a demangled C++ template is easily 600.
+MAX_NAME_LENGTH = 511
+
 #: what the two file dialogs say.  The third argument of
 #: ``ida_kernwin.ask_file()`` is the dialog's *title*, and a filter is put in it
 #: after a ``FILTER `` prefix and before a newline (apidoc/ida_kernwin.py:236);
@@ -965,7 +970,14 @@ def plan(document, result, u=None):
                                             slot.get("name", ""),
                                             bool(slot.get("pure")))
             refused = ""
-            if name and not name_ida_can_keep(name):
+            if name and len(name) > MAX_NAME_LENGTH:
+                # no database can store this one: a name is at most MAXNAMELEN
+                # characters with its trailing zero (name.hpp:26), and the file
+                # has a longer name than that.  The file has the name; it is
+                # this database that cannot keep it, which is what the counter
+                # has to say
+                refused, name, reason = name, "", "too_long"
+            elif name and not name_ida_can_keep(name):
                 # this database would store the name with '_' where ida.cfg does
                 # not accept a character: the file has a name, this database
                 # cannot keep it as it is
@@ -1202,6 +1214,26 @@ def _write_name(ea, name):
                    "{:#x}.".format(written or "nothing", name, ea))
 
 
+def refusal_sentence(reason, name, ea):
+    """Why the function at ``ea`` keeps its own name, in one sentence.
+
+    Two reasons a name in the port file cannot be written here, and they are not
+    the same sentence: the characters (``ida.cfg`` decides which a name may
+    have, name.hpp:57) and the length (``MAXNAMELEN``, name.hpp:26).  A
+    ``too_long`` name is refused before ``set_name()`` is called at all, because
+    the header fixes the maximum and says nothing about what IDA does past it --
+    a truncation or a variation would both be a name nobody asked for, which is
+    what round 80 was about.
+    """
+    if reason == "too_long":
+        return ("the name of the function at {:#x} is {} characters and IDA "
+                "keeps at most {}, so it keeps its own."
+                .format(ea, len(name), MAX_NAME_LENGTH))
+    return ("the name {} would be stored with '_' in it here (ida.cfg decides "
+            "which characters a name may have), so the function at {:#x} keeps "
+            "its own.".format(name, ea))
+
+
 def apply_plan(answer, options=None, dry_run=False):
     """Write the names of ``answer`` into this database; returns the counters.
 
@@ -1229,15 +1261,15 @@ def apply_plan(answer, options=None, dry_run=False):
             if not action["name"]:
                 if action.get("refused"):
                     # the difference between "the port file has no name" and
-                    # "it has one this database cannot keep" is worth a line
-                    _count(counters, action.get("reason") or "not_a_name")
-                    if "refused" not in said:
-                        said.add("refused")
-                        print("[PyClassInformer] Warning: the name {} would be "
-                              "stored with '_' in it here (ida.cfg decides which "
-                              "characters a name may have), so the function at "
-                              "{:#x} keeps its own."
-                              .format(action["refused"], action["ea"]))
+                    # "it has one this database cannot keep" is worth a line,
+                    # and so is the difference between the two reasons a name
+                    # cannot be kept: a character and a length (round 82)
+                    reason = action.get("reason") or "not_a_name"
+                    _count(counters, reason)
+                    if reason not in said:
+                        said.add(reason)
+                        print("[PyClassInformer] Warning: " + refusal_sentence(
+                            reason, action["refused"], action["ea"]))
                 else:
                     _count(counters, action.get("reason") or "no_name")
                 continue
@@ -1322,6 +1354,7 @@ COUNTER_WORDS = (
     ("pure", "pure slot", "pure slots"),
     ("ctor", "constructor of another class", "constructors of another class"),
     ("not_a_name", "could not be named here"),
+    ("too_long", "too long for IDA"),
     ("failed", "refused by IDA"),
     ("library", "marked library"),
     ("hierarchy", "hierarchy comment", "hierarchy comments"),

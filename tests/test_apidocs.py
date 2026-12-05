@@ -589,6 +589,13 @@ class TestDocumentedConstants(unittest.TestCase):
         self.assertTrue(ida_name.set_name(0x4000, ""))
         self.assertNotEqual(ida_name.get_name(0x4000), "Dog::speak")
         self.assertFalse(ida_name.set_name(0x6000, None))
+        # a name is at most MAXNAMELEN characters *with the trailing zero*
+        # (name.hpp:26): 511 characters fit, 512 do not, and the model used to
+        # store any length at all (round 82)
+        self.assertTrue(ida_name.set_name(0x7000, "n" * 511))
+        self.assertEqual(ida_name.get_name(0x7000), "n" * 511)
+        self.assertFalse(ida_name.set_name(0x8000, "n" * 512))
+        self.assertNotEqual(ida_name.get_name(0x8000), "n" * 512)
 
     def test_the_search_flags_are_the_documented_bits(self):
         """``search.hpp:20-32`` -- ``SEARCH_IDENT`` is ``0x080``, not ``0x010``."""
