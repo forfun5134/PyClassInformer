@@ -125,8 +125,15 @@ def get_func_flags(ea):
 
 
 def set_func_flags(ea, flags):
-    """``funcs.hpp:917`` -- write the flags of the function chunk at ``ea``."""
-    f = get_func(ea)
+    """``funcs.hpp:917`` -- write the flags of the chunk that *starts* at ``ea``.
+
+    The header's parameter is "start address of the function chunk" (``:913``),
+    which is not what ``get_func_flags()`` takes: that one says "any address in a
+    function chunk" (``:881``).  This model accepted any address for both, so a
+    call that passed a vftable slot pointing into the middle of a function looked
+    exactly like one that passed the function's start (round 84).
+    """
+    f = image.IMAGE.funcs.get(ea)
     if f is None:
         return False
     f.flags = flags

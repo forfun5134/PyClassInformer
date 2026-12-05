@@ -672,6 +672,26 @@ class TestMethodClassifier(unittest.TestCase):
         self.assertEqual(mc.rename_funcs([vfea], "Dog::"), 0)
         self.assertEqual(ida_funcs.get_func_name(vfea), "sub_parse_header")
 
+    def test_a_slot_inside_a_function_is_named_at_the_functions_start(self):
+        """``set_name()``: "tail bytes can't have names" (name.hpp:39).
+
+        A vftable slot that points into the middle of a function cannot carry a
+        name of its own -- the name belongs to the function's start, and the model
+        used to accept it at the slot, so a classifier that named the wrong
+        address looked exactly like a correct one (round 84).  The same address
+        is the one ``set_func_flags()`` wants (funcs.hpp:913).
+        """
+        img, expected = harness.build(classes_mixed(), x64=True, name_functions=False)
+        result = harness.quiet(harness.parse, img)
+        import ida_funcs
+        import pyclassinformer.method_classifier as mc
+        vfea = list(result.values())[0].vfeas[0]
+        ida_funcs.del_func(vfea)
+        ida_funcs.add_func(vfea - 8, vfea + 8)
+        self.assertTrue(mc.rename_func(vfea, "Dog::", "speak", is_lib=True))
+        self.assertEqual(ida_funcs.get_func_name(vfea - 8), "Dog::speak")
+        self.assertTrue(ida_funcs.get_func_flags(vfea - 8) & ida_funcs.FUNC_LIB)
+
     def test_disabled_config_does_nothing(self):
         img, expected = harness.build(classes_mixed(), x64=True, name_functions=False)
         result = harness.quiet(harness.parse, img)

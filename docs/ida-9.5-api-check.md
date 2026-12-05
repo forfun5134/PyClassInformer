@@ -67,12 +67,12 @@ arguments: 67 parameters of the model are never read, 67 of them are on the §4.
 calls: 257 call sites: 59 compared with a documented signature, 0 problems; 44 call this repository's own module (not IDAPython), 28 construct an SDK type, 126 have no documented signature (54 names)
 calls: 75 called names: 69 in the export list, 6 only in the module's Python source, 0 unknown: 
 calls: 8 of the 75 called functions carry a deprecation note (8 only in fallbacks for older IDAs, 0 reached on this SDK):
-surface: 556 names the model exposes, 66 of them not in the SDK:
+surface: 557 names the model exposes, 67 of them not in the SDK:
 constants: 246 in the model, 238 compared (4 through their OBSOLETE_* original), 238 agree, 0 disagree, 8 not found in a header
 coverage: 75 IDAPython names are called, 75 of them are named in the documentation, 0 are not
-signatures: 246 callables in the model: 25 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 200 not resolvable (154 names the Python layer never mentions, 34 Python protocol methods, 12 a name that belongs elsewhere)
+signatures: 247 callables in the model: 25 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 201 not resolvable (155 names the Python layer never mentions, 34 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 112 module-level functions the model defines, 97 are in the export list, 15 only in the SDK's Python source, 0 nowhere: 
-citations: 655 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 529 name a symbol their module exports, 13 are the comment for the parameter the sentence names, 113 point into code (behaviour, not a name); 34 quoted phrases, 34 of them in the cited file; 0 worth a look
+citations: 673 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 547 name a symbol their module exports, 13 are the comment for the parameter the sentence names, 113 point into code (behaviour, not a name); 42 quoted phrases, 42 of them in the cited file; 0 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -1223,6 +1223,40 @@ them was a wrong *explanation* rather than a wrong call.
     model holds them, `SN_AUTO` and `SN_NON_AUTO`), and both directions in
     `test_port.TestApplying` -- an analyst's `sub_`-named function kept, an auto
     name without a prefix replaced.
+
+43. **The address IDA wants is the function's start (round 84).**
+    Three parameters are about the same address, and exactly one of them accepts
+    an address inside the function:
+
+    | Call | The header says | Header |
+    | --- | --- | --- |
+    | `set_name(ea, …)` | "tail bytes can't have names" | name.hpp:39 |
+    | `set_func_flags(ea, flags)` | "ea start address of the function chunk" | funcs.hpp:913 |
+    | `get_func_flags(ea)` | "ea any address in a function chunk" | funcs.hpp:881 |
+
+    A vftable slot is usually the first instruction of its function, and then all
+    three addresses are one, so nothing looks wrong.  A slot that points into the
+    middle of a function -- a thunk, a body two methods share -- is the case the
+    headers separate, and the two callers had it wrong in different ways: the
+    port wrote the name at the function's start but set the library flag at the
+    slot, and the classifier wrote both there.
+
+    The model accepted a name on a tail byte and flags at any address, so the
+    tests could not tell the two addresses apart; it now refuses both the way the
+    headers do (a name on a tail byte, flags by anything but the chunk's start),
+    and both callers ask `ida_compat.func_start()` first.
+
+    Tests: `test_apidocs` pins the model (flags only by the start, the same flags
+    read from any address, no name on a tail byte); `test_port.TestApplying` and
+    `test_ui` run a real port and a real classification with the first slot four
+    bytes into its function, and check that the name and the flag land on the
+    function's start while the slot keeps its own name.
+
+    The three line numbers were wrong on the first pass -- 37 and 914 instead of
+    39 and 913 -- which is what the citation checker cannot catch: line 37 is the
+    comment for the parameter and line 914 the comment for the next one, so both
+    resolve and both look plausible.  A claim about a sentence needs the sentence,
+    not just a line that exists.
 
 ## 5. The message channel (`print`)
 

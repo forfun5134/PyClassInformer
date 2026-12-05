@@ -85,6 +85,21 @@ def _fix_name(name):
     return "".join(char if char in NAME_CHARS else "_" for char in name)
 
 
+def _is_tail_byte(ea):
+    """Is ``ea`` inside a function but not at its start?  (``name.hpp:39``)
+
+    "tail bytes can't have names" -- the parameter of ``set_name()`` says so, and
+    ``SN_DELTAIL`` (``:87``) exists to delete the hindering item, which says the
+    refusal is real.  The model accepted a name anywhere, so a caller that named
+    a vftable slot pointing into the middle of a function looked the same as one
+    that named the function's start (round 84).
+    """
+    for start, func in image.IMAGE.funcs.items():
+        if start < ea < func.end_ea:
+            return True
+    return False
+
+
 def _auto_name(ea):
     item = image.IMAGE.get_item(ea)
     if item is not None and item[0] == image.KIND_CODE:
@@ -152,6 +167,9 @@ def set_name(ea, name, flags=0):
     if name == "":
         image.IMAGE.delete_name(ea)
         return True
+    # name.hpp:39 -- a tail byte cannot have a name
+    if _is_tail_byte(ea):
+        return False
     # name.hpp:26 -- MAXNAMELEN counts the trailing zero
     if len(name) + 1 > MAXNAMELEN:
         return False
