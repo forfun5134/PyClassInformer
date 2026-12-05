@@ -616,6 +616,117 @@ class TestAReportAsTheSource(unittest.TestCase):
                              [(a["ea"], a["name"], a["reason"]) for a in other["actions"]])
 
 
+class TestAFileThisPluginDidNotWrite(unittest.TestCase):
+    """A port file comes from somewhere: a colleague, a download, an edit.
+
+    Every field has a documented type, and a file that gets one wrong is refused
+    with a sentence.  Two of them were not refused at all before round 93:
+    ``"library": "no"`` is a *string*, and a string is true, so every matched
+    function was marked as library code; ``"bases": [1]`` reached the hierarchy
+    comment, where ``", ".join`` raised a TypeError out of the menu action --
+    which in IDA is a traceback, not a sentence.
+    """
+
+    def setUp(self):
+        _img, _result, self.document = port_of()
+        self.tmpdir = tempfile.mkdtemp(prefix="pci_port_")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def refused(self, payload):
+        """``(document, output)`` for a file that holds ``payload``."""
+        import pyclassinformer.pci_port as pci_port
+        path = os.path.join(self.tmpdir, "some.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle)
+        return harness.capture_stdout(pci_port.read_document, path)
+
+    def with_row(self, **changes):
+        row = dict(self.document["vftables"][0])
+        row.update(changes)
+        return dict(self.document, vftables=[row])
+
+    CASES = (
+        ("a bases list of numbers", {"bases": [1, 2]},
+         "has a bases list that is not a list of class names"),
+        ("bases that are not a list", {"bases": "Base"},
+         "has a bases list that is not a list of class names"),
+        ("a library flag that is text", {"library": "no"},
+         "has a library that is not true or false"),
+        ("a complete flag that is text", {"complete": "yes"},
+         "has a complete that is not true or false"),
+        ("an offset that is text", {"offset": "0"},
+         "has a offset that is not a number"),
+        ("a vftable address that is text", {"vftable": "0x1000"},
+         "has a vftable that is not a number"),
+        ("a mangled name that is a number", {"mangled": 7},
+         "has a mangled that is not text"),
+    )
+
+    def test_every_wrong_type_is_refused_and_named(self):
+        for title, change, sentence in self.CASES:
+            document, out = self.refused(self.with_row(**change))
+            self.assertIsNone(document, title)
+            self.assertIn(sentence, out, title)
+
+    def test_a_slot_flag_that_is_text_is_refused(self):
+        row = dict(self.document["vftables"][0])
+        methods = [dict(row["methods"][0], pure="yes")] + list(row["methods"][1:])
+        row["methods"] = methods
+        document, out = self.refused(dict(self.document, vftables=[row]))
+        self.assertIsNone(document)
+        self.assertIn("has a slot whose pure is not true or false", out)
+
+    def test_a_report_slot_name_that_is_a_number_is_refused(self):
+        """The conversion read the name into ``split_name()``: an int raised."""
+        import pyclassinformer.pci_report as pci_report
+        img, expected = harness.build(harness.SI_CLASSES, x64=True)
+        named = harness.quiet(harness.parse, img)
+        report = json.loads(pci_report.build_json(named))
+        row = dict(report["vftables"][0])
+        row["methods"] = [{"name": 12}]
+        document, out = self.refused(dict(report, vftables=[row]))
+        self.assertIsNone(document)
+        self.assertIn("a slot of vftable entry 0 has a name that is not text", out)
+
+    def test_a_report_that_converts_to_a_broken_port_file_is_refused(self):
+        """The converted document is checked like a written one (round 93)."""
+        import pyclassinformer.pci_report as pci_report
+        img, expected = harness.build(harness.SI_CLASSES, x64=True)
+        named = harness.quiet(harness.parse, img)
+        report = json.loads(pci_report.build_json(named))
+        row = dict(report["vftables"][0])
+        row.pop("hierarchy", None)
+        row["hierarchy_from_types"] = [1, 2]
+        document, out = self.refused(dict(report, vftables=[row]))
+        self.assertIsNone(document)
+        self.assertIn("the port file it converts to cannot be applied", out)
+        self.assertIn("a bases list that is not a list of class names", out)
+
+    def test_a_truncated_or_empty_file_is_a_sentence(self):
+        import pyclassinformer.pci_port as pci_port
+        for payload in (b'{"format": "pyclassinformer-port"', b"", b"\xff\xfe"):
+            path = os.path.join(self.tmpdir, "some.json")
+            with open(path, "wb") as handle:
+                handle.write(payload)
+            document, out = harness.capture_stdout(pci_port.read_document, path)
+            self.assertIsNone(document)
+            self.assertIn("could not be read as a port file", out)
+
+    def test_applying_a_bad_document_that_was_built_in_python_says_so(self):
+        """``apply_document()`` writes: it refuses what ``read_document()`` would."""
+        import pyclassinformer.pci_port as pci_port
+        bad = self.with_row(library="no")
+        img, result = target_of(harness.SI_CLASSES)
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, bad, result=result,
+            options=pci_port.port_options(confirm=False))
+        self.assertIsNone(counters)
+        self.assertIn("this cannot be applied", out)
+        self.assertIn("has a library that is not true or false", out)
+
+
 class TestTheHeaderOfTheFile(unittest.TestCase):
     """What the port file says about itself before anything is applied."""
 
