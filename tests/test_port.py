@@ -2282,8 +2282,9 @@ class TestTheMenu(unittest.TestCase):
         import pyclassinformer.pci_port as pci_port
         self.port = pci_port
         # the file the user picked last is module state: one test's file must
-        # not be the default of the next test's dialog
-        self.port.LAST_PATH["path"] = ""
+        # not be the default of the next test's dialog (a reset clears it too)
+        import pyclassinformer.pci_report as pci_report
+        pci_report.LAST_PATH.update({"path": "", "time": None})
         self.port._REGISTER_FAILED.clear()
         self.port.register_port_actions(register=True)
 
@@ -2303,6 +2304,63 @@ class TestTheMenu(unittest.TestCase):
             handle.write(json.dumps(self.document))
         return path
 
+    def test_the_import_entry_takes_a_report(self):
+        """The JSON a person has is often the report they exported, not a port file.
+
+        The entry says "from a JSON file" because it takes both: a report is
+        converted (`document_from_report`), and what it cannot carry -- the
+        analyst's comments -- is said before the plan (round 78, round 92).
+        """
+        import ida_kernwin
+        import ida_funcs
+        import pyclassinformer.pci_report as pci_report
+        # the source: a database that has the names; the target: another one,
+        # with the auto-generated names -- the two databases a report travels
+        # between
+        named_img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        named = harness.quiet(harness.parse, named_img)
+        path = os.path.join(self.tmpdir, "report.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(pci_report.build_json(named))
+        img, result = target_of(harness.SI_CLASSES)
+        # building a database resets the mock, the menu attachments with it
+        self.port.register_port_actions(register=True)
+        pci_report.LAST_RESULT["result"] = result
+        saved = ida_kernwin.FILE_ANSWER["value"]
+        ida_kernwin.FILE_ANSWER["value"] = path
+        try:
+            action = [a for a in ida_kernwin.ACTIONS.values()
+                      if a.label.startswith("PyClassInformer: Import")][0]
+            _, out = harness.capture_stdout(action.handler.activate, None)
+        finally:
+            ida_kernwin.FILE_ANSWER["value"] = saved
+        self.assertIn("the names of", out.lower())
+        self.assertEqual(len(ida_kernwin.ASKED), 1)
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        self.assertEqual(ida_funcs.get_func_name(dog.vfeas[0]), "Dog::speak")
+        self.assertEqual(os.path.basename(path), self.port._ask_default())
+
+    def test_the_import_dialog_offers_the_report_just_exported(self):
+        """One record, shared with pci_report: the JSON this plugin used last.
+
+        The three exports and the import are used one after the other; asking
+        for a name the user has to find again in the dialog is a step nobody
+        needs (round 92).
+        """
+        import pyclassinformer.pci_report as pci_report
+        path = os.path.join(self.tmpdir, "rtti_test_x64.json")
+        pci_report.remember_path(path)
+        self.assertEqual("rtti_test_x64.json", self.port._ask_default())
+
+    def test_the_preview_hands_its_file_to_the_import(self):
+        """Preview first, then import the same file: no second search."""
+        path = self.write_port_file()
+        img, result = target_of(harness.SI_CLASSES)
+        harness.capture_stdout(self.port.import_port, path=path, result=result,
+                               options=self.port.port_options(confirm=False),
+                               dry_run=True)
+        self.assertEqual(os.path.basename(path), self.port._ask_default())
+
     def test_the_two_actions_are_registered(self):
         import ida_kernwin
         for name, label, _what in self.port.PORT_ACTIONS:
@@ -2320,7 +2378,7 @@ class TestTheMenu(unittest.TestCase):
             [label for _name, label, _what in self.port.PORT_ACTIONS],
             ["PyClassInformer: Save the RTTI names for another database...",
              "PyClassInformer: Preview the RTTI names of another database...",
-             "PyClassInformer: Apply the RTTI names of another database..."])
+             "PyClassInformer: Import the RTTI names from a JSON file..."])
 
     def test_unregistering_removes_them(self):
         import ida_kernwin
@@ -2458,7 +2516,7 @@ class TestTheMenu(unittest.TestCase):
         try:
             ida_kernwin.ask_file = lambda *args: path
             action = [a for a in ida_kernwin.ACTIONS.values()
-                      if a.label.startswith("PyClassInformer: Apply")][0]
+                      if a.label.startswith("PyClassInformer: Import")][0]
             _, out = harness.capture_stdout(action.handler.activate, None)
         finally:
             ida_kernwin.ask_file = saved_file
@@ -2614,10 +2672,11 @@ class TestTheMenu(unittest.TestCase):
             _counters, _out = harness.capture_stdout(self.port.import_port)
         finally:
             ida_kernwin.ask_file = saved
-        self.assertEqual(self.port.LAST_PATH["path"], path)
+        self.assertEqual(self.port.last_path(), path)
         # the documented defval is "the initial file name", not a path
         self.assertEqual(asked[-1][1], os.path.basename(path))
-        self.port.LAST_PATH["path"] = ""
+        import pyclassinformer.pci_report as pci_report
+        pci_report.LAST_PATH["path"] = ""
 
     def test_the_plugin_loads_and_unloads_them(self):
         import importlib

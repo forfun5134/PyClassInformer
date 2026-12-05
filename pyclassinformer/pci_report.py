@@ -72,6 +72,19 @@ PLUGIN_VERSION = "1.1"
 #: the result of the last run, used by the export actions
 LAST_RESULT = {"result": None, "time": None}
 
+#: the JSON file this plugin wrote or read last, and when.  The import entry
+#: offers its name in the file dialog, so the report that was just exported is
+#: one Enter away instead of a file to find again (round 92).  ``pci_port``
+#: shares this record -- it is one question ("which JSON did we use last?"),
+#: not two, and its own ``LAST_PATH`` is this same dictionary.
+LAST_PATH = {"path": "", "time": None}
+
+
+def remember_path(path):
+    """Record the JSON file the plugin just wrote or read."""
+    LAST_PATH["path"] = path
+    LAST_PATH["time"] = time.time()
+
 #: Columns of the main chooser.  ``chcol`` is the ida_kernwin.Choose.CHCOL_*
 #: suffix used by the chooser; the same order is used for the CSV export.
 COLUMNS = (
@@ -638,6 +651,7 @@ def export(result, path=None, fmt=None):
         print("[PyClassInformer] Failed to export the report to {}: {}".format(path, e))
         return None
     print("[PyClassInformer] Report exported to {}".format(path))
+    remember_path(path)
     return path
 
 

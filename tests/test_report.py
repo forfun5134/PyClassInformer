@@ -330,6 +330,22 @@ class TestReport(unittest.TestCase):
         with open(path, "rb") as f:
             self.assertEqual(json.loads(f.read().decode("utf-8"))["tool"], "PyClassInformer")
 
+    def test_the_exported_path_is_remembered(self):
+        """The import entry offers this name, so the round trip is one Enter.
+
+        "Import the RTTI names from a JSON file..." is the counterpart of the
+        three exports; before round 92 it offered the *port* name whatever the
+        user had just written, so the file had to be found again by hand.
+        """
+        saved = dict(self.report.LAST_PATH)
+        try:
+            path = os.path.join(self.tmpdir, "remembered.json")
+            self.report.export(self.result, path=path)
+            self.assertEqual(self.report.LAST_PATH["path"], path)
+            self.assertIsNotNone(self.report.LAST_PATH["time"])
+        finally:
+            self.report.LAST_PATH.update(saved)
+
     def test_the_export_dialog_has_a_title_and_a_filter(self):
         """The third argument of ask_file() is the title, and the filter is in it.
 
