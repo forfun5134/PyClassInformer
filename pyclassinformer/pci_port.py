@@ -1631,9 +1631,12 @@ def apply_plan(answer, options=None, dry_run=False):
                         start, ida_funcs.get_func_flags(start) | ida_funcs.FUNC_LIB):
                     _count(counters, "library")
                 else:
+                    # the same sentence the classifier prints for the same
+                    # refusal (method_classifier._flag_refused), so one event
+                    # reads one way wherever it happens (round 97)
                     _failed(counters, "failed",
                             "IDA refused to mark the function at {:#x} as a "
-                            "library function.".format(ea))
+                            "library function; it is still user code.".format(ea))
         if options.comments:
             if _has_text(entry.get("comment")):
                 if dry_run:

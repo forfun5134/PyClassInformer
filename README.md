@@ -531,6 +531,12 @@ The detected methods are moved to each class folder in Functions and Names subvi
 > [!NOTE]
 > This is only available IDA 7.7 or later. 
   
+If IDA refuses to mark a matched function as library code, one warning says which
+function, at most five of them, then the count: the class stays user code, and a
+run that said nothing about it would look like one that worked. What is read is
+the `\return success` of `set_func_flags()` (funcs.hpp, line 915); the port
+file's `library` rows read the same answer.
+  
 ![method classifications](/images/classification.png)  
   
 PyClassInformer also displays a new widget named "Method Classifier". It lists all detected classes, vftables, virtual methods and possible constructors and destructors, and class hierarchies at once as a form of a tree.  

@@ -197,7 +197,31 @@ def change_dir_of_vfuncs(paths, data, dirtree):
     return moved
 
 
-def rename_func(ea, prefix="", fn="", is_lib=False):
+#: how many refusals of one kind are printed as their own line before only the
+#: count is said (the port file's rule, and the reason is the same: a database
+#: that refuses one flag may refuse hundreds, and a wall of them hides the first)
+MAX_WARNINGS = 5
+
+
+def _flag_refused(ea, counters):
+    """One ``FUNC_LIB`` the database would not take: counted, and said once.
+
+    ``set_func_flags()`` answers ":return: success" (funcs.hpp:915), and the flag
+    it writes is what the colour, the *Lib* column and the port file's
+    ``library`` field all read: a refusal is a class that stays user code.  The
+    port path has counted it since round 84; this one wrote the flag and said
+    nothing, so the two answers to one question differed (round 97).
+    """
+    if counters is None:
+        counters = {}
+    count = counters.get("lib_refused", 0) + 1
+    counters["lib_refused"] = count
+    if count <= MAX_WARNINGS:
+        print("[PyClassInformer] Warning: IDA refused to mark the function at "
+              "{:#x} as a library function; it is still user code.".format(ea))
+
+
+def rename_func(ea, prefix="", fn="", is_lib=False, counters=None):
     func_name = ida_compat.func_name(ea)
 
     # if a virtual method is not a valid function, skip it: the answer is ""
@@ -243,7 +267,8 @@ def rename_func(ea, prefix="", fn="", is_lib=False):
     if is_lib and start != ida_idaapi.BADADDR:
         flags = ida_funcs.get_func_flags(start)
         if not flags & ida_funcs.FUNC_LIB:
-            ida_funcs.set_func_flags(start, flags | ida_funcs.FUNC_LIB)
+            if not ida_funcs.set_func_flags(start, flags | ida_funcs.FUNC_LIB):
+                _flag_refused(start or ea, counters)
     return renamed
 
 
@@ -265,14 +290,15 @@ def rename_vftable_ref_funcs(paths, data, counters=None):
         # get the func eas that refer to vftables and rename them
         for funcea in get_ref_funcs(data, vftable_ea):
             if rename_func(funcea, class_name.split("<")[0] + "::",
-                           "possible_ctor_or_dtor", is_lib=is_lib):
+                           "possible_ctor_or_dtor", is_lib=is_lib,
+                           counters=counters):
                 counters["ctors"] = counters.get("ctors", 0) + 1
 
 
-def rename_funcs(func_eas, prefix="", is_lib=False):
+def rename_funcs(func_eas, prefix="", is_lib=False, counters=None):
     renamed = 0
     for ea in func_eas:
-        if rename_func(ea, prefix, is_lib=is_lib):
+        if rename_func(ea, prefix, is_lib=is_lib, counters=counters):
             renamed += 1
     return renamed
 
@@ -294,7 +320,8 @@ def rename_vfuncs(paths, data, counters=None):
         is_lib = (col.libflag == col.LIBLIB)
 
         counters["vfuncs"] = counters.get("vfuncs", 0) + rename_funcs(
-            vfunc_eas, class_name.split("<")[0] + "::", is_lib=is_lib)
+            vfunc_eas, class_name.split("<")[0] + "::", is_lib=is_lib,
+            counters=counters)
 
 
 def get_base_classes(data):
@@ -361,6 +388,12 @@ def method_classifier(data, config=None, icon=-1,
         print("[PyClassInformer] Warning: Your IDA does not have ida_dirtree or find_entry in dirtree_t. "
               "Skip creating dirs for classes and moving functions into them.")
 
+    refused = counters.get("lib_refused", 0)
+    if refused > MAX_WARNINGS:
+        # the first MAX_WARNINGS have their own line; the rest is a count, the
+        # way the port file's hierarchy warnings end
+        print("[PyClassInformer] Warning: and {} more functions IDA would not "
+              "mark as library.".format(refused - MAX_WARNINGS))
     message = done_message(counters.get("vfuncs", 0), counters.get("ctors", 0),
                            moved_vfuncs + moved_ctors)
     if message:
