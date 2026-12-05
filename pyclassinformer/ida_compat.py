@@ -617,12 +617,29 @@ def action_label_in_ida(name):
     the *name* exists, and with which label -- and the record below cannot
     replace it: the record says what this session did, this says what IDA has
     now (round 109).
+
+    The answers are normalised, because the SWIG ``result`` typemap that turns
+    the out parameter into a return value is not in the published SDK -- only
+    the ``%apply qstring *result { qstring *label }`` that asks for it
+    (swig/kernwin.i:14) is -- so a refusal may come back as ``None`` *or* as an
+    empty string, and a build without the typemap would answer the C++
+    ``bool``:
+
+    - ``False``: this IDA has no ``get_action_label()`` at all (7.x);
+    - ``None``: IDA has no action of that name (``None``, or an empty label);
+    - ``True``: IDA has the action, but the label came back as something other
+      than a string (an empty label would be the only other reading, and an
+      action without a label is not a thing IDA makes);
+    - a string: the label IDA has.
     """
     import ida_kernwin
     getter = getattr(ida_kernwin, "get_action_label", None)
     if getter is None:
         return False
-    return getter(name)
+    label = getter(name)
+    if isinstance(label, str):
+        return label or None
+    return None if not label else True
 
 
 def menu_action_state(name, menu_path):

@@ -175,7 +175,7 @@ def report_menu_entries():
             # what a copy that unregistered the name behind the plugin's back
             # looks like -- and the one thing the record alone cannot show
             state += " (IDA has no action by that name)"
-        elif ida_says is not False and ida_says != label:
+        elif isinstance(ida_says, str) and ida_says != label:
             # a different label means a *different copy* registered the name
             state += " (IDA's label is %r)" % (ida_says,)
         print("  %-14s %-62s %s" % (where, label, state))
