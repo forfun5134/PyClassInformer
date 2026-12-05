@@ -940,22 +940,31 @@ class TestWhereTheEntriesAre(unittest.TestCase):
     def test_entries_that_cannot_be_put_back_are_said_to_be_missing(self):
         """A teardown that keeps taking them out: say so, do not claim them.
 
-        One pass cannot beat a thief that is still there; the message says how
-        many are still out and the banner does not claim all seven (round 110).
+        No number of passes can beat a thief that is still there; the message
+        says how many are still out and the banner does not claim all seven
+        (rounds 110 and 113).
+
+        The thief sits on the step that registers the plugin's own entry and
+        takes it out again right after the registration -- a copy of the plugin
+        that is still alive would do that at any moment.  (Round 111's version
+        of this test put the thief inside ``_load_export_actions``, which the
+        repair no longer calls when no *export* entry is missing.)
         """
-        import pyclassinformer.ida_compat as ida_compat
-        real = self.plugin._load_export_actions
+        import ida_kernwin
 
-        def export_and_take_the_plugin_entry_again():
-            real()
-            ida_compat.unregister_menu_action("pyclassinformer:execute",
-                                              "Edit/Plugins/")
+        def register_and_lose_the_plugin_entry(only=()):
+            self.plugin.pci_plugin_t.attach_to_menu_and_toolbar(
+                self.entry, only)
+            ida_kernwin.detach_action_from_menu("Edit/Plugins/",
+                                                "pyclassinformer:execute")
+            ida_kernwin.unregister_action("pyclassinformer:execute")
 
-        self.plugin._load_export_actions = export_and_take_the_plugin_entry_again
+        real = self.entry.attach_to_menu_and_toolbar
+        self.entry.attach_to_menu_and_toolbar = register_and_lose_the_plugin_entry
         try:
             _value, out = harness.capture_stdout(self.entry.init)
         finally:
-            self.plugin._load_export_actions = real
+            self.entry.attach_to_menu_and_toolbar = real
         self.assertIn("could not be put back", out)
         self.assertNotIn("The JSON entries (import, preview, save) are in Edit/Plugins",
                          out)
@@ -1053,10 +1062,10 @@ class TestWhereTheEntriesAre(unittest.TestCase):
     def test_a_teardown_the_watch_cannot_repair_says_so_and_stops(self):
         """One sentence about it, not ten: the entry IDA refuses stays out."""
         import ida_kernwin
-        real = self.plugin._load_port_actions
+        real = self.plugin._put_back_port_actions
 
-        def unregister_the_plugin_entry_again():
-            real()
+        def unregister_the_plugin_entry_again(only=()):
+            real(only)
             ida_kernwin.detach_action_from_menu("Edit/Plugins/",
                                                 "pyclassinformer:execute")
             ida_kernwin.unregister_action("pyclassinformer:execute")
@@ -1064,11 +1073,11 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         for name in ("pyclassinformer:execute", "pyclassinformer:port_save"):
             ida_kernwin.detach_action_from_menu("Edit/Plugins/", name)
             ida_kernwin.unregister_action(name)
-        self.plugin._load_port_actions = unregister_the_plugin_entry_again
+        self.plugin._put_back_port_actions = unregister_the_plugin_entry_again
         try:
             _answer, out = harness.capture_stdout(harness.tick_timers, 4)
         finally:
-            self.plugin._load_port_actions = real
+            self.plugin._put_back_port_actions = real
         self.assertEqual(out.count("could not be put back"), 1)
         self.assertIn("could not be put back", out)
         self.assertEqual(dict(ida_kernwin.TIMERS), {})      # it stopped itself
@@ -1177,25 +1186,149 @@ class TestWhereTheEntriesAre(unittest.TestCase):
     def test_a_repair_step_that_raises_is_named_and_the_others_still_run(self):
         """One step failing must not cost the other two their pass."""
         import ida_kernwin
-        real = self.plugin._load_export_actions
+        real = self.plugin._put_back_export_actions
 
-        def export_raises():
+        def export_raises(only=()):
             raise RuntimeError("no export module")
 
         for name in ("pyclassinformer:execute", "pyclassinformer:export_json"):
             ida_kernwin.detach_action_from_menu("Edit/Plugins/", name)
             ida_kernwin.unregister_action(name)
-        self.plugin._load_export_actions = export_raises
+        self.plugin._put_back_export_actions = export_raises
         try:
             out_count, out = harness.capture_stdout(self.entry.put_the_entries_back)
         finally:
-            self.plugin._load_export_actions = real
+            self.plugin._put_back_export_actions = real
         self.assertEqual(out_count, 2)                 # what was missing to begin with
         self.assertIn("could not put the entries back (RuntimeError: no export module)",
                       out)
+        # said once, not once per pass (round 113)
+        self.assertEqual(out.count("could not put the entries back"), 1)
         self.assertIn("pyclassinformer:execute", ida_kernwin.ACTIONS)
         self.assertEqual([name for name in self.plugin.pci_plugin_t.missing_entries(self.entry)],
                          ["pyclassinformer:export_json"])
+
+    def test_only_the_entry_that_is_gone_is_registered_again(self):
+        """One lost entry costs one registration, not the whole menu (round 113).
+
+        Measured on round 112's code: one lost entry produced three calls of
+        each of the three steps and 38 ``detach_action_from_menu()`` calls --
+        every entry, three times, taken down and put back while the user may be
+        looking at the menu.
+        """
+        import ida_kernwin
+        detaches = []
+        real_detach = ida_kernwin.detach_action_from_menu
+
+        def detach(menu_path, name):
+            detaches.append(name)
+            return real_detach(menu_path, name)
+
+        ida_kernwin.detach_action_from_menu = detach
+        try:
+            ida_kernwin.unregister_action("pyclassinformer:export_json")
+            ida_kernwin.detach_action_from_menu("Edit/Plugins/",
+                                                "pyclassinformer:export_json")
+            del detaches[:]
+            self.assertEqual(self.entry.put_the_entries_back(), 1)
+        finally:
+            ida_kernwin.detach_action_from_menu = real_detach
+        # the lost name is registered, not "taken back and registered": IDA no
+        # longer has it, so `register_action()` answers True.  What matters is
+        # that no *other* entry was touched.
+        self.assertEqual([name for name in detaches
+                          if name != "pyclassinformer:export_json"], [])
+        self.assertEqual(self.plugin.pci_plugin_t.missing_entries(self.entry), [])
+
+    def test_the_repair_stops_after_the_pass_that_worked(self):
+        """Two lost entries, one pass: the second pass is not run (round 113)."""
+        import ida_kernwin
+        calls = {"attach": 0, "export": 0, "port": 0}
+        real_attach = self.entry.attach_to_menu_and_toolbar
+        real_export = self.plugin._put_back_export_actions
+        real_port = self.plugin._put_back_port_actions
+
+        def count(key, real):
+            def step(only=()):
+                calls[key] += 1
+                return real(only)
+            return step
+
+        self.entry.attach_to_menu_and_toolbar = count("attach", real_attach)
+        self.plugin._put_back_export_actions = count("export", real_export)
+        self.plugin._put_back_port_actions = count("port", real_port)
+        try:
+            for name in ("pyclassinformer:execute", "pyclassinformer:export_csv"):
+                ida_kernwin.detach_action_from_menu("Edit/Plugins/", name)
+                ida_kernwin.unregister_action(name)
+            self.assertEqual(self.entry.put_the_entries_back(), 2)
+        finally:
+            self.entry.attach_to_menu_and_toolbar = real_attach
+            self.plugin._put_back_export_actions = real_export
+            self.plugin._put_back_port_actions = real_port
+        self.assertEqual(calls, {"attach": 1, "export": 1, "port": 1})
+        self.assertEqual(len(ida_kernwin.MENU_ATTACHMENTS), 7)
+
+    def test_a_pass_that_does_not_help_ends_the_repair(self):
+        """Two lost, one re-lost at the end of every pass: two passes, not three.
+
+        The thief sits on the *last* step, so each pass ends with one entry out
+        no matter what the pass did -- the second pass cannot help, and a third
+        one cannot either (round 113).
+        """
+        import ida_kernwin
+        passes = []
+        real_port = self.plugin._put_back_port_actions
+
+        def ports_then_lose_one(only=()):
+            passes.append(sorted(only))
+            real_port(only)
+            ida_kernwin.detach_action_from_menu("Edit/Plugins/",
+                                                "pyclassinformer:port_save")
+            ida_kernwin.unregister_action("pyclassinformer:port_save")
+
+        self.plugin._put_back_port_actions = ports_then_lose_one
+        try:
+            for name in ("pyclassinformer:execute", "pyclassinformer:port_save"):
+                ida_kernwin.detach_action_from_menu("Edit/Plugins/", name)
+                ida_kernwin.unregister_action(name)
+            out = self.entry.put_the_entries_back()
+        finally:
+            self.plugin._put_back_port_actions = real_port
+        self.assertEqual(out, 2)
+        self.assertEqual(len(passes), 2)          # 2 -> 1 (helped), 1 -> 1 (not)
+
+    def test_nothing_missing_is_no_work_at_all(self):
+        """A clean load does not touch the menu a second time (round 113)."""
+        import ida_kernwin
+        detaches = []
+        real_detach = ida_kernwin.detach_action_from_menu
+
+        def detach(menu_path, name):
+            detaches.append(name)
+            return real_detach(menu_path, name)
+
+        ida_kernwin.detach_action_from_menu = detach
+        try:
+            self.assertEqual(self.entry.put_the_entries_back(), 0)
+        finally:
+            ida_kernwin.detach_action_from_menu = real_detach
+        self.assertEqual(detaches, [])
+
+    def test_a_destructor_does_not_raise(self):
+        """``__del__`` runs while IDA shuts down; `ida_kernwin` may be gone."""
+        plugin_mod = self.entry.plugin_mod
+
+        def no_kernwin(entry):
+            raise RuntimeError("ida_kernwin is gone")
+
+        real = self.plugin._entry_owner
+        self.plugin._entry_owner = no_kernwin
+        try:
+            plugin_mod.__del__()            # must not raise
+            self.assertTrue(True)
+        finally:
+            self.plugin._entry_owner = real
 
     def test_a_reload_installs_the_handlers_of_the_new_copy(self):
         """The entry must run the code that is loaded now, not the old object.

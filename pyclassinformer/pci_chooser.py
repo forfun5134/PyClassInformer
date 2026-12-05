@@ -82,8 +82,13 @@ MENU_PATH = "Edit/Plugins/"
 MENU_FLAGS = getattr(ida_kernwin, "SETMENU_APP", 0x1)
 
 
-def register_export_actions(register=True):
+def register_export_actions(register=True, only=None):
     """Register (or unregister) the export actions and their menu entries.
+
+    ``only`` is a set of names (round 113): a repair that knows exactly which
+    entries are gone passes it, so the ones that are in the menu are not taken
+    down and registered again; ``None`` is "all of them", which is what a load
+    does.
 
     An action that IDA refuses is named: without the warning the export
     entries would simply not be in the menu, and nothing would say why.  IDA
@@ -96,6 +101,8 @@ def register_export_actions(register=True):
     missing).
     """
     for name, label, fmt in EXPORT_ACTIONS:
+        if only is not None and name not in only:
+            continue
         if not register:
             try:
                 ida_compat.unregister_menu_action(name, MENU_PATH)
