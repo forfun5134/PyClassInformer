@@ -386,6 +386,9 @@ class TestCreatingAStruct(CompatTestCase):
         harness.build([], x64=False)
         self.ida_compat.reset_cache()
 
+    #: the three members of ``self.members``, by name
+    names = ("signature", "type", "self")
+
     def test_the_type_is_created_with_the_first_backend(self):
         for prefer in (True, False):
             harness.build([], x64=False)
@@ -449,6 +452,52 @@ class TestCreatingAStruct(CompatTestCase):
         self.assertEqual(info.backend, "none")
         self.assertEqual(info.size, 12)
         self.assertEqual(info.offsets["self"], 8)
+
+    def test_a_member_ida_refuses_is_not_a_structure(self):
+        """``add_struc_member()`` is "0 - ok, otherwise error code" (idc.py:4225).
+
+        The answer was thrown away, and the members *after* a refused one are
+        appended after a hole: every offset from there on is wrong, while
+        ``get_struc_size()`` can still come out right -- a structure that does
+        not describe the bytes it was applied to (round 91).
+        """
+        import idc
+        idc.REFUSED_MEMBERS.add("type")          # the second of three members
+        try:
+            info, out = harness.capture_stdout(
+                self.ida_compat.create_struct, "TestStruct", self.members, False,
+                prefer_legacy=True)
+        finally:
+            idc.REFUSED_MEMBERS.discard("type")
+        self.assertIn("IDA refused 1 of its members (the first is type, error -4)",
+                      out)
+        # the half-built structure is gone, so the *other* backend built it and
+        # the layout is the one the parser computed
+        self.assertTrue(info.applied)
+        self.assertEqual(info.backend, "typeinf")
+        tif = self.ida_compat._tinfo_by_name("TestStruct")
+        self.assertEqual(tif.get_size(), 12)
+
+    def test_a_refused_member_leaves_no_structure_behind(self):
+        """Otherwise the next run finds our own half-built type as a "conflict"."""
+        import ida_typeinf
+        import idc
+        import structstore
+        saved_udt = ida_typeinf.udt_type_data_t
+        idc.REFUSED_MEMBERS.update(self.names)
+        del ida_typeinf.udt_type_data_t        # and no other backend either
+        try:
+            info, out = harness.capture_stdout(
+                self.ida_compat.create_struct, "TestStruct", self.members, False,
+                prefer_legacy=True)
+        finally:
+            ida_typeinf.udt_type_data_t = saved_udt
+            for name in self.names:
+                idc.REFUSED_MEMBERS.discard(name)
+        self.assertIn("IDA refused 3 of its members", out)
+        self.assertNotIn("TestStruct", structstore.STRUCTS)
+        self.assertFalse(info.applied)
+        self.assertEqual(info.backend, "none")
 
     def test_a_backend_that_reports_another_size_is_reported(self):
         saved = self.ida_compat._create_struct_typeinf

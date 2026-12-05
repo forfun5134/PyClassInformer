@@ -1520,6 +1520,12 @@ class RTTICompleteObjectLocator(RTTIStruc):
         IDA usually puts the vftable symbol in front of the first method (the
         slot that holds the RTTI pointer); name that one, and fall back to the
         first method slot for databases that follow the other convention.
+
+        The fallback was never reached when the first answer was ``False``: the
+        loop broke on the *attempt*.  ``set_name()`` is "retval 0 failure"
+        (name.hpp:49) -- a name another address owns, a tail byte, a name too
+        long for the database -- and then the second address was left unnamed
+        (round 91).
         """
         colptr = vtable - u.PTR_SIZE
         try:
@@ -1529,8 +1535,10 @@ class RTTICompleteObjectLocator(RTTIStruc):
                     current = ""
                 if current == "" or current.startswith("off_") or current.startswith("unk_") \
                         or current.startswith("dword_") or current.startswith("qword_"):
-                    ida_name.set_name(ea, "vtable__" + self.name, ida_name.SN_NOWARN)
-                    break
+                    wanted = "vtable__" + self.name
+                    if ida_name.set_name(ea, wanted, ida_name.SN_NOWARN) \
+                            and (ida_name.get_name(ea) or "") == wanted:
+                        break
         except Exception:
             pass
 

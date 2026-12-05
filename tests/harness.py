@@ -54,6 +54,7 @@ def reset_modules():
     if hasattr(idc, "JUMPED"):
         del idc.JUMPED[:]
     ida_kernwin.REFUSED_JUMPS.clear()      # the addresses jumpto() says False for
+    idc.REFUSED_MEMBERS.clear()            # the struct members add_struc_member() refuses
     del ida_kernwin.JUMP_CALLS[:]
     #: "the cursor did not move" is said once per session, so a reset forgets it
     import pyclassinformer.mc_tree as mc_tree
