@@ -628,6 +628,15 @@ The file is read as UTF-8 with or without a byte order mark -- which is what a
 Windows editor writes when you add a rule to it, and which `json` alone refuses
 with a sentence about a BOM.
 
+The two colours the plugin paints with are IDA's own: it reads the colour of a
+library function and of a user function out of the **Functions** window
+(`get_chooser_rows()`), so the result matches whatever theme and palette you
+use. When that window cannot be read, the plugin uses its built-in colours and
+says so once a session -- and a kernel that answers `False` counts as "cannot
+be read", not as a Functions window with no rows: the two calls it makes (row 0,
+then every row) are both read, and a refused one means the vector holds the
+probe's single row rather than the window's rows.
+
 PyClassInformer also adds the FUNC_LIB flag to the methods that match the list. Therefore, you can recognize they are a part of static linked libraries.  
 The following images are before and after PyClassInformer execution. Many known class methods are found and IDA can recognize them as a part of static linked libraries.  
   

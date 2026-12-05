@@ -56,7 +56,7 @@ with the numbers the table quotes:
 | `signatures` | every callable the mock defines (247) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (112) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 25 compared directly and **18 through their `idc` name** (§4.37), 201 not resolvable (155 names the Python layer never mentions, 34 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 112 module-level functions exists** (98 in the export list, 14 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (61, in 37 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (75) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (851 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **631 name a symbol their module exports**, 71 are the comment for the parameter the sentence names, 149 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **60 quoted phrases, all of them in the file they cite** (§4.34) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (857 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **634 name a symbol their module exports**, 74 are the comment for the parameter the sentence names, 149 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **62 quoted phrases, all of them in the file they cite** (§4.34) |
 
 The block below is what the seven checks print on this tree, verbatim; the column
 above is the same numbers in prose.  `counts` compares the block line by line and
@@ -77,7 +77,7 @@ constants: 252 in the model, 244 compared (4 through their OBSOLETE_* original),
 coverage: 75 IDAPython names are called, 75 of them are named in the documentation, 0 are not
 signatures: 247 callables in the model: 25 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 201 not resolvable (155 names the Python layer never mentions, 34 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 112 module-level functions the model defines, 98 are in the export list, 14 only in the SDK's Python source, 0 nowhere: 
-citations: 851 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 631 name a symbol their module exports, 71 are the comment for the parameter the sentence names, 149 point into code (behaviour, not a name); 60 quoted phrases, 60 of them in the cited file; 0 worth a look
+citations: 857 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 634 name a symbol their module exports, 74 are the comment for the parameter the sentence names, 149 point into code (behaviour, not a name); 62 quoted phrases, 62 of them in the cited file; 0 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -128,7 +128,7 @@ see §7.
 | `idc.add_struc(-1, name, False)` | `add_struc(index, name, is_union)` — idc.py:4130, "index: -1" | ⚠️ see §4.2 |
 | `idc.add_struc_member(sid, name, -1, flag, base, 4, -1, 0, REF_OFF32)` | idc.py:4184; "offset of the new member … -1 means to add at the end"; "if is_off0(flag) then typeid specifies the offset base" | ⚠️ see §4.2 |
 | `idc.get_struc_id` / `del_struc` / `get_struc_size` | idc.py:3883 / 4154 / 3901 | ✅ still there in 9.5 |
-| `ida_kernwin.get_chooser_rows(cri, caption, what)` + `row.texts` / `row.attrs.color` | kernwin.hpp:7462 (out parameter first) and `chooser_row_info_t{texts, attrs, icon}` — kernwin.hpp:3379, exported at api_contents.brief:11242-11251; `\param what` is "**Either one of the GCRF_ flags, or a row index**" — kernwin.hpp:7458, and `GCRF_HIGH_BIT` is what separates the two (:3402) | ✅ out-parameter first; ⚠️ the plugin's first call passes `0`, so it asks for **row index 0** (a cheap probe for whether the chooser has rows), not for a flag — §4.28, and §7 for the append question |
+| `ida_kernwin.get_chooser_rows(cri, caption, what)` + `row.texts` / `row.attrs.color` | kernwin.hpp:7462 (out parameter first) and `chooser_row_info_t{texts, attrs, icon}` — kernwin.hpp:3379, exported at api_contents.brief:11242-11251; `\param what` is "**Either one of the GCRF_ flags, or a row index**" — kernwin.hpp:7459, `\return Success` :7460, "one entry per returned row" :7457, and `GCRF_HIGH_BIT` is what separates a flag from an index (:3402) | ✅ out-parameter first; ⚠️ the plugin's first call passes `0`, so it asks for **row index 0** (a cheap probe for whether the chooser has rows), not for a flag — §4.28, and §7 for the append question; both answers are read since round 100 (a `False` is not an empty chooser) |
 | `ida_idp.ph.id == PLFM_ARM` | `processor_t ph`; example `disassembler/ana_emu_out.py:50` does the same | ✅ |
 | `ida_dirtree.DIRTREE_FUNCS` / `DIRTREE_NAMES` | `dirtype_t` — dirtree.hpp:681-682 | ✅ |
 | `jumpto(ea)` | `bool jumpto(ea_t ea, int opnum=-1, int uijmp_flags=UIJMP_ACTIVATE)` — kernwin.hpp:5337, doc :5331, `opnum` :5333, `uijmp_flags` :5334, "``\return`` success" :5335; `idc.jumpto` is an alias (idc.py:573). The answer is read through `ida_compat.jump_to()` and said when it is `False` | ✅ two arguments defaulted, and the two that are not passed are the ones the model now records (§49) |
@@ -1563,15 +1563,22 @@ them was a wrong *explanation* rather than a wrong call.
     instead of trying the slot after it.  It reads the name back now, the
     round-80 rule, and only stops when the name is really there.
 
-    Examined and left alone: `get_chooser_rows()` is "``\return`` Success"
-    (kernwin.hpp:7460) and `get_func_colors.get_chooser_data()` ignores both
-    answers.  A refused `GCRF_ALL` leaves the probe row in the vector, the
-    colour comes out -1, and `get_gen_lib_func_colors()` already answers that
-    with the built-in colours -- and whether `GCRF_ALL` appends to that probe
-    row or replaces it is documented nowhere, so "read the answer" would leave
-    the next step a guess.
+    Round 100 finished the one that was left alone here: `get_chooser_rows()`
+    is "``\\return`` Success" (kernwin.hpp:7460) and
+    `get_func_colors.get_chooser_data()` ignored both answers.  The argument for
+    leaving it was that a refused `GCRF_ALL` leaves the probe row in the vector,
+    the colour of that row is *a* colour, and the built-in colours cover the
+    rest.  That is true only by accident: the partial vector is a read that did
+    not happen, so the one function that happens to be row 0 of the chooser gets
+    its own colour and every other function falls back -- the same run answering
+    two different ways depending on which function the query is about.  A
+    `False` now answers `None`, which the caller already treats as "no chooser",
+    and one line a session says so.  (The append question below is untouched by
+    this: it is about a *successful* second call.)
 
-    Tests: `test_ida_compat.TestCreatingAStruct` (a refused member is named,
+    Tests: `test_ui.TestAChooserTheKernelRefuses` (a refused probe and a
+    refused full read both answer `None`, and the row the probe left behind is
+    not used), `test_ida_compat.TestCreatingAStruct` (a refused member is named,
     the other backend builds the type, and nothing is left behind when no
     backend can), `test_rtti.TestSingleInheritance` (the second address is
     named when the first is refused).  Item 9.57 of `docs/real-ida-checks.md` is
@@ -1648,6 +1655,10 @@ header what "a name" is:
   document answers, not exceptions (name.hpp:48-49, funcs.hpp:884/915), so the
   test that makes one raise with `RuntimeError` is the model, and a real IDA
   that raises somewhere else is row 9.64;
+* what a `get_chooser_rows()` that answers `False` leaves in the vector it was
+  given -- the plugin now discards it (round 100), but whether the kernel
+  clears it, keeps the previous call's rows or leaves garbage is written down
+  nowhere, and that is what the argument for reading the answer was missing;
 * whether `get_chooser_rows()` **appends** to the vector it is given or replaces
   its contents (kernwin.hpp:7458-7466 says "one entry per returned row" and
   nothing about the old contents). The plugin calls it twice with the same

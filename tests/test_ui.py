@@ -320,6 +320,92 @@ class TestColorFallback(unittest.TestCase):
         self.assertEqual(chooser.defcolor, get_func_colors.DEFAULT_GEN_COLOR)
 
 
+class TestAChooserTheKernelRefuses(unittest.TestCase):
+    """``get_chooser_rows()`` answers ``\return Success`` (kernwin.hpp:7460).
+
+    The plugin calls it twice -- ``0`` (a probe: "does this chooser have rows?",
+    :7459) and ``GCRF_ALL`` -- and dropped both answers until round 100: a
+    ``False`` left the vector holding whatever the call before it put there, so
+    the plugin read the *first row* of a chooser it had failed to read, and used
+    its color as if it were the color of every function.
+    """
+
+    def setUp(self):
+        import ida_kernwin
+        import pyclassinformer.get_func_colors as get_func_colors
+        self.port = get_func_colors
+        self.saved_rows = ida_kernwin.CHOOSER_ROWS.get("Functions")
+        self.saved_read = ida_kernwin.get_chooser_rows
+        self.saved_dark = get_func_colors.qtutils.dark_mode_checker_t.is_dark_mode
+        get_func_colors._CHOOSER_REFUSED[:] = []
+        get_func_colors.qtutils.dark_mode_checker_t.is_dark_mode = \
+            staticmethod(lambda: False)
+        ida_kernwin.CHOOSER_ROWS["Functions"] = [
+            (["WinMain", "00001000", ".text", "8"], 0x33),
+            (["main", "00002000", ".text", "16"], 0x44),
+        ]
+
+    def tearDown(self):
+        import ida_kernwin
+        import pyclassinformer.get_func_colors as get_func_colors
+        ida_kernwin.get_chooser_rows = self.saved_read
+        ida_kernwin.CHOOSER_ROWS["Functions"] = self.saved_rows
+        get_func_colors.qtutils.dark_mode_checker_t.is_dark_mode = self.saved_dark
+        get_func_colors._CHOOSER_REFUSED[:] = []
+
+    def refuse(self, what):
+        """Make the kernel answer ``False`` for ``what`` (and only there)."""
+        import ida_kernwin
+        saved = self.saved_read
+        def answering(cri, chooser, what_asked):
+            if what_asked == what:
+                return False
+            return saved(cri, chooser, what_asked)
+        ida_kernwin.get_chooser_rows = answering
+
+    def test_a_refused_probe_is_no_rows(self):
+        """``False`` on row 0: there is nothing to read, not an empty chooser."""
+        self.refuse(0)
+        _, out = harness.capture_stdout(self.port.get_chooser_data)
+        self.assertIsNone(self.port.get_chooser_data())
+        self.assertIn("the rows of the Functions chooser could not be read", out)
+        self.assertIn("answered False for row 0", out)
+        self.assertIn("this run uses IDA's default colors", out)
+
+    def test_a_refused_full_read_does_not_use_the_probe_row(self):
+        """``False`` on ``GCRF_ALL``: the vector still holds row 0, and it is
+        *not* the chooser's answer -- the default colors must be used."""
+        import pyclassinformer.get_func_colors as get_func_colors
+        self.refuse(get_func_colors.ida_kernwin.GCRF_ALL)
+        (user, library), out = harness.capture_stdout(
+            self.port.get_gen_lib_func_colors)
+        self.assertIn("answered False for every row", out)
+        self.assertEqual(user, get_func_colors.DEFAULT_GEN_COLOR)
+        self.assertEqual(library, get_func_colors.DEFAULT_LIB_COLOR)
+        self.assertNotEqual(user, 0x33)
+
+    def test_an_empty_chooser_is_not_a_refusal(self):
+        """A chooser with no rows answers ``True`` with an empty vector: that is
+        the 9.3 workaround, and it says nothing."""
+        import ida_kernwin
+        ida_kernwin.CHOOSER_ROWS.pop("Functions")
+        _, out = harness.capture_stdout(self.port.get_chooser_data)
+        self.assertIsNone(self.port.get_chooser_data())
+        self.assertEqual("", out)
+
+    def test_the_refusal_is_said_once_a_session(self):
+        self.refuse(0)
+        _, first = harness.capture_stdout(self.port.get_chooser_data)
+        _, second = harness.capture_stdout(self.port.get_chooser_data)
+        self.assertEqual(1, first.count("could not be read"))
+        self.assertEqual("", second)
+
+    def test_a_read_that_works_still_reads_every_row(self):
+        cri = self.port.get_chooser_data()
+        self.assertIsNotNone(cri)
+        self.assertEqual(2, cri.size())
+
+
 class TestTitles(unittest.TestCase):
     """Both widgets say how many vftables they show, in the singular if need be."""
 
