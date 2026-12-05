@@ -56,10 +56,10 @@ def reset_modules():
 
     ida_compat.PREFER_LEGACY_STRUCT_API = None   # automatic (per IDA version)
     #: the mock keeps its ACTIONS across a reset (in IDA they belong to the
-    #: session, not to a database), so ``_OUR_ACTIONS`` stays too -- it is the
-    #: same set.  The *attachments* are dropped by the reset below, so the
-    #: bookkeeping of those goes with them.
-    ida_compat._OUR_ATTACHES.clear()
+    #: session, not to a database), so the names this session registered stay
+    #: too -- they are the same thing.  The *attachments* are dropped by the
+    #: reset above, so the record of those goes with them.
+    ida_compat._registry()["attaches"].clear()
     pci_utils.utils._instances.clear()
     libchk._checker = None
 
@@ -71,6 +71,30 @@ def reset_modules():
         struc.size = 0
         struc.offsets = {}
         struc._registered_key = None
+
+
+def pin_modules():
+    """Stop ``ida_idaapi.require()`` from reloading; returns the undo.
+
+    In IDA ``require()`` reloads the module it is given -- "if it does exist,
+    'reload()'s it" (py_idaapi.py:60) -- which re-defines the very functions a
+    test replaced, and the reload happens *inside* the code under test (the
+    plugin calls ``require("pyclassinformer.pyclassinformer")`` when the menu
+    entry runs).  A test that doubles a module the plugin reloads pins them
+    first, and says so here.
+    """
+    import ida_idaapi
+    saved = ida_idaapi.require
+
+    def pin(modulename, package=None):
+        import importlib
+        mod = importlib.import_module(modulename, package)
+        top = modulename.split(".")[0]
+        sys._getframe(1).f_globals[top] = sys.modules[top]
+        return mod
+
+    ida_idaapi.require = pin
+    return lambda: setattr(ida_idaapi, "require", saved)
 
 
 def build(classes, x64=True, extra_setup=None, use=True, input_file=None,

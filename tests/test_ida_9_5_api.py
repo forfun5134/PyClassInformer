@@ -66,6 +66,49 @@ class ApiCase(unittest.TestCase):
         return tif, dict((m.name, m) for m in udt)
 
 
+class TestTheRequireHelper(ApiCase):
+    """``ida_idaapi.require()`` is not an ``import``: it *reloads*.
+
+    "In case the module doesn't exist, it 'import's it, and if it does exist,
+    'reload()'s it" (py_idaapi.py:60).  The plugin is a package that is reloaded
+    as a whole (``_load_port_actions()``, ``_load_export_actions()``), so this
+    is the difference between module state that survives a plugin reload and
+    module state that does not.
+    """
+
+    def test_a_module_that_is_already_imported_is_reloaded(self):
+        """The model imported only, so a plugin reload was never modelled.
+
+        A registration record kept in a module-level set came back empty on
+        every reload while IDA still held the actions (round 89); with the
+        model reloading, a test can see that.
+        """
+        import ida_idaapi
+        import pyclassinformer.pci_report as pci_report
+        pci_report.LAST_RESULT["result"] = "a value a reload forgets"
+        ida_idaapi.require("pyclassinformer.pci_report")
+        self.assertIsNone(pci_report.LAST_RESULT["result"])
+
+    def test_the_module_is_bound_in_the_callers_globals(self):
+        """ "The importing module ... will have the loaded module bound to its
+        globals(), under the name 'modulename'" (py_idaapi.py:64).
+
+        That is how ``ida_idaapi.require("pyclassinformer.pci_port"); ...``
+        followed by ``pyclassinformer.pci_port.foo()`` works at all.
+        """
+        import sys
+        import ida_idaapi
+
+        def load():
+            globals().pop("pyclassinformer", None)
+            ida_idaapi.require("pyclassinformer.pci_config")
+            return globals().get("pyclassinformer")
+
+        bound = load()
+        self.assertIsNotNone(bound)
+        self.assertIs(bound, sys.modules["pyclassinformer"])
+
+
 class TestTheOfficialRttiExample(ApiCase):
     """modify_struct_member.py: `int *__ptr32 pTypeDescriptor __offset(OFF64|RVAOFF)`"""
 

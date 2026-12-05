@@ -918,6 +918,54 @@ class TestPluginEntry(unittest.TestCase):
         self.assertIn("Edit/Plugins/", [m[0] for m in ida_kernwin.MENU_ATTACHMENTS])
         plugin.term()
 
+    def test_the_menu_entry_reads_the_answers(self):
+        """The plugin's only menu entry: a refused registration is said.
+
+        ``register_action()`` answers "``\\return`` success" (kernwin.hpp:5645)
+        and the answer used to be thrown away, so an IDA that refused the action
+        left the plugin with no menu entry and no word about it (round 89).
+        """
+        import ida_kernwin
+        self.entry = self.plugin.PLUGIN_ENTRY()
+        saved = ida_kernwin.register_action
+        ida_kernwin.register_action = lambda desc: False
+        try:
+            _, out = harness.capture_stdout(self.entry.init)
+        finally:
+            ida_kernwin.register_action = saved
+        messages = "".join(ida_kernwin.MESSAGES)
+        self.assertIn("the menu entry could not be added", messages)
+        self.assertIn("another action may already be using that name", messages)
+        self.assertNotIn("pyclassinformer:execute", ida_kernwin.ACTIONS)
+        # the export and port actions were refused in the same run: their own
+        # warnings are the ones init() does not catch
+        self.assertIn("could not be registered", out)
+
+    def test_a_menu_entry_that_cannot_be_added_is_named_and_undone(self):
+        """The SDK's cleanup, applied to the plugin's own entry (:5821-5827)."""
+        import ida_kernwin
+        self.entry = self.plugin.PLUGIN_ENTRY()
+        saved = ida_kernwin.attach_action_to_menu
+        ida_kernwin.attach_action_to_menu = lambda path, name, flags=0: False
+        try:
+            _, _out = harness.capture_stdout(self.entry.init)
+            still_there = "pyclassinformer:execute" in ida_kernwin.ACTIONS
+        finally:
+            ida_kernwin.attach_action_to_menu = saved
+        self.assertIn("its menu entry could not be added", "".join(ida_kernwin.MESSAGES))
+        self.assertFalse(still_there)     # an action without its entry is only a name
+
+    def test_the_action_carries_the_icon_it_loaded(self):
+        """``action_desc_t``'s icon is "an optional icon ID to use" (:5072)."""
+        import ida_kernwin
+        self.entry = self.plugin.PLUGIN_ENTRY()
+        self.entry.init()
+        desc = ida_kernwin.ACTIONS["pyclassinformer:execute"]
+        self.assertEqual(desc.icon, self.plugin.pci_plugin_t.act_icon)
+        self.assertEqual(desc.label, self.plugin.pci_plugin_t.comment)
+        self.assertEqual(desc.tooltip, self.plugin.pci_plugin_t.wanted_name)
+        self.entry.term()
+
     def test_term_without_init_is_harmless(self):
         """IDA deletes the plugin object even when the load failed."""
         plugin = self.plugin.PLUGIN_ENTRY()
@@ -937,6 +985,28 @@ class TestPluginEntry(unittest.TestCase):
         plugin.init()
         plugin.term()
         plugin.term()
+
+    def test_a_second_load_of_the_actions_says_nothing(self):
+        """The path a plugin reload takes: require (and reload) then register.
+
+        ``_load_port_actions()`` requires ``pci_port``, which requires
+        ``ida_compat``: the record of what this session registered is
+        re-executed, while the actions of the previous load are still in IDA.
+        Reporting them as somebody else's would be false -- they are the same
+        three entries, still in the menu (round 89).
+        """
+        import ida_kernwin
+        self.entry = self.plugin.PLUGIN_ENTRY()
+        self.entry.init()
+        before = sorted(ida_kernwin.MENU_ATTACHMENTS)
+        _, out = harness.capture_stdout(self.plugin._load_export_actions)
+        _, out2 = harness.capture_stdout(self.plugin._load_port_actions)
+        self.assertEqual((out, out2), ("", ""))
+        self.assertEqual(sorted(ida_kernwin.MENU_ATTACHMENTS), before)
+        import pyclassinformer.pci_port as pci_port
+        for name, _label, _what in pci_port.PORT_ACTIONS:
+            self.assertIn(name, ida_kernwin.ACTIONS, name)
+        self.entry.term()
 
     def test_plugin_can_be_reloaded(self):
         plugin = self.plugin.PLUGIN_ENTRY()

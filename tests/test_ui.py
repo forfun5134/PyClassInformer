@@ -403,7 +403,7 @@ class TestExportActions(unittest.TestCase):
                 "pyclassinformer:round88a", "Round 88", None, "Edit/Plugins/", 0)
         finally:
             ida_kernwin.register_action = saved
-            ida_compat._OUR_ACTIONS.discard("pyclassinformer:round88a")
+            ida_compat._registry()["actions"].discard("pyclassinformer:round88a")
         self.assertFalse(ok)
         self.assertIn("another action may already be using that name", why)
         self.assertNotIn("pyclassinformer:round88a", ida_kernwin.MENU_ATTACHMENTS)
@@ -426,8 +426,8 @@ class TestExportActions(unittest.TestCase):
             still_registered = name in ida_kernwin.ACTIONS
         finally:
             ida_kernwin.attach_action_to_menu = saved
-            ida_compat._OUR_ACTIONS.discard(name)
-            ida_compat._OUR_ATTACHES.discard(("Edit/Plugins/", name))
+            ida_compat._registry()["actions"].discard(name)
+            ida_compat._registry()["attaches"].discard(("Edit/Plugins/", name))
             ida_kernwin.ACTIONS.pop(name, None)
         self.assertFalse(ok)
         self.assertIn("its menu entry could not be added", why)
@@ -538,6 +538,49 @@ class TestExportActions(unittest.TestCase):
         self.assertIn("Edit/Plugins", first)
         self.assertEqual(second, "")
 
+    def test_a_popup_entry_that_answers_false_is_said(self):
+        """``attach_action_to_popup()`` is "``\\return`` success" (kernwin.hpp:6088).
+
+        A ``False`` is not an exception, and the old code only collected the
+        exceptions: the context menu would be missing the export entries with
+        nothing said (round 89).
+        """
+        import ida_kernwin
+        saved = ida_kernwin.attach_action_to_popup
+        self.chooser._POPUP_WARNED["said"] = False
+        ida_kernwin.attach_action_to_popup = lambda widget, handle, name: False
+        try:
+            _, first = harness.capture_stdout(self.chooser.pci_chooser_t.OnPopup,
+                                              None, None, None)
+            _, second = harness.capture_stdout(self.chooser.pci_chooser_t.OnPopup,
+                                               None, None, None)
+        finally:
+            ida_kernwin.attach_action_to_popup = saved
+            self.chooser._POPUP_WARNED["said"] = False
+        self.assertEqual(first.count("[PyClassInformer] Warning:"), 1)
+        self.assertIn("attach_action_to_popup answered False", first)
+        self.assertIn("Edit/Plugins", first)
+        self.assertEqual(second, "")
+
+    def test_a_reload_of_the_module_says_nothing(self):
+        """A plugin reload re-executes this module; the entries stay.
+
+        ``ida_idaapi.require()`` reloads what it is given -- "if it does exist,
+        'reload()'s it" (py_idaapi.py:60) -- and ``_load_export_actions()`` does
+        exactly that.  The record of what this session registered therefore
+        lives outside the module (``ida_compat._registry()``): a module-level set
+        came back empty on every reload and reported the plugin's own entries as
+        somebody else's (round 89).
+        """
+        import importlib
+        import ida_kernwin
+        before = list(ida_kernwin.MENU_ATTACHMENTS)
+        _, out = harness.capture_stdout(importlib.reload, self.chooser)
+        self.assertEqual(out, "")
+        self.assertEqual(ida_kernwin.MENU_ATTACHMENTS, before)
+        for name, _label, _fmt in self.chooser.EXPORT_ACTIONS:
+            self.assertIn(name, ida_kernwin.ACTIONS, name)
+
     def test_unloading_the_plugin_removes_them(self):
         import ida_kernwin
         import importlib
@@ -580,8 +623,14 @@ class TestOptionsEntry(unittest.TestCase):
         def fake_run(config=None, icon=-1):
             self.calls.append(config)
         self.core.run_pci = fake_run
-        self.output = harness.capture_stdout(
-            lambda: self.plugin.pci_plugmod_t.run_pci())[1]
+        # the entry point requires (and so reloads) the modules it runs: the
+        # doubles above are pinned first, or the reload would re-define them
+        undo = harness.pin_modules()
+        try:
+            self.output = harness.capture_stdout(
+                lambda: self.plugin.pci_plugmod_t.run_pci())[1]
+        finally:
+            undo()
 
     def test_the_chosen_options_are_used(self):
         import pyclassinformer.pci_config as pci_config
