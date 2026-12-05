@@ -1229,6 +1229,33 @@ CITATION = re.compile(r"(?:((?:[A-Za-z_0-9.-]+/)*[A-Za-z_0-9]+\.(?:hpp|h|py|cpp|
 #: the tail of a range citation: ``name.hpp:56-86``, ``idp.hpp:459-474``.
 RANGE = re.compile(r"\s*-\s*(\d+)")
 
+#: what can sit in front of a bare ``:NNN`` and make it a Python slice rather
+#: than a line of the file the sentence cited last (round 81)
+SLICE_BEFORE = "][0123456789"
+
+
+def citations_in(line):
+    """``(file, line, position, end)`` for each citation on ``line``.
+
+    A bare ``:NNN`` continues the file cited before it, which is what the
+    documentation writes when it cites one header twice: ``name.hpp:57, :81``.
+    Two things that are not citations were being read as if they were, because a
+    number in front of a colon is enough for the rule (round 81):
+
+    - a clock: ``"generated": "2026-11-08T10:30:00"`` says ``:30`` and ``:00``,
+      two lines of whatever file the sentence cited last (six were counted);
+    - a Python slice: ``row[:8]``, ``row[1:240]``, ``names[:10]`` -- and every
+      slice in a test module became a line of the header it had just cited.
+
+    A bracket or a digit in front of the colon is therefore not a citation; a
+    space, a backtick, a comma or an opening parenthesis is.
+    """
+    for match in CITATION.finditer(line):
+        name, number = match.group(1), int(match.group(2))
+        if not name and match.start() > 0 and line[match.start() - 1] in SLICE_BEFORE:
+            continue
+        yield (name, number, match.start(), match.end())
+
 
 def _cited_files():
     for path in doc_sources() + plugin_sources() + \
@@ -1348,8 +1375,7 @@ def check_citations(sdk, verbose=False):
             # what each citation on this line points at, for the quotation check
             windows = []
             cells = table_cells(line)
-            for match in CITATION.finditer(line):
-                name, start = match.group(1), int(match.group(2))
+            for name, start, position, after in citations_in(line):
                 if name:
                     current = name
                 if current is None or current in LOCAL_FILES:
@@ -1368,7 +1394,7 @@ def check_citations(sdk, verbose=False):
                 # A range has to be judged as a range: the point of `:56-86` is
                 # that the first line need not name the symbol (`idp.hpp:459-474`
                 # starts at `#define PLFM_386 0`, and the range holds the rest).
-                tail = RANGE.match(line, match.end())
+                tail = RANGE.match(line, after)
                 end = int(tail.group(1)) if tail else None
                 if end is not None and end > len(text):
                     hard.append((path, lineno, current, start,
@@ -1379,7 +1405,7 @@ def check_citations(sdk, verbose=False):
                 span = text[start - 1:stop]
                 # The comment that belongs to a cited line: IDA writes it above
                 # the declaration, the Python layer writes it below.
-                windows.append((match.start(), normalise(" ".join(
+                windows.append((position, normalise(" ".join(
                     text[max(0, start - 1 - COMMENT_ABOVE):min(len(text), stop + COMMENT_BELOW)]))))
                 if BLANKISH.match(text[start - 1]):
                     # a citation to an empty or brace-only line is off by N

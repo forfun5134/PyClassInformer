@@ -72,7 +72,7 @@ constants: 246 in the model, 238 compared (4 through their OBSOLETE_* original),
 coverage: 75 IDAPython names are called, 75 of them are named in the documentation, 0 are not
 signatures: 242 callables in the model: 25 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 196 not resolvable (150 names the Python layer never mentions, 34 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 109 module-level functions the model defines, 94 are in the export list, 15 only in the SDK's Python source, 0 nowhere: 
-citations: 624 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 491 name a symbol their module exports, 13 are the comment for the parameter the sentence names, 120 point into code (behaviour, not a name); 34 quoted phrases, 34 of them in the cited file; 0 worth a look
+citations: 620 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 494 name a symbol their module exports, 13 are the comment for the parameter the sentence names, 113 point into code (behaviour, not a name); 34 quoted phrases, 34 of them in the cited file; 0 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -1112,6 +1112,42 @@ them was a wrong *explanation* rather than a wrong call.
     and the address that held the name still holds it),
     `test_ui`'s `test_a_prefix_is_not_added_to_a_name_this_database_holds`, and
     `test_apidocs`'s `test_set_name_models_the_documented_flags` for the model.
+
+40. **A clock is not a citation, and neither is a slice (round 81).**
+    The citation rule reads a file name, a colon and a line number, and it reads
+    a bare line number as the next line of the file cited before it
+    (`name.hpp:57, :81`). Two things that are a number after a colon were read
+    as citations:
+
+    | Line | What the rule counted |
+    | --- | --- |
+    | `"generated": "2026-11-08T10:30:00"` | the minutes and the seconds -- line 30 and line 0 of whatever file the sentence cited last: **six** of the repository's citations were clock times |
+    | `row[:8]`, `row[1:240]`, `names[:10]` | a line of the header the module had just cited, so one citation of `name.hpp:81` above made every slice below it a citation of `name.hpp` |
+
+    Neither is checkable: line 30 of a header is a comment line, so the report
+    said the citation was worth a look, and the number of citations the
+    documentation quotes was six too high. A bare citation now has to *not*
+    follow `[`, `]` or a digit, which is what a slice and a clock have in front
+    of the colon (`tools/sdk_check.py`, `citations_in()`), and the count fell
+    from 624 to 617 with no hard error either way -- the six were noise, not
+    missing evidence (this section cites `name.hpp` three times itself, which is
+    why the block below quotes 620 and not 617).
+
+    Round 80 met the same thing from the other side: a test module with no
+    citation of its own had its slices read against the file the *previous*
+    citation in it named, and the way out found then was to stop citing there.
+    That is a workaround; this is the rule.
+
+    Tests: `test_sdk_check.TestWhatIsNotACitation` pins a named citation, a bare
+    one, a clock, four slice shapes, and the end position the caller reads a
+    range from; `test_sdk_check.TestTheCitationLoop` runs the whole loop over a
+    one-line documentation file, so a range read from the start of the citation
+    instead of its end is a failure.  Seven edits to the rule were tried and six
+    are caught -- dropping the guard, dropping the bracket, dropping the digits,
+    reading a range from the citation's start, yielding the wrong end, and the
+    clock.  The seventh, anchoring a quotation window at the citation's end
+    instead of its start, changes nothing here: no citation in the repository
+    starts and ends in different cells of its table row.
 
 ## 5. The message channel (`print`)
 
