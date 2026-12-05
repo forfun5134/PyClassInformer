@@ -56,7 +56,7 @@ with the numbers the table quotes:
 | `signatures` | every callable the mock defines (247) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (112) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 25 compared directly and **18 through their `idc` name** (§4.37), 201 not resolvable (155 names the Python layer never mentions, 34 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 112 module-level functions exists** (98 in the export list, 14 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (61, in 37 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (75) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (905 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **660 name a symbol their module exports**, 95 are the comment for the parameter the sentence names, 150 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **68 quoted phrases, all of them in the file they cite** (§4.34) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (910 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **662 name a symbol their module exports**, 97 are the comment for the parameter the sentence names, 151 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **68 quoted phrases, all of them in the file they cite** (§4.34) |
 
 The block below is what the seven checks print on this tree, verbatim; the column
 above is the same numbers in prose.  `counts` compares the block line by line and
@@ -77,7 +77,7 @@ constants: 252 in the model, 244 compared (4 through their OBSOLETE_* original),
 coverage: 75 IDAPython names are called, 75 of them are named in the documentation, 0 are not
 signatures: 247 callables in the model: 25 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 201 not resolvable (155 names the Python layer never mentions, 34 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 112 module-level functions the model defines, 98 are in the export list, 14 only in the SDK's Python source, 0 nowhere: 
-citations: 905 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 660 name a symbol their module exports, 95 are the comment for the parameter the sentence names, 150 point into code (behaviour, not a name); 68 quoted phrases, 68 of them in the cited file; 0 worth a look
+citations: 910 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 662 name a symbol their module exports, 97 are the comment for the parameter the sentence names, 151 point into code (behaviour, not a name); 68 quoted phrases, 68 of them in the cited file; 0 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -1665,6 +1665,52 @@ them was a wrong *explanation* rather than a wrong call.
     count; a clean run says nothing; the singular sentence).  Item 9.69 of
     `docs/real-ida-checks.md` is the measurement on a real IDA.
 
+53. **The entries a reload left behind (round 103).**  A user reported that the
+    JSON import entry was not in the menu of the latest version.  The entry was
+    registered -- and could still be gone, because the *teardown* of a previous
+    load ran last.
+
+    `pci_plugin_t.init()` registers seven actions (`pyclassinformer:execute`,
+    the three export ones, the three port ones) and `pci_plugmod_t.__del__()`
+    removes all seven.  IDA collects the object of a previous load at any time,
+    and a reload is exactly what updating the plugin files does: the new
+    `init()` puts the entries in the menu, and then the *old* plugmod is
+    garbage-collected and its `__del__` takes them out again.  Nothing failed,
+    so nothing was said, and the plugin kept working through its hotkey -- a
+    plugin that is loaded and has no entries.  The teardown now asks whose
+    entries they are (``_pyclassinformer_entry_owner`` on ``ida_kernwin``, the
+    same place ``ida_compat._REGISTRY`` lives and for the same reason (§4.34)),
+    and only the load that owns them removes them.
+
+    The same record had a second hole: `detatch_from_menu_and_toolbar()`
+    unregistered the action straight through `ida_kernwin`, so the record still
+    said "attached".  A reload whose `attach_action_to_menu()` then answered
+    ``False`` was told "attached by an earlier load of this plugin"
+    (``ida_compat.register_menu_action()``) and stayed out of the menu.  The
+    teardown goes through `ida_compat.unregister_menu_action()` now, and
+    `ida_compat.menu_action_state()` is the record, readable.
+
+    There is no API to ask whether an action is in a menu -- the action calls
+    answer "``\\return`` success" and that is all (`register_action()`,
+    kernwin.hpp:5645; `attach_action_to_menu()`, :5752) -- and
+    `get_action_label()` (:6235-6240) answers only that the *name* is taken
+    (its ``qstring *label`` is a *result* in Python: ``%apply qstring *result {
+    qstring *label }``, swig/kernwin.i:14).  So the plugin reports its own
+    record, and the user can see which of the two things happened:
+    ``report_menu_entries()``, one line per entry, plus the version and the
+    directory the plugin was loaded from.
+
+    And the entry is where the user looked for it: the three port entries are
+    **also** in the context menu of the result list (import first), next to the
+    three export ones -- the window shows the classes, so "import the names"
+    belongs there as much as in *Edit/Plugins*, and the load banner says both.
+
+    Tests: `test_ui.TestWhereTheEntriesAre` (the import is first in the context
+    menu and all six are attached, a chooser opens without `pci_port`, the
+    report says where each entry is and names a missing one, a second load keeps
+    the entries, a teardown after an unload is harmless).  Item 9.70 of
+    `docs/real-ida-checks.md` is the measurement on a real IDA.
+
 ## 5. The message channel (`print`)
 
 The plugin writes every warning and note with `print()`. That is a deliberate
@@ -1766,6 +1812,12 @@ header what "a name" is:
   header says "any address in a function chunk" but does not spell out the
   failure; the model answers `False`, the plugin never relies on it because it
   looks the function up first);
+* whether a real IDA collects the previous plugin object the way the model says
+  (row 9.70): the round-103 fix rests on `__del__` of the old plugmod running
+  *after* the new `init()`, which is what Python does -- but IDA also drives
+  `term()` itself, and which of the two arrives first on a real reload is
+  something only a reload can tell.  `report_menu_entries()` is the line to
+  paste afterwards;
 * what makes a real IDA refuse the RTTI structures (row 9.69): the header says
   only "success" for `del_items()`, `create_data()` and `apply_tinfo()`
   (bytes.hpp:811/1612, typeinf.hpp:2793), so which of the three a real database

@@ -123,6 +123,38 @@ def register_export_actions(register=True):
 register_export_actions(register=True)
 
 
+#: the order of the entries the context menu offers.  The three *port* entries
+#: come first, and the JSON-in one before them: a window that shows the classes
+#: is where a person looks for "import the names" (round 103 -- the entries were
+#: only in *Edit/Plugins*, and a user went looking in the window itself).
+POPUP_PORT_ORDER = ("apply", "check", "save")
+
+
+def popup_entries():
+    """``[(name, label)]`` of every entry the context menu of the list offers.
+
+    The three entries of :mod:`pyclassinformer.pci_port` first (import, preview,
+    save), then the three export ones this module owns.  ``pci_port`` is
+    imported here rather than at the top of the file: it pulls in the parser, and
+    a chooser must open (and offer its export entries) even when that import
+    fails.  The failure is not silent where it matters -- ``pci_port`` says it
+    itself when it cannot register an action, and the menu of *Edit/Plugins* is
+    where the entries are supposed to be.
+    """
+    entries = []
+    try:
+        import pyclassinformer.pci_port as pci_port
+        known = {what: (name, label)
+                 for name, label, what in pci_port.PORT_ACTIONS}
+        for what in POPUP_PORT_ORDER:
+            if what in known:
+                entries.append(known[what])
+    except Exception:
+        pass
+    entries.extend((name, label) for name, label, _fmt in EXPORT_ACTIONS)
+    return entries
+
+
 def chcol(name):
     """Resolve a CHCOL_* constant (see mc_tree.chcol)."""
     for obj in (ida_kernwin.Choose, ida_kernwin):
@@ -209,10 +241,17 @@ class pci_chooser_t(ida_kernwin.Choose):
         return (color, 0)
 
     def OnPopup(self, widget, popup_handle):
-        """Add the export actions to the context menu of the chooser.
+        """Add the JSON and export entries to the context menu of the chooser.
+
+        The three *port* entries (import, preview, save) come first and the
+        three export ones after them (:func:`popup_entries`): the window shows
+        the classes, so it is where a person looks for the JSON door -- the
+        entries used to be only in *Edit/Plugins*, and a user who was told
+        "there is a menu entry" right-clicked the list and found nothing (round
+        103).
 
         A failure is said once per session: the context menu would otherwise
-        be missing the export entries with nothing to explain it.  The menu of
+        be missing an entry with nothing to explain it.  The menu of
         *Edit/Plugins* still has them, so the sentence says where to look.
 
         ``attach_action_to_popup()`` answers "``\\return`` success"
@@ -221,7 +260,7 @@ class pci_chooser_t(ida_kernwin.Choose):
         did not make it.
         """
         failed = []
-        for name, label, _ in EXPORT_ACTIONS:
+        for name, label in popup_entries():
             try:
                 attached = ida_kernwin.attach_action_to_popup(widget, popup_handle, name)
             except Exception as e:
@@ -232,9 +271,9 @@ class pci_chooser_t(ida_kernwin.Choose):
         if failed and not _POPUP_WARNED.get("said"):
             _POPUP_WARNED["said"] = True
             label, why = failed[0]
-            print("[PyClassInformer] Warning: the export actions could not be added "
-                  "to the context menu of the list ({}). They are still in the "
-                  "Edit/Plugins menu.".format(why))
+            print("[PyClassInformer] Warning: \"{}\" could not be added to the "
+                  "context menu of the list ({}). The same entries are in the "
+                  "Edit/Plugins menu.".format(label, why))
         return 0
 
     def OnClose(self):

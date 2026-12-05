@@ -39,6 +39,16 @@ older IDA they are disabled and the plugin prints a note instead of failing.
 Put "pyclassinformer_plugin.py" and "pyclassinformer" folder including the files under it into the "plugins" folder of IDA's user directory ($IDAUSR).  
 If you use IDA 8.5 or later and want to manage this plugin with a directory, make a directory like "pci_plugin" in "plugins", copy "ida-plugin.json" into it as well as the files and the folders above.
 
+**Updating an old copy.** Replace *both* `pyclassinformer_plugin.py` and the
+whole `pyclassinformer` folder: the plugin's modules are loaded from that folder,
+and an old module beside a new one is a mix no version was tested with. Restart
+IDA rather than only reloading the plugin -- a reload runs the *old* code's
+teardown against the new entries (round 103 made that harmless, but the running
+copy is still the old one). To see which copy is loaded, paste
+`import pyclassinformer_plugin as plugin; plugin.report_menu_entries()` into
+IDA's Python console: the first line is the version and the directory, and the
+lines after it say where each menu entry is (see "Where the entries are" below).
+
 See the URL if you don't know about "$IDAUSR".  
 [https://hex-rays.com/blog/igors-tip-of-the-week-33-idas-user-directory-idausr/](https://hex-rays.com/blog/igors-tip-of-the-week-33-idas-user-directory-idausr/)  
 [https://www.hex-rays.com/products/ida/support/idadoc/1375.shtml](https://www.hex-rays.com/products/ida/support/idadoc/1375.shtml)
@@ -513,7 +523,7 @@ that test with a category that says why silence is right there:
 | `cleanup` | teardown: unhooking, unregistering | `qtutils.enable_toolbar_t.__del__` |
 
 A new silent handler fails the test until it is either given a message or put on
-the list, and the list fails the test when it goes stale. 76 handlers in 57
+the list, and the list fails the test when it goes stale. 77 handlers in 58
 functions are on the list today; the test checks those two numbers against the
 scan, so this sentence cannot drift away from the code.
 
@@ -972,6 +982,32 @@ its own RTTI is what the match is checked against.)
    `Apply the names of 3 vftables from test_x64.exe to this database?` No, Esc or a broken file writes nothing. (The id of
    the entry is still `pyclassinformer:port_apply`: only the label changed, in
    round 92, so that it reads as the counterpart of the three exports.)
+
+**Where the entries are, and what to do if one is missing.** The three are in
+*Edit/Plugins*, and the JSON import is also in the **right-click menu of the
+result list** (`[PyClassInformer] N vftables`), first, above the three export
+entries -- the window shows the classes, so it is where a person looks for the
+way in. The banner in the Output window says so at every load:
+
+```
+The JSON entries (import, preview, save) are in Edit/Plugins and in the right-click menu of the result list.
+```
+
+If an entry is not where you expect it, paste this into IDA's Python console:
+
+```python
+import pyclassinformer_plugin as plugin; plugin.report_menu_entries()
+```
+
+It prints the version and the directory the plugin was loaded from -- an old
+copy is the first thing to rule out -- and then one line per entry with what the
+session recorded (`in the menu`, `registered, but not in the menu`, or
+`not registered`: the Output window said what IDA answered when it was asked, and
+that is the line to read). Two things that used to take the entries away and no
+longer do: a plugin **reload** -- which is what updating the plugin files does --
+collected the previous plugin object *after* the new one had registered
+everything, and that object's teardown removed the new entries; and an action IDA
+refused is now named instead of silently missing (round 103).
 
 **The round trip, on one page.** A report is enough to carry the names, and the
 two menus are all of it:
@@ -1466,7 +1502,7 @@ rounds, the widgets and the exports.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 52 things that comparison fixed.
+each one — and the 53 things that comparison fixed.
 
 ## Note
 - I **WILL NOT** support parsing GCC's RTTI. **DO NOT** open an issue about it.
