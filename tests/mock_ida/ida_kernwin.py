@@ -293,7 +293,13 @@ def register_action(desc):
 
 
 def unregister_action(name):
-    """Unregister an action (IDA also detaches it from menus and toolbars)."""
+    """Unregister an action; the model also takes its menu/toolbar places down.
+
+    Whether IDA does that is *not* documented -- `unregister_action()` is
+    "Delete a previously-registered action" (kernwin.hpp:5653), and taking an
+    entry down is `detach_action_from_menu()` (:5763) -- so the plugin detaches
+    explicitly before registering again (round 106) and does not depend on this.
+    """
     ACTIONS.pop(name, None)
     for menu_path, action_name in list(MENU_ATTACHMENTS):
         if action_name == name:

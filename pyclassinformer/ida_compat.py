@@ -563,8 +563,16 @@ def register_menu_action(name, label, handler, menu_path, menu_flags, icon=-1,
         # so the name is taken back once here and the registration retried; a
         # second False is somebody else's name, and then the caller says so
         # (rounds 104 and 105).
+        #
+        # The take-back is `unregister_menu_action()`, not a bare
+        # `unregister_action()`: the latter is documented as "Delete a
+        # previously-registered action" (:5653) and *not* as dropping the entry
+        # it is attached to, while `detach_action_from_menu()` is documented
+        # ("``\\return`` success", :5763).  Detaching first means a reload cannot
+        # leave two menu items for one action, whether or not IDA takes the old
+        # one down (round 106).
         try:
-            ida_kernwin.unregister_action(name)
+            unregister_menu_action(name, menu_path)
             registered = bool(ida_kernwin.register_action(desc))
         except Exception:
             registered = False
