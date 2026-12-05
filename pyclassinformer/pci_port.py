@@ -119,6 +119,18 @@ import pyclassinformer.pci_annotate as pci_annotate
 #: the marker that tells a port file from any other JSON this plugin writes
 KIND = "pyclassinformer-port"
 
+#: the type of every field a row and a slot carry.  A port file comes from
+#: somewhere -- a colleague, a download, a run whose file someone edited -- and a
+#: field of the wrong type used to be found by whichever code happened to join
+#: it first: ``"library": "no"`` is a *string* that is true, so every matched
+#: function was marked as library code, and ``"bases": [1]`` raised a TypeError
+#: out of the menu action instead of refusing the file (round 93)
+ROW_TEXT = ("class", "mangled", "comment")
+ROW_NUMBERS = ("vftable", "offset", "slots", "walk_stopped_at")
+ROW_FLAGS = ("complete", "library")
+SLOT_TEXT = ("name", "method", "comment", "repeatable")
+SLOT_FLAGS = ("pure",)
+
 #: bumped whenever the layout of the port file changes incompatibly
 FORMAT_VERSION = 1
 
@@ -597,13 +609,39 @@ def document_problem(document):
                 index, msvc_rtti.plural(slots, "slot"), len(methods))
         if "comment" in row and not isinstance(row["comment"], str):
             return "vftable entry {} has a comment that is not text".format(index)
+        for key in ROW_TEXT:
+            if key in row and not isinstance(row[key], str):
+                return "vftable entry {} has a {} that is not text".format(index, key)
+        for key in ROW_NUMBERS:
+            # True is an int in Python, and a flag is not an address
+            if key in row and (isinstance(row[key], bool)
+                               or not isinstance(row[key], int)):
+                if key == "walk_stopped_at" and row[key] is None:
+                    continue
+                return "vftable entry {} has a {} that is not a number".format(
+                    index, key)
+        for key in ROW_FLAGS:
+            if key in row and not isinstance(row[key], bool):
+                return "vftable entry {} has a {} that is not true or " \
+                       "false".format(index, key)
+        bases = row.get("bases")
+        if bases is not None and (not isinstance(bases, list)
+                                  or not all(isinstance(n, str) for n in bases)):
+            # base names are joined into the hierarchy comment: a number there
+            # is not a class name, and join() says so with a TypeError
+            return "vftable entry {} has a bases list that is not a list of " \
+                   "class names".format(index)
         for slot in methods:
             if not isinstance(slot, dict) or not isinstance(slot.get("name"), str):
                 return "vftable entry {} has a slot without a name".format(index)
-            for key in ("comment", "repeatable"):
+            for key in SLOT_TEXT:
                 if key in slot and not isinstance(slot[key], str):
                     return "vftable entry {} has a slot whose {} is not " \
                            "text".format(index, key)
+            for key in SLOT_FLAGS:
+                if key in slot and not isinstance(slot[key], bool):
+                    return "vftable entry {} has a slot whose {} is not true " \
+                           "or false".format(index, key)
     return ""
 
 
@@ -632,6 +670,20 @@ def _report_paths(row):
         if names:
             return names
     return [name for name in (row.get("hierarchy_from_types") or ()) if name]
+
+
+def _report_mangled(row):
+    """The mangled name of a report row, or ``""``.
+
+    ``type_descriptor`` is an object in a report of this plugin; anything else is
+    a file this conversion does not read, and ``.get`` on it would be the
+    AttributeError that ends a menu action (round 93).
+    """
+    descriptor = row.get("type_descriptor")
+    if not isinstance(descriptor, dict):
+        return ""
+    mangled = descriptor.get("mangled")
+    return mangled if isinstance(mangled, str) else ""
 
 
 def document_from_report(report):
@@ -663,7 +715,7 @@ def document_from_report(report):
         return (None, "the report has no list of vftables")
 
     entries = []
-    for row in rows:
+    for index, row in enumerate(rows):
         if not isinstance(row, dict):
             continue
         # a vftable that only a symbol names may have no class: it is carried
@@ -673,10 +725,19 @@ def document_from_report(report):
         for slot in row.get("methods") or ():
             if not isinstance(slot, dict):
                 continue
-            name = slot.get("name") or ""
+            name = slot.get("name")
+            if name is None:
+                name = ""
+            if not isinstance(name, str):
+                # a name is what would be written: a report whose name is not
+                # text is not a report this conversion can read (round 93)
+                return (None, "a slot of vftable entry {} has a name that is not "
+                              "text".format(index))
             methods.append({"name": name, "method": split_name(name)[1],
                             "pure": bool(slot.get("pure"))})
-        stopped = row.get("method_walk_stopped_at") or {}
+        stopped = row.get("method_walk_stopped_at")
+        if not isinstance(stopped, dict):
+            stopped = {}
         entries.append({
             "vftable": row.get("vftable"),
             "class": class_name,
@@ -688,7 +749,7 @@ def document_from_report(report):
             "complete": not stopped and not row.get("end_check_failed_at"),
             "walk_stopped_at": stopped.get("slot") if stopped else None,
             "library": row.get("library_state") == "lib",
-            "mangled": (row.get("type_descriptor") or {}).get("mangled") or "",
+            "mangled": _report_mangled(row),
             "bases": _report_paths(row),
             "methods": methods,
         })
@@ -727,6 +788,12 @@ def read_document(path):
         print("[PyClassInformer] Warning: {} is not a port file this version can "
               "apply: {} (and it is not a report of this plugin either: {})."
               .format(path, problem, why_not))
+        return None
+    problem = document_problem(converted)
+    if problem:
+        print("[PyClassInformer] Warning: {} is a report of this plugin, but the "
+              "port file it converts to cannot be applied: {}.".format(
+                  os.path.basename(path) or path, problem))
         return None
     print("[PyClassInformer] {} is a report of this plugin, not a port file: its "
           "names are used.  A report carries no comment of the analyst's, and a "
@@ -1545,6 +1612,14 @@ def apply_document(document, result=None, options=None, dry_run=False):
     """
     if options is None:
         options = port_options()
+    # ``import_port()`` has already read the file through ``read_document()``,
+    # but this function is the one that writes: a caller that hands it a
+    # document of its own gets a sentence, not a TypeError from whichever field
+    # it happened to touch first (round 93)
+    problem = document_problem(document)
+    if problem:
+        print("[PyClassInformer] Warning: this cannot be applied: {}.".format(problem))
+        return None
     print("[PyClassInformer] " + header_text(document))
     warning = architecture_warning(document)
     if warning:

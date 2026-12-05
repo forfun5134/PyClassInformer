@@ -929,6 +929,25 @@ its own RTTI is what the match is checked against.)
    the entry is still `pyclassinformer:port_apply`: only the label changed, in
    round 92, so that it reads as the counterpart of the three exports.)
 
+**The round trip, on one page.** A report is enough to carry the names, and the
+two menus are all of it:
+
+| Where | What to click | What you see |
+| --- | --- | --- |
+| the database that has the names | *Export RTTI report as JSON...* | `Report exported to ...test_x64_pci.json` |
+| the database that has `sub_` names | *Import the RTTI names from a JSON file...* | the dialog already offers `test_x64_pci.json`; the plan, then the question |
+| ... and answer Yes | | `Ported the names of 2 vftables: 4 renamed.` |
+
+The whole Output window of such a run, off an exported report:
+
+```
+[PyClassInformer] Report exported to C:/samples/test_x64_pci.json
+[PyClassInformer] test_x64_pci.json is a report of this plugin, not a port file: its names are used.  A report carries no comment of the analyst's, and a method list counts as complete only when neither the walk nor the end check stopped.
+[PyClassInformer] Port file of test_x64.exe (x64, 2 vftables), written by PyClassInformer 1.1 on 2026-11-08T09:12:44Z, converted from a report.
+[PyClassInformer] Port plan: 2 vftables can take names (2 by class name).
+[PyClassInformer] Ported the names of 2 vftables: 4 renamed.
+```
+
 Both reading entries take a **port file or a report**, and the file dialog offers
 the name of the JSON file used last -- the report just exported, the port file
 just saved, or the file the preview just read, one after the other; a first run
@@ -962,6 +981,14 @@ can be read before the question:
 [PyClassInformer] Port file of test_x64.exe (x64, 2 vftables), written by PyClassInformer 1.1 on 2026-11-08T09:12:44Z.
 [PyClassInformer] Port plan: 2 vftables can take names (2 by class name).
 ```
+
+**A file this plugin did not write** is read field by field, and a field whose
+type is wrong is refused before anything is written: `"library": "no"` is a
+*string* (and a string is true, so it would have marked every matched function as
+library code), `"bases": [1]` is not a list of class names, `"complete": "yes"` is
+not a flag. A report that converts to such a file is refused with the same
+sentence, and a truncated, empty or binary file is a sentence too -- the menu
+action never ends in a traceback.
 
 A port file from **another architecture** is not refused (the class name and the
 slot count are still all the match needs), but it is said out loud before the
