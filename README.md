@@ -1016,11 +1016,21 @@ If an entry is not where you expect it, paste this into IDA's Python console:
 import pyclassinformer_plugin as plugin; plugin.report_menu_entries()
 ```
 
-It prints the version and the directory the plugin was loaded from -- an old
-copy is the first thing to rule out -- and then one line per entry with what the
-session recorded (`in the menu`, `registered, but not in the menu`, or
-`not registered`: the Output window said what IDA answered when it was asked, and
-that is the line to read). Two things that used to take the entries away and no
+It prints, in this order: the version and the directory the plugin was loaded
+from; **which IDA and which plugin file**, in a line like
+
+```
+[PyClassInformer] IDA 9.5.241209, plugin file .../pyclassinformer_plugin.py (2026-11-08 10:22)
+```
+
+(an old copy is the first thing to rule out, and the date says whether the file
+was replaced); and then one line per entry with what the session recorded --
+`in the menu`, `registered, but not in the menu`, or `not registered` (the
+Output window said what IDA answered when it was asked, and that is the line to
+read). Two notes are appended when IDA and the record disagree:
+`(IDA has no action by that name)` -- the name is gone from IDA although this
+session registered it -- and `(IDA's label is '...')`, which is what an older
+copy of the plugin looks like. Two things that used to take the entries away and no
 longer do: a plugin **reload** -- which is what updating the plugin files does --
 collected the previous plugin object *after* the new one had registered
 everything, and that object's teardown removed the new entries; and an action IDA
@@ -1519,7 +1529,7 @@ rounds, the widgets and the exports.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 55 things that comparison fixed.
+each one — and the 56 things that comparison fixed.
 
 ## Note
 - I **WILL NOT** support parsing GCC's RTTI. **DO NOT** open an issue about it.
