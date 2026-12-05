@@ -972,7 +972,12 @@ comments (a report never had them) are the one thing that does not travel, and a
 row counts as complete only when neither the walk nor the end check stopped (the
 tail of a list whose end check raised may belong to the next structure). The
 match, the plan and the counters are the ones of a port file that has the same
-names -- the same database, read both ways, gives the same plan.
+names -- the same database, read both ways, gives the same plan. That includes
+the class hierarchy: a report files the paths of *every* vftable of a class
+(`all_hierarchy_paths`), and the conversion reads those. The per-vftable
+`hierarchy` names only the chain of one subobject, and a class with two vftables
+used to lose the base classes the other one brought -- `Derived` at offset 0 said
+`Derived, Base1` where the port file said `Derived, Base1, Base2`.
 
 Both of the last two start with what the file says about itself, so the answer
 can be read before the question:

@@ -87,7 +87,10 @@ why: applying names out of the wrong file is worse than doing nothing.
 
 A *report* -- the JSON the plugin already exports for a person or a script
 ("Export RTTI report as JSON...") -- carries the same per-slot names, so it is a
-source too, converted by :func:`document_from_report`.  It carries less, and the
+source too, converted by :func:`document_from_report`.  It carries the class
+hierarchy as well, per vftable: the conversion reads ``all_hierarchy_paths``,
+the paths of every vftable of the class, which is what the base class array says
+in a port file.  It carries less, and the
 difference is said before the plan: no comments of the analyst's (a report never
 had them), and a method list counts as complete only when neither the walk nor
 the end check stopped.  Using the report the old database already exported is
@@ -653,13 +656,36 @@ REPORT_TOOL = "PyClassInformer"
 def _report_paths(row):
     """The class and its base classes, from the hierarchy paths of a report.
 
-    The first path of a vftable is its own chain (the report files the paths by
-    the offset of the subobject), and its first entry is the class itself, which
-    is the shape :func:`base_names` gives a port file.  A vftable only the types
-    know has no path; there the names of ``hierarchy_from_types`` are used as
-    they are, again mirroring :func:`base_names`.
+    ``all_hierarchy_paths`` is the *class's* whole hierarchy -- every path of
+    every vftable of the class, grouped by the offset of the subobject and in
+    base-class-array order within a path -- which is the list of classes
+    :func:`base_names` reads out of the array in a port file.  The per-vftable
+    ``hierarchy`` is only the chain of *this* subobject, and using it lost the
+    base classes the other subobjects bring: for a class with two vftables the
+    row at offset 0 said ``[Derived, Base1]`` where the port file said
+    ``[Derived, Base1, Base2]``, so the two files gave two different plans for
+    one database (round 94).
+
+    A report of an older version has no ``all_hierarchy_paths``: there the
+    vftable's own paths are the best there is.  A record that is not a dict with
+    a ``path`` list is skipped like that (a file that is damaged rather than
+    old), and when nothing at all is found there the per-vftable chains, then the
+    names of the types, are read.  A vftable only the types know
+    has neither; there ``hierarchy_from_types`` is used as it is, again
+    mirroring :func:`base_names`.
     """
     names = []
+    for record in row.get("all_hierarchy_paths") or ():
+        path = record.get("path") if isinstance(record, dict) else None
+        if not isinstance(path, list):
+            continue
+        for name in path:
+            # a number here is not silently dropped: it reaches the converted
+            # document, where document_problem() refuses it by name
+            if name and name not in names:
+                names.append(name)
+    if names:
+        return names
     for path in row.get("hierarchy") or ():
         if not isinstance(path, list):
             continue

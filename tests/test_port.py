@@ -498,6 +498,22 @@ class TestAReportAsTheSource(unittest.TestCase):
         self.assertEqual(why_not, "")
         return document
 
+    def test_an_older_report_has_only_its_own_paths(self):
+        """A report of a version before ``all_hierarchy_paths`` still converts.
+
+        The per-vftable ``hierarchy`` is the fallback: it is one subobject's
+        chain, which is all such a report has, and dropping it would convert
+        those files with no base classes at all (round 94).
+        """
+        result, report = self.report_of()
+        for row in report["vftables"]:
+            row.pop("all_hierarchy_paths", None)
+        document, why_not = self.port.document_from_report(report)
+        self.assertEqual(why_not, "")
+        rows = {row["class"]: row for row in document["vftables"]}
+        self.assertEqual(rows["Dog"]["bases"], ["Dog", "Animal"])
+        self.assertEqual(rows["Animal"]["bases"], ["Animal"])
+
     def test_it_is_a_port_document(self):
         document = self.document_of()
         self.assertEqual(document["format"], self.port.KIND)
@@ -697,7 +713,10 @@ class TestAFileThisPluginDidNotWrite(unittest.TestCase):
         named = harness.quiet(harness.parse, img)
         report = json.loads(pci_report.build_json(named))
         row = dict(report["vftables"][0])
+        # every source of base names has to be gone or broken: the class-wide
+        # ``all_hierarchy_paths`` is read first (round 94)
         row.pop("hierarchy", None)
+        row.pop("all_hierarchy_paths", None)
         row["hierarchy_from_types"] = [1, 2]
         document, out = self.refused(dict(report, vftables=[row]))
         self.assertIsNone(document)
@@ -725,6 +744,75 @@ class TestAFileThisPluginDidNotWrite(unittest.TestCase):
         self.assertIsNone(counters)
         self.assertIn("this cannot be applied", out)
         self.assertIn("has a library that is not true or false", out)
+
+
+class TestTheTwoFilesAgree(unittest.TestCase):
+    """A port file and a report say the same thing about the same database.
+
+    The README promises it -- "the same database, read both ways, gives the same
+    plan" -- and for a class with two vftables it was not true: the port file
+    carried the class's whole hierarchy (``[Derived, Base1, Base2]``) and the
+    report carried only the chain of *its own* subobject (``[Derived, Base1]``
+    at offset 0), because the conversion read the per-vftable ``hierarchy`` and
+    not the class-wide ``all_hierarchy_paths`` (round 94).
+    """
+
+    def fields(self, classes):
+        """``{(class, offset): the facts both files carry}`` for both files."""
+        import pyclassinformer.pci_port as pci_port
+        import pyclassinformer.pci_report as pci_report
+        img, _expected = harness.build(classes, x64=True)
+        result = harness.quiet(harness.parse, img)
+        port_doc = pci_port.collect(result)
+        report_doc, why_not = pci_port.document_from_report(
+            json.loads(pci_report.build_json(result)))
+        self.assertEqual(why_not, "")
+        out = []
+        for document in (port_doc, report_doc):
+            rows = {}
+            for row in document["vftables"]:
+                rows[(row["class"], row["offset"])] = {
+                    "slots": row["slots"],
+                    "complete": row["complete"],
+                    "library": row["library"],
+                    "mangled": row["mangled"],
+                    "bases": row["bases"],
+                    "names": [m["name"] for m in row["methods"]],
+                }
+            out.append(rows)
+        return out
+
+    def test_single_inheritance(self):
+        port_rows, report_rows = self.fields(harness.SI_CLASSES)
+        self.assertEqual(port_rows, report_rows)
+
+    def test_multiple_inheritance_carries_every_base_class(self):
+        port_rows, report_rows = self.fields(harness.MI_CLASSES)
+        self.assertEqual(port_rows, report_rows)
+        # the row at offset 0 and the row at offset 8 are one class: both name
+        # the class's whole hierarchy, like the port file does
+        for offset in (0, 8):
+            self.assertEqual(["Derived", "Base1", "Base2"],
+                             report_rows[("Derived", offset)]["bases"])
+
+    def test_the_two_files_give_the_same_plan(self):
+        import pyclassinformer.pci_port as pci_port
+        import pyclassinformer.pci_report as pci_report
+        named_img, _expected = harness.build(harness.MI_CLASSES, x64=True)
+        named = harness.quiet(harness.parse, named_img)
+        port_doc = pci_port.collect(named)
+        report_doc = pci_port.document_from_report(
+            json.loads(pci_report.build_json(named)))[0]
+        img, target = harness.build(harness.MI_CLASSES, x64=True, name_functions=False)
+        target = harness.quiet(harness.parse, img)
+        plans = [pci_port.plan(document, target)
+                 for document in (port_doc, report_doc)]
+        self.assertEqual(plans[0]["matched"], plans[1]["matched"])
+        self.assertEqual(plans[0]["unmatched"], plans[1]["unmatched"])
+        self.assertEqual(len(plans[0]["matched"]), 4)
+        # the sentence a person reads is the same one, word for word
+        self.assertEqual(pci_port.format_plan(plans[0]),
+                         pci_port.format_plan(plans[1]))
 
 
 class TestTheHeaderOfTheFile(unittest.TestCase):
