@@ -171,7 +171,18 @@ def get_strlit_contents(ea, len, type, flags=0):   # noqa: A002 - the SDK's name
     return bytes(out)
 
 
-def create_struct(ea, size, tid, use_offsets=True):
+def create_struct(ea, size, tid, force=False):
+    """Convert to struct; ``bool`` -- "``\\return`` success" (bytes.hpp:1678).
+
+    ``create_struct(ea_t ea, asize_t length, tid_t tid, bool force=false)`` is
+    ``create_data(ea, calc_dflags(FF_STRUCT, force), length, tid)`` (:1678), so
+    its fourth parameter is named ``force`` -- and it forces nothing: it is
+    ``f | (force ? FF_COMM : 0)`` (:1621), and ``FF_COMM`` is "Has comment?"
+    (:879) -- so ``force`` writes that bit and nothing else (round 102).  The model called it ``use_offsets``, a name no header has, and
+    the plugin is right not to pass it at all.  ``size`` of -1 is the *``idc``*
+    wrapper's shorthand (``idc.create_struct(ea, size, strname)``, idc.py:935),
+    not this function's: the kernel takes the size in bytes.
+    """
     return image.IMAGE.apply_struct(ea, size, tid)
 
 

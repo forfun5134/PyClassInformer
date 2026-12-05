@@ -383,7 +383,7 @@ class TestTheSameFunctionUnderAnotherName(unittest.TestCase):
         """`tid` against `strname`: the wrapper resolves a name to a tid."""
         self.assertEqual("idc.create_struct",
                          self.miss("ida_bytes.create_struct",
-                                   ["ea", "size", "tid", "use_offsets"]))
+                                   ["ea", "size", "tid", "force"]))
 
     def test_two_candidates_are_not_a_match(self):
         signatures = dict(self.SIGNATURES, **{"py_bytes.is_code": (["f"], 1, False)})

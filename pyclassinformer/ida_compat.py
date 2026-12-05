@@ -897,48 +897,97 @@ def apply_member_types(info, members, x64):
 #: ea -> (size, tid) of the structures that were already applied
 _APPLIED = {}
 
+#: ea -> (structure name, why) of the structures the database did not take.
+#: A later call at the same address that succeeds takes the entry away again:
+#: the parser re-applies the structures once the whole set exists, and that
+#: second attempt is the one that usually works.
+_UNTYPED = {}
+
 
 def reset_cache():
     """Forget which structures were applied (called for every new database)."""
     _APPLIED.clear()
     _KEPT_TYPES.clear()
+    _UNTYPED.clear()
+
+
+def untyped_structures():
+    """The RTTI structures the database did not take, with the reason.
+
+    ``[(ea, name, why)]``, ordered by address.  Empty when every assignment
+    went through.  The caller says one line about it per run (round 102).
+    """
+    return [(ea,) + _UNTYPED[ea] for ea in sorted(_UNTYPED)]
 
 
 def apply_struct(ea, size, info, force=False):
-    """Apply the structure ``info`` to the bytes at ``ea``.
+    """Apply the structure ``info`` to the bytes at ``ea``; ``bool``, and the why.
 
     ``size`` may be larger than the declared structure size (used for
     RTTITypeDescriptor, whose name follows the fixed part).
+
+    Three calls stand in a row here, and every one of them answers a ``bool``
+    the plugin used to throw away (round 102):
+
+    * ``del_items(ea, DELIT_SIMPLE, size)`` is "``\\return`` true on successful
+      operation, otherwise false" (bytes.hpp:811; the declaration is :813).  It
+      is best-effort: it is there to un-define whatever the database had at the
+      address, and ``DELIT_SIMPLE`` keeps the names IDA itself puts on the RTTI
+      structures (``??_R0?AVFoo@@``), which must not be deleted;
+    * ``create_struct(ea, size, tid)`` is ``create_data()`` with ``FF_STRUCT``
+      (bytes.hpp:1678), "``\\return`` success" (:1612), and it has a fourth
+      parameter named ``force`` that does *not* force anything: it is
+      ``calc_dflags(FF_STRUCT, force)``, and ``calc_dflags`` is
+      ``f | (force ? FF_COMM : 0)`` (:1621), ``FF_COMM`` being "Has comment?"
+      (:879) -- so the only thing ``force`` sets is that bit.  Nothing here
+      passes it;
+    * ``apply_tinfo(ea, tif, TINFO_DEFINITE)`` "sets the type and tries to
+      convert the item at the specified address to conform the type"
+      (typeinf.hpp:2788-2793, declaration :2795), which is the fallback for a
+      database where the data-side call refuses.
+
+    When all three fail the bytes stay untyped, and that is written down in
+    ``_UNTYPED`` with the answer each call gave, so that ``run()`` can say one
+    line about it instead of the run looking complete.
     """
     if not info or not info.applied or size <= 0:
         return False
     if not force and _APPLIED.get(ea) == (size, info.tid):
         # already done: applying a type twice is expensive and pointless
         return True
+    said = []
     try:
         # DELIT_SIMPLE keeps the names and comments: IDA puts its own names on
         # the RTTI structures (e.g. "??_R0?AVFoo@@") and we must not delete them
-        ida_bytes.del_items(ea, ida_bytes.DELIT_SIMPLE, size)
-    except Exception:
-        pass
+        if not ida_bytes.del_items(ea, ida_bytes.DELIT_SIMPLE, size):
+            said.append("del_items() answered False")
+    except Exception as e:
+        said.append("del_items() raised {}: {}".format(type(e).__name__, e))
     try:
         if ida_bytes.create_struct(ea, size, info.tid):
             _APPLIED[ea] = (size, info.tid)
+            _UNTYPED.pop(ea, None)
             return True
-    except Exception:
-        pass
+        said.append("create_struct() answered False")
+    except Exception as e:
+        said.append("create_struct() raised {}: {}".format(type(e).__name__, e))
     # ida_bytes.create_struct() is create_data(FF_STRUCT, length, tid) in the
     # SDK (bytes.hpp:1678), so it can only fail on the data side (an existing
     # item, a size that does not fit).  When it does, apply the type through the
     # type API, which converts the items itself.
     try:
         tif = ida_typeinf.tinfo_t()
-        if tif.get_type_by_tid(info.tid):
-            if ida_typeinf.apply_tinfo(ea, tif, ida_typeinf.TINFO_DEFINITE):
-                _APPLIED[ea] = (size, info.tid)
-                return True
-    except Exception:
-        pass
+        if not tif.get_type_by_tid(info.tid):
+            said.append("get_type_by_tid() answered False")
+        elif ida_typeinf.apply_tinfo(ea, tif, ida_typeinf.TINFO_DEFINITE):
+            _APPLIED[ea] = (size, info.tid)
+            _UNTYPED.pop(ea, None)
+            return True
+        else:
+            said.append("apply_tinfo() answered False")
+    except Exception as e:
+        said.append("apply_tinfo() raised {}: {}".format(type(e).__name__, e))
+    _UNTYPED[ea] = (getattr(info, "name", "?"), "; ".join(said))
     return False
 
 
