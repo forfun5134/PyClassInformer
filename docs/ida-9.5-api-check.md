@@ -56,7 +56,7 @@ with the numbers the table quotes:
 | `signatures` | every callable the mock defines (247) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (112) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 25 compared directly and **18 through their `idc` name** (§4.37), 201 not resolvable (155 names the Python layer never mentions, 34 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 112 module-level functions exists** (98 in the export list, 14 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (61, in 37 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (75) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (922 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **673 name a symbol their module exports**, 98 are the comment for the parameter the sentence names, 151 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **70 quoted phrases, all of them in the file they cite** (§4.34) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (926 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **677 name a symbol their module exports**, 98 are the comment for the parameter the sentence names, 151 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **70 quoted phrases, all of them in the file they cite** (§4.34) |
 
 The block below is what the seven checks print on this tree, verbatim; the column
 above is the same numbers in prose.  `counts` compares the block line by line and
@@ -77,7 +77,7 @@ constants: 252 in the model, 244 compared (4 through their OBSOLETE_* original),
 coverage: 75 IDAPython names are called, 75 of them are named in the documentation, 0 are not
 signatures: 247 callables in the model: 25 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 201 not resolvable (155 names the Python layer never mentions, 34 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 112 module-level functions the model defines, 98 are in the export list, 14 only in the SDK's Python source, 0 nowhere: 
-citations: 922 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 673 name a symbol their module exports, 98 are the comment for the parameter the sentence names, 151 point into code (behaviour, not a name); 70 quoted phrases, 70 of them in the cited file; 0 worth a look
+citations: 926 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 677 name a symbol their module exports, 98 are the comment for the parameter the sentence names, 151 point into code (behaviour, not a name); 72 quoted phrases, 72 of them in the cited file; 0 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -1712,7 +1712,7 @@ them was a wrong *explanation* rather than a wrong call.
     `docs/real-ida-checks.md` is the measurement on a real IDA.
 
 54. **A load takes its own names back, and installs its own handlers (rounds
-    104 to 106).**  Round 103 fixed the
+    104 to 107).**  Round 103 fixed the
     teardown that removed the entries of a *newer* load; the other half of the
     same story is the *registration*.
 
@@ -1768,11 +1768,22 @@ them was a wrong *explanation* rather than a wrong call.
 
     The same round put the plugin's *menu* text in that namespace as well: the
     entry was labelled with the plugin's comment, "Yet Another RTTI Parser",
-    while the six others start with "PyClassInformer: ".  IDA sorts a submenu by
-    label, so a person scanning *Edit/Plugins* for "PyClassInformer" found six
-    entries and not the seventh; it is `PyClassInformer: Yet Another RTTI
-    Parser` now (`pci_plugin_t.menu_label`), and the plugin's `comment` -- what
-    IDA's own plugin list shows -- is unchanged.
+    while the six others start with "PyClassInformer: ", so a person scanning
+    *Edit/Plugins* for the plugin's name found six entries and not the seventh;
+    it is `PyClassInformer: Yet Another RTTI Parser` now
+    (`pci_plugin_t.menu_label`), and the plugin's `comment` -- what IDA's own
+    plugin list shows -- is unchanged.
+
+    Where an item lands is all the header says: the seven pass
+    `SETMENU_APP`, "add menu item after the specified path" (kernwin.hpp:139),
+    and the note above the group adds that a null menu path appends to the end
+    (kernwin.hpp:133-135).  Nothing there sorts, and round 107 removed the
+    sentence that claimed IDA sorts a submenu by label: what was written was a
+    guess about the UI dressed as a fact about the API.  The entries are
+    appended in registration order -- plugin, the three port ones, the three
+    exports -- and whether a real *Edit/Plugins* then sorts them is something
+    nobody has watched: row 9.70 of `docs/real-ida-checks.md` now asks for it,
+    because the common prefix is the part that does not depend on the answer.
 
     Tests: `test_ui.TestWhereTheEntriesAre` (a name an older copy left behind is
     taken back silently and all seven are attached; a name that stays refused is

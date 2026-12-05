@@ -989,8 +989,8 @@ its own RTTI is what the match is checked against.)
 
 **Where the entries are, and what to do if one is missing.** The three are in
 *Edit/Plugins* -- all seven entries there start with `PyClassInformer:`, the
-plugin's own one included (`PyClassInformer: Yet Another RTTI Parser`), so the
-submenu has them together -- and the JSON import is also in the **right-click
+plugin's own one included (`PyClassInformer: Yet Another RTTI Parser`), so they
+read as one group in the submenu -- and the JSON import is also in the **right-click
 menu of the result list** (`[PyClassInformer] N vftables`), first, above the
 three export entries -- the window shows the classes, so it is where a person
 looks for the way in. The banner in the Output window says so at every load:
