@@ -1876,6 +1876,42 @@ them was a wrong *explanation* rather than a wrong call.
     reported and a reload puts it back; a different label is shown; an IDA
     without the call says nothing extra; the date line never raises).
 
+57. **A load puts back what a teardown took out while it ran (round 111).**  A
+    screenshot settled two rounds of guessing: *Edit/Plugins* showed the
+    plugin's own entry (the automatic one, "PyClassInformer", Alt+Shift+L) and
+    the three *Export RTTI report...* entries, and **not** the plugin's action
+    entry nor the three port ones -- three of seven.
+
+    That is the shape of the round-103 bug seen from the other side.  A copy
+    written before the owner record removes all seven entries from its own
+    `term()`/`__del__`; IDA collects that object at an arbitrary moment, and
+    when it is collected *during* the new `init()`, the entries registered
+    before that moment are taken out and the ones registered after it survive.
+    The three exports are registered last, which is why they were the three that
+    stayed.
+
+    Round 103's owner record stops a *new* copy's teardown from doing that, but
+    it cannot stop an old copy's: that copy does not know about the record.
+    So a load now finishes by asking which entries are not attached
+    (`missing_entries()`) and, if any, running the three registration steps
+    again (`put_the_entries_back()`, up to three passes, since the teardown can
+    land anywhere in the load).  Every step is idempotent -- a name this session
+    holds is taken back and registered again, an attached entry is left alone --
+    so the pass costs three calls when something is wrong and nothing when it is
+    not.
+
+    What it says is as important as what it does: `N of the 7 entries had been
+    taken out while this load was running ... they are back now` when the pass
+    worked, and `... and N of them could not be put back; the Output window
+    above says what IDA answered` when it did not -- the banner of round 108
+    then says `Only N of the 7`, so no line claims an entry that is not there.
+    A load that had nothing to repair says nothing.
+
+    Tests: `test_ui.TestWhereTheEntriesAre` (an old copy's teardown during the
+    load is repaired and said; a teardown that keeps taking an entry out is said
+    to have left it out, and the banner stops claiming it; a normal load has
+    nothing to repair).
+
 ## 5. The message channel (`print`)
 
 The plugin writes every warning and note with `print()`. That is a deliberate

@@ -899,6 +899,69 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         self.assertEqual(seen, [False])
         self.assertIs(self.plugin._entry_owner(), self.entry.plugin_mod)
 
+    def test_entries_taken_out_during_the_load_are_put_back(self):
+        """The screenshot of round 110: three entries of seven were left.
+
+        A copy written before the owner record (round 103) removes all seven
+        from its own teardown, and IDA collects that object *while* the new
+        init() is registering: what was registered before that moment is gone,
+        what came after survives.  The user saw exactly the three export ones.
+        """
+        import ida_kernwin
+        import pyclassinformer.ida_compat as ida_compat
+        real = self.plugin._load_export_actions
+        done = []
+
+        def export_with_an_old_teardown():
+            if not done:                      # the old object is collected once
+                done.append(True)
+                for name in ("pyclassinformer:execute", "pyclassinformer:port_save",
+                             "pyclassinformer:port_check", "pyclassinformer:port_apply"):
+                    ida_compat.unregister_menu_action(name, "Edit/Plugins/")
+            return real()
+
+        self.plugin._load_export_actions = export_with_an_old_teardown
+        try:
+            _value, out = harness.capture_stdout(self.entry.init)
+        finally:
+            self.plugin._load_export_actions = real
+        self.assertIn("had been taken out while this load was running", out)
+        self.assertIn("they are back now", out)
+        self.assertEqual(self.plugin.pci_plugin_t.missing_entries(self.entry), [])
+        self.assertEqual(len(ida_kernwin.MENU_ATTACHMENTS), 7)
+        self.assertIn("The JSON entries (import, preview, save) are in Edit/Plugins", out)
+
+    def test_entries_that_cannot_be_put_back_are_said_to_be_missing(self):
+        """A teardown that keeps taking them out: say so, do not claim them.
+
+        One pass cannot beat a thief that is still there; the message says how
+        many are still out and the banner does not claim all seven (round 110).
+        """
+        import ida_kernwin
+        import pyclassinformer.ida_compat as ida_compat
+        real = self.plugin._load_export_actions
+
+        def export_and_take_the_plugin_entry_again():
+            real()
+            ida_compat.unregister_menu_action("pyclassinformer:execute",
+                                              "Edit/Plugins/")
+
+        self.plugin._load_export_actions = export_and_take_the_plugin_entry_again
+        try:
+            _value, out = harness.capture_stdout(self.entry.init)
+        finally:
+            self.plugin._load_export_actions = real
+        self.assertIn("could not be put back", out)
+        self.assertNotIn("The JSON entries (import, preview, save) are in Edit/Plugins",
+                         out)
+        self.assertIn("Only 6 of the 7 entries are in Edit/Plugins", out)
+
+    def test_a_normal_load_has_nothing_to_put_back(self):
+        """``missing_entries()`` is empty and nothing is said about a repair."""
+        _value, out = harness.capture_stdout(self.entry.init)
+        self.assertEqual(self.plugin.pci_plugin_t.missing_entries(self.entry), [])
+        self.assertNotIn("had been taken out while this load was running", out)
+
     def test_a_reload_installs_the_handlers_of_the_new_copy(self):
         """The entry must run the code that is loaded now, not the old object.
 

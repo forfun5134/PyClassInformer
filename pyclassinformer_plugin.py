@@ -242,6 +242,34 @@ class pci_plugin_t(ida_idaapi.plugin_t):
         def update(self, ctx):
             return ida_kernwin.AST_ENABLE_ALWAYS
 
+    def missing_entries(self):
+        """The unreadable truth about the menu: which entries are not attached."""
+        return [name for where, _label, name in _menu_entries()
+                if not ida_compat.menu_action_state(name, where)[1]]
+
+    def put_the_entries_back(self, attempts=3):
+        """Register again whatever is not in the menu by now; how many were out.
+
+        Each of the three steps is idempotent: a name this session holds is
+        taken back and registered again (`ida_compat.register_menu_action()`),
+        and an entry that is already attached is left alone.  Three passes,
+        because the thing that takes them out can land anywhere in the load
+        (the object of a previous load is collected at an arbitrary moment); a
+        failure in one step is said and does not stop the others.
+        """
+        out = len(self.missing_entries())
+        for _attempt in range(attempts):
+            if not out:
+                break
+            for step in (self.attach_to_menu_and_toolbar, _load_export_actions,
+                         _load_port_actions):
+                try:
+                    step()
+                except Exception as e:
+                    ida_kernwin.msg("PyClassInformer: could not put the entries back "
+                                    "(%s: %s).%s" % (type(e).__name__, e, os.linesep))
+        return out
+
     def say_where_the_entries_are(self):
         """The banner of round 103, for the entries that are actually there.
 
@@ -352,6 +380,16 @@ class pci_plugin_t(ida_idaapi.plugin_t):
             ida_kernwin.msg("PyClassInformer: could not add the export/port actions: %s%s"
                             % (e, os.linesep))
 
+        # A load can lose entries while it runs: a copy written before the owner
+        # record (round 103) removes all seven from its own term()/__del__, and
+        # IDA collects that object *while this init() is registering* -- the
+        # entries registered before that moment are gone, the ones registered
+        # after it survive (the screenshot of round 111 showed exactly three of
+        # seven: the three exports).  Every registration here is idempotent, so
+        # three passes are cheap and put back whatever is missing -- one pass is
+        # not enough, because the teardown can land after it.
+        put_back = self.put_the_entries_back()
+
         # Where the JSON entries are.  A user who was told "there is a menu
         # entry" looked for it in the result window, did not find one, and
         # reported that the entry was missing (round 103) -- so the banner says
@@ -359,6 +397,19 @@ class pci_plugin_t(ida_idaapi.plugin_t):
         # for the entries that made it: a copy whose folder was not replaced, or
         # an IDA that refused a name, was told right below the warning that they
         # were not there that the JSON entries were in Edit/Plugins (round 108).
+        if put_back:
+            still = self.missing_entries()
+            if still:
+                ida_kernwin.msg("PyClassInformer: %d of the %d entries had been taken "
+                                "out while this load was running and %d of them could "
+                                "not be put back; the Output window above says what IDA "
+                                "answered.%s" % (put_back, ENTRY_COUNT, len(still),
+                                                 os.linesep))
+            else:
+                ida_kernwin.msg("PyClassInformer: %d of the %d entries had been taken "
+                                "out while this load was running (the teardown of a copy "
+                                "from before round 103 does that); they are back now.%s"
+                                % (put_back, ENTRY_COUNT, os.linesep))
         self.say_where_the_entries_are()
 
         r = self.flags
