@@ -161,6 +161,39 @@ def _file_date(path):
         return "date not readable: %s" % (e,)
 
 
+def _version():
+    """The plugin's version, or ``""`` when :mod:`pci_report` will not import."""
+    try:
+        import pyclassinformer.pci_report as pci_report
+        return pci_report.PLUGIN_VERSION
+    except Exception:
+        return ""
+
+
+def _identity_line():
+    """Which copy of the plugin is this, and which IDA -- one line, for a paste.
+
+    Two rounds of diagnosis were spent on a menu that neither this project nor
+    its reader could attribute to a copy: the load printed its banner and its
+    help, and nothing that said *which file* it had been read from (round 114).
+    """
+    return "version %s, %s (%s), IDA %s" % (
+        _version() or "unknown", os.path.abspath(__file__), _file_date(__file__),
+        ida_kernwin.get_kernel_version())
+
+
+def _entry_reason(name):
+    """Why an entry is not in the menu, in the few words the two answers allow."""
+    where = [w for w, _label, n in _menu_entries() if n == name]
+    registered, attached = ida_compat.menu_action_state(
+        name, where[0] if where else pci_plugin_t.menu_path)
+    if not registered:
+        return "not registered"
+    if not attached:
+        return "registered, but not in the menu"
+    return "IDA has no action by that name"
+
+
 def report_menu_entries():
     """Print where each menu entry of this plugin is, and why one may be missing.
 
@@ -174,18 +207,14 @@ def report_menu_entries():
     attached" is an entry IDA took out of the menu, and "not registered" is one
     it refused, which the Output window said at load time.
     """
-    try:
-        import pyclassinformer.pci_report as pci_report
-        version = " " + pci_report.PLUGIN_VERSION
-    except Exception:
-        version = ""
-    print("[PyClassInformer]%s, loaded from %s" % (version, os.path.abspath(dirpath)))
     # *which copy* and *which IDA* are the first two things to rule out, and
     # neither is in the record (round 109): the file the module was read from,
-    # with its date, and the kernel version
-    print("[PyClassInformer] IDA %s, plugin file %s (%s)" % (
-        ida_kernwin.get_kernel_version(), os.path.abspath(__file__),
-        _file_date(__file__)))
+    # with its date, and the kernel version.  The same line is printed at load
+    # time now (round 114), so a screenshot of the Output window answers it.
+    version = _version()
+    print("[PyClassInformer]%s, loaded from %s"
+          % (" " + version if version else "", os.path.abspath(dirpath)))
+    print("[PyClassInformer] %s" % _identity_line())
     print("[PyClassInformer] the entries of this session:")
     for where, label, name in _menu_entries():
         registered, attached = ida_compat.menu_action_state(name, where)
@@ -217,11 +246,55 @@ def report_menu_entries():
               "open")
 
 
+def repair_menu():
+    """Put the menu entries back *now*, from the console, and say what happened.
+
+        import pyclassinformer_plugin as plugin; plugin.repair_menu()
+
+    The load repairs what it can see (round 111) and the watch looks again for
+    ten seconds (round 112), but a session can still be left with a menu that
+    lost an entry later -- a copy of the plugin that keeps taking them out, an
+    IDA that let go of them after the watch had stopped looking.  This is the
+    same repair, on demand, with the answers printed: which entries were not
+    there, which came back, and which are still out with the reason the two
+    questions give (round 114).
+
+    It answers about *this session's* plugin object, the one the load
+    remembered, so it works on a session that has been running for hours.
+    """
+    entry = getattr(ida_kernwin, _PLUGIN_OBJECT, None)
+    if entry is None:
+        print("[PyClassInformer] no load of this plugin has registered anything in "
+              "this session, so there is nothing to repair -- is PyClassInformer in "
+              "Edit > Plugins at all?")
+        return
+    print("[PyClassInformer] %s" % _identity_line())
+    missing = entry.missing_entries()
+    if not missing:
+        print("[PyClassInformer] all %d entries are in Edit/Plugins; nothing to "
+              "repair." % ENTRY_COUNT)
+        return
+    entry.put_the_entries_back()
+    still = entry.missing_entries()
+    print("[PyClassInformer] %d of the %d entries were not in Edit/Plugins; %d are "
+          "back now." % (len(missing), ENTRY_COUNT, len(missing) - len(still)))
+    if still:
+        print("[PyClassInformer] still missing: %s"
+              % ", ".join("%s (%s)" % (name, _entry_reason(name)) for name in still))
+        print("[PyClassInformer] paste report_menu_entries() with this: the reason "
+              "of each one is either IDA's answer or what this session recorded")
+
+
 #: the owner of the entries, hung off ``ida_kernwin`` for the reason
 #: ``ida_compat._REGISTRY`` is (round 89): a reload re-executes this module, and
 #: a module-level name would come back empty while the entries are still in the
 #: menu.  ``False`` means "a load is in progress": see :func:`_entry_owner`.
 _OWNER = "_pyclassinformer_entry_owner"
+
+#: the plugin object of the last load, hung off ``ida_kernwin`` for the reason
+#: ``_OWNER`` is: a console call has to reach the object of a session that is
+#: already running, and a reload replaces the module that made it (round 114)
+_PLUGIN_OBJECT = "_pyclassinformer_plugin_object"
 
 
 def _entry_owner():
@@ -492,10 +565,14 @@ class pci_plugin_t(ida_idaapi.plugin_t):
                             "Edit/Plugins and in the right-click menu of the "
                             "result list.%s" % os.linesep)
             return
-        ida_kernwin.msg("Only %d of the %d entries are in Edit/Plugins: the "
-                        "Output window above says what IDA answered, and "
+        missing = [(where, name) for where, _label, name in entries
+                   if not ida_compat.entry_is_there(name, where)]
+        ida_kernwin.msg("Only %d of the %d entries are in Edit/Plugins: %s. The "
+                        "Output window above says what IDA answered; "
                         "report_menu_entries() lists them.%s"
-                        % (len(there), ENTRY_COUNT, os.linesep))
+                        % (len(there), ENTRY_COUNT,
+                           ", ".join("%s (%s)" % (name, _entry_reason(name))
+                                     for _where, name in missing), os.linesep))
 
     def attach_to_menu_and_toolbar(self, only=()):
         """Register the action, its menu entry, and the toolbar.
@@ -571,7 +648,11 @@ class pci_plugin_t(ida_idaapi.plugin_t):
         # would take them out again: the user then sees a plugin that is loaded
         # and has no entries at all (round 103).
         _set_entry_owner(False)
+        #: the plugin object of this load, so a console call can repair the menu
+        #: of a session that is already running (`repair_menu()`, round 114)
+        setattr(ida_kernwin, _PLUGIN_OBJECT, self)
         ida_kernwin.msg("############### %s (%s) ###############%s" % (self.wanted_name, self.comment, os.linesep))
+        ida_kernwin.msg("[PyClassInformer] %s%s" % (_identity_line(), os.linesep))
         ida_kernwin.msg("%s%s" % (self.help, os.linesep))
 
         # attach action to menu and toolbar

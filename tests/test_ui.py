@@ -1507,6 +1507,112 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         _value, out = harness.capture_stdout(self.plugin.report_menu_entries)
         self.assertIn("registered, but not in the menu", out)
 
+    def test_the_load_says_which_copy_it_is(self):
+        """The Output window of a load has to name the file it was read from.
+
+        Two rounds were spent guessing which copy a screenshot came from: the
+        banner and the help said nothing about the file or its date (round 114).
+        """
+        _value, out = harness.capture_stdout(self.entry.init)
+        self.assertIn("[PyClassInformer] version ", out)
+        self.assertIn("pyclassinformer_plugin.py", out)
+        self.assertRegex(out, r"pyclassinformer_plugin\.py \(\d{4}-\d{2}-\d{2} ")
+        self.assertIn("IDA 9.5.241209", out)
+
+    def test_the_banner_names_what_is_missing_and_why(self):
+        """Not only "4 of the 7": which four, and the answer for each.
+
+        A screenshot that says "only some entries are there" cost three rounds;
+        the line now names them, with the reason the two questions give
+        (round 114).
+        """
+        import ida_kernwin
+        for name in ("pyclassinformer:execute", "pyclassinformer:port_save"):
+            ida_kernwin.detach_action_from_menu("Edit/Plugins/", name)
+            ida_kernwin.unregister_action(name)
+        _value, out = harness.capture_stdout(self.entry.say_where_the_entries_are)
+        self.assertIn("Only 5 of the 7 entries are in Edit/Plugins", out)
+        self.assertIn("pyclassinformer:execute (IDA has no action by that name)", out)
+        self.assertIn("pyclassinformer:port_save (IDA has no action by that name)", out)
+
+    def test_the_banner_says_which_answer_each_missing_entry_gave(self):
+        """The reason is the record's, then IDA's -- the two questions, again."""
+        import ida_kernwin
+        import pyclassinformer.ida_compat as ida_compat
+        # registered by this session, but not attached any more: the record's answer
+        ida_kernwin.detach_action_from_menu("Edit/Plugins/", "pyclassinformer:port_check")
+        ida_compat._registry()["attaches"].discard(
+            ("Edit/Plugins/", "pyclassinformer:port_check"))
+        _value, out = harness.capture_stdout(self.entry.say_where_the_entries_are)
+        self.assertIn("pyclassinformer:port_check (registered, but not in the menu)", out)
+
+    def test_repair_menu_puts_back_what_the_watch_could_not_see(self):
+        """A console call repairs a session that is already running."""
+        import ida_kernwin
+        for name in ("pyclassinformer:execute", "pyclassinformer:port_apply"):
+            ida_kernwin.detach_action_from_menu("Edit/Plugins/", name)
+            ida_kernwin.unregister_action(name)
+        _value, out = harness.capture_stdout(self.plugin.repair_menu)
+        self.assertIn("2 of the 7 entries were not in Edit/Plugins; 2 are back now", out)
+        self.assertIn("pyclassinformer_plugin.py", out)      # which copy said so
+        self.assertEqual(self.plugin.pci_plugin_t.missing_entries(self.entry), [])
+        self.assertEqual(len(ida_kernwin.MENU_ATTACHMENTS), 7)
+
+    def test_repair_menu_reports_what_stays_out(self):
+        """An entry IDA will not take back is named, with its reason."""
+        import ida_kernwin
+        import pyclassinformer.ida_compat as ida_compat
+        real = ida_compat.register_menu_action
+
+        ida_kernwin.unregister_action("pyclassinformer:export_text")
+        ida_kernwin.detach_action_from_menu("Edit/Plugins/", "pyclassinformer:export_text")
+
+        def refuses(name, *args, **kwargs):
+            if name == "pyclassinformer:export_text":
+                return (False, "no")
+            return real(name, *args, **kwargs)
+
+        ida_compat.register_menu_action = refuses
+        try:
+            _value, out = harness.capture_stdout(self.plugin.repair_menu)
+        finally:
+            ida_compat.register_menu_action = real
+        self.assertIn("1 of the 7 entries were not in Edit/Plugins", out)
+        self.assertIn("0 are back now", out)
+        self.assertIn("still missing: pyclassinformer:export_text", out)
+        # the record still lists the name from the load, so the reason is IDA's:
+        # a registration that was refused leaves the old record behind
+        self.assertIn("pyclassinformer:export_text (IDA has no action by that name)",
+                      out)
+
+    def test_a_name_the_record_never_registered_says_so(self):
+        """The record's first answer: this session has no registration of it."""
+        import pyclassinformer.ida_compat as ida_compat
+        for where, _label, name in self.plugin._menu_entries():
+            ida_compat.unregister_menu_action(name, where)
+        _value, out = harness.capture_stdout(self.entry.say_where_the_entries_are)
+        self.assertIn("Only 0 of the 7 entries are in Edit/Plugins", out)
+        self.assertIn("pyclassinformer:execute (not registered)", out)
+        self.assertNotIn("(IDA has no action by that name)", out)
+
+    def test_repair_menu_with_nothing_missing_says_so(self):
+        _value, out = harness.capture_stdout(self.plugin.repair_menu)
+        self.assertIn("all 7 entries are in Edit/Plugins; nothing to repair", out)
+
+    def test_repair_menu_without_a_load_says_so(self):
+        """No load, nothing to repair -- and it does not raise."""
+        import ida_kernwin
+        saved = getattr(ida_kernwin, self.plugin._PLUGIN_OBJECT, "absent")
+        if saved != "absent":
+            delattr(ida_kernwin, self.plugin._PLUGIN_OBJECT)
+        try:
+            _value, out = harness.capture_stdout(self.plugin.repair_menu)
+        finally:
+            if saved != "absent":
+                setattr(ida_kernwin, self.plugin._PLUGIN_OBJECT, saved)
+        self.assertIn("nothing to repair", out)
+        self.assertIn("is PyClassInformer in Edit > Plugins at all", out)
+
     def test_the_report_says_which_copy_and_which_ida(self):
         """The first two things to rule out, and neither is in the record.
 
