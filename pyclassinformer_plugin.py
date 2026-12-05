@@ -60,6 +60,20 @@ def _load_port_actions():
     pci_port.register_port_actions(register=True)
 
 
+def _put_back_port_actions(only):
+    """Register the port actions named in ``only``; nothing else (round 113).
+
+    Not ``_load_port_actions()``: that one ``require()``s the module, and a
+    reload re-runs the module's import-time ``register_port_actions()`` -- all
+    three, whether or not they were missing, and each one detached and
+    registered again.  A repair runs after the load, which has already reloaded
+    the module, so a plain import is enough -- and it is what makes the repair
+    cost one registration for one lost entry.
+    """
+    import pyclassinformer.pci_port as pci_port      # loaded by the load itself
+    pci_port.register_port_actions(register=True, only=set(only))
+
+
 def _load_export_actions():
     """Register the "Export RTTI report ..." actions of pci_chooser again.
 
@@ -71,6 +85,17 @@ def _load_export_actions():
     ida_idaapi.require("pyclassinformer.pci_chooser")
     import pyclassinformer.pci_chooser as pci_chooser
     pci_chooser.register_export_actions(register=True)
+
+
+def _put_back_export_actions(only):
+    """Register the export actions named in ``only``; nothing else (round 113).
+
+    The twin of :func:`_put_back_port_actions`, for the same reason: a
+    ``require()`` reload would re-register all three through the module's
+    import-time call, and a repair is about the one that is gone.
+    """
+    import pyclassinformer.pci_chooser as pci_chooser   # loaded by the load itself
+    pci_chooser.register_export_actions(register=True, only=set(only))
 
 
 def _load_icon():
@@ -382,27 +407,46 @@ class pci_plugin_t(ida_idaapi.plugin_t):
                 if not ida_compat.entry_is_there(name, where)]
 
     def put_the_entries_back(self, attempts=3):
-        """Register again whatever is not in the menu by now; how many were out.
+        """Put back what is not in the menu by now; how many were out.
 
-        Each of the three steps is idempotent: a name this session holds is
-        taken back and registered again (`ida_compat.register_menu_action()`),
-        and an entry that is already attached is left alone.  Three passes,
-        because the thing that takes them out can land anywhere in the load
-        (the object of a previous load is collected at an arbitrary moment); a
-        failure in one step is said and does not stop the others.
+        Two things make this cheap enough to run on every load (round 113).  It
+        asks *the missing names only* -- the steps it uses take an ``only`` set
+        and do not reload the modules, whose import-time registration would
+        register all of their entries again -- so an entry that is already in
+        the menu is not taken down and registered again behind the user's eyes.
+        And it stops as soon as nothing is missing: a pass that leaves the same
+        count as it found did not help, and a second one will not either.
+        (Round 111's version ran all three passes whenever anything was missing
+        at all: measured on one lost entry, three calls of each of the three
+        steps and 38 `detach_action_from_menu()` calls -- every entry, three
+        times.)
+
+        A failure in one step is said once, does not stop the other steps, and
+        does not stop the next pass either: the step whose import or registration
+        raised may be the very one the other pass needs.
         """
-        out = len(self.missing_entries())      # asked of IDA as well (round 112)
+        out = self.missing_entries()           # asked of IDA as well (round 112)
+        remaining = set(out)
+        said = set()
         for _attempt in range(attempts):
-            if not out:
+            if not remaining:
                 break
-            for step in (self.attach_to_menu_and_toolbar, _load_export_actions,
-                         _load_port_actions):
+            for step in (self.attach_to_menu_and_toolbar, _put_back_export_actions,
+                         _put_back_port_actions):
                 try:
-                    step()
+                    step(remaining)
                 except Exception as e:
+                    key = (getattr(step, "__name__", "?"), type(e).__name__, str(e))
+                    if key in said:
+                        continue
+                    said.add(key)
                     ida_kernwin.msg("PyClassInformer: could not put the entries back "
                                     "(%s: %s).%s" % (type(e).__name__, e, os.linesep))
-        return out
+            now = set(self.missing_entries())
+            if len(now) >= len(remaining):
+                break                          # this pass did not help
+            remaining = now
+        return len(out)
 
     def say_what_was_missing(self, out, when):
         """Say how many entries were out, and whether they came back.
@@ -453,8 +497,13 @@ class pci_plugin_t(ida_idaapi.plugin_t):
                         "report_menu_entries() lists them.%s"
                         % (len(there), ENTRY_COUNT, os.linesep))
 
-    def attach_to_menu_and_toolbar(self):
+    def attach_to_menu_and_toolbar(self, only=()):
         """Register the action, its menu entry, and the toolbar.
+
+        ``only`` is the set of names a repair wants put back (round 113): empty
+        means "register it, this is a load"; otherwise this entry is skipped
+        when it is not in the set, so a repair never takes down an entry that is
+        already in the menu.
 
         The menu half reads both answers, through the same helper the export and
         port actions use: `register_action()` and `attach_action_to_menu()` are
@@ -473,6 +522,8 @@ class pci_plugin_t(ida_idaapi.plugin_t):
         unique)", kernwin.hpp:5671) and there is no way to tell that from a
         failure.
         """
+        if only and self.action_name not in only:
+            return
         # A previous load (a plugin reload, or an aborted init) may still own
         # the action name; the name is this plugin's own, so what is there is
         # taken down first (the API cannot say who registered a name)
@@ -609,7 +660,12 @@ class pci_plugmod_t(g_obj):
     act_icon = pci_plugin_t.act_icon
 
     def __del__(self):
-        self.term()
+        # a destructor must not raise: this one runs while IDA shuts down, when
+        # `ida_kernwin` itself may already be on its way out (round 113)
+        try:
+            self.term()
+        except Exception:
+            pass
 
     def run(self, arg):
         pci_plugmod_t.run_pci(icon=self.act_icon)

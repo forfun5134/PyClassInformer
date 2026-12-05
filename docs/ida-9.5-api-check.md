@@ -1895,10 +1895,11 @@ them was a wrong *explanation* rather than a wrong call.
     So a load now finishes by asking which entries are not attached
     (`missing_entries()`) and, if any, running the three registration steps
     again (`put_the_entries_back()`, up to three passes, since the teardown can
-    land anywhere in the load).  Every step is idempotent -- a name this session
-    holds is taken back and registered again, an attached entry is left alone --
-    so the pass costs three calls when something is wrong and nothing when it is
-    not.
+    land anywhere in the load).  Every step is idempotent: a name this session
+    holds is taken back and registered again.  (This paragraph said "an attached
+    entry is left alone ... so the pass costs three calls when something is
+    wrong and nothing when it is not", and neither was true; item 59 measured
+    what it really cost and fixed it.)
 
     What it says is as important as what it does: `N of the 7 entries had been
     taken out while this load was running ... they are back now` when the pass
@@ -1982,6 +1983,56 @@ them was a wrong *explanation* rather than a wrong call.
     once and the watch stops; the watch stops for a teardown, for a newer load
     and after its looks; a text-mode IDA has no watch; a failing watch says what
     failed; a second teardown does nothing).
+
+59. **The repair stopped being a rebuild (round 113).**  Item 57 said "the pass
+    costs three calls when something is wrong and nothing when it is not", and
+    neither half was true.  `put_the_entries_back()` computed the missing count
+    *once*, before the loop, so every load that had lost anything ran all three
+    passes: measured on one lost *export* entry, the three steps were called three
+    times each and `detach_action_from_menu()` 38 times -- every entry, three times,
+    taken down and registered again.  A repair that runs a second after the load
+    (item 58) can do that while the user is looking at *Edit/Plugins*.
+
+    Measured again after the change, one lost entry: 1 + 1 + 1 step calls and
+    0 detaches (the name is gone, so `register_action()` answers `True` and
+    nothing has to be taken back).  Four lost: one pass, one detach -- the
+    plugin's own entry always takes its name back before registering it
+    (`attach_to_menu_and_toolbar()`) -- and no step at all when nothing is
+    missing.
+
+    What changed:
+
+    * the passes are *up to* three.  After each one the missing names are asked
+      again, and a pass that leaves the same count as it found ends the repair:
+      an entry IDA will not give back will not come back on the third try
+      either.
+    * only the names that are missing are registered.  Each step takes an
+      `only` set, and the repair does *not* use the load's steps
+      (`_load_export_actions()`, `_load_port_actions()`): those `require()` the
+      module, and a reload re-runs its import-time registration -- all three
+      entries, whether or not they were the ones that were gone.  The repair
+      uses `_put_back_export_actions()` and `_put_back_port_actions()`, plain
+      imports of modules the load has already reloaded, with the set
+      (`register_export_actions(register=True, only={...})`, pci_chooser.py:85;
+      the port twin at pci_port.py:2083).
+    * a step that raises is said once per distinct failure, not once per pass,
+      and it stops neither the other steps nor the next pass.
+    * `pci_plugmod_t.__del__` no longer raises.  It runs while IDA shuts down,
+      when `ida_kernwin` itself may already be half gone, and a destructor that
+      raises prints "Exception ignored in" instead of doing its work.
+
+    One exception to item 58's "two questions are asked now", and it is IDA
+    7.x: `get_action_label()` does not exist there
+    (`ida_compat.action_label_in_ida()` answers `False`, item 56), so the record
+    is the only question and a name lost behind its back is invisible.  The
+    check is not wrong on 7.x, it is weaker -- said here rather than left to be
+    discovered.
+
+    Tests: `test_ui.TestWhereTheEntriesAre`: one lost entry costs one
+    registration and touches no other name; a repair that worked stops after one
+    pass; a pass that does not help ends the repair; nothing missing is no work
+    at all; a failing step is said once and the others still run; a destructor
+    does not raise.
 
 ## 5. The message channel (`print`)
 

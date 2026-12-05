@@ -2080,14 +2080,20 @@ class port_action_t(ida_kernwin.action_handler_t):
         return ida_kernwin.AST_ENABLE_ALWAYS
 
 
-def register_port_actions(register=True):
+def register_port_actions(register=True, only=None):
     """Register (or unregister) the three port actions and their menu entries.
+
+    ``only`` is a set of names (round 113): a repair that knows which entries
+    are gone passes it and leaves the rest alone; ``None`` is all three, which
+    is what a load does.
 
     Both SDK calls answer *success* (``kernwin.hpp:5645``, ``:5752``), so the
     answer is read, not only the exception: a ``False`` is an action that is not
     in the menu, and the sentence says which of the two happened (round 88).
     """
     for name, label, what in PORT_ACTIONS:
+        if only is not None and name not in only:
+            continue
         if not register:
             try:
                 ida_compat.unregister_menu_action(name, MENU_PATH)

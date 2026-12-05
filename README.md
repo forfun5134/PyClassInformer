@@ -1067,6 +1067,15 @@ Output window says
 nothing at all, paste `plugin.report_menu_entries()` -- that report is what
 tells a copy that never registered an entry apart from a menu that lost one.
 
+Round 113 made that repair cost what it says it costs. Its three passes used to
+run whether or not the first one had worked, and each pass registered *every*
+entry: on one lost *export* entry, 38 `detach_action_from_menu()` calls -- the whole
+menu, three times, taken down and put back, a second after the load, possibly
+while you are looking at it. Now a pass that does not help ends the repair, and
+only the entries that are gone are registered: one lost entry is one
+registration, no entry that is already in the menu is touched, and a clean load
+does nothing at all.
+
 **The round trip, on one page.** A report is enough to carry the names, and the
 two menus are all of it:
 
@@ -1560,7 +1569,7 @@ rounds, the widgets and the exports.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 58 things that comparison fixed. Round 112 also turned the
+each one — and the 59 things that comparison fixed. Round 112 also turned the
 sweep on `pyclassinformer_plugin.py` itself: the file IDA loads was outside it,
 so its calls and citations were the only ones nobody had compared, and the two
 names it had never mentioned (`detach_action_from_toolbar`, `unregister_timer`)
