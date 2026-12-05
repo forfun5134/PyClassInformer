@@ -44,13 +44,22 @@ LOADED = []
 
 
 def require(modulename, package=None):
-    """Import a module and expose it in the caller's namespace.
+    """Load, or *reload* a module, and expose it in the caller's namespace.
 
-    IDAPython's require() reloads the module when the file changed and makes
-    the module available under its plain name in the caller's globals (that is
-    how `ida_idaapi.require("pkg.sub"); pkg.sub.foo()` works).
+    "In case the module doesn't exist, it 'import's it, and if it does exist,
+    'reload()'s it" (py_idaapi.py:60), and the importer has the module bound in
+    its globals under the name it asked for (that is how
+    `ida_idaapi.require("pkg.sub"); pkg.sub.foo()` works).
+
+    The first version of this mock only imported -- and said it reloaded "when
+    the file changed", which the SDK never says.  A plugin reload is what
+    `_load_port_actions()` does, and the module state a reload re-creates was
+    therefore never modelled (round 89).
     """
-    mod = importlib.import_module(modulename, package)
+    if modulename in sys.modules:
+        mod = importlib.reload(sys.modules[modulename])
+    else:
+        mod = importlib.import_module(modulename, package)
     top = modulename.split(".")[0]
     frame = sys._getframe(1)
     frame.f_globals[top] = sys.modules[top]

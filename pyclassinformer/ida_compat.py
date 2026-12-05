@@ -477,16 +477,34 @@ def as_text(value, default=""):
     return str(value)
 
 
-#: the action names this session registered, and the (menu path, name) pairs it
-#: attached.  ``register_action()``/``attach_action_to_menu()`` answer a bool and
-#: nothing else: a False cannot tell "another plugin already has this name" from
-#: "this plugin registered it a moment ago and IDA loads a plugin again when its
-#: file changes".  These two sets are the difference (round 88).
-_OUR_ACTIONS = set()
-_OUR_ATTACHES = set()
+#: where "this session registered it" is remembered.  ``register_action()`` and
+#: ``attach_action_to_menu()`` answer a bool and nothing else: a False cannot
+#: tell "another plugin already has this name" from "this plugin registered it a
+#: moment ago, and IDA reloads a plugin when it is loaded again" (round 88).
+#:
+#: It is *not* a module-level set: ``ida_idaapi.require()`` reloads the module it
+#: is given -- "In case the module doesn't exist, it 'import's it, and if it does
+#: exist, 'reload()'s it" (py_idaapi.py:60) -- and this module is required by the
+#: ones that register actions (pci_port.py:107, pci_annotate.py:41), so a plugin
+#: reload re-executes this file.  A set defined here would come back empty while
+#: IDA still holds the actions, and the plugin's own menu entries would be
+#: reported as somebody else's (round 89).  ``ida_kernwin`` is the one module in
+#: this story that is not reloaded, so the record hangs off it.
+_REGISTRY = "_pyclassinformer_registered"
 
 
-def register_menu_action(name, label, handler, menu_path, menu_flags):
+def _registry():
+    """The names and (menu path, name) pairs this session registered."""
+    import ida_kernwin
+    record = getattr(ida_kernwin, _REGISTRY, None)
+    if record is None:
+        record = {"actions": set(), "attaches": set()}
+        setattr(ida_kernwin, _REGISTRY, record)
+    return record
+
+
+def register_menu_action(name, label, handler, menu_path, menu_flags, icon=-1,
+                         tooltip=None):
     """Register an action and attach it to a menu; ``(ok, why)``.
 
     Both calls answer "``\\return`` success" -- ``register_action()``
@@ -503,32 +521,39 @@ def register_menu_action(name, label, handler, menu_path, menu_flags):
     -- that is what a second load of this plugin looks like.
     """
     import ida_kernwin
-    desc = ida_kernwin.action_desc_t(name, label, handler, None, label)
+    record = _registry()
+    # ``tooltip`` defaults to the label (what the port and export actions do);
+    # ``icon`` is "an optional icon ID to use" (kernwin.hpp:5072, ``-1`` for
+    # none).  The plugin entry passes both: its entry says "PyClassInformer"
+    # while the label is the plugin's one-line comment (round 89).
+    desc = ida_kernwin.action_desc_t(name, label, handler, None,
+                                     label if tooltip is None else tooltip, icon)
     registered = bool(ida_kernwin.register_action(desc))
     if registered:
-        _OUR_ACTIONS.add(name)
-    elif name not in _OUR_ACTIONS:
+        record["actions"].add(name)
+    elif name not in record["actions"]:
         return (False, "another action may already be using that name")
     if bool(ida_kernwin.attach_action_to_menu(menu_path, name, menu_flags)):
-        _OUR_ATTACHES.add((menu_path, name))
+        record["attaches"].add((menu_path, name))
         return (True, "")
-    if (menu_path, name) in _OUR_ATTACHES:
+    if (menu_path, name) in record["attaches"]:
         return (True, "")            # attached by an earlier load of this plugin
     if registered:
         # the SDK's helper does this: an action without its menu entry is only a
         # name (kernwin.hpp:5823-5826)
         ida_kernwin.unregister_action(name)
-        _OUR_ACTIONS.discard(name)
+        record["actions"].discard(name)
     return (False, "its menu entry could not be added")
 
 
 def unregister_menu_action(name, menu_path):
     """Detach an action from its menu and unregister it (nothing is reported)."""
     import ida_kernwin
+    record = _registry()
     ida_kernwin.detach_action_from_menu(menu_path, name)
     ida_kernwin.unregister_action(name)
-    _OUR_ACTIONS.discard(name)
-    _OUR_ATTACHES.discard((menu_path, name))
+    record["actions"].discard(name)
+    record["attaches"].discard((menu_path, name))
 
 
 def terr_ok(rc):

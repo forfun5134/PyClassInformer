@@ -3,6 +3,11 @@ import ida_kernwin
 import ida_idaapi
 
 ida_idaapi.require("pyclassinformer")
+# ``require`` *reloads* the module it is given (py_idaapi.py:60), so a module
+# that registers actions has to load ``ida_compat`` through it as well -- with a
+# plain ``import`` it can keep a copy from before a reload, and the record of
+# what this session registered would then live in two module objects (round 89)
+ida_idaapi.require("pyclassinformer.ida_compat")
 ida_idaapi.require("pyclassinformer.pci_utils")
 ida_idaapi.require("pyclassinformer.pci_report")
 import pyclassinformer.ida_compat as ida_compat
@@ -190,20 +195,27 @@ class pci_chooser_t(ida_kernwin.Choose):
         A failure is said once per session: the context menu would otherwise
         be missing the export entries with nothing to explain it.  The menu of
         *Edit/Plugins* still has them, so the sentence says where to look.
+
+        ``attach_action_to_popup()`` answers "``\\return`` success"
+        (kernwin.hpp:6088), so a ``False`` is a failure too and is said the same
+        way as an exception (round 89); the sentence names the first entry that
+        did not make it.
         """
         failed = []
         for name, label, _ in EXPORT_ACTIONS:
             try:
-                ida_kernwin.attach_action_to_popup(widget, popup_handle, name)
+                attached = ida_kernwin.attach_action_to_popup(widget, popup_handle, name)
             except Exception as e:
-                failed.append((label, e))
+                failed.append((label, "{}: {}".format(type(e).__name__, e)))
+                continue
+            if not attached:
+                failed.append((label, "attach_action_to_popup answered False"))
         if failed and not _POPUP_WARNED.get("said"):
             _POPUP_WARNED["said"] = True
-            label, e = failed[0]
+            label, why = failed[0]
             print("[PyClassInformer] Warning: the export actions could not be added "
-                  "to the context menu of the list ({}: {}). They are still in the "
-                  "Edit/Plugins menu."
-                  .format(type(e).__name__, e))
+                  "to the context menu of the list ({}). They are still in the "
+                  "Edit/Plugins menu.".format(why))
         return 0
 
     def OnClose(self):

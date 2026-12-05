@@ -64,7 +64,7 @@ compares, so it cannot go stale without the script saying so:
 <!-- sdk_check:begin -- written by `sdk_check.py ... counts --update`, checked by `sdk_check.py ...` -->
 ```text
 arguments: 63 parameters of the model are never read, 63 of them are on the §4.30 list, 0 are not
-calls: 258 call sites: 59 compared with a documented signature, 0 problems; 52 call this repository's own module (not IDAPython), 27 construct an SDK type, 120 have no documented signature (54 names)
+calls: 259 call sites: 60 compared with a documented signature, 0 problems; 52 call this repository's own module (not IDAPython), 27 construct an SDK type, 120 have no documented signature (54 names)
 calls: 75 called names: 69 in the export list, 6 only in the module's Python source, 0 unknown: 
 calls: 8 of the 75 called functions carry a deprecation note (8 only in fallbacks for older IDAs, 0 reached on this SDK):
 surface: 563 names the model exposes, 70 of them not in the SDK:
@@ -72,7 +72,7 @@ constants: 249 in the model, 241 compared (4 through their OBSOLETE_* original),
 coverage: 75 IDAPython names are called, 75 of them are named in the documentation, 0 are not
 signatures: 247 callables in the model: 25 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 201 not resolvable (155 names the Python layer never mentions, 34 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 112 module-level functions the model defines, 97 are in the export list, 15 only in the SDK's Python source, 0 nowhere: 
-citations: 761 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 595 name a symbol their module exports, 39 are the comment for the parameter the sentence names, 127 point into code (behaviour, not a name); 50 quoted phrases, 50 of them in the cited file; 0 worth a look
+citations: 787 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 599 name a symbol their module exports, 51 are the comment for the parameter the sentence names, 137 point into code (behaviour, not a name); 52 quoted phrases, 52 of them in the cited file; 0 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -245,7 +245,7 @@ reads.
    never observable. The mock now keeps it, and the tests assert the exact
    combination the official example uses.
 
-All six are covered by `tests/test_ida_9_5_api.py` (15 tests).
+All six are covered by `tests/test_ida_9_5_api.py` (17 tests).
 
 Round 60 compared the *port tool* (rounds 55-59) against the same headers and
 found four more (they are covered by `tests/test_port.py` and
@@ -1424,6 +1424,71 @@ them was a wrong *explanation* rather than a wrong call.
     export entries are reported end to end, once) and `test_port.TestTheMenu`
     (the same end to end for the three port entries).  Item 9.53 of
     `docs/real-ida-checks.md` is the measurement on a real IDA.
+
+48. **The answers were also in a third and a fourth place, and a plugin reload
+    is not another plugin (round 89).** Item 47 fixed the two modules that
+    register menus; re-reading the whole action API found the same discarded
+    answer in two more places, and a way for the fix itself to lie.
+
+    The places: `pyclassinformer_plugin.attach_to_menu_and_toolbar()` threw away
+    the answers of `register_action()` and `attach_action_to_menu()`
+    ("``\return`` success", kernwin.hpp:5645 and :5752) for the plugin's *only*
+    menu entry -- `init()`'s `except` reported an exception, and a ``False``
+    simply left the entry missing; `pci_chooser.OnPopup()` threw away the answer
+    of `attach_action_to_popup()` (:6088), so a context menu without the export
+    entries said nothing unless the call raised.  Both go through
+    `ida_compat` now: the entry through `register_menu_action()` (which also
+    keeps its label, its tooltip and its icon -- `action_desc_t`'s icon is "an
+    optional icon ID to use", :5072), the context menu by reading the ``False``
+    into the sentence that already existed.  `create_toolbar()` and
+    `attach_action_to_toolbar()` answer success too (:5675, :5779) and stay
+    unread on purpose: "a colour, a toolbar: the plugin works without it" is the
+    README's own rule, and -- see below -- a reload's toolbar answers ``False``
+    for a reason that has nothing to do with failure.
+
+    The lie: item 47's record of "this session registered it" was a set in
+    `ida_compat`, and `ida_idaapi.require()` *reloads* what it is given -- "In
+    case the module doesn't exist, it 'import's it, and if it does exist,
+    'reload()'s it" (py_idaapi.py:60).  `_load_port_actions()` requires
+    `pci_port`, which requires `ida_compat` (pci_port.py:107), so every plugin
+    reload re-executed that file: the set came back empty while IDA still held
+    the six actions, and the plugin reported *its own* menu entries as "another
+    action may already be using that name ... It is not in the Edit/Plugins
+    menu" -- one true-looking sentence per action, all of them false, on a path
+    the plugin documents and supports.  The record now hangs off `ida_kernwin`, the one
+    module in this story that is not reloaded, and a reload is silent again.
+
+    Why nobody saw it: the model's `require()` only imported, and its docstring
+    even said it reloaded "when the file changed", which the SDK never says.
+    It reloads now, like `py_idaapi.py:60`; the tests that double a module the
+    plugin requires while running pin them first (`harness.pin_modules()`,
+    because the reload re-defines the very functions the test replaced), and two
+    tests reload the module under test and expect silence.  This is item 47's
+    lesson turned on item 47: a model that answers something the code never
+    reads hides the defect, and so does a model that never does what the SDK
+    does.
+
+    Tests: `test_utils.TestPluginEntry` (a refused `register_action()` for the
+    entry is said in `init()`'s own channel and nothing is left registered; a
+    refused attach gives its own sentence and the action is taken back;
+    `action_desc_t`'s icon and tooltip are the ones the plugin meant),
+    `test_ui.TestExportActions` (a ``False`` from `attach_action_to_popup()` is
+    said once, and a reload of `pci_chooser` is silent), `test_port.TestTheMenu`
+    (a reload of `pci_port` is silent), `test_ida_9_5_api.TestTheRequireHelper`
+    (the model reloads, and binds the module in the caller's globals,
+    py_idaapi.py:64).  Items 9.54 and 9.55 of `docs/real-ida-checks.md` are the
+    measurement on a real IDA.
+
+    Written down, not fixed: the same survey found `jumpto()`
+    (kernwin.hpp:6019) in `pci_chooser` and `mc_tree`, `add_func()`
+    (funcs.hpp:1787) in `method_classifier` and `pci_port`, `update()`
+    (segment.hpp:514) in `msvc_rtti` and `pci_annotate`, and `set_dock_pos()`
+    (kernwin.hpp:5493) in `pyclassinformer.pyclassinformer` -- all "``\return``
+    success", all unread.  None of them is an entry that silently disappears: a
+    jump that fails, a function that was not created, a segment that did not
+    update.  Each deserves its own round
+    (and its own evidence about *when* the answer is ``False``), not a sentence
+    added here.
 
 ## 5. The message channel (`print`)
 

@@ -2379,6 +2379,24 @@ class TestTheMenu(unittest.TestCase):
         self.assertEqual(left, [])
         self.assertEqual(again, "")
 
+    def test_a_reload_of_the_module_says_nothing(self):
+        """A plugin reload re-executes this module; the entries stay.
+
+        ``_load_port_actions()`` requires (and so reloads) ``pci_port`` every
+        time the plugin is loaded, and ``pci_port`` requires ``ida_compat`` in
+        turn -- a module-level set came back empty and the three entries were
+        reported as somebody else's, in the plugin's own output, on every reload
+        (round 89).
+        """
+        import importlib
+        import ida_kernwin
+        before = list(ida_kernwin.MENU_ATTACHMENTS)
+        _, out = harness.capture_stdout(importlib.reload, self.port)
+        self.assertEqual(out, "")
+        self.assertEqual(ida_kernwin.MENU_ATTACHMENTS, before)
+        for name, _label, _what in self.port.PORT_ACTIONS:
+            self.assertIn(name, ida_kernwin.ACTIONS, name)
+
     def test_save_asks_for_a_path(self):
         import ida_kernwin
         saved = ida_kernwin.ask_file

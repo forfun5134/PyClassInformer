@@ -9,7 +9,9 @@ if not os.path.isdir(script_dir):
     script_dir = os.path.join(dirpath, "..", "pyclassinformer")
 
 ida_idaapi.require("pyclassinformer")
+ida_idaapi.require("pyclassinformer.ida_compat")
 ida_idaapi.require("pyclassinformer.qtutils")
+import pyclassinformer.ida_compat as ida_compat
 import pyclassinformer.qtutils as qtutils
 
 # for IDA 7.4 or earlier
@@ -104,29 +106,41 @@ class pci_plugin_t(ida_idaapi.plugin_t):
             return ida_kernwin.AST_ENABLE_ALWAYS
 
     def attach_to_menu_and_toolbar(self):
+        """Register the action, its menu entry, and the toolbar.
+
+        The menu half reads both answers, through the same helper the export and
+        port actions use: `register_action()` and `attach_action_to_menu()` are
+        "``\return`` success" (kernwin.hpp:5645, :5752), and an action that never
+        reached a menu is a name nobody can invoke -- the SDK's own
+        `register_and_attach_to_menu()` (:5810-5829) checks both and takes the
+        action back when the attach fails.  This is the plugin's only menu entry:
+        while the answers were thrown away, an IDA that refused either one left
+        the entry missing with nothing said (round 89).
+
+        The toolbar half stays cosmetic -- "a colour, a toolbar: the plugin works
+        without it" (README, "What the plugin swallows"): `create_toolbar()` and
+        `attach_action_to_toolbar()` answer success too (:5675, :5779), and their
+        answers are not acted on, for the reason the menus need a record: a
+        reload's own toolbar answers ``False`` ("name of toolbar (must be
+        unique)", kernwin.hpp:5671) and there is no way to tell that from a
+        failure.
+        """
         # A previous load (a plugin reload, or an aborted init) may still own
-        # the action name; IDA would refuse to register it again.
+        # the action name; the name is this plugin's own, so what is there is
+        # taken down first (the API cannot say who registered a name)
         try:
-            ida_kernwin.unregister_action(self.action_name)
+            ida_compat.unregister_menu_action(self.action_name, self.menu_path)
         except Exception:
             pass
-        # insert the action
-        ida_kernwin.register_action(
-            ida_kernwin.action_desc_t(
-            self.action_name,
-            self.comment,
-            self.exec_pci_action(self),
-            None,
-            self.wanted_name,
-            self.act_icon))
+        ok, why = ida_compat.register_menu_action(
+            self.action_name, self.comment, self.exec_pci_action(self),
+            self.menu_path, ida_kernwin.SETMENU_APP, self.act_icon,
+            tooltip=self.wanted_name)
+        if not ok:
+            ida_kernwin.msg("PyClassInformer: the menu entry could not be added "
+                            "(%s).%s" % (why, os.linesep))
 
-        # attach the action to menu
-        ida_kernwin.attach_action_to_menu(
-            self.menu_path,
-            self.action_name,
-            ida_kernwin.SETMENU_APP)
-
-        # create the toolbar and attach the action to the toolbar
+        # create the toolbar and attach the action to the toolbar (cosmetic)
         ida_kernwin.create_toolbar(self.toolbar_name, self.toolbar_displayed_name)
         ida_kernwin.attach_action_to_toolbar(self.toolbar_name, self.action_name)
 
