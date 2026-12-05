@@ -926,6 +926,39 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         self.assertIs(ida_kernwin.ACTIONS["pyclassinformer:execute"].handler.v(),
                       self.entry)
 
+    def test_a_reload_leaves_one_entry_each_even_if_ida_keeps_the_old_one(self):
+        """``unregister_action()`` detaching the entry is not documented.
+
+        It is "Delete a previously-registered action" (kernwin.hpp:5653); taking
+        the item down is ``detach_action_from_menu()`` (kernwin.hpp:5763).  The
+        take-back therefore
+        detaches first (round 106), and this models an IDA that keeps the
+        attachment *and* adds a second item when the same action is attached
+        again -- without the detach every reload would double the entries.
+        """
+        import ida_kernwin
+        saved_unregister = ida_kernwin.unregister_action
+        saved_attach = ida_kernwin.attach_action_to_menu
+
+        def unregister_that_keeps_the_item(name):
+            ida_kernwin.ACTIONS.pop(name, None)
+            return True
+
+        def attach_that_adds_another_item(path, name, flags=0):
+            ida_kernwin.MENU_ATTACHMENTS.append((path, name))
+            return True
+
+        ida_kernwin.unregister_action = unregister_that_keeps_the_item
+        ida_kernwin.attach_action_to_menu = attach_that_adds_another_item
+        try:
+            self.entry.init()                       # a reload of all seven
+        finally:
+            ida_kernwin.unregister_action = saved_unregister
+            ida_kernwin.attach_action_to_menu = saved_attach
+        pairs = list(ida_kernwin.MENU_ATTACHMENTS)
+        self.assertEqual(sorted(pairs), sorted(set(pairs)), pairs)
+        self.assertEqual(len(pairs), 7, pairs)
+
     def test_a_name_an_older_copy_left_behind_is_taken_back(self):
         """Updating the plugin files leaves the old copy's actions registered.
 
