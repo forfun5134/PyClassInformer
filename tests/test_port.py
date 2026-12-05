@@ -464,6 +464,109 @@ class TestThePortFile(unittest.TestCase):
             ida_kernwin.ask_file = saved
             shutil.rmtree(tmpdir, ignore_errors=True)
 
+    def test_a_file_dialog_that_cannot_open_is_a_sentence(self):
+        """The dialog is the first thing an entry does; it can fail too."""
+        import ida_kernwin
+        import pyclassinformer.pci_port as pci_port
+        def boom(*args, **kwargs):
+            raise RuntimeError("no window")
+        saved = ida_kernwin.ask_file
+        ida_kernwin.ask_file = boom
+        try:
+            returned, out = harness.capture_stdout(pci_port.save_port, self.result)
+            read, read_out = harness.capture_stdout(pci_port.import_port,
+                                                    None, self.result)
+        finally:
+            ida_kernwin.ask_file = saved
+        self.assertIsNone(returned)
+        self.assertIsNone(read)
+        for text in (out, read_out):
+            self.assertIn("[PyClassInformer] Warning: the file dialog could not "
+                          "be opened (RuntimeError: no window); nothing was done.",
+                          text)
+
+    def test_a_comment_the_save_cannot_read_is_a_line(self):
+        """A comment that cannot be read does not travel -- and the save says so.
+
+        The *reading* half of the tool has said this since round 98; the save
+        side ended in a traceback until round 99.
+        """
+        import ida_funcs
+        import pyclassinformer.pci_port as pci_port
+        def boom(*args, **kwargs):
+            raise RuntimeError("no comments")
+        saved = ida_funcs.get_func_cmt_ea
+        ida_funcs.get_func_cmt_ea = boom
+        try:
+            path = os.path.join(tempfile.mkdtemp(prefix="pci_port_"), "port.json")
+            returned, out = harness.capture_stdout(pci_port.save_port,
+                                                   self.result, path)
+            written = json.load(open(path, encoding="utf-8"))
+            # the same collector without a dict of its own: one line per kind,
+            # not one per slot (the dict is made in collect(), round 99)
+            _, collected = harness.capture_stdout(pci_port.collect, self.result)
+        finally:
+            ida_funcs.get_func_cmt_ea = saved
+        self.assertEqual(returned, path)
+        # four slots in this database, and each asks for its plain and its
+        # repeatable comment: nothing travels, and the file says so by being
+        # empty there
+        self.assertEqual([slot["comment"] for row in written["vftables"]
+                          for slot in row["methods"]], [""] * 4)
+        self.assertIn("the comment at 0x", out)
+        self.assertIn("could not be read (RuntimeError: no comments), so it does "
+                      "not travel.", out)
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        slots = sum(len(row["methods"]) for row in written["vftables"])
+        self.assertIn("{} dropped from the file".format(
+            msvc_rtti.plural(2 * slots, "comment")), out)
+        # ... and the sentence about the first one appears once for the whole
+        # run, not once per slot: a collector without a dict of its own would
+        # print eight of them (the dict is made in collect(), round 99).  The
+        # summary line quotes the sentence, so count the tail of it.
+        self.assertEqual(out.count("so it does not travel"), 1)
+        self.assertEqual(collected.count("so it does not travel"), 1)
+
+    def test_the_save_reads_the_comments_once(self):
+        """The document the save prints about and the one it writes are one.
+
+        ``write_document()`` used to collect the document a second time, so
+        every comment was read twice -- and a warning could name a different
+        set of slots than the file the line above said it wrote (round 99).
+        """
+        import ida_funcs
+        import pyclassinformer.pci_port as pci_port
+        calls = []
+        saved = ida_funcs.get_func_cmt_ea
+        def remember(ea, repeatable):
+            calls.append((ea, repeatable))
+            return saved(ea, repeatable)
+        ida_funcs.get_func_cmt_ea = remember
+        try:
+            path = os.path.join(tempfile.mkdtemp(prefix="pci_port_"), "port.json")
+            harness.capture_stdout(pci_port.save_port, self.result, path)
+        finally:
+            ida_funcs.get_func_cmt_ea = saved
+        slots = sum(len(col.vfeas) for col in self.result.values())
+        self.assertEqual(len(calls), 2 * slots)
+
+    def test_the_vftable_comment_that_cannot_be_read_is_a_line(self):
+        import pyclassinformer.pci_port as pci_port
+        def boom(*args, **kwargs):
+            raise RuntimeError("no vftable comment")
+        saved = pci_port.ida_bytes.get_cmt
+        pci_port.ida_bytes.get_cmt = boom
+        try:
+            path = os.path.join(tempfile.mkdtemp(prefix="pci_port_"), "port.json")
+            returned, out = harness.capture_stdout(pci_port.save_port,
+                                                   self.result, path)
+        finally:
+            pci_port.ida_bytes.get_cmt = saved
+        self.assertEqual(returned, path)
+        self.assertIn("the vftable comment at 0x", out)
+        self.assertIn("could not be read (RuntimeError: no vftable comment), so "
+                      "it does not travel.", out)
+
     def test_a_file_that_cannot_be_written_is_a_warning(self):
         import pyclassinformer.pci_port as pci_port
         _, out = harness.capture_stdout(pci_port.save_port, self.result,
@@ -1713,6 +1816,31 @@ class TestApplying(unittest.TestCase):
         self.assertIn("IDA refused to mark the function at {:#x} as a library "
                       "function; it is still user code.".format(dog.vfeas[0]), out)
 
+    def test_a_name_check_that_raises_lets_ida_decide(self):
+        """``is_ident()`` documents an answer (name.hpp:233); an IDA that cannot
+        answer writes the name without ``SN_NOCHECK`` and refuses what it will
+        not keep -- which is a counted refusal, not a traceback (round 99)."""
+        import ida_name
+        import pyclassinformer.pci_port as pci_port
+        def boom(name):
+            raise RuntimeError("no ida.cfg")
+        saved = ida_name.is_ident
+        pci_port._IDENT_SAID[:] = []
+        ida_name.is_ident = boom
+        try:
+            img, result, counters, out = self.run_port()
+        finally:
+            ida_name.is_ident = saved
+            pci_port._IDENT_SAID[:] = []
+        self.assertEqual(counters["renamed"], 4)
+        self.assertIn("[PyClassInformer] Warning: IDA could not answer whether "
+                      "the characters of a name are allowed (RuntimeError: no "
+                      "ida.cfg), so every name is written and IDA refuses the "
+                      "ones it will not keep.", out)
+        # one line per session, not one per slot
+        self.assertEqual(out.count("could not answer whether the characters"),
+                         1)
+
     def test_a_name_call_that_raises_is_a_sentence(self):
         """An API that raises is not a name that was written, and not a crash.
 
@@ -2493,6 +2621,85 @@ class TestApplying(unittest.TestCase):
                                       "hierarchy": 4}),
             "Ported the names of 2 vftables: 2 pure slots, 3 constructors of "
             "another class, 4 hierarchy comments.")
+
+
+class TestNoCallOfTheSdkEndsTheEntry(unittest.TestCase):
+    """Every SDK call of the three port entries is asked for its answer.
+
+    The rule this file has had since round 88 -- "the menu action never ends in
+    a traceback" -- was a claim about the *reading* half.  Round 98 gave the
+    writing half its own handlers, and round 99 found the rest by sweeping:
+    every public callable of every module the mock provides, made to raise, in
+    all three entries and in both of their forms (with a path and with the file
+    dialog).  The three escapes it found were the save path's comment reader
+    (``get_func_start()``/``get_func_cmt_ea()``), ``ida_name.is_ident()`` in
+    ``plan()``, and ``ask_file()`` itself.
+
+    This test is that sweep.  It is not a list of the calls the plugin is
+    *supposed* to guard: it walks the modules, so a new call added to one of
+    these paths has to answer for itself.
+    """
+
+    MODULES = ("ida_name", "ida_funcs", "ida_bytes", "ida_kernwin", "ida_nalt",
+               "ida_ida", "ida_auto", "ida_segment", "ida_typeinf", "ida_idaapi")
+
+    @classmethod
+    def setUpClass(cls):
+        import pyclassinformer.pci_port as pci_port
+        cls.port = pci_port
+        cls.img, cls.named, cls.document = port_of()
+        cls.img2, cls.target = target_of(harness.SI_CLASSES)
+        cls.dir = tempfile.mkdtemp(prefix="pci_port_")
+        cls.path = os.path.join(cls.dir, "port.json")
+        harness.quiet(pci_port.save_port, cls.named, cls.path)
+
+    @classmethod
+    def tearDownClass(cls):
+        # the "one line per session" of the name check is per *process*: leave
+        # it as this test found it, so no later test loses its line
+        cls.port._IDENT_SAID[:] = []
+        shutil.rmtree(cls.dir, ignore_errors=True)
+
+    def entries(self):
+        """The five ways the three menu entries run, as (name, call)."""
+        port = self.port
+        return (
+            ("save", lambda: harness.capture_stdout(port.save_port, self.named)),
+            ("preview", lambda: harness.capture_stdout(
+                port.apply_document, self.document, self.target,
+                options=port.port_options(confirm=False))),
+            ("read", lambda: harness.capture_stdout(
+                port.import_port, self.path, self.target,
+                options=port.port_options(confirm=False))),
+            ("save dialog", lambda: harness.capture_stdout(port.save_port, self.named)),
+            ("read dialog", lambda: harness.capture_stdout(
+                port.import_port, None, self.target)),
+        )
+
+    def test_no_call_of_the_sdk_ends_an_entry(self):
+        import importlib
+        escapes = []
+        for module_name in self.MODULES:
+            module = importlib.import_module(module_name)
+            for attr in sorted(dir(module)):
+                if attr.startswith("_"):
+                    continue
+                saved = getattr(module, attr)
+                if not callable(saved) or isinstance(saved, type):
+                    continue
+                def boom(*args, **kwargs):
+                    raise RuntimeError("the model broke on purpose")
+                setattr(module, attr, boom)
+                try:
+                    for label, call in self.entries():
+                        try:
+                            call()
+                        except Exception as e:
+                            escapes.append("{} of {}.{}: {}: {}".format(
+                                label, module_name, attr, type(e).__name__, e))
+                finally:
+                    setattr(module, attr, saved)
+        self.assertEqual([], escapes)
 
 
 class TestTheComments(unittest.TestCase):

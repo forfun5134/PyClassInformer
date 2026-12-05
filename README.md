@@ -513,7 +513,7 @@ that test with a category that says why silence is right there:
 | `cleanup` | teardown: unhooking, unregistering | `qtutils.enable_toolbar_t.__del__` |
 
 A new silent handler fails the test until it is either given a message or put on
-the list, and the list fails the test when it goes stale. 79 handlers in 58
+the list, and the list fails the test when it goes stale. 78 handlers in 57
 functions are on the list today; the test checks those two numbers against the
 scan, so this sentence cannot drift away from the code.
 
@@ -1151,6 +1151,22 @@ run goes on: the remaining slots are still named and the summary still prints. A
 renamed either -- the read-back is the fact the counter is about -- and a
 comment whose question raises says so instead of disappearing (the comment
 paths already worked that way).
+
+The same rule holds in the *other direction*, and the *Save* entry learned it
+in round 99: the comment of a slot is read with `get_func_start()` and
+`get_func_cmt_ea()`, and either can raise, so a comment that cannot be read
+does not travel -- the file is written without it and the run ends with
+`Warning: N comments dropped from the file`, instead of the whole entry ending
+in a traceback. (The file it writes is the very document it printed the line
+about: the save collects it once and hands it to the writer, so a warning
+cannot name a different set of slots than the file has.) That is also true of the two questions *both* entries ask the
+kernel before anything else: `ida_name.is_ident()` (the name check, which falls
+back to writing the name as it is -- `SN_NOCHECK` is still not passed, so IDA
+refuses a name it will not keep, and that refusal is counted) and `ask_file()`
+(the dialog, which says that it could not be opened and that nothing was done).
+A test walks every public callable of every SDK module the offline harness
+provides, makes it raise, and runs all three entries, so a new call on one of
+these paths has to answer for itself.
 
 **What is *not* applied**
 Prototypes, structure types and variable names, and the annotations of this

@@ -345,6 +345,12 @@ def can_be_a_class(name):
     return bool(parts) and all(is_identifier(part) for part in parts)
 
 
+#: `is_ident()` is asked once per name, and the answer is the same for all of
+#: them: an IDA that cannot answer at all is worth one line per session, not one
+#: per slot (round 99)
+_IDENT_SAID = []
+
+
 def name_ida_can_keep(name):
     """Would this database store ``name`` as it is?
 
@@ -360,7 +366,19 @@ def name_ida_can_keep(name):
     check = getattr(ida_name, "is_ident", None)
     if check is None:
         return True
-    return bool(check(name))
+    try:
+        return bool(check(name))
+    except Exception as e:
+        # the check itself failed: the name is written as it is, without
+        # `SN_NOCHECK`, so the database still refuses a name it will not keep
+        # -- and the refusal is counted by `_write_name()` (round 99)
+        if not _IDENT_SAID:
+            _IDENT_SAID.append(True)
+            print("[PyClassInformer] Warning: IDA could not answer whether the "
+                  "characters of a name are allowed ({}: {}), so every name is "
+                  "written and IDA refuses the ones it will not keep."
+                  .format(type(e).__name__, e))
+        return True
 
 
 def rewrite_mangled(name, source_class, target_class):
@@ -468,11 +486,16 @@ def base_names(col):
     return names
 
 
-def _read(getter, *args):
-    """Call a comment getter; a database that refuses the read has no comment."""
+def _read_comment(getter, ea, repeatable, counters, what):
+    """Read a comment of the analyst's; a raise loses it, and says so once."""
+    if counters is None:
+        counters = {}
     try:
-        return getter(*args) or ""
-    except Exception:
+        return getter(ea, repeatable) or ""
+    except Exception as e:
+        _failed(counters, "comment_failed",
+                "{} at {:#x} could not be read ({}: {}), so it does not travel."
+                .format(what, ea, type(e).__name__, e))
         return ""
 
 
@@ -506,15 +529,45 @@ def _set_func_cmt(ea, text, repeatable):
     return ida_compat.set_func_comment(ea, text, repeatable)
 
 
-def _method_comment(vfea, repeatable):
-    """The (repeatable) function comment at ``vfea``, if the analyst wrote it."""
-    if ida_compat.func_start(vfea) == ida_idaapi.BADADDR:
+def _method_comment(vfea, repeatable, counters=None):
+    """The (repeatable) function comment at ``vfea``, if the analyst wrote it.
+
+    Two calls ask the question -- "is there a function here?"
+    (``get_func_start()``) and "what does it say?" (``get_func_cmt_ea()``, or the
+    deprecated ``func_t *`` form) -- and each of them can raise instead of
+    answering.  A comment that cannot be read does not travel; unlike the read
+    paths of the apply side, this one used to end the whole *Save* entry with a
+    traceback (round 99), so it now counts and says so once.
+    """
+    if counters is None:
+        counters = {}
+    start, why_not = _function_start(vfea)
+    if why_not:
+        _failed(counters, "comment_failed",
+                "whether there is a function at {:#x} could not be asked ({}), "
+                "so its comment does not travel.".format(vfea, why_not))
         return ""
-    return analyst_comment(_get_func_cmt(vfea, repeatable))
+    if start == ida_idaapi.BADADDR:
+        return ""
+    try:
+        text = _get_func_cmt(vfea, repeatable)
+    except Exception as e:
+        _failed(counters, "comment_failed",
+                "the comment at {:#x} could not be read ({}: {}), so it does "
+                "not travel.".format(vfea, type(e).__name__, e))
+        return ""
+    return analyst_comment(text)
 
 
-def vftable_record(col, vtable, u=None):
-    """One entry of the port file: the class of a vftable and its slot names."""
+def vftable_record(col, vtable, u=None, counters=None):
+    """One entry of the port file: the class of a vftable and its slot names.
+
+    ``counters`` is the dict a save collects its comment losses in; a caller
+    that does not care passes nothing, and the losses of the whole vftable are
+    still said once (one dict per record, not one per slot).
+    """
+    if counters is None:
+        counters = {}
     methods = []
     for vfea in getattr(col, "vfeas", None) or []:
         name = msvc_rtti.func_name(vfea) or ""
@@ -523,8 +576,8 @@ def vftable_record(col, vtable, u=None):
                         "pure": bool(msvc_rtti.is_pure_virtual(vfea)),
                         # the function comments of the analyst's: the item
                         # comment of a slot is this plugin's one-liner
-                        "comment": _method_comment(vfea, False),
-                        "repeatable": _method_comment(vfea, True)})
+                        "comment": _method_comment(vfea, False, counters),
+                        "repeatable": _method_comment(vfea, True, counters)})
     stopped = msvc_rtti.walk_stopped(vtable, u)
     return {
         "vftable": vtable,
@@ -541,15 +594,24 @@ def vftable_record(col, vtable, u=None):
         "bases": base_names(col),
         # the item comment of the analyst's.  The *repeatable* item comment of a
         # vftable is this tool's hierarchy line on both sides (see plan())
-        "comment": analyst_comment(_read(ida_bytes.get_cmt, vtable, False)),
+        "comment": analyst_comment(_read_comment(
+            ida_bytes.get_cmt, vtable, False, counters, "the vftable comment")),
         "methods": methods,
     }
 
 
-def collect(result, u=None):
-    """The port document of ``result`` (the parsed RTTI of this database)."""
+def collect(result, u=None, counters=None):
+    """The port document of ``result`` (the parsed RTTI of this database).
+
+    ``counters`` collects what the save could not read (a comment whose
+    question raised, round 99); a caller that passes nothing still gets the one
+    line per kind that says a comment does not travel, because the dict is
+    created here and not per slot.
+    """
     if u is None:
         u = pci_utils.utils.get()
+    if counters is None:
+        counters = {}
     rows = []
     for vtable in sorted(result):
         col = result[vtable]
@@ -559,7 +621,7 @@ def collect(result, u=None):
             # name is not a locator, a symbol-only vftable is named by its
             # symbol): it is left out instead of writing an entry nobody can use
             continue
-        rows.append(vftable_record(col, vtable, u))
+        rows.append(vftable_record(col, vtable, u, counters))
     return {
         "format": KIND,
         "format_version": FORMAT_VERSION,
@@ -573,9 +635,14 @@ def collect(result, u=None):
     }
 
 
+def document_text(document):
+    """A port document as the JSON text of a port file."""
+    return json.dumps(document, indent=2, ensure_ascii=False)
+
+
 def build_document(result):
     """The port file of ``result`` as JSON text."""
-    return json.dumps(collect(result), indent=2, ensure_ascii=False)
+    return document_text(collect(result))
 
 
 def document_problem(document):
@@ -1022,10 +1089,18 @@ def _default_name():
     return "{}_pci_port.json".format(base)
 
 
-def write_document(result, path):
-    """Write the port file of ``result`` to ``path``."""
+def write_document(result, path, document=None):
+    """Write the port file of ``result`` to ``path``.
+
+    ``document`` is the one the caller already collected -- the save prints its
+    line about that very document, and collecting again would read every
+    comment a second time and could print a different set of warnings than the
+    file it says it wrote (round 99).
+    """
+    if document is None:
+        document = collect(result)
     with open(path, "w", encoding="utf-8") as handle:
-        handle.write(build_document(result))
+        handle.write(document_text(document))
     return path
 
 
@@ -1043,22 +1118,29 @@ def _result_for(result=None):
 def save_port(result=None, path=None):
     """Save the names of this database for another one; the path, or ``None``."""
     result = _result_for(result)
-    document = collect(result) if result else None
+    counters = {}
+    document = collect(result, counters=counters) if result else None
     if not document or not document["vftables"]:
         print("[PyClassInformer] Nothing to export: no RTTI data.")
         return None
     if path is None:
-        path = ida_kernwin.ask_file(1, _default_name(), SAVE_PROMPT)
+        path = _ask_for_file(1, _default_name(), SAVE_PROMPT)
         if not path:
             return None
     try:
-        write_document(result, path)
+        write_document(result, path, document)
     except Exception as e:
         print("[PyClassInformer] Failed to write the port file to {}: {}".format(path, e))
         return None
     print("[PyClassInformer] Names of {} saved to {} (from {}).".format(
         msvc_rtti.plural(len(document["vftables"]), "vftable"), path,
         document["input_file"] or "this database"))
+    if counters.get("comment_failed"):
+        # the line above is about the names; this one is about the comments
+        # that do not travel, so the file is not taken for the whole story
+        print("[PyClassInformer] Warning: {} dropped from the file (a comment "
+              "could not be read; see the line above)."
+              .format(msvc_rtti.plural(counters["comment_failed"], "comment")))
     pci_report.remember_path(path)
     return path
 
@@ -1817,6 +1899,22 @@ def format_counters(counters, dry_run=False):
 # --------------------------------------------------------------------------
 # the two entry points
 # --------------------------------------------------------------------------
+def _ask_for_file(save, default, prompt):
+    """Ask for a file; ``None`` (and a sentence) when the dialog cannot open.
+
+    ``ask_file()`` documents its arguments and answers ``None`` for a cancelled
+    dialog (apidoc/ida_kernwin.py:236-246); a kernel that cannot show the dialog
+    raises instead, and a raise there would end the menu entry before anything
+    was read or written -- with a traceback and no sentence (round 99).
+    """
+    try:
+        return ida_kernwin.ask_file(save, default, prompt) or None
+    except Exception as e:
+        print("[PyClassInformer] Warning: the file dialog could not be opened "
+              "({}: {}); nothing was done.".format(type(e).__name__, e))
+        return None
+
+
 def _confirm(text):
     """Ask a yes/no question; ``False`` (and a sentence) when that is impossible.
 
@@ -1949,7 +2047,7 @@ def import_port(path=None, result=None, options=None, dry_run=False):
     it would do).
     """
     if path is None:
-        path = ida_kernwin.ask_file(0, _ask_default(), READ_PROMPT)
+        path = _ask_for_file(0, _ask_default(), READ_PROMPT)
         if not path:
             return None
     document = read_document(path)
