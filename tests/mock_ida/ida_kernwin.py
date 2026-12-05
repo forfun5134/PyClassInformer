@@ -110,26 +110,57 @@ def get_screen_ea():
     return image.IMAGE.segments[0].start_ea if image.IMAGE.segments else 0
 
 
+#: what ask_file() was asked, in order: (for_saving, defval, prompt)
+ASKED_FILES = []
+#: what ask_file() answers: a path, or None for "the dialog was canceled".  A
+#: test writes the path here instead of replacing the function, which is the
+#: only way to see what the plugin asked *and* what it did with the answer.
+FILE_ANSWER = {"value": None}
+
+
 def ask_file(for_saving, defval, prompt):
-    """``apidoc/ida_kernwin.py`` -- three *required* arguments.
+    """``apidoc/ida_kernwin.py`` -- three *required* arguments, all recorded.
 
     The model had ``ask_file(save, default_name="", filters="", caption="")``,
     so a call with one argument passed here and would be a TypeError inside
     IDA.  Nothing in the plugin calls it that way, which is exactly why the
     model has to be as strict as the real function.
+
+    The arguments are also kept: ``for_saving`` is "Whether the file will be
+    used for saving" (apidoc/ida_kernwin.py:245) and ``prompt`` is "the dialog
+    title, optionally prefixed with a filter" (:247), so a dialog that says the
+    wrong thing is a defect the model used to throw away (round 86).
     """
-    return None
+    ASKED_FILES.append((for_saving, defval, prompt))
+    return FILE_ANSWER["value"]
 
 
 #: the questions ask_yn() was asked, in order
 ASKED = []
-#: what ask_yn() answers: 1 yes, 0 no, -1 canceled (Esc)
+#: what ask_yn() answers: ASKBTN_YES, ASKBTN_NO, ASKBTN_CANCEL -- or ``None``
+#: for "the user pressed Enter", which is the default button
 ASK_YN_ANSWER = {"value": 1}
+
+#: ``kernwin.hpp:8359-8361`` -- the three answers a question can get
+ASKBTN_YES = 1
+ASKBTN_NO = 0
+ASKBTN_CANCEL = -1
 
 
 def ask_yn(deflt, prompt, *args):
+    """``apidoc/ida_kernwin.py``: ``deflt`` is "the default choice, one of the
+    ASKBTN_ constants" (:202), and the answer is "the selected button ... Esc
+    returns ASKBTN_CANCEL" (:204-205).
+
+    So a scripted answer of ``None`` means the user pressed Enter, and the model
+    answers with ``deflt`` -- the parameter the model used to throw away, which
+    made a question whose Enter meant Yes look like one whose Enter meant No
+    (round 86).
+    """
     # ``*args`` is the C ``AS_PRINTF(2, 3)`` printf form (kernwin.hpp:8391)
     ASKED.append(prompt % args if args else prompt)
+    if ASK_YN_ANSWER["value"] is None:
+        return deflt
     return ASK_YN_ANSWER["value"]
 
 
