@@ -1711,7 +1711,8 @@ them was a wrong *explanation* rather than a wrong call.
     the entries, a teardown after an unload is harmless).  Item 9.70 of
     `docs/real-ida-checks.md` is the measurement on a real IDA.
 
-54. **A load takes its own names back (round 104).**  Round 103 fixed the
+54. **A load takes its own names back, and installs its own handlers (rounds
+    104 and 105).**  Round 103 fixed the
     teardown that removed the entries of a *newer* load; the other half of the
     same story is the *registration*.
 
@@ -1727,9 +1728,26 @@ them was a wrong *explanation* rather than a wrong call.
     the name is not in the record and `register_action()` refuses it,
     `ida_compat.register_menu_action()` unregisters it once and retries, and only
     a *second* refusal is reported ("another action may already be using that
-    name").  The names are this plugin's namespace -- ``pyclassinformer:`` -- so
-    taking one back is the honest reading; a stranger who uses that prefix has
-    a name collision, and the warning says so instead of the entry vanishing.
+    name"; round 105 added the usual cause and the way out to that sentence --
+    "an older copy of PyClassInformer that is still loaded is the usual cause,
+    and restarting IDA is the way out", because that is the one case where
+    taking the name back does not work).  The names are this plugin's namespace
+    -- ``pyclassinformer:`` -- so taking one back is the honest reading; a
+    stranger who uses that prefix has a name collision, and the warning says so
+    instead of the entry vanishing.
+
+    Round 105 found the other half of that: a name that *is* in the record was
+    read as "already registered, nothing to do", and that is wrong for the same
+    reason.  A reload re-executes ``pci_chooser`` and ``pci_port``, so
+    ``export_action_t`` and ``port_action_t`` are **new classes** afterwards --
+    and the six handlers the previous copy registered are instances of the old
+    ones, with the old ``activate()`` body.  An updated copy therefore kept
+    running the old handlers from its entries: the code that was updated was
+    not the code the menu ran.  The name is now taken back and registered
+    again in every case where ``register_action()`` answers ``False``, whether
+    the record holds the name or not, so the handlers, the labels and the icons
+    are the ones the modules load now.  The plugin's own entry always did this
+    (`attach_to_menu_and_toolbar()` unregisters first); the six now do too.
 
     The same round put the plugin's *menu* text in that namespace as well: the
     entry was labelled with the plugin's comment, "Yet Another RTTI Parser",
@@ -1741,8 +1759,11 @@ them was a wrong *explanation* rather than a wrong call.
 
     Tests: `test_ui.TestWhereTheEntriesAre` (a name an older copy left behind is
     taken back silently and all seven are attached; a name that stays refused is
-    reported), `test_utils.TestPluginEntry` (the label is the menu text).
-    Item 9.71 of `docs/real-ida-checks.md` is the measurement on a real IDA.
+    reported; a reload replaces all seven handler *objects*, and the new ones
+    are instances of the classes the modules just defined; the context menu of
+    the window the old copy opened still lists six live names), and
+    `test_utils.TestPluginEntry` (the label is the menu text).  Items 9.71 and
+    9.72 of `docs/real-ida-checks.md` are the measurements on a real IDA.
 
 ## 5. The message channel (`print`)
 
