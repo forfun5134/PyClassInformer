@@ -50,6 +50,7 @@ SILENT = {
     ("ida_compat.py", "get_ida_version"): (1, FALLBACK),
     ("ida_compat.py", "get_sdk_version"): (2, PROBE),
     ("ida_compat.py", "get_struct_tid"): (3, FALLBACK),
+    ("ida_compat.py", "register_menu_action"): (1, FALLBACK),
     ("ida_compat.py", "has_module"): (1, PROBE),
     ("method_classifier.py", "<module>"): (2, PROBE),
     ("msvc_rtti.py", "RTTIBaseClassDescriptor.__init__"): (1, FALLBACK),

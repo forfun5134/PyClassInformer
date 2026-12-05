@@ -59,7 +59,13 @@ def _load_port_actions():
 
 
 def _load_export_actions():
-    """Register the "Export RTTI report ..." actions of pci_chooser again."""
+    """Register the "Export RTTI report ..." actions of pci_chooser again.
+
+    A reload does not re-run a module's import-time registration (the module is
+    still in ``sys.modules``), so the three export actions are registered here
+    as well -- and ``register_menu_action()`` takes a name back when it finds it
+    held by a copy of this plugin that is no longer in the record (round 104).
+    """
     ida_idaapi.require("pyclassinformer.pci_chooser")
     import pyclassinformer.pci_chooser as pci_chooser
     pci_chooser.register_export_actions(register=True)
@@ -90,7 +96,8 @@ def _menu_entries():
     plugin never managed to load is imported (and so registers) here -- which is
     the fix as well as the report.
     """
-    entries = [("Edit/Plugins/", "Yet Another RTTI Parser", "pyclassinformer:execute")]
+    entries = [(pci_plugin_t.menu_path, pci_plugin_t.menu_label,
+                pci_plugin_t.action_name)]
     for module_name, attribute in (("pyclassinformer.pci_port", "PORT_ACTIONS"),
                                    ("pyclassinformer.pci_chooser", "EXPORT_ACTIONS")):
         try:
@@ -164,6 +171,12 @@ class pci_plugin_t(ida_idaapi.plugin_t):
 
     action_name = "pyclassinformer:execute"
     menu_path = "Edit/Plugins/"
+    #: the text of the menu entry.  ``comment`` is what IDA's plugin list calls
+    #: this plugin; in *Edit/Plugins* the entry is grouped with the six JSON and
+    #: export ones under the name a person looks for (round 104) -- a menu entry
+    #: called "Yet Another RTTI Parser" is one nobody scanning for
+    #: "PyClassInformer" finds.
+    menu_label = wanted_name + ": " + comment
 
     act_icon = _load_icon()
 
@@ -209,7 +222,7 @@ class pci_plugin_t(ida_idaapi.plugin_t):
         except Exception:
             pass
         ok, why = ida_compat.register_menu_action(
-            self.action_name, self.comment, self.exec_pci_action(self),
+            self.action_name, self.menu_label, self.exec_pci_action(self),
             self.menu_path, ida_kernwin.SETMENU_APP, self.act_icon,
             tooltip=self.wanted_name)
         if not ok:

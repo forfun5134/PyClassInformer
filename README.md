@@ -44,7 +44,9 @@ whole `pyclassinformer` folder: the plugin's modules are loaded from that folder
 and an old module beside a new one is a mix no version was tested with. Restart
 IDA rather than only reloading the plugin -- a reload runs the *old* code's
 teardown against the new entries (round 103 made that harmless, but the running
-copy is still the old one). To see which copy is loaded, paste
+copy is still the old one). A new copy does take its own action names back from
+the old one (round 104), so a reload of a *correctly replaced* copy ends with all
+seven entries and no warning. To see which copy is loaded, paste
 `import pyclassinformer_plugin as plugin; plugin.report_menu_entries()` into
 IDA's Python console: the first line is the version and the directory, and the
 lines after it say where each menu entry is (see "Where the entries are" below).
@@ -523,7 +525,7 @@ that test with a category that says why silence is right there:
 | `cleanup` | teardown: unhooking, unregistering | `qtutils.enable_toolbar_t.__del__` |
 
 A new silent handler fails the test until it is either given a message or put on
-the list, and the list fails the test when it goes stale. 77 handlers in 58
+the list, and the list fails the test when it goes stale. 78 handlers in 59
 functions are on the list today; the test checks those two numbers against the
 scan, so this sentence cannot drift away from the code.
 
@@ -984,10 +986,12 @@ its own RTTI is what the match is checked against.)
    round 92, so that it reads as the counterpart of the three exports.)
 
 **Where the entries are, and what to do if one is missing.** The three are in
-*Edit/Plugins*, and the JSON import is also in the **right-click menu of the
-result list** (`[PyClassInformer] N vftables`), first, above the three export
-entries -- the window shows the classes, so it is where a person looks for the
-way in. The banner in the Output window says so at every load:
+*Edit/Plugins* -- all seven entries there start with `PyClassInformer:`, the
+plugin's own one included (`PyClassInformer: Yet Another RTTI Parser`), so the
+submenu has them together -- and the JSON import is also in the **right-click
+menu of the result list** (`[PyClassInformer] N vftables`), first, above the
+three export entries -- the window shows the classes, so it is where a person
+looks for the way in. The banner in the Output window says so at every load:
 
 ```
 The JSON entries (import, preview, save) are in Edit/Plugins and in the right-click menu of the result list.
@@ -1502,7 +1506,7 @@ rounds, the widgets and the exports.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 53 things that comparison fixed.
+each one — and the 54 things that comparison fixed.
 
 ## Note
 - I **WILL NOT** support parsing GCC's RTTI. **DO NOT** open an issue about it.

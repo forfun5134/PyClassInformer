@@ -50,13 +50,13 @@ with the numbers the table quotes:
 
 | Check | What it compares | Result on this tree |
 | --- | --- | --- |
-| `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` (256 call sites) against the Python signature in `apidoc/`, `pywraps/` and `python/` (877 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name against the export list, the module's header *and* its Python source (§4.36), and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**; **61 of the 256 call sites are compared** with a documented signature, 53 call this repository's own module (not IDAPython), 27 construct an SDK type, and 115 (54 names) have no documented signature (§4.35); **0 of the 75 called names unknown** (70 in the export list, 5 only in the module's Python source, which the export list does not list at all, §4.36), **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
+| `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` (258 call sites) against the Python signature in `apidoc/`, `pywraps/` and `python/` (877 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name against the export list, the module's header *and* its Python source (§4.36), and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**; **61 of the 258 call sites are compared** with a documented signature, 53 call this repository's own module (not IDAPython), 27 construct an SDK type, and 117 (54 names) have no documented signature (§4.35); **0 of the 75 called names unknown** (70 in the export list, 5 only in the module's Python source, which the export list does not list at all, §4.36), **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
 | `surface` | every name the mock exposes (569) against the headers, the Python layer and the export list | **73 not in the SDK**, all visibly model-only (§4.17; the newest are `idc.REFUSED_MEMBERS` (§50), the jump lists `ida_kernwin.JUMPED`, `JUMP_CALLS` and `REFUSED_JUMPS` (§49), then `image.name_kind` (§4.42), `image.owner_of_name`, `image.delete_name` and `ida_name._free_variation`, §4.39) |
 | `constants` | every integer constant of the mock (252) against every `#define`, `enum` and `const` of the headers and the `pywraps/` layer | **244 compared** (4 of them through their `OBSOLETE_*` original), **0 disagree**, 8 have no integer form in the SDK |
 | `signatures` | every callable the mock defines (247) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (112) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 25 compared directly and **18 through their `idc` name** (§4.37), 201 not resolvable (155 names the Python layer never mentions, 34 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 112 module-level functions exists** (98 in the export list, 14 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (61, in 37 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (75) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (910 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **662 name a symbol their module exports**, 97 are the comment for the parameter the sentence names, 151 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **68 quoted phrases, all of them in the file they cite** (§4.34) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `tests/` (912 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **663 name a symbol their module exports**, 98 are the comment for the parameter the sentence names, 151 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **68 quoted phrases, all of them in the file they cite** (§4.34) |
 
 The block below is what the seven checks print on this tree, verbatim; the column
 above is the same numbers in prose.  `counts` compares the block line by line and
@@ -69,7 +69,7 @@ citations to 827 without the rows following).  Neither can go stale now without 
 <!-- sdk_check:begin -- written by `sdk_check.py ... counts --update`, checked by `sdk_check.py ...` -->
 ```text
 arguments: 61 parameters of the model are never read, 61 of them are on the §4.30 list, 0 are not
-calls: 256 call sites: 61 compared with a documented signature, 0 problems; 53 call this repository's own module (not IDAPython), 27 construct an SDK type, 115 have no documented signature (54 names)
+calls: 258 call sites: 61 compared with a documented signature, 0 problems; 53 call this repository's own module (not IDAPython), 27 construct an SDK type, 117 have no documented signature (54 names)
 calls: 75 called names: 70 in the export list, 5 only in the module's Python source, 0 unknown: 
 calls: 8 of the 75 called functions carry a deprecation note (8 only in fallbacks for older IDAs, 0 reached on this SDK):
 surface: 569 names the model exposes, 73 of them not in the SDK:
@@ -77,7 +77,7 @@ constants: 252 in the model, 244 compared (4 through their OBSOLETE_* original),
 coverage: 75 IDAPython names are called, 75 of them are named in the documentation, 0 are not
 signatures: 247 callables in the model: 25 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 201 not resolvable (155 names the Python layer never mentions, 34 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 112 module-level functions the model defines, 98 are in the export list, 14 only in the SDK's Python source, 0 nowhere: 
-citations: 910 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 662 name a symbol their module exports, 97 are the comment for the parameter the sentence names, 151 point into code (behaviour, not a name); 68 quoted phrases, 68 of them in the cited file; 0 worth a look
+citations: 912 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 663 name a symbol their module exports, 98 are the comment for the parameter the sentence names, 151 point into code (behaviour, not a name); 68 quoted phrases, 68 of them in the cited file; 0 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -1711,6 +1711,39 @@ them was a wrong *explanation* rather than a wrong call.
     the entries, a teardown after an unload is harmless).  Item 9.70 of
     `docs/real-ida-checks.md` is the measurement on a real IDA.
 
+54. **A load takes its own names back (round 104).**  Round 103 fixed the
+    teardown that removed the entries of a *newer* load; the other half of the
+    same story is the *registration*.
+
+    `register_action()` is "``\\return`` success" (kernwin.hpp:5645; the
+    declaration is :5647) and answers ``False`` for a name somebody holds.  The
+    holder can be this plugin's own previous copy: updating the files of a
+    plugin is a reload, IDA keeps the old actions registered while the new
+    module registers its own, and the session record (``ida_compat._REGISTRY``)
+    does not know the old ones -- so the six JSON and export entries were
+    reported as refused and never reached the menu, while the old ones stayed
+    there, pointing at the old code.  The plugin's own entry had always been
+    taken back first (`attach_to_menu_and_toolbar()`); now every name is: when
+    the name is not in the record and `register_action()` refuses it,
+    `ida_compat.register_menu_action()` unregisters it once and retries, and only
+    a *second* refusal is reported ("another action may already be using that
+    name").  The names are this plugin's namespace -- ``pyclassinformer:`` -- so
+    taking one back is the honest reading; a stranger who uses that prefix has
+    a name collision, and the warning says so instead of the entry vanishing.
+
+    The same round put the plugin's *menu* text in that namespace as well: the
+    entry was labelled with the plugin's comment, "Yet Another RTTI Parser",
+    while the six others start with "PyClassInformer: ".  IDA sorts a submenu by
+    label, so a person scanning *Edit/Plugins* for "PyClassInformer" found six
+    entries and not the seventh; it is `PyClassInformer: Yet Another RTTI
+    Parser` now (`pci_plugin_t.menu_label`), and the plugin's `comment` -- what
+    IDA's own plugin list shows -- is unchanged.
+
+    Tests: `test_ui.TestWhereTheEntriesAre` (a name an older copy left behind is
+    taken back silently and all seven are attached; a name that stays refused is
+    reported), `test_utils.TestPluginEntry` (the label is the menu text).
+    Item 9.71 of `docs/real-ida-checks.md` is the measurement on a real IDA.
+
 ## 5. The message channel (`print`)
 
 The plugin writes every warning and note with `print()`. That is a deliberate
@@ -1812,6 +1845,10 @@ header what "a name" is:
   header says "any address in a function chunk" but does not spell out the
   failure; the model answers `False`, the plugin never relies on it because it
   looks the function up first);
+* whether a real IDA hands a name back after `unregister_action()` on an action
+  that a *previous copy* of this plugin registered (row 9.71) -- the round-104
+  retry rests on it, and the model says yes because that is what the header's
+  "``\\return`` success" implies and nothing else is documented;
 * whether a real IDA collects the previous plugin object the way the model says
   (row 9.70): the round-103 fix rests on `__del__` of the old plugmod running
   *after* the new `init()`, which is what Python does -- but IDA also drives

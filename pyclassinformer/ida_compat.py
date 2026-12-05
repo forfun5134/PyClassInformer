@@ -551,7 +551,22 @@ def register_menu_action(name, label, handler, menu_path, menu_flags, icon=-1,
     if registered:
         record["actions"].add(name)
     elif name not in record["actions"]:
-        return (False, "another action may already be using that name")
+        # The name is taken and this session's record does not hold it.  Either
+        # an *older copy* of this plugin left the action behind -- a reload after
+        # the plugin files were updated, which is how a plugin is updated at all
+        # -- or another plugin uses the name.  These names are this plugin's
+        # namespace, and the entry of the plugin's own action is taken back the
+        # same way before it is registered, so it is taken back once here and the
+        # registration retried; a second False is somebody else's name, and then
+        # the caller says so (round 104).
+        try:
+            ida_kernwin.unregister_action(name)
+            registered = bool(ida_kernwin.register_action(desc))
+        except Exception:
+            registered = False
+        if not registered:
+            return (False, "another action may already be using that name")
+        record["actions"].add(name)
     if bool(ida_kernwin.attach_action_to_menu(menu_path, name, menu_flags)):
         record["attaches"].add((menu_path, name))
         return (True, "")
