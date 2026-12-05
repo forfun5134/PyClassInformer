@@ -757,6 +757,66 @@ class TestMethodClassifier(unittest.TestCase):
                 else:
                     self.assertFalse(f.flags & ida_funcs.FUNC_LIB, col.name)
 
+    def test_a_library_flag_ida_refuses_is_said(self):
+        """``funcs.hpp:915``: the answer is "success", and it was not read here.
+
+        The flag is what the colour, the *Lib* column and the port file's
+        ``library`` field read, so a refusal is a class that stays user code --
+        and this path wrote it and said nothing, while the port path had counted
+        it since round 84 (round 97).
+        """
+        img, expected = harness.build(classes_mixed(), x64=True, name_functions=False)
+        result = harness.quiet(harness.parse, img)
+        import ida_funcs
+        import pyclassinformer.lib_classes_checker as libchk
+        import pyclassinformer.method_classifier as mc
+        libchk.set_libflag(result)
+        vector = [col for col in result.values() if col.name == "std::vector"][0]
+        saved = ida_funcs.set_func_flags
+        ida_funcs.set_func_flags = lambda *args: False
+        try:
+            counters = {}
+            _renamed, output = harness.capture_stdout(
+                mc.rename_funcs, vector.vfeas, "std::vector::", is_lib=True,
+                counters=counters)
+        finally:
+            ida_funcs.set_func_flags = saved
+        self.assertEqual(counters.get("lib_refused", 0), 1)
+        self.assertIn("IDA refused to mark the function at {:#x} as a library "
+                      "function; it is still user code.".format(vector.vfeas[0]),
+                      output)
+        for vfea in vector.vfeas:
+            self.assertFalse(ida_funcs.get_func_flags(vfea) & ida_funcs.FUNC_LIB)
+
+    def test_the_refusals_past_the_fifth_are_a_count(self):
+        """A database may refuse hundreds: five lines and a count, not a wall."""
+        library = "std::big"
+        img, expected = harness.build(
+            [{"name": library, "bases": [], "vftables": [
+                {"offset": 0, "methods": [library + "::m{}".format(i)
+                                          for i in range(7)]}]}],
+            x64=True, name_functions=False)
+        result = harness.quiet(harness.parse, img)
+        import ida_funcs
+        import pyclassinformer.lib_classes_checker as libchk
+        import pyclassinformer.method_classifier as mc
+        import pyclassinformer.pci_config as pci_config
+        libchk.set_libflag(result)
+        saved = ida_funcs.set_func_flags
+        ida_funcs.set_func_flags = lambda *args: False
+        try:
+            _tree, output = harness.capture_stdout(
+                mc.method_classifier, result, config=pci_config.pci_config())
+        finally:
+            ida_funcs.set_func_flags = saved
+        column = [col for col in result.values() if col.name == library][0]
+        total = len(column.vfeas) + len(column.refeas)
+        self.assertGreater(total, mc.MAX_WARNINGS)
+        self.assertEqual(output.count("IDA refused to mark the function"),
+                         mc.MAX_WARNINGS)
+        self.assertIn("and {} more functions IDA would not mark as library."
+                      .format(total - mc.MAX_WARNINGS), output)
+
     def test_an_empty_virtual_method_gets_the_class_prefix(self):
         """IDA names an empty function "nullsub_3": it belongs to its class too."""
         img, expected = harness.build(classes_mixed(), x64=True, name_functions=False)

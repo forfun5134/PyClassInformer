@@ -1711,7 +1711,7 @@ class TestApplying(unittest.TestCase):
         self.assertNotIn("library", counters)
         self.assertEqual(counters["failed"], 2)
         self.assertIn("IDA refused to mark the function at {:#x} as a library "
-                      "function.".format(dog.vfeas[0]), out)
+                      "function; it is still user code.".format(dog.vfeas[0]), out)
 
     def test_a_comment_that_cannot_be_read_is_a_warning(self):
         import ida_bytes
