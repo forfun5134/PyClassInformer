@@ -604,6 +604,27 @@ def unregister_menu_action(name, menu_path):
     record["attaches"].discard((menu_path, name))
 
 
+def action_label_in_ida(name):
+    """The label IDA itself answers for ``name``.
+
+    ``get_action_label()`` is "``\\return`` success" and takes the label as an
+    *out* parameter (kernwin.hpp:6235-6240); in Python the SWIG
+    ``%apply qstring *result { qstring *label }`` (swig/kernwin.i:14) makes it a
+    result, and IDA answers ``None`` for a name it does not have.  ``False``
+    means this IDA has no such call at all (7.x), which is not the same answer.
+
+    This is the one question about an action IDA can answer at all -- whether
+    the *name* exists, and with which label -- and the record below cannot
+    replace it: the record says what this session did, this says what IDA has
+    now (round 109).
+    """
+    import ida_kernwin
+    getter = getattr(ida_kernwin, "get_action_label", None)
+    if getter is None:
+        return False
+    return getter(name)
+
+
 def menu_action_state(name, menu_path):
     """``(registered, attached)`` for this session's record of an action.
 

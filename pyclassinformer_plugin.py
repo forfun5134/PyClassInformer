@@ -2,6 +2,7 @@ import ida_idaapi
 import ida_kernwin
 
 import os
+import time
 
 dirpath = os.path.dirname(os.path.abspath(__file__))
 script_dir = os.path.join(dirpath, "pyclassinformer")
@@ -126,6 +127,14 @@ def _menu_entries():
     return entries
 
 
+def _file_date(path):
+    """The date of a file, for the "which copy is this?" line of the report."""
+    try:
+        return time.strftime("%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(path)))
+    except Exception as e:
+        return "date not readable: %s" % (e,)
+
+
 def report_menu_entries():
     """Print where each menu entry of this plugin is, and why one may be missing.
 
@@ -145,15 +154,30 @@ def report_menu_entries():
     except Exception:
         version = ""
     print("[PyClassInformer]%s, loaded from %s" % (version, os.path.abspath(dirpath)))
+    # *which copy* and *which IDA* are the first two things to rule out, and
+    # neither is in the record (round 109): the file the module was read from,
+    # with its date, and the kernel version
+    print("[PyClassInformer] IDA %s, plugin file %s (%s)" % (
+        ida_kernwin.get_kernel_version(), os.path.abspath(__file__),
+        _file_date(__file__)))
     print("[PyClassInformer] the entries of this session:")
     for where, label, name in _menu_entries():
         registered, attached = ida_compat.menu_action_state(name, where)
+        ida_says = ida_compat.action_label_in_ida(name)
         if attached:
             state = "in the menu"
         elif registered:
             state = "registered, but not in the menu"
         else:
             state = "not registered -- the Output window says what IDA answered"
+        if ida_says is None:
+            # the record says this session registered it; IDA disagrees, which is
+            # what a copy that unregistered the name behind the plugin's back
+            # looks like -- and the one thing the record alone cannot show
+            state += " (IDA has no action by that name)"
+        elif ida_says is not False and ida_says != label:
+            # a different label means a *different copy* registered the name
+            state += " (IDA's label is %r)" % (ida_says,)
         print("  %-14s %-62s %s" % (where, label, state))
     for module_name, error in _IMPORT_FAILURES:
         print("[PyClassInformer] %s could not be imported (%s), so its entries "
@@ -229,7 +253,8 @@ class pci_plugin_t(ida_idaapi.plugin_t):
         """
         entries = _menu_entries()
         there = [name for where, _label, name in entries
-                 if ida_compat.menu_action_state(name, where)[1]]
+                 if ida_compat.menu_action_state(name, where)[1]
+                 and ida_compat.action_label_in_ida(name) is not None]
         if not _IMPORT_FAILURES and len(there) == ENTRY_COUNT:
             ida_kernwin.msg("The JSON entries (import, preview, save) are in "
                             "Edit/Plugins and in the right-click menu of the "

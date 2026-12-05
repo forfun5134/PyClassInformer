@@ -196,6 +196,17 @@ def ask_yn(deflt, prompt, *args):
     return ASK_YN_ANSWER["value"]
 
 
+def get_action_label(name):
+    """The label of a registered action, or ``None`` (kernwin.hpp:6235-6240).
+
+    ``get_action_label()`` takes the label as an *out* parameter; in Python the
+    SWIG ``%apply qstring *result { qstring *label }`` (swig/kernwin.i:14) makes
+    it a result, and IDA answers ``None`` when it has no action by that name.
+    """
+    desc = ACTIONS.get(name)
+    return None if desc is None else desc.label
+
+
 def get_kernel_version():
     """The kernel version string; the mock models IDA 9.5."""
     return "9.5.241209"

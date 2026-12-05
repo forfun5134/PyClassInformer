@@ -1076,6 +1076,83 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         _value, out = harness.capture_stdout(self.plugin.report_menu_entries)
         self.assertIn("registered, but not in the menu", out)
 
+    def test_the_report_says_which_copy_and_which_ida(self):
+        """The first two things to rule out, and neither is in the record.
+
+        A copy that was not replaced, or an IDA that is not the one the user
+        thinks: the report names the file (with its date) and the kernel version
+        before it says anything about the entries (round 109).
+        """
+        import ida_kernwin
+        _value, out = harness.capture_stdout(self.plugin.report_menu_entries)
+        lines = out.splitlines()
+        self.assertTrue(lines[0].startswith("[PyClassInformer] 1.1, loaded from "),
+                        lines[0])
+        self.assertIn("IDA %s" % ida_kernwin.get_kernel_version(), lines[1])
+        self.assertIn("pyclassinformer_plugin.py", lines[1])
+        self.assertRegex(lines[1], r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}\)")
+
+    def test_the_date_of_the_plugin_file_is_said_even_when_unreadable(self):
+        """``_file_date()`` is a line of the report; it may not raise."""
+        self.assertIn("date not readable", self.plugin._file_date("/no/such/file.py"))
+
+    def test_the_report_asks_ida_and_not_only_the_record(self):
+        """IDA can answer one question about an action: the name and its label.
+
+        The record says what *this session* did; ``get_action_label()``
+        (kernwin.hpp:6235-6240) says what IDA has *now*.  A name that was taken
+        out behind the plugin's back is the state the record cannot show, and it
+        is exactly a missing entry (round 109).
+        """
+        import ida_kernwin
+        import pyclassinformer.ida_compat as ida_compat
+        name = "pyclassinformer:port_apply"
+        where = "Edit/Plugins/"
+        _value, before = harness.capture_stdout(self.plugin.report_menu_entries)
+        self.assertNotIn("IDA has no action", before)
+        ida_kernwin.unregister_action(name)       # IDA drops it, the record does not
+        _value, after = harness.capture_stdout(self.plugin.report_menu_entries)
+        self.assertIn("IDA has no action by that name", after)
+        self.assertEqual(ida_compat.menu_action_state(name, where), (True, True))
+        self.assertIsNone(ida_compat.action_label_in_ida(name))
+        # and a load puts it back: init() registers every name again, so the
+        # banner that follows is telling the truth by the time it prints
+        harness.capture_stdout(self.entry.init)
+        self.assertIsNotNone(ida_compat.action_label_in_ida(name))
+
+    def test_the_report_shows_a_label_that_is_not_this_copy(self):
+        """A different label is a different copy: that is how an old one shows."""
+        import ida_kernwin
+        import pyclassinformer.ida_compat as ida_compat
+        saved = ida_kernwin.ACTIONS["pyclassinformer:execute"].label
+        ida_kernwin.ACTIONS["pyclassinformer:execute"].label = "Yet Another RTTI Parser"
+        try:
+            _value, out = harness.capture_stdout(self.plugin.report_menu_entries)
+            self.assertEqual(ida_compat.action_label_in_ida("pyclassinformer:execute"),
+                             "Yet Another RTTI Parser")
+        finally:
+            ida_kernwin.ACTIONS["pyclassinformer:execute"].label = saved
+        self.assertIn("IDA's label is 'Yet Another RTTI Parser'", out)
+
+    def test_an_ida_without_get_action_label_says_nothing_extra(self):
+        """IDA 7.x has no ``get_action_label()``; that is not "no such action".
+
+        ``False`` from ``action_label_in_ida()`` means the call is missing, and
+        the banner must not read it as seven missing entries (round 109).
+        """
+        import ida_kernwin
+        saved = ida_kernwin.get_action_label
+        del ida_kernwin.get_action_label
+        try:
+            _value, out = harness.capture_stdout(self.plugin.report_menu_entries)
+            _value, banner = harness.capture_stdout(self.entry.init)
+        finally:
+            ida_kernwin.get_action_label = saved
+        self.assertNotIn("IDA has no action", out)
+        self.assertNotIn("Only", banner)
+        self.assertIn("The JSON entries (import, preview, save) are in Edit/Plugins",
+                      banner)
+
     def test_a_module_that_will_not_import_is_named_by_the_report(self):
         """A copy without its folder is the one case a count cannot show by names.
 
