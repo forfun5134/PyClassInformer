@@ -897,7 +897,9 @@ patched and an unpatched binary, an older and a newer version -- have the same
 classes in them, but usually only one of them has the *names*: a PDB, a mangled
 symbol table, or an hour of analysis. The port tool moves what one database
 knows into the other. It is a second, independent entry of the plugin: three
-entries in *Edit/Plugins*, and nothing of the run described above.
+entries in *Edit/Plugins*, under the three *Export RTTI report ...* ones --
+**Save** the names, **Preview** them, and **Import** them back from the JSON
+file.
 
 The database being read needs no RTTI at all: a release build with a PDB has no
 type descriptors, but the PDB names its vftables -- `??_7Dog@@6B@`, or
@@ -916,17 +918,21 @@ its own RTTI is what the match is checked against.)
    same match as the entry below, without a question and without a single write:
    the entry to use first on a file that came from somewhere. It ends with
    `Would port the names of ...`, and the database is untouched.
-3. **PyClassInformer: Apply the RTTI names of another database...** -- in the
-   database that has the auto-generated names. It asks for the port file, parses
-   *this* database's own RTTI (the match needs the classes of the database being
-   named, never the other one's), prints what it can match, and then asks
-   (`Apply the names of 3 vftables from test_x64.exe to this database?`) -- the
-   question is asked after the plan, because the plan is what the answer is
-   about. No, Esc or a broken file writes nothing.
+3. **PyClassInformer: Import the RTTI names from a JSON file...** -- in the
+   database that has the auto-generated names. It asks for the JSON file (a port
+   file *or* a report of this plugin, which is why the entry says "JSON" and not
+   "port file"), parses *this* database's own RTTI (the match needs the classes
+   of the database being named, never the other one's), prints what it can
+   match, and then asks -- the question comes after the plan, because the plan
+   is what the answer is about:
+   `Apply the names of 3 vftables from test_x64.exe to this database?` No, Esc or a broken file writes nothing. (The id of
+   the entry is still `pyclassinformer:port_apply`: only the label changed, in
+   round 92, so that it reads as the counterpart of the three exports.)
 
 Both reading entries take a **port file or a report**, and the file dialog offers
-the name of the file used last (the preview is usually followed by the apply); a
-first run offers `<input file>_pci_port.json`. Both dialogs are titled and
+the name of the JSON file used last -- the report just exported, the port file
+just saved, or the file the preview just read, one after the other; a first run
+offers `<input file>_pci_port.json`. Both dialogs are titled and
 filter the list to `*.json`: the third argument of `ask_file()` is the dialog's
 *title*, with a `FILTER ` description in front of a newline
 (apidoc/ida_kernwin.py:236), so a bare mask there is a dialog *called* `*.json`

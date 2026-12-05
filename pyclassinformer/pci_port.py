@@ -14,9 +14,10 @@ The flow is three actions of the *Edit/Plugins* menu:
    a library class, the base classes, and the name of every slot.
 2. **Preview the RTTI names of another database** -- the same match as the
    action below, printed and counted, with no question and no write.
-3. **Apply the RTTI names of another database** -- in the database that has the
+3. **Import the RTTI names from a JSON file** -- in the database that has the
    auto-generated names, parse its own RTTI, match every vftable it found
-   against the port file, and give the matched functions their name from it.
+   against the port file (or against a report this plugin exported), and give
+   the matched functions their name from it.
    Both actions start with what the port file says about itself (its input
    file, architecture, size, version and date), and a file from another
    architecture is called out before the plan.
@@ -157,8 +158,11 @@ PORT_ACTIONS = (
     # first, on a port file that came from somewhere
     ("pyclassinformer:port_check",
      "PyClassInformer: Preview the RTTI names of another database...", "check"),
+    # the JSON-in door, next to the three "Export RTTI report ..." entries and
+    # under the name a person looks for when the file came from one of them: it
+    # takes a port file *or* a report (round 92)
     ("pyclassinformer:port_apply",
-     "PyClassInformer: Apply the RTTI names of another database...", "apply"),
+     "PyClassInformer: Import the RTTI names from a JSON file...", "apply"),
 )
 
 #: the ids whose registration failed (the plugin registers again when it is
@@ -731,19 +735,27 @@ def read_document(path):
     return converted
 
 
-#: the file the user picked last (the preview entry and the apply entry are used
-#: one after the other, and the second one should not have to find it again)
-LAST_PATH = {"path": ""}
+def last_path():
+    """The JSON file this plugin wrote or read last, or ``""``.
+
+    The record lives in ``pci_report`` -- one place answers "which JSON did we
+    use last?" -- so the report the user has just exported is the name the
+    import dialog offers, and the preview entry hands the file it read to the
+    import entry (round 92).  It is read through the module and not copied at
+    import time: a reload of ``pci_report`` gives it a new dict, and a copy made
+    here would keep the old one.
+    """
+    return pci_report.LAST_PATH.get("path") or ""
 
 
 def _ask_default():
-    """The name to offer in the file dialog: the last one used, else a new one.
+    """The name to offer in the file dialog: the last JSON used, else a new one.
 
     The ``defval`` of ``ida_kernwin.ask_file()`` is "The initial file name or
     wildcard, or None" (apidoc/ida_kernwin.py:246), so the *name* is what is
     offered and the directory the user picked last stays IDA's to remember.
     """
-    path = LAST_PATH.get("path") or ""
+    path = last_path()
     return os.path.basename(path) if path else _default_name()
 
 
@@ -793,6 +805,7 @@ def save_port(result=None, path=None):
     print("[PyClassInformer] Names of {} saved to {} (from {}).".format(
         msvc_rtti.plural(len(document["vftables"]), "vftable"), path,
         document["input_file"] or "this database"))
+    pci_report.remember_path(path)
     return path
 
 
@@ -1576,7 +1589,7 @@ def import_port(path=None, result=None, options=None, dry_run=False):
     document = read_document(path)
     if document is None:
         return None
-    LAST_PATH["path"] = path
+    pci_report.remember_path(path)
     return apply_document(document, result=result, options=options, dry_run=dry_run)
 
 
@@ -1584,7 +1597,7 @@ def import_port(path=None, result=None, options=None, dry_run=False):
 # the menu entries
 # --------------------------------------------------------------------------
 class port_action_t(ida_kernwin.action_handler_t):
-    """Save the names for another database, preview them, or apply them."""
+    """Save the names for another database, preview them, or import them."""
 
     def __init__(self, what):
         ida_kernwin.action_handler_t.__init__(self)
