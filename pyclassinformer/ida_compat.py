@@ -477,6 +477,60 @@ def as_text(value, default=""):
     return str(value)
 
 
+#: the action names this session registered, and the (menu path, name) pairs it
+#: attached.  ``register_action()``/``attach_action_to_menu()`` answer a bool and
+#: nothing else: a False cannot tell "another plugin already has this name" from
+#: "this plugin registered it a moment ago and IDA loads a plugin again when its
+#: file changes".  These two sets are the difference (round 88).
+_OUR_ACTIONS = set()
+_OUR_ATTACHES = set()
+
+
+def register_menu_action(name, label, handler, menu_path, menu_flags):
+    """Register an action and attach it to a menu; ``(ok, why)``.
+
+    Both calls answer "``\\return`` success" -- ``register_action()``
+    (kernwin.hpp:5645, the declaration is :5647) and ``attach_action_to_menu()``
+    (:5752, :5754) -- and the SDK's own helper does the whole sequence, including
+    the cleanup: "if ( !attach_action_to_menu(...) ) { unregister_action(name);
+    return false; }" (``register_and_attach_to_menu()``, :5821-5827).  An action
+    that never reached a menu is a name nobody can invoke, so it is not left
+    behind here either.
+
+    ``why`` is a sentence for the caller's warning: the name is taken, or the
+    menu entry could not be added.  A False for a name this session already
+    registered (and for a pair this session already attached) is *not* an error
+    -- that is what a second load of this plugin looks like.
+    """
+    import ida_kernwin
+    desc = ida_kernwin.action_desc_t(name, label, handler, None, label)
+    registered = bool(ida_kernwin.register_action(desc))
+    if registered:
+        _OUR_ACTIONS.add(name)
+    elif name not in _OUR_ACTIONS:
+        return (False, "another action may already be using that name")
+    if bool(ida_kernwin.attach_action_to_menu(menu_path, name, menu_flags)):
+        _OUR_ATTACHES.add((menu_path, name))
+        return (True, "")
+    if (menu_path, name) in _OUR_ATTACHES:
+        return (True, "")            # attached by an earlier load of this plugin
+    if registered:
+        # the SDK's helper does this: an action without its menu entry is only a
+        # name (kernwin.hpp:5823-5826)
+        ida_kernwin.unregister_action(name)
+        _OUR_ACTIONS.discard(name)
+    return (False, "its menu entry could not be added")
+
+
+def unregister_menu_action(name, menu_path):
+    """Detach an action from its menu and unregister it (nothing is reported)."""
+    import ida_kernwin
+    ida_kernwin.detach_action_from_menu(menu_path, name)
+    ida_kernwin.unregister_action(name)
+    _OUR_ACTIONS.discard(name)
+    _OUR_ATTACHES.discard((menu_path, name))
+
+
 def terr_ok(rc):
     """Interpret a ``terr_t``/bool return value of a type API call.
 

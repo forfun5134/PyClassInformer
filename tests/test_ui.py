@@ -377,6 +377,85 @@ class TestExportActions(unittest.TestCase):
         _, output = harness.capture_stdout(action.activate, None)
         self.assertIn("Nothing to export", output)
 
+    def test_a_second_load_of_the_plugin_says_nothing(self):
+        """A False for an action this session registered is "already there".
+
+        IDA loads a plugin again when its file changes, and ``register_action()``
+        then answers False because the name is taken -- by this plugin.  That is
+        not a failure, and saying so would be wrong (round 88).
+        """
+        _, out = harness.capture_stdout(self.chooser.register_export_actions, True)
+        self.assertEqual(out, "")
+
+    def test_an_answer_of_false_is_read(self):
+        """``register_action()`` is "``\\return`` success" (kernwin.hpp:5645, :5647).
+
+        A False is not an exception: it is the ordinary answer when the name is
+        already in use.  The old code waited for an exception, so a menu entry
+        IDA refused was simply missing from Edit/Plugins (round 88).
+        """
+        import ida_kernwin
+        import pyclassinformer.ida_compat as ida_compat
+        saved = ida_kernwin.register_action
+        ida_kernwin.register_action = lambda desc: False
+        try:
+            ok, why = ida_compat.register_menu_action(
+                "pyclassinformer:round88a", "Round 88", None, "Edit/Plugins/", 0)
+        finally:
+            ida_kernwin.register_action = saved
+            ida_compat._OUR_ACTIONS.discard("pyclassinformer:round88a")
+        self.assertFalse(ok)
+        self.assertIn("another action may already be using that name", why)
+        self.assertNotIn("pyclassinformer:round88a", ida_kernwin.MENU_ATTACHMENTS)
+
+    def test_an_entry_that_cannot_be_added_is_undone(self):
+        """The SDK's own helper does the cleanup: ``kernwin.hpp:5821-5827``.
+
+        "if ( !attach_action_to_menu(...) ) { unregister_action(name); return
+        false; }" -- an action that never reached a menu is a name nobody can
+        invoke, so it is not left registered.
+        """
+        import ida_kernwin
+        import pyclassinformer.ida_compat as ida_compat
+        saved = ida_kernwin.attach_action_to_menu
+        name = "pyclassinformer:round88b"
+        ida_kernwin.attach_action_to_menu = lambda path, aname, flags=0: False
+        try:
+            ok, why = ida_compat.register_menu_action(
+                name, "Round 88", None, "Edit/Plugins/", 0)
+            still_registered = name in ida_kernwin.ACTIONS
+        finally:
+            ida_kernwin.attach_action_to_menu = saved
+            ida_compat._OUR_ACTIONS.discard(name)
+            ida_compat._OUR_ATTACHES.discard(("Edit/Plugins/", name))
+            ida_kernwin.ACTIONS.pop(name, None)
+        self.assertFalse(ok)
+        self.assertIn("its menu entry could not be added", why)
+        self.assertFalse(still_registered)
+
+    def test_the_export_entries_are_reported_when_the_answer_is_no(self):
+        """The whole path: a refused attach names every entry, once."""
+        import ida_kernwin
+        saved = ida_kernwin.attach_action_to_menu
+        self.chooser.register_export_actions(register=False)
+        self.chooser._REGISTER_FAILED.clear()
+        ida_kernwin.attach_action_to_menu = lambda path, name, flags=0: False
+        try:
+            _, out = harness.capture_stdout(self.chooser.register_export_actions, True)
+            _, again = harness.capture_stdout(self.chooser.register_export_actions, True)
+            left = [name for name, _label, _fmt in self.chooser.EXPORT_ACTIONS
+                    if name in ida_kernwin.ACTIONS]
+        finally:
+            ida_kernwin.attach_action_to_menu = saved
+            self.chooser._REGISTER_FAILED.clear()
+            self.chooser.register_export_actions(register=True)
+        self.assertEqual(len([line for line in out.splitlines()
+                              if "could not be registered" in line]),
+                         len(self.chooser.EXPORT_ACTIONS))
+        self.assertIn("its menu entry could not be added", out)
+        self.assertEqual(left, [])              # not left half-registered
+        self.assertEqual(again, "")             # and said once
+
     def test_a_refused_action_is_named(self):
         """A menu entry that did not make it must not just be missing."""
         import ida_kernwin

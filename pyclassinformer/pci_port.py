@@ -166,6 +166,12 @@ PORT_ACTIONS = (
 #: :func:`pyclassinformer.pci_chooser.register_export_actions`)
 _REGISTER_FAILED = set()
 
+#: where the three entries go: ``attach_action_to_menu()`` takes the menu path
+#: and a ``SETMENU_*`` flag (kernwin.hpp:5742-5754); ``SETMENU_APP`` -- "add menu
+#: item after the specified path" -- is 0x1 (kernwin.hpp:139)
+MENU_PATH = "Edit/Plugins/"
+MENU_FLAGS = getattr(ida_kernwin, "SETMENU_APP", 0x1)
+
 
 class port_options(object):
     """What :func:`apply_plan` may do; every class attribute is the default."""
@@ -1598,29 +1604,35 @@ class port_action_t(ida_kernwin.action_handler_t):
 
 
 def register_port_actions(register=True):
-    """Register (or unregister) the three port actions and their menu entries."""
+    """Register (or unregister) the three port actions and their menu entries.
+
+    Both SDK calls answer *success* (``kernwin.hpp:5645``, ``:5752``), so the
+    answer is read, not only the exception: a ``False`` is an action that is not
+    in the menu, and the sentence says which of the two happened (round 88).
+    """
     for name, label, what in PORT_ACTIONS:
-        try:
-            if register:
-                ida_kernwin.register_action(ida_kernwin.action_desc_t(
-                    name, label, port_action_t(what), None, label))
-                ida_kernwin.attach_action_to_menu(
-                    "Edit/Plugins/", name, ida_kernwin.SETMENU_APP)
-                _REGISTER_FAILED.discard(name)
-            else:
-                ida_kernwin.detach_action_from_menu("Edit/Plugins/", name)
-                ida_kernwin.unregister_action(name)
-                _REGISTER_FAILED.discard(name)
-        except Exception as e:
-            if not register:
+        if not register:
+            try:
+                ida_compat.unregister_menu_action(name, MENU_PATH)
+            except Exception:
                 # the action is not there to remove: nothing the user can see
-                continue
-            if name in _REGISTER_FAILED:
-                continue
-            _REGISTER_FAILED.add(name)
-            print("[PyClassInformer] Warning: the port action \"{}\" could not be "
-                  "registered ({}: {}). It is not in the Edit/Plugins menu."
-                  .format(label, type(e).__name__, e))
+                pass
+            _REGISTER_FAILED.discard(name)
+            continue
+        try:
+            ok, why = ida_compat.register_menu_action(
+                name, label, port_action_t(what), MENU_PATH, MENU_FLAGS)
+        except Exception as e:
+            ok, why = False, "{}: {}".format(type(e).__name__, e)
+        if ok:
+            _REGISTER_FAILED.discard(name)
+            continue
+        if name in _REGISTER_FAILED:
+            continue
+        _REGISTER_FAILED.add(name)
+        print("[PyClassInformer] Warning: the port action \"{}\" could not be "
+              "registered ({}). It is not in the Edit/Plugins menu."
+              .format(label, why))
 
 
 register_port_actions(register=True)
