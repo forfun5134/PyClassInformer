@@ -137,7 +137,14 @@ def set_name(ea, name, flags=0):
       instead of the name itself.
       Without it a name another address holds is a failure (``:49``: "retval 0
       failure"), never a quiet ``_1`` -- and the model used to accept it and
-      overwrite, so the flags the plugin passed were never exercised.
+      overwrite, so the flags the plugin passed were never exercised;
+    - a name of ``MAXNAMELEN`` characters or more is refused (round 82): the
+      header fixes the maximum at 512 *with the trailing zero* (``:26``), so 511
+      characters are the longest name an IDA database holds.  What ``set_name()``
+      does past the maximum is not documented -- refuse, truncate or vary -- so
+      the model refuses, because a truncated name and a varied one are both a
+      name nobody asked for (the round-80 rule).  The model used to store a
+      600-character name, which no database can hold.
     """
     # name.hpp:40-42 -- the name parameter: None does nothing, "" deletes it
     if name is None:
@@ -145,6 +152,9 @@ def set_name(ea, name, flags=0):
     if name == "":
         image.IMAGE.delete_name(ea)
         return True
+    # name.hpp:26 -- MAXNAMELEN counts the trailing zero
+    if len(name) + 1 > MAXNAMELEN:
+        return False
     if not _is_valid_name(name):
         if not (flags & SN_NOCHECK):
             return False                    # SN_CHECK: fail on an invalid char

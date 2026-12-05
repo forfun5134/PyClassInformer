@@ -1194,6 +1194,65 @@ class TestApplying(unittest.TestCase):
         self.assertIn("the confirmation could not be asked", out)
         self.assertIn("nothing was written", out)
 
+    def test_a_name_longer_than_ida_keeps_is_not_written(self):
+        """``MAXNAMELEN`` is 512 *with the trailing zero* (name.hpp:26): 511 fit.
+
+        A demangled C++ template is easily 600 characters long, and this tool used
+        to hand one to ``set_name()`` -- the model stored it, so nothing in the
+        tests could notice that no database can hold it.  The headers fix the
+        maximum and say nothing about what ``set_name()`` does past it (refuse,
+        truncate, vary), so the port does not ask: a truncated name and a ``_1``
+        variation are both a name nobody asked for (round 80), and the count says
+        the file has a name this database cannot keep -- not that the file has no
+        name.
+        """
+        import copy
+        import ida_name
+        import pyclassinformer.pci_port as pci_port
+        document = copy.deepcopy(self.document)
+        long_name = "Dog::" + "speak_with_a_long_template_argument_" * 16
+        self.assertGreater(len(long_name), pci_port.MAX_NAME_LENGTH)
+        document["vftables"][1]["methods"][0]["name"] = long_name
+        seen = []
+        saved = ida_name.set_name
+        ida_name.set_name = lambda ea, name, flags=0: (
+            seen.append(name) or saved(ea, name, flags))
+        try:
+            img, result, counters, out = self.run_port(document=document)
+        finally:
+            ida_name.set_name = saved
+        # the tool does not even ask: nothing this database could do with it is
+        # the name the file has
+        self.assertNotIn(long_name, seen)
+        self.assertEqual(counters["too_long"], 1)
+        self.assertIn("is {} characters and IDA keeps at most {}".format(
+            len(long_name), pci_port.MAX_NAME_LENGTH), out)
+        self.assertEqual(out.count("Warning:"), 1)
+        # the slot is not a slot the file has no name for: the sentence after the
+        # run says which of the two it is
+        self.assertIn("1 too long for IDA",
+                      pci_port.format_counters(counters))
+        # the three short names are still written, and the slot keeps its own
+        self.assertEqual(counters["renamed"], 3)
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        self.assertTrue(ida_name.get_name(dog.vfeas[0]).startswith("sub_"))
+
+    def test_a_name_of_511_characters_is_written(self):
+        """The boundary is the one ``MAXNAMELEN`` sets, not something smaller."""
+        import copy
+        import ida_name
+        import pyclassinformer.pci_port as pci_port
+        document = copy.deepcopy(self.document)
+        # the number comes from the header, not from the constant under test
+        self.assertEqual(pci_port.MAX_NAME_LENGTH, ida_name.MAXNAMELEN - 1)
+        name = "Dog::" + "s" * (511 - len("Dog::"))
+        self.assertEqual(len(name), 511)
+        document["vftables"][1]["methods"][0]["name"] = name
+        img, result, counters, out = self.run_port(document=document)
+        self.assertEqual(counters["renamed"], 4)
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        self.assertEqual(ida_name.get_name(dog.vfeas[0]), name)
+
     def test_a_name_this_database_already_holds_is_not_varied(self):
         """No ``SN_FORCE``: a duplicate is a failure, never ``Dog::speak_1``.
 
