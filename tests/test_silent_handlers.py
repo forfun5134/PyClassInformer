@@ -77,6 +77,8 @@ SILENT = {
     ("pci_report.py", "imagebase"): (1, FALLBACK),
     # a comment getter that raises: the database has no comment there
     ("pci_port.py", "_read"): (1, FALLBACK),
+    # a file that cannot be opened or decoded: the caller prints the sentence
+    ("pci_port.py", "_read_text"): (2, FALLBACK),
     ("pci_port.py", "register_port_actions"): (1, CLEANUP),
     ("pci_report.py", "_is_plain_number"): (1, FALLBACK),
     ("pci_report.py", "hierarchy_order"): (1, FALLBACK),

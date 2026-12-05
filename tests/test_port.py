@@ -935,6 +935,122 @@ class TestAFileThisPluginDidNotWrite(unittest.TestCase):
         self.assertIn("the port file it converts to cannot be applied", out)
         self.assertIn("a bases list that is not a list of class names", out)
 
+    def write_bytes(self, data, name="some.json"):
+        """The path of a file written as the bytes ``data``."""
+        path = os.path.join(self.tmpdir, name)
+        with open(path, "wb") as handle:
+            handle.write(data)
+        return path
+
+    def test_a_file_a_windows_editor_saved(self):
+        """A byte order mark is what the editor adds, not what the format says.
+
+        Notepad writes UTF-8 with one, and ``json.load`` on a utf-8 stream
+        refuses it with ``Unexpected UTF-8 BOM`` -- a sentence about a byte the
+        analyst did not put there.  The mark says how to decode the file, so it
+        is read rather than refused (round 96).
+        """
+        import codecs
+        import pyclassinformer.pci_port as pci_port
+        text = json.dumps(self.document, indent=2)
+        for title, payload in (
+                ("utf-8 with a mark", codecs.BOM_UTF8 + text.encode("utf-8")),
+                ("utf-16", text.encode("utf-16")),
+                ("utf-16 big endian", codecs.BOM_UTF16_BE + text.encode("utf-16-be")),
+                ("utf-32", text.encode("utf-32"))):
+            document, out = harness.capture_stdout(
+                pci_port.read_document, self.write_bytes(payload))
+            self.assertIsNotNone(document, title)
+            self.assertEqual(out, "", title)
+            self.assertEqual(document["vftables"], self.document["vftables"], title)
+
+    def test_a_file_a_windows_editor_saved_is_still_checked(self):
+        """What the mark changes is the decoding, not the document check."""
+        import codecs
+        import pyclassinformer.pci_port as pci_port
+        broken = self.with_row(library="no")
+        path = self.write_bytes(codecs.BOM_UTF8 + json.dumps(broken).encode("utf-8"))
+        document, out = harness.capture_stdout(pci_port.read_document, path)
+        self.assertIsNone(document)
+        self.assertIn("has a library that is not true or false", out)
+
+    def test_a_file_that_is_not_there_is_a_sentence(self):
+        """The menu action cannot end in a traceback over a typed path."""
+        import pyclassinformer.pci_port as pci_port
+        document, out = harness.capture_stdout(
+            pci_port.read_document, os.path.join(self.tmpdir, "not-there.json"))
+        self.assertIsNone(document)
+        self.assertIn("could not be read as a port file", out)
+        self.assertIn("FileNotFoundError", out)
+        # a folder is not a file either
+        document, out = harness.capture_stdout(pci_port.read_document, self.tmpdir)
+        self.assertIsNone(document)
+        self.assertIn("could not be read as a port file", out)
+
+    def test_bytes_that_are_not_text_are_a_sentence(self):
+        """A file of bytes that is not UTF-8 and names no encoding."""
+        import pyclassinformer.pci_port as pci_port
+        for title, payload in (("a byte that starts nothing", b"\x80\x81{}"),
+                               ("half a character", b'{"a": "\xe4\xb8')):
+            document, out = harness.capture_stdout(
+                pci_port.read_document, self.write_bytes(payload))
+            self.assertIsNone(document, title)
+            self.assertIn("could not be read as a port file", out, title)
+            self.assertIn("UnicodeDecodeError", out, title)
+
+    def test_utf_16_without_a_mark_is_named(self):
+        """Guessing is not done: the file is named for what it is instead."""
+        import pyclassinformer.pci_port as pci_port
+        text = json.dumps(self.document, indent=2)
+        for title, payload in (("utf-16 little endian", text.encode("utf-16-le")),
+                               ("utf-32 little endian", text.encode("utf-32-le"))):
+            document, out = harness.capture_stdout(
+                pci_port.read_document, self.write_bytes(payload))
+            self.assertIsNone(document, title)
+            self.assertIn("could not be read as a port file", out, title)
+            self.assertIn("UTF-16 or UTF-32 without a byte order mark", out, title)
+            self.assertIn("save it as UTF-8", out, title)
+
+    def test_a_key_that_is_named_twice_is_refused(self):
+        """``{"a": 1, "a": 2}`` is one value chosen by the library, and silence."""
+        import pyclassinformer.pci_port as pci_port
+        text = json.dumps(self.document, indent=2)
+        twice = text.replace('"format_version": 1,',
+                             '"format_version": 1,\n  "format_version": 2,', 1)
+        self.assertNotEqual(text, twice)
+        document, out = harness.capture_stdout(
+            pci_port.read_document, self.write_bytes(twice.encode("utf-8")))
+        self.assertIsNone(document)
+        self.assertIn("could not be read as a port file", out)
+        self.assertIn("names the key 'format_version' twice", out)
+        self.assertIn("will not choose between two values", out)
+
+    def test_a_key_named_twice_inside_a_slot_is_refused_too(self):
+        import pyclassinformer.pci_port as pci_port
+        text = json.dumps(self.document, indent=2)
+        twice = text.replace('"method": "speak",',
+                             '"method": "speak", "method": "eat",', 1)
+        self.assertNotEqual(text, twice)
+        document, out = harness.capture_stdout(
+            pci_port.read_document, self.write_bytes(twice.encode("utf-8")))
+        self.assertIsNone(document)
+        self.assertIn("names the key 'method' twice", out)
+
+    def test_a_report_a_windows_editor_saved(self):
+        """The mark is about bytes: a report is a report either way."""
+        import codecs
+        import pyclassinformer.pci_port as pci_port
+        import pyclassinformer.pci_report as pci_report
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        named = harness.quiet(harness.parse, img)
+        report = pci_report.build_json(named)
+        payload = codecs.BOM_UTF8 + report.encode("utf-8")
+        document, out = harness.capture_stdout(
+            pci_port.read_document, self.write_bytes(payload, "report.json"))
+        self.assertIsNotNone(document)
+        self.assertEqual(document["converted_from"], "report")
+        self.assertIn("is a report of this plugin, not a port file", out)
+
     def test_a_truncated_or_empty_file_is_a_sentence(self):
         import pyclassinformer.pci_port as pci_port
         for payload in (b'{"format": "pyclassinformer-port"', b"", b"\xff\xfe"):

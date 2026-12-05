@@ -30,7 +30,11 @@ class lib_classes_checker_t(object):
         self.lib_class_ptns = {key: [] for key in RULES}
         self._regexes = []
         try:
-            with open(rules) as f:
+            # the file is one a person edits, and a Windows editor writes UTF-8
+            # with a byte order mark, which ``json`` refuses as "Unexpected UTF-8
+            # BOM" -- the message the analyst then sees says the rules could not
+            # be loaded, and every class stops being library code (round 96)
+            with open(rules, encoding="utf-8-sig") as f:
                 data = json.load(f)
         except Exception as e:
             print("[PyClassInformer] Warning: could not load {} ({}). "
