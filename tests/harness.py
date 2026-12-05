@@ -55,6 +55,11 @@ def reset_modules():
         del idc.JUMPED[:]
 
     ida_compat.PREFER_LEGACY_STRUCT_API = None   # automatic (per IDA version)
+    #: the mock keeps its ACTIONS across a reset (in IDA they belong to the
+    #: session, not to a database), so ``_OUR_ACTIONS`` stays too -- it is the
+    #: same set.  The *attachments* are dropped by the reset below, so the
+    #: bookkeeping of those goes with them.
+    ida_compat._OUR_ATTACHES.clear()
     pci_utils.utils._instances.clear()
     libchk._checker = None
 

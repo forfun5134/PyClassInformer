@@ -64,7 +64,7 @@ compares, so it cannot go stale without the script saying so:
 <!-- sdk_check:begin -- written by `sdk_check.py ... counts --update`, checked by `sdk_check.py ...` -->
 ```text
 arguments: 63 parameters of the model are never read, 63 of them are on the §4.30 list, 0 are not
-calls: 258 call sites: 59 compared with a documented signature, 0 problems; 48 call this repository's own module (not IDAPython), 28 construct an SDK type, 123 have no documented signature (54 names)
+calls: 258 call sites: 59 compared with a documented signature, 0 problems; 52 call this repository's own module (not IDAPython), 27 construct an SDK type, 120 have no documented signature (54 names)
 calls: 75 called names: 69 in the export list, 6 only in the module's Python source, 0 unknown: 
 calls: 8 of the 75 called functions carry a deprecation note (8 only in fallbacks for older IDAs, 0 reached on this SDK):
 surface: 563 names the model exposes, 70 of them not in the SDK:
@@ -72,7 +72,7 @@ constants: 249 in the model, 241 compared (4 through their OBSOLETE_* original),
 coverage: 75 IDAPython names are called, 75 of them are named in the documentation, 0 are not
 signatures: 247 callables in the model: 25 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 201 not resolvable (155 names the Python layer never mentions, 34 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 112 module-level functions the model defines, 97 are in the export list, 15 only in the SDK's Python source, 0 nowhere: 
-citations: 733 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 577 name a symbol their module exports, 29 are the comment for the parameter the sentence names, 127 point into code (behaviour, not a name); 50 quoted phrases, 50 of them in the cited file; 0 worth a look
+citations: 761 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 595 name a symbol their module exports, 39 are the comment for the parameter the sentence names, 127 point into code (behaviour, not a name); 50 quoted phrases, 50 of them in the cited file; 0 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -1380,6 +1380,50 @@ them was a wrong *explanation* rather than a wrong call.
     hierarchy comment refused end to end, while the item comments of the same
     run still write).  Item 9.52 of `docs/real-ida-checks.md` is the measurement
     on a real IDA.
+
+47. **"Did the action get registered?" is an answer, and two places dropped it
+    (round 88).** `register_action(desc)` says "``\return`` success"
+    (kernwin.hpp:5645; the declaration is :5647), and so does
+    `attach_action_to_menu(menupath, name, flags)` (:5752, declaration :5754).
+    The SDK's own helper then shows what the two answers are for:
+    "if ( !register_action(desc) ) return false; if ( !attach_action_to_menu(...) )
+    { unregister_action(name); return false; }"
+    (`register_and_attach_to_menu()`, kernwin.hpp:5810-5829 -- the two checks at
+    :5821 and :5823, the cleanup at :5825).  An action that never reached a menu
+    is a name nobody can invoke, and the SDK does not leave it behind.
+
+    `pci_port.register_port_actions()` and
+    `pci_chooser.register_export_actions()` did the two calls inside a `try`, so
+    the only failure they could see was an exception.  A ``False`` is not an
+    exception: it is the ordinary answer when the name is already taken.  Both
+    therefore reported success to nobody -- the entries were simply missing from
+    Edit/Plugins and nothing said why, which is the shape of the warning that
+    already existed for the raising half (round 52).
+
+    Both answers now go through one helper, `ida_compat.register_menu_action()`,
+    which answers ``(ok, why)`` and does the SDK's cleanup when the attach is
+    refused.  The interesting part is which ``False`` is *not* a failure: IDA
+    loads a plugin again when its file changes, and the second
+    `register_action()` answers ``False`` because the name is taken -- by this
+    plugin.  `_OUR_ACTIONS` and `_OUR_ATTACHES` are that difference (the names
+    and the menu entries this session registered); a ``False`` for a name that is
+    not in them is the warning, one line per action, still once per name
+    (`_REGISTER_FAILED`).
+
+    The model always had the answer: `tests/mock_ida/ida_kernwin.py` returns
+    ``False`` for a duplicate name and for an already-attached action, and never
+    raises.  That is the point -- a mock that answers something the plugin never
+    reads hides the defect, which is why the raising half (round 52) and this
+    half had to be found separately.  Nothing here predicts *when* IDA refuses;
+    the plugin only believes the answer when it gets one.
+
+    Tests: `test_ui.TestExportActions` (``False`` from `register_action()` for a
+    name this plugin does not own is a failure and the name is not attached;
+    ``False`` from `attach_action_to_menu()` gives its own sentence and the
+    action is unregistered; a second load of the plugin prints nothing; the three
+    export entries are reported end to end, once) and `test_port.TestTheMenu`
+    (the same end to end for the three port entries).  Item 9.53 of
+    `docs/real-ida-checks.md` is the measurement on a real IDA.
 
 ## 5. The message channel (`print`)
 

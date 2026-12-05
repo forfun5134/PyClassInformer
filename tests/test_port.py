@@ -2350,6 +2350,35 @@ class TestTheMenu(unittest.TestCase):
                          len(self.port.PORT_ACTIONS))
         self.assertEqual(second, "")
 
+    def test_the_entries_are_reported_when_the_answer_is_no(self):
+        """A menu entry that cannot be added is named, and the action undone.
+
+        ``attach_action_to_menu()`` answers "``\\return`` success"
+        (kernwin.hpp:5752, :5754) and the SDK's helper unregisters the action
+        when the attach fails (:5821-5827); the answer used to be ignored, so
+        the entries were just missing (round 88).
+        """
+        import ida_kernwin
+        saved = ida_kernwin.attach_action_to_menu
+        self.port.register_port_actions(register=False)
+        self.port._REGISTER_FAILED.clear()
+        ida_kernwin.attach_action_to_menu = lambda path, name, flags=0: False
+        try:
+            _, out = harness.capture_stdout(self.port.register_port_actions, True)
+            _, again = harness.capture_stdout(self.port.register_port_actions, True)
+            left = [name for name, _label, _what in self.port.PORT_ACTIONS
+                    if name in ida_kernwin.ACTIONS]
+        finally:
+            ida_kernwin.attach_action_to_menu = saved
+            self.port._REGISTER_FAILED.clear()
+            self.port.register_port_actions(register=True)
+        self.assertEqual(len([line for line in out.splitlines()
+                              if "could not be registered" in line]),
+                         len(self.port.PORT_ACTIONS))
+        self.assertIn("its menu entry could not be added", out)
+        self.assertEqual(left, [])
+        self.assertEqual(again, "")
+
     def test_save_asks_for_a_path(self):
         import ida_kernwin
         saved = ida_kernwin.ask_file

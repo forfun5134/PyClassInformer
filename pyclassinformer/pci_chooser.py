@@ -5,6 +5,7 @@ import ida_idaapi
 ida_idaapi.require("pyclassinformer")
 ida_idaapi.require("pyclassinformer.pci_utils")
 ida_idaapi.require("pyclassinformer.pci_report")
+import pyclassinformer.ida_compat as ida_compat
 import pyclassinformer.pci_utils as pci_utils
 import pyclassinformer.pci_report as pci_report
 import pyclassinformer.msvc_rtti as msvc_rtti
@@ -52,37 +53,47 @@ class export_action_t(ida_kernwin.action_handler_t):
 #: (the plugin registers again when it is loaded twice) does not repeat itself
 _REGISTER_FAILED = set()
 
+#: where the entries go (kernwin.hpp:5742-5754; ``SETMENU_APP`` is 0x1, :139)
+MENU_PATH = "Edit/Plugins/"
+MENU_FLAGS = getattr(ida_kernwin, "SETMENU_APP", 0x1)
+
 
 def register_export_actions(register=True):
     """Register (or unregister) the export actions and their menu entries.
 
     An action that IDA refuses is named: without the warning the export
-    entries would simply not be in the menu, and nothing would say why.  The
-    failure is remembered, so registering twice does not print twice; a failure
-    to *unregister* is not reported (nothing the user can see is missing).
+    entries would simply not be in the menu, and nothing would say why.  IDA
+    says so with the *answer* of ``register_action()``/``attach_action_to_menu()``
+    (both are "``\\return`` success", ``kernwin.hpp:5645`` and ``:5752``) as well
+    as with an exception, and both are read here (round 88).
+
+    The failure is remembered, so registering twice does not print twice; a
+    failure to *unregister* is not reported (nothing the user can see is
+    missing).
     """
     for name, label, fmt in EXPORT_ACTIONS:
-        try:
-            if register:
-                ida_kernwin.register_action(ida_kernwin.action_desc_t(
-                    name, label, export_action_t(fmt), None, label))
-                ida_kernwin.attach_action_to_menu(
-                    "Edit/Plugins/", name, ida_kernwin.SETMENU_APP)
-                _REGISTER_FAILED.discard(name)
-            else:
-                ida_kernwin.detach_action_from_menu("Edit/Plugins/", name)
-                ida_kernwin.unregister_action(name)
-                _REGISTER_FAILED.discard(name)
-        except Exception as e:
-            if not register:
+        if not register:
+            try:
+                ida_compat.unregister_menu_action(name, MENU_PATH)
+            except Exception:
                 # the action is not there to remove: nothing the user can see
-                continue
-            if name in _REGISTER_FAILED:
-                continue
-            _REGISTER_FAILED.add(name)
-            print("[PyClassInformer] Warning: the export action \"{}\" could not be "
-                  "registered ({}: {}). It is not in the Edit/Plugins menu."
-                  .format(label, type(e).__name__, e))
+                pass
+            _REGISTER_FAILED.discard(name)
+            continue
+        try:
+            ok, why = ida_compat.register_menu_action(
+                name, label, export_action_t(fmt), MENU_PATH, MENU_FLAGS)
+        except Exception as e:
+            ok, why = False, "{}: {}".format(type(e).__name__, e)
+        if ok:
+            _REGISTER_FAILED.discard(name)
+            continue
+        if name in _REGISTER_FAILED:
+            continue
+        _REGISTER_FAILED.add(name)
+        print("[PyClassInformer] Warning: the export action \"{}\" could not be "
+              "registered ({}). It is not in the Edit/Plugins menu."
+              .format(label, why))
 
 
 register_export_actions(register=True)
