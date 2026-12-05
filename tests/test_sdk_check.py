@@ -111,6 +111,113 @@ class TestCitationRule(unittest.TestCase):
             self.assertFalse(sdk_check.BLANKISH.match(text), text)
 
 
+class TestWhatIsNotACitation(unittest.TestCase):
+    """A clock and a slice are not citations (round 81).
+
+    The rule reads a bare ``:NNN`` as the next line of the file cited before it,
+    which is how the documentation cites one header twice.  A timestamp
+    (``2026-11-08T10:30:00``) and a Python slice (``row[:8]``) are neither, and
+    both were counted: six of the repository's citations were clock times, and
+    every slice in a test module became a line of the header it had just cited.
+    """
+
+    #: built from pieces on purpose: a literal name with ``.hpp`` and a line in
+    #: this file would be a citation into the SDK, and the sentence around it
+    #: would be checked as a quotation of that line
+    NAME = "name" + ".hpp"
+
+    def citations(self, line):
+        return [(name, number) for name, number, _at, _end in
+                sdk_check.citations_in(line)]
+
+    def test_a_named_citation_is_read(self):
+        line = "`{0}:917` and `{0}:81`".format(self.NAME)
+        self.assertEqual(self.citations(line), [(self.NAME, 917), (self.NAME, 81)])
+
+    def test_a_bare_line_continues_the_file_before_it(self):
+        self.assertEqual(self.citations("{}:57, :81".format(self.NAME)),
+                         [(self.NAME, 57), (None, 81)])
+
+    def test_a_clock_is_not_a_citation(self):
+        self.assertEqual(self.citations('"generated": "2026-11-08T10:30:00",'), [])
+        self.assertEqual(
+            self.citations("[PyClassInformer] on 2026-11-08T09:12:44Z"), [])
+
+    def test_a_python_slice_is_not_a_citation(self):
+        for line in ("row[:8]", "row[1:240]", "names[:10]",
+                     "self.assertEqual(names[:10], other[2:3])"):
+            self.assertEqual(self.citations(line), [], line)
+
+    def test_the_position_is_where_the_citation_starts(self):
+        line = "see `{}:917` for it".format(self.NAME)
+        found = list(sdk_check.citations_in(line))
+        self.assertEqual(len(found), 1)
+        name, number, position, end = found[0]
+        self.assertEqual((name, number), (self.NAME, 917))
+        self.assertEqual(position, line.index(self.NAME))
+        self.assertEqual(end - position, len(self.NAME) + 1 + len("917"))
+
+
+class TestTheCitationLoop(unittest.TestCase):
+    """`check_citations` reads the line around a citation, not just the citation.
+
+    A range is read from just *after* the citation (``:1-4`` is a suffix of the
+    citation, not of its first character), and a quotation is anchored where the
+    citation starts.  Both are one argument of one call, which is why the loop
+    gets a test of its own: swapping either keeps every unit test above green.
+    """
+
+    #: built from pieces on purpose -- this file is itself scanned, and a literal
+    #: name with ``.hpp`` and a line would be a citation of a file not in the SDK
+    NAME = "hdr" + ".hpp"
+
+    #: four lines, so that ``:1-40`` is past the end and ``:1-4`` is not
+    HEADER = ["#define SN_ONE 0x01", "", "int x;", "int y;"]
+
+    class Sdk(object):
+        def __init__(self, lines):
+            self._lines = lines
+
+        def by_name(self, name):
+            return name if name == TestTheCitationLoop.NAME else None
+
+        def lines(self, source):
+            return self._lines
+
+    def run_check(self, line):
+        """`(exit code, output)` for a documentation file of one line."""
+        saved = (sdk_check._cited_files, sdk_check.citation_vocabulary,
+                 sdk_check._mock_names)
+        sdk_check._cited_files = lambda: [("fake.md", [line])]
+        sdk_check.citation_vocabulary = lambda sdk: {}
+        sdk_check._mock_names = lambda: set()
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                code = sdk_check.check_citations(self.Sdk(self.HEADER))
+        finally:
+            (sdk_check._cited_files, sdk_check.citation_vocabulary,
+             sdk_check._mock_names) = saved
+        return code, out.getvalue()
+
+    def test_a_range_past_the_end_of_the_file_is_a_hard_error(self):
+        code, out = self.run_check("| `%s:1-40` | a claim |" % self.NAME)
+        self.assertEqual(1, code)
+        self.assertIn("the range ends at 40, the file has 4 lines", out)
+
+    def test_a_range_that_fits_is_not(self):
+        code, out = self.run_check("| `%s:1-4` | a claim |" % self.NAME)
+        self.assertEqual(0, code)
+        self.assertIn("0 hard errors", out)
+
+    def test_the_range_is_read_from_the_end_of_the_citation(self):
+        """``:2-3`` starts at line 2 -- reading from the citation's start would
+        take ``hdr.hpp`` for a beginning of a range and see none."""
+        code, out = self.run_check("| `%s:2-99` | a claim |" % self.NAME)
+        self.assertEqual(1, code)
+        self.assertIn("the range ends at 99, the file has 4 lines", out)
+
+
 class TestWhatACitationLandsOn(unittest.TestCase):
     """`citation_kind`: can a reader check the claim at that line at all (§4.32)?
 
