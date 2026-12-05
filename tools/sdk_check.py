@@ -1612,6 +1612,64 @@ def readme_claim(path=None):
     return int(match.group(1)) if match else None
 
 
+#: The rows of §1 that quote the numbers of a check in prose.  The block below
+#: them is compared line by line; these rows were not compared with anything
+#: until round 90, and by then the `calls` row still said 253 call sites where
+#: the check printed 261, and the `citations` row 624 where it printed 817.
+PROSE_ROWS = ("calls", "surface", "constants", "signatures", "arguments",
+              "coverage", "citations")
+
+
+def prose_figures(fresh, row):
+    """The numbers a check printed for `row`, in the order they appear.
+
+    Only the check's own summary lines count (a continuation line lists names
+    and line numbers, which are not figures of the check), and a version is not
+    a figure either -- `9.5`, `§4.31` -- so a number with a dot beside it is
+    skipped.
+    """
+    figures = []
+    for line in fresh:
+        if not line.startswith(row + ":"):
+            continue
+        for token in re.findall(r"(?<![\w.])(\d+)(?![\w.])", line):
+            if token not in figures:
+                figures.append(token)
+    return figures
+
+
+def check_prose(fresh, path, verbose=False):
+    """Does the table above the block quote the numbers the checks print?
+
+    A figure that appears in one of them and not in its row is a row that goes
+    stale silently, which is what §1 did for four rounds.
+    """
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        lines = handle.read().splitlines()
+    rows = {}
+    for line in lines:
+        match = re.match(r"\| `([a-z]+)` \|", line)
+        if match and match.group(1) in PROSE_ROWS:
+            rows.setdefault(match.group(1), line)
+    problems = []
+    for row in PROSE_ROWS:
+        text = rows.get(row)
+        if text is None:
+            continue
+        missing = [figure for figure in prose_figures(fresh, row)
+                   if not re.search(r"(?<![\d.])%s(?![\d.])" % figure, text)]
+        if missing:
+            problems.append((row, missing))
+    print("counts: the prose column quotes the numbers: %d rows, %d with a "
+          "figure the check does not print" % (len(rows), len(problems)))
+    for row, missing in problems:
+        print("  ! the `%s` row does not quote %s" % (row, ", ".join(missing)))
+        if verbose:
+            print("      the check prints: %s"
+                  % ", ".join(prose_figures(fresh, row)))
+    return 1 if problems else 0
+
+
 def check_counts(fresh, verbose=False, update=False, path=None, readme=None):
     """Compare what the checks print with the block the documentation quotes."""
     path = path or COUNT_DOC
@@ -1659,6 +1717,8 @@ def check_counts(fresh, verbose=False, update=False, path=None, readme=None):
             print("  ! README says %s, the file has %d numbered sections"
                   % (claim, len(entries)))
             return 1
+    if check_prose(fresh, path, verbose):
+        return 1
     return 1 if stale else 0
 
 

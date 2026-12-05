@@ -1,18 +1,39 @@
 import hashlib
 
-import idc
 import ida_kernwin
 import ida_idaapi
 import ida_dirtree
 import ida_name
 
 ida_idaapi.require("pyclassinformer")
+ida_idaapi.require("pyclassinformer.ida_compat")
 ida_idaapi.require("pyclassinformer.pci_utils")
 ida_idaapi.require("pyclassinformer.msvc_rtti")
 ida_idaapi.require("pyclassinformer.dirtree_utils")
 import pyclassinformer.dirtree_utils as dirtree_utils
+import pyclassinformer.ida_compat as ida_compat
 import pyclassinformer.msvc_rtti as msvc_rtti
 import pyclassinformer.pci_utils as pci_utils
+
+#: whether a double-click that could not move the cursor has been said (once per
+#: session: the same row is clicked again and again)
+_JUMP_WARNED = {"said": False}
+
+
+def _jump(ea):
+    """Double-click a row: jump to ``ea``, say it once if IDA refuses.
+
+    ``jumpto()`` answers "success" (kernwin.hpp:5335) and the answer used to be
+    thrown away: the cursor did not move and nothing said why (round 90).
+    """
+    if ida_compat.jump_to(ea):
+        return True
+    if not _JUMP_WARNED.get("said"):
+        _JUMP_WARNED["said"] = True
+        print("[PyClassInformer] Warning: could not jump to {:#x} (jumpto() answered "
+              "False). The cursor did not move.".format(ea))
+    return False
+
 
 def chcol(name):
     """Resolve a CHCOL_* constant, which some IDA versions expose on
@@ -385,7 +406,7 @@ class mc_tree_t(ida_kernwin.Choose):
         # jump to, and jumping to BADADDR would report a bad address
         ea = self.items[n][-1]
         if ea != ida_idaapi.BADADDR:
-            idc.jumpto(ea)
+            _jump(ea)
         return (ida_kernwin.Choose.NOTHING_CHANGED, )
 
     def OnGetEA(self, n):

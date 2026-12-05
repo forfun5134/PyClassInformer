@@ -33,6 +33,11 @@ AST_DISABLE = 7
 # The id of the disassembly view: kernwin.hpp:2875.
 BWN_DISASM = 27
 
+# The flags of jumpto(): kernwin.hpp:4872-4886.
+UIJMP_DONTPUSH = 0x0002
+UIJMP_REVEAL = 0x1 << 16
+UIJMP_ACTIVATE = (0x2 << 16) | UIJMP_REVEAL
+
 MESSAGES = []
 ACTIONS = {}
 POPUP_ATTACHMENTS = []
@@ -50,6 +55,33 @@ def msg(message):
 
 def warning(message):
     MESSAGES.append(message)
+
+
+#: every address handed to jumpto(), in order (the tests read this)
+JUMPED = []
+
+#: and every call, with the two arguments the answer does not depend on
+#: (``opnum`` is the x coordinate, ``uijmp_flags`` the ``UIJMP_`` flags)
+JUMP_CALLS = []
+
+#: the addresses IDA refuses to jump to: ``jumpto()`` answers False for them
+#: ("``\return`` success", kernwin.hpp:5335) and a test that needs that answer
+#: adds an address here (round 90)
+REFUSED_JUMPS = set()
+
+
+def jumpto(ea, opnum=-1, uijmp_flags=UIJMP_ACTIVATE):
+    """``jumpto(ea_t ea, int opnum=-1, int uijmp_flags=UIJMP_ACTIVATE)``.
+
+    "Jump to the specified address (::ui_jumpto)" (kernwin.hpp:5331); ``opnum``
+    is "-1: don't change x coord" (:5333).  ``idc.jumpto`` is this function
+    (idc.py:573), and the model used to have it *only* in ``idc`` -- with no way
+    to answer False at all, which is why the plugin never had to read the
+    answer (round 90).
+    """
+    JUMPED.append(ea)
+    JUMP_CALLS.append((ea, opnum, uijmp_flags))
+    return ea not in REFUSED_JUMPS
 
 
 def set_dock_pos(src_ctrl, dest_ctrl, orient, left=0, top=0, right=0, bottom=0):

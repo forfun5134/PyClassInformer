@@ -113,8 +113,33 @@ class TestChooser(unittest.TestCase):
         ea = chooser.OnGetEA(0)
         self.assertEqual(ea, chooser.data[ea].vftable)
         del idc.JUMPED[:]
-        chooser.OnSelectLine([0])
+        _, out = harness.capture_stdout(chooser.OnSelectLine, [0])
         self.assertEqual(idc.JUMPED, [ea])
+        self.assertEqual(out, "")          # a jump that works says nothing
+
+    def test_a_refused_jump_is_said_once(self):
+        """``jumpto()`` answers "``\\return`` success" (kernwin.hpp:5335).
+
+        The answer used to be thrown away: a double-click IDA refuses moved the
+        cursor nowhere and said nothing about it (round 90).
+        """
+        import ida_kernwin
+        import pyclassinformer.pci_chooser as pci_chooser
+        chooser = [c for c in ida_kernwin.CHOSERS if c.title.startswith("[PyClassInformer]")][0]
+        ea = chooser.OnGetEA(0)
+        ida_kernwin.REFUSED_JUMPS.add(ea)
+        pci_chooser._JUMP_WARNED["said"] = False
+        try:
+            _, first = harness.capture_stdout(chooser.OnSelectLine, [0])
+            _, second = harness.capture_stdout(chooser.OnSelectLine, [0])
+        finally:
+            ida_kernwin.REFUSED_JUMPS.discard(ea)
+            pci_chooser._JUMP_WARNED["said"] = False
+        self.assertEqual(first.count("[PyClassInformer] Warning:"), 1)
+        self.assertIn("could not jump to {:#x}".format(ea), first)
+        self.assertIn("jumpto() answered False", first)
+        self.assertIn("The cursor did not move", first)
+        self.assertEqual(second, "")       # the same row, clicked again
 
     def test_library_coloring(self):
         import ida_kernwin

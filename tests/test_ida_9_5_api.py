@@ -109,6 +109,44 @@ class TestTheRequireHelper(ApiCase):
         self.assertIs(bound, sys.modules["pyclassinformer"])
 
 
+class TestTheJump(ApiCase):
+    """``jumpto()`` -- "Jump to the specified address (::ui_jumpto)" (kernwin.hpp:5331)."""
+
+    def test_idc_jumpto_is_the_kernwin_function(self):
+        """``jumpto = ida_kernwin.jumpto`` (idc.py:573) -- one function, one list.
+
+        An assignment, not a definition: that is why a scan for ``def`` misses
+        it, and why the model had a second copy of the function in ``idc``
+        (round 90).  A test that clears ``idc.JUMPED`` clears this one too.
+        """
+        import ida_kernwin
+        import idc
+        self.assertIs(idc.jumpto, ida_kernwin.jumpto)
+        self.assertIs(idc.JUMPED, ida_kernwin.JUMPED)
+
+    def test_the_answer_is_success_or_false(self):
+        """``\return success`` (kernwin.hpp:5335): the model has to be able to say both."""
+        import ida_kernwin
+        self.assertTrue(ida_kernwin.jumpto(0x1000))
+        ida_kernwin.REFUSED_JUMPS.add(0x2000)
+        try:
+            self.assertFalse(ida_kernwin.jumpto(0x2000))
+        finally:
+            ida_kernwin.REFUSED_JUMPS.discard(0x2000)
+        self.assertEqual(ida_kernwin.JUMP_CALLS[-1][0], 0x2000)
+
+    def test_the_defaults_are_the_documented_ones(self):
+        """``opnum=-1`` "don't change x coord" (kernwin.hpp:5333), and ``UIJMP_ACTIVATE``.
+
+        The plugin passes only the address, so the two defaults are what a real
+        IDA receives; the model defaults to the same values (kernwin.hpp:5337).
+        """
+        import ida_kernwin
+        ida_kernwin.jumpto(0x3000)
+        self.assertEqual(ida_kernwin.JUMP_CALLS[-1], (0x3000, -1, ida_kernwin.UIJMP_ACTIVATE))
+        self.assertEqual(ida_kernwin.UIJMP_ACTIVATE, (0x2 << 16) | (1 << 16))
+
+
 class TestTheOfficialRttiExample(ApiCase):
     """modify_struct_member.py: `int *__ptr32 pTypeDescriptor __offset(OFF64|RVAOFF)`"""
 

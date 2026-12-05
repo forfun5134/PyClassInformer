@@ -1,16 +1,15 @@
 """Mock of idc (only the structure API and jumpto)."""
+import ida_kernwin
 import ida_nalt
 import image
 import structstore
 
 BADADDR = image.BADADDR
 
-JUMPED = []
-
-
-def jumpto(ea, opnum=-1, uFlags=0):
-    JUMPED.append(ea)
-    return True
+# ``jumpto = ida_kernwin.jumpto`` (idc.py:573): the same function, and the same
+# list of jumps, under the name the plugin uses (round 90)
+jumpto = ida_kernwin.jumpto
+JUMPED = ida_kernwin.JUMPED
 
 
 # --------------------------------------------------------------------------
