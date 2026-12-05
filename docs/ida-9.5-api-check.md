@@ -50,7 +50,7 @@ round does not have to trust this file. It has seven checks, and an eighth
 | Check | What it compares | Result on this tree |
 | --- | --- | --- |
 | `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` (253 call sites) against the Python signature in `apidoc/`, `pywraps/` and `python/` (877 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name against the export list, the module's header *and* its Python source (§4.36), and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**; **59 of the 253 call sites are compared** (10 names), 42 call this repository's own `ida_compat`, 28 construct an SDK type, and 124 (54 names) have no documented signature (§4.35); **0 of the 75 called names unknown** (69 in the export list, 6 only in `python/idc.py`, which the export list does not list at all, §4.36), **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
-| `surface` | every name the mock exposes (551) against the headers, the Python layer and the export list | **65 not in the SDK**, all visibly model-only (§4.17; the newest are `image.owner_of_name`, `image.delete_name` and `ida_name._free_variation`, §4.39) |
+| `surface` | every name the mock exposes (556) against the headers, the Python layer and the export list | **66 not in the SDK**, all visibly model-only (§4.17; the newest are `image.name_kind` (§4.42), `image.owner_of_name`, `image.delete_name` and `ida_name._free_variation`, §4.39) |
 | `constants` | every integer constant of the mock (246) against every `#define`, `enum` and `const` of the headers and the `pywraps/` layer | **238 compared** (4 of them through their `OBSOLETE_*` original), **0 disagree**, 8 have no integer form in the SDK |
 | `signatures` | every callable the mock defines (242) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (109) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 25 compared directly and **18 through their `idc` name** (§4.37), 196 undocumented (150 names the Python layer never mentions, 34 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 109 module-level functions exists** (94 in the export list, 15 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (67, in 40 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- 61 were found by the round-70 sweep, 5 arrived with round 71's `idc.set_member_type()` signature (§4.31), 1 with round 77's `gtn_flags` (§4.37) |
@@ -64,15 +64,15 @@ compares, so it cannot go stale without the script saying so:
 <!-- sdk_check:begin -- written by `sdk_check.py ... counts --update`, checked by `sdk_check.py ...` -->
 ```text
 arguments: 67 parameters of the model are never read, 67 of them are on the §4.30 list, 0 are not
-calls: 255 call sites: 59 compared with a documented signature, 0 problems; 42 call this repository's own module (not IDAPython), 28 construct an SDK type, 126 have no documented signature (54 names)
+calls: 257 call sites: 59 compared with a documented signature, 0 problems; 44 call this repository's own module (not IDAPython), 28 construct an SDK type, 126 have no documented signature (54 names)
 calls: 75 called names: 69 in the export list, 6 only in the module's Python source, 0 unknown: 
 calls: 8 of the 75 called functions carry a deprecation note (8 only in fallbacks for older IDAs, 0 reached on this SDK):
-surface: 551 names the model exposes, 65 of them not in the SDK:
+surface: 556 names the model exposes, 66 of them not in the SDK:
 constants: 246 in the model, 238 compared (4 through their OBSOLETE_* original), 238 agree, 0 disagree, 8 not found in a header
 coverage: 75 IDAPython names are called, 75 of them are named in the documentation, 0 are not
-signatures: 242 callables in the model: 25 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 196 not resolvable (150 names the Python layer never mentions, 34 Python protocol methods, 12 a name that belongs elsewhere)
-signatures: of the 109 module-level functions the model defines, 94 are in the export list, 15 only in the SDK's Python source, 0 nowhere: 
-citations: 630 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 504 name a symbol their module exports, 13 are the comment for the parameter the sentence names, 113 point into code (behaviour, not a name); 34 quoted phrases, 34 of them in the cited file; 0 worth a look
+signatures: 246 callables in the model: 25 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 200 not resolvable (154 names the Python layer never mentions, 34 Python protocol methods, 12 a name that belongs elsewhere)
+signatures: of the 112 module-level functions the model defines, 97 are in the export list, 15 only in the SDK's Python source, 0 nowhere: 
+citations: 655 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 529 name a symbol their module exports, 13 are the comment for the parameter the sentence names, 113 point into code (behaviour, not a name); 34 quoted phrases, 34 of them in the cited file; 0 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -1179,6 +1179,50 @@ them was a wrong *explanation* rather than a wrong call.
     `test_port.TestApplying` pins both ends of it through a whole port -- 511
     characters written and read back, 600 refused with the sentence and the
     counter, and `set_name()` never sees the long name.
+
+42. **A name's kind is a flag, not a prefix (round 83).**
+    The port replaced a function's name only when that name looked like IDA's
+    own, and decided it from the first characters (a list of dummy prefixes).
+    IDA answers the question itself, in the item flags:
+
+    | Kind | Predicate | Header |
+    | --- | --- | --- |
+    | dummy, "with special prefix" (`sub_140001000`) | `has_dummy_name()` | bytes.hpp:927 |
+    | auto, "no special prefix" | `has_auto_name()` | bytes.hpp:933 |
+    | user-specified | `has_user_name()` | bytes.hpp:943 |
+
+    The guess is wrong in both directions, and the second direction was already
+    in this repository's numbers:
+
+    - an analyst's `sub_parse_header` reads exactly like `sub_140001000`, and the
+      port **overwrote a name somebody wrote** -- the harm of round 80 from the
+      other side;
+    - a name IDA generated with no special prefix carries none of the prefixes,
+      so the port kept it for ever and counted `kept their name`.
+
+    `ida_compat.name_kind()` asks: `dummy`, `auto`, `user`, or `None` when this
+    IDA cannot answer (`has_*` or `get_full_flags` missing, or the address is not
+    in the program -- `get_full_flags()` documents `0` for that, bytes.hpp:287-289).
+    `None` falls back to the prefix guess, which is the best an older IDA allows.
+
+    The model could not tell either: it stored a name as a string and nothing
+    else, so a test could not write one kind and assert the other.  It now keeps
+    the kind -- dummy for the names its own analysis makes, auto on `SN_AUTO`
+    (`0x20`, name.hpp:66), user for every `set_name()` call -- and
+    `has_dummy_name()` and the other two answer from it, the way the header's one
+    comparison of `F & FF_ANYNAME` does.
+
+    Two tests in `test_ui` used `set_name()` to *simulate* IDA's `nullsub_3`; in
+    a real database that call writes a user name, so they now hand the name to
+    the model the way the analysis would.  Their subject does not change: one
+    still pins the class prefix reaching an empty method, the other still pins
+    that a duplicate is the only reason a name stays.
+
+    Tests: `test_ida_compat.TestTheKindOfAName` (the three kinds, an address with
+    no name, an IDA that cannot answer), `test_apidocs` (the three kinds as the
+    model holds them, `SN_AUTO` and `SN_NON_AUTO`), and both directions in
+    `test_port.TestApplying` -- an analyst's `sub_`-named function kept, an auto
+    name without a prefix replaced.
 
 ## 5. The message channel (`print`)
 

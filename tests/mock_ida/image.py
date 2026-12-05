@@ -66,6 +66,7 @@ class Image(object):
         self.xrefs_from = {}     # frm -> [Xref]
         self.xrefs_to = {}       # to -> [Xref]
         self.names = {}          # ea -> name
+        self.name_kinds = {}     # ea -> dummy / auto / user
         self.funcs = {}          # start_ea -> FakeFunc
         self.struct_applied = {} # tid -> set(ea)
         self.deleted_names = []  # (ea, name) removed by del_items(DELIT_DELNAMES)
@@ -168,9 +169,10 @@ class Image(object):
         return bool(self.xrefs_from.get(ea))
 
     # ------------------------------------------------------------------
-    def set_name(self, ea, name):
+    def set_name(self, ea, name, kind="user"):
         old = self.names.get(ea)
         self.names[ea] = name
+        self.name_kinds[ea] = kind
         return old
 
     def get_name(self, ea):
@@ -179,6 +181,23 @@ class Image(object):
     def delete_name(self, ea):
         """Forget the name at ``ea`` -- what the empty name means (``set_name``)."""
         self.names.pop(ea, None)
+        self.name_kinds.pop(ea, None)
+
+    def name_kind(self, ea):
+        """Dummy, auto or user: which kind of name ``ea`` holds, or ``None``.
+
+        A name the database invented (``sub_140001000``, ``off_140003000``) is a
+        *dummy* name; a name written through ``set_name()`` is a *user* name
+        unless the caller asked for an auto one with ``SN_AUTO``.  IDA keeps the
+        same three kinds apart in the item flags (bytes.hpp:927/933/943), and
+        this model has to keep them apart because the plugin used to tell them
+        apart by the first characters of the name (round 83).
+        """
+        if ea in self.names:
+            return self.name_kinds.get(ea, "user")
+        if self.get_item(ea) is not None:
+            return "dummy"          # every defined item has at least a dummy name
+        return None
 
     def owner_of_name(self, name):
         """The address that holds ``name`` (``None`` when no address does).

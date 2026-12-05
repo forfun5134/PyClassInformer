@@ -410,6 +410,40 @@ def func_start(ea):
     return func.start_ea if func is not None else ida_idaapi.BADADDR
 
 
+def name_kind(ea):
+    """Which kind of name the database holds at ``ea``: dummy, auto, user, None.
+
+    ``ida_bytes.has_dummy_name()`` -- "Does the current byte have dummy
+    (auto-generated, with special prefix) name?" (bytes.hpp:927) --
+    ``has_auto_name()`` -- "auto-generated (no special prefix)" (``:933``) -- and
+    ``has_user_name()`` -- "user-specified" (``:943``).  All three are one
+    comparison of ``F & FF_ANYNAME``, so one call answers which kind it is.
+    ``get_full_flags()`` documents ``0`` for an address "not present in the
+    program" (bytes.hpp:287-289): no flags, no name, so none of the three -- that
+    is ``None`` too, and nothing here has to catch.
+
+    This module asks because the answer is the database's, not a guess from the
+    first characters of a name: an analyst's ``sub_parse_header`` reads exactly
+    like IDA's ``sub_140001000``, and an auto name need not carry a prefix at all
+    (round 83).  ``None`` means this IDA cannot be asked -- the predicates or
+    ``get_full_flags()`` are missing -- and the caller keeps its own guess.
+    """
+    get_flags = getattr(ida_bytes, "get_full_flags", None)
+    dummy = getattr(ida_bytes, "has_dummy_name", None)
+    auto = getattr(ida_bytes, "has_auto_name", None)
+    user = getattr(ida_bytes, "has_user_name", None)
+    if None in (get_flags, dummy, auto, user):
+        return None
+    flags = get_flags(ea)
+    if dummy(flags):
+        return "dummy"
+    if auto(flags):
+        return "auto"
+    if user(flags):
+        return "user"
+    return None
+
+
 def as_text(value, default=""):
     """Return ``value`` as a ``str``.
 
