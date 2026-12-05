@@ -534,39 +534,45 @@ def register_menu_action(name, label, handler, menu_path, menu_flags, icon=-1,
     that never reached a menu is a name nobody can invoke, so it is not left
     behind here either.
 
-    ``why`` is a sentence for the caller's warning: the name is taken, or the
-    menu entry could not be added.  A False for a name this session already
-    registered (and for a pair this session already attached) is *not* an error
-    -- that is what a second load of this plugin looks like.
+    ``why`` is a sentence for the caller's warning: the name is still taken
+    after one attempt to take it back, or the menu entry could not be added.  A
+    ``False`` for a name this session registered *before* (a second load) is not
+    an error, and it is not the end of it either: the name is taken back and
+    registered again, so the handler that is registered is the one this load
+    made, not the object the previous load left there (round 105).  An
+    already-attached pair is not an error at all.
     """
     import ida_kernwin
     record = _registry()
     # ``tooltip`` defaults to the label (what the port and export actions do);
     # ``icon`` is "an optional icon ID to use" (kernwin.hpp:5072, ``-1`` for
-    # none).  The plugin entry passes both: its entry says "PyClassInformer"
-    # while the label is the plugin's one-line comment (round 89).
+    # none).  The plugin entry passes both: its label is the menu text, which is
+    # grouped with the six others under "PyClassInformer: ..." (round 104), and
+    # its tooltip is the plugin's name.
     desc = ida_kernwin.action_desc_t(name, label, handler, None,
                                      label if tooltip is None else tooltip, icon)
     registered = bool(ida_kernwin.register_action(desc))
-    if registered:
-        record["actions"].add(name)
-    elif name not in record["actions"]:
-        # The name is taken and this session's record does not hold it.  Either
-        # an *older copy* of this plugin left the action behind -- a reload after
-        # the plugin files were updated, which is how a plugin is updated at all
-        # -- or another plugin uses the name.  These names are this plugin's
-        # namespace, and the entry of the plugin's own action is taken back the
-        # same way before it is registered, so it is taken back once here and the
-        # registration retried; a second False is somebody else's name, and then
-        # the caller says so (round 104).
+    if not registered:
+        # A False is "somebody holds that name", and the holder is one of three:
+        # this session (a reload, and the handler it registered is the *old*
+        # module's object -- an update must replace it, not keep it), an older
+        # copy of the plugin that the record does not know (a reload after the
+        # files were replaced is how a plugin is updated at all), or another
+        # plugin.  These names are this plugin's namespace, and the entry of the
+        # plugin's own action is taken back the same way before it is registered,
+        # so the name is taken back once here and the registration retried; a
+        # second False is somebody else's name, and then the caller says so
+        # (rounds 104 and 105).
         try:
             ida_kernwin.unregister_action(name)
             registered = bool(ida_kernwin.register_action(desc))
         except Exception:
             registered = False
         if not registered:
-            return (False, "another action may already be using that name")
-        record["actions"].add(name)
+            return (False, "another action may already be using that name -- an "
+                           "older copy of PyClassInformer that is still loaded is "
+                           "the usual cause, and restarting IDA is the way out")
+    record["actions"].add(name)
     if bool(ida_kernwin.attach_action_to_menu(menu_path, name, menu_flags)):
         record["attaches"].add((menu_path, name))
         return (True, "")

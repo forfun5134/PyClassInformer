@@ -45,8 +45,10 @@ and an old module beside a new one is a mix no version was tested with. Restart
 IDA rather than only reloading the plugin -- a reload runs the *old* code's
 teardown against the new entries (round 103 made that harmless, but the running
 copy is still the old one). A new copy does take its own action names back from
-the old one (round 104), so a reload of a *correctly replaced* copy ends with all
-seven entries and no warning. To see which copy is loaded, paste
+the old one (round 104) and registers its handlers again, so a reload of a
+*correctly replaced* copy ends with all seven entries and no warning, and the
+entries run the code that is loaded now rather than the objects the old copy
+registered (round 105). To see which copy is loaded, paste
 `import pyclassinformer_plugin as plugin; plugin.report_menu_entries()` into
 IDA's Python console: the first line is the version and the directory, and the
 lines after it say where each menu entry is (see "Where the entries are" below).

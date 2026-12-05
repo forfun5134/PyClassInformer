@@ -804,6 +804,26 @@ class TestWhereTheEntriesAre(unittest.TestCase):
                 sys.modules["pyclassinformer.pci_port"] = saved
         self.assertEqual(names, [name for name, _l, _f in pci_chooser.EXPORT_ACTIONS])
 
+    def test_the_context_menu_of_a_window_the_old_copy_opened(self):
+        """A reload does not close the result list: its menu must still work.
+
+        The chooser was made by the previous copy, and ``OnPopup()`` asks for
+        ``popup_entries()`` -- names, which the new copy has just re-registered
+        with handlers of its own (round 105).
+        """
+        import ida_kernwin
+        import pyclassinformer.pci_chooser as pci_chooser
+        img, _expected = harness.build([harness.SI_CLASSES[0]], x64=True)
+        result = harness.quiet(harness.parse, img)
+        chooser = pci_chooser.show_pci_chooser_t(result)
+        self.entry.init()                      # a reload, with the window open
+        del ida_kernwin.POPUP_ATTACHMENTS[:]
+        chooser.OnPopup(None, object())
+        names = [name for _widget, _handle, name in ida_kernwin.POPUP_ATTACHMENTS]
+        self.assertEqual(names, [name for name, _label in pci_chooser.popup_entries()])
+        for name in names:
+            self.assertIn(name, ida_kernwin.ACTIONS)
+
     def test_the_report_says_where_each_entry_is(self):
         value, out = harness.capture_stdout(self.plugin.report_menu_entries)
         self.assertIsNone(value)
@@ -879,6 +899,33 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         self.assertEqual(seen, [False])
         self.assertIs(self.plugin._entry_owner(), self.entry.plugin_mod)
 
+    def test_a_reload_installs_the_handlers_of_the_new_copy(self):
+        """The entry must run the code that is loaded now, not the old object.
+
+        A reload replaces this plugin's modules, so ``export_action_t`` and
+        ``port_action_t`` are *new* classes afterwards -- and the handlers the
+        previous copy registered are instances of the old ones, with the old
+        ``activate()`` body.  ``register_action()`` answers ``False`` for a name
+        in the record as well, and that was read as "already registered, nothing
+        to do", so an updated copy kept running the old handlers (round 105).
+        """
+        import ida_kernwin
+        import pyclassinformer.pci_chooser as pci_chooser
+        import pyclassinformer.pci_port as pci_port
+        previous = self.plugin.PLUGIN_ENTRY()
+        previous.init()
+        before = dict((name, desc.handler)
+                      for name, desc in ida_kernwin.ACTIONS.items())
+        self.entry.init()
+        for name, handler in before.items():
+            self.assertIsNot(ida_kernwin.ACTIONS[name].handler, handler, name)
+        self.assertIs(type(ida_kernwin.ACTIONS["pyclassinformer:export_json"].handler),
+                      pci_chooser.export_action_t)
+        self.assertIs(type(ida_kernwin.ACTIONS["pyclassinformer:port_apply"].handler),
+                      pci_port.port_action_t)
+        self.assertIs(ida_kernwin.ACTIONS["pyclassinformer:execute"].handler.v(),
+                      self.entry)
+
     def test_a_name_an_older_copy_left_behind_is_taken_back(self):
         """Updating the plugin files leaves the old copy's actions registered.
 
@@ -919,7 +966,9 @@ class TestWhereTheEntriesAre(unittest.TestCase):
             ida_kernwin.register_action = saved
             pci_chooser._REGISTER_FAILED.discard(name)
         self.assertIn("could not be registered (another action may already be "
-                      "using that name)", out)
+                      "using that name -- an older copy of PyClassInformer that is "
+                      "still loaded is the usual cause, and restarting IDA is the "
+                      "way out)", out)
 
     def test_the_entries_of_a_module_that_will_not_import_are_skipped(self):
         """``_menu_entries()`` is a report: one broken module must not stop it."""
