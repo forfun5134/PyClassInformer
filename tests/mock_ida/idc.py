@@ -25,6 +25,12 @@ def get_struc_id(name):
 #: are index=-1, offset=-1 ("add at the end"), typeid=-1, target=-1.
 CALLS = []
 
+#: the member names ``add_struc_member()`` refuses: it answers an error code and
+#: adds nothing (idc.py:4225 -- "0 - ok, otherwise error code (one of
+#: typeinf.TERR_*)").  A test that needs the other answer adds a name here
+#: (round 91)
+REFUSED_MEMBERS = set()
+
 
 def add_struc(index, name, is_union):
     """``idc.py:4130`` -- ``add_struc(index, name, is_union)``, three *required*.
@@ -62,6 +68,11 @@ def add_struc_member(sid, name, offset, flag, typeid, nbytes,
     entry = structstore.get_by_tid(sid)
     if entry is None:
         return 1
+    if name in REFUSED_MEMBERS:
+        # TERR_BAD_ARG (typeinf.hpp): the member was not added, and nothing was
+        # put in its place -- the next member is appended after a hole
+        import ida_typeinf
+        return ida_typeinf.TERR_BAD_ARG
     struct_name = [n for n, v in structstore.STRUCTS.items() if v is entry][0]
     if offset in (-1, None, BADADDR):
         offset = None

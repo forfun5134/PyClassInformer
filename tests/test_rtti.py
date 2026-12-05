@@ -137,6 +137,35 @@ class TestSingleInheritance(unittest.TestCase):
         for ea, info in self.expected["vftables"].items():
             self.assertEqual(ida_name.get_name(info["col_ptr"]), "vtable__" + info["class"])
 
+    def test_the_second_address_is_named_when_the_first_is_refused(self):
+        """``set_name()`` is "retval 0 failure" (name.hpp:49).
+
+        The loop used to break on the *attempt*: a name the model refuses -- a
+        duplicate, a tail byte, a name too long for the database -- left both
+        addresses unnamed, and the second one was never tried (round 91).
+        """
+        import ida_name
+        wanted = dict((info["col_ptr"], "vtable__" + info["class"])
+                      for info in self.expected["vftables"].values())
+        saved = ida_name.set_name
+
+        def refuse_the_first(ea, name, flags=0):
+            if ea in wanted:
+                return False                  # IDA would not name the col_ptr
+            return saved(ea, name, flags)
+
+        ida_name.set_name = refuse_the_first
+        try:
+            image, _expected = harness.build(harness.SI_CLASSES, x64=True)
+            result = harness.quiet(harness.parse, image)
+        finally:
+            ida_name.set_name = saved
+        for col_ptr, name in wanted.items():
+            # the slot after the col_ptr is the vftable symbol IDA uses when the
+            # other convention is in force
+            self.assertEqual(ida_name.get_name(col_ptr + 8), name)
+            self.assertEqual(result[col_ptr + 8].name, name[len("vtable__"):])
+
     def test_parse_on_a_subrange(self):
         """The scan must find a vftable anywhere in the scanned range."""
         import pyclassinformer.msvc_rtti as msvc_rtti

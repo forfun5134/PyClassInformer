@@ -619,15 +619,16 @@ def _create_struct_legacy(name, members, x64):
     ptr_type = ida_bytes.FF_QWORD if x64 else ida_bytes.FF_DWORD
     ptr_size = 8 if x64 else 4
 
+    refused = []
     for m in members:
         kind = m["kind"]
         mname = m["name"]
         if kind == MEMBER_DWORD:
-            idc.add_struc_member(sid, mname, -1,
-                                 ida_bytes.FF_DATA | ida_bytes.FF_DWORD, -1, 4)
+            code = idc.add_struc_member(sid, mname, -1,
+                                        ida_bytes.FF_DATA | ida_bytes.FF_DWORD, -1, 4)
         elif kind == MEMBER_PTR_FULL:
-            idc.add_struc_member(sid, mname, -1,
-                                 ida_bytes.FF_DATA | ptr_type, -1, ptr_size)
+            code = idc.add_struc_member(sid, mname, -1,
+                                        ida_bytes.FF_DATA | ptr_type, -1, ptr_size)
         elif kind == MEMBER_PTR:
             # FF_0OFF: an offset member.  For such a member the ``typeid``
             # argument is the offset *base* (idc.py:4200), not a type - a base
@@ -635,17 +636,40 @@ def _create_struct_legacy(name, members, x64):
             # absolute REF_OFF32 offset is (refinfo_t::init() defaults base 0).
             # The idc API takes a bare reftype_t, so an RVA base cannot be
             # expressed here; the type API backend does that (see build_val_repr).
-            idc.add_struc_member(sid, mname, -1,
-                                 ida_bytes.FF_DATA | ida_bytes.FF_DWORD | ida_bytes.FF_0OFF,
-                                 0, 4, -1, 0, ida_nalt.REF_OFF32)
+            code = idc.add_struc_member(
+                sid, mname, -1,
+                ida_bytes.FF_DATA | ida_bytes.FF_DWORD | ida_bytes.FF_0OFF,
+                0, 4, -1, 0, ida_nalt.REF_OFF32)
         elif kind == MEMBER_STRLIT:
             try:
-                idc.add_struc_member(sid, mname, -1,
-                                     ida_bytes.FF_DATA | ida_bytes.FF_STRLIT,
-                                     ida_nalt.STRTYPE_C, 0)
+                code = idc.add_struc_member(sid, mname, -1,
+                                            ida_bytes.FF_DATA | ida_bytes.FF_STRLIT,
+                                            ida_nalt.STRTYPE_C, 0)
             except Exception:
                 # a zero sized member is only cosmetic
-                pass
+                code = 0
+        else:
+            code = 0
+        # "0 - ok, otherwise error code (one of typeinf.TERR_*)", idc.py:4225.
+        # The answer was thrown away, and the members after a refused one are
+        # appended after a hole: every offset from there on is wrong, while
+        # get_struc_size() can still come out right (round 91).
+        if code:
+            refused.append((mname, code))
+
+    if refused:
+        member_name, code = refused[0]
+        print("[PyClassInformer] Warning: the type {} was not created: IDA refused "
+              "{} of its members (the first is {}, error {}), and every member after "
+              "a refused one sits at the wrong offset.".format(
+                  name, len(refused), member_name, code))
+        # Leave nothing behind: a half-built structure has our name and another
+        # layout, so the next run would find it and report a "conflict" with a
+        # type it created itself.  Not guarded: the delete of the type we are
+        # about to replace is not guarded either, and create_struct() reports a
+        # backend that raises and tries the next one.
+        idc.del_struc(sid)
+        return None
 
     try:
         size = idc.get_struc_size(sid)
