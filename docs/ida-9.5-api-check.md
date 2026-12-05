@@ -64,7 +64,7 @@ compares, so it cannot go stale without the script saying so:
 <!-- sdk_check:begin -- written by `sdk_check.py ... counts --update`, checked by `sdk_check.py ...` -->
 ```text
 arguments: 67 parameters of the model are never read, 67 of them are on the §4.30 list, 0 are not
-calls: 257 call sites: 59 compared with a documented signature, 0 problems; 44 call this repository's own module (not IDAPython), 28 construct an SDK type, 126 have no documented signature (54 names)
+calls: 258 call sites: 59 compared with a documented signature, 0 problems; 48 call this repository's own module (not IDAPython), 28 construct an SDK type, 123 have no documented signature (54 names)
 calls: 75 called names: 69 in the export list, 6 only in the module's Python source, 0 unknown: 
 calls: 8 of the 75 called functions carry a deprecation note (8 only in fallbacks for older IDAs, 0 reached on this SDK):
 surface: 557 names the model exposes, 67 of them not in the SDK:
@@ -72,7 +72,7 @@ constants: 246 in the model, 238 compared (4 through their OBSOLETE_* original),
 coverage: 75 IDAPython names are called, 75 of them are named in the documentation, 0 are not
 signatures: 247 callables in the model: 25 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 201 not resolvable (155 names the Python layer never mentions, 34 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 112 module-level functions the model defines, 97 are in the export list, 15 only in the SDK's Python source, 0 nowhere: 
-citations: 673 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 547 name a symbol their module exports, 13 are the comment for the parameter the sentence names, 113 point into code (behaviour, not a name); 42 quoted phrases, 42 of them in the cited file; 0 worth a look
+citations: 683 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 557 name a symbol their module exports, 13 are the comment for the parameter the sentence names, 113 point into code (behaviour, not a name); 45 quoted phrases, 45 of them in the cited file; 0 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -1257,6 +1257,48 @@ them was a wrong *explanation* rather than a wrong call.
     comment for the parameter and line 914 the comment for the next one, so both
     resolve and both look plausible.  A claim about a sentence needs the sentence,
     not just a line that exists.
+
+44. **"No function at this address" is the empty answer, not `None` (round 85).**
+    `get_func_name()` fills a `qstring` and answers with the **length** of the
+    name -- "``\return`` length of the function name" (funcs.hpp:516) -- so an
+    address that lies in no function is a length of zero.  Four call sites in the
+    classifier tested `is None` instead:
+
+    | Site | What it does with the answer |
+    | --- | --- |
+    | `change_dir_of_ctors_dtors()` | builds a tree path out of it |
+    | `change_dir_of_vfuncs()`, twice | tries `add_func()` and then re-reads it |
+    | `rename_func()` | decides whether there is a function to name |
+
+    The model answered `None`, which is why the guards looked right and stayed
+    right: no test could produce the answer a real IDA gives.  With the model
+    answering `""` two of them misbehaved:
+
+    - `rename_func()` named an address that holds **no function at all** -- the
+      slot keeps a dummy name, `func_start()` is `BADADDR`, and the name went to
+      the slot itself;
+    - the ctor move built the path `"/"` out of the empty answer, and `"/"` is
+      exactly what the tree answers for an entry it does not know, so the move
+      would have renamed the **root** of the Functions tree into the class
+      folder.
+
+    What the wrapper does with a length of zero is not written down: the export
+    list has `ida_funcs.get_func_name` and no signature, and the `.py` wrappers
+    do not mention it.  So `ida_compat.func_name()` answers `""` -- it does not
+    guess between `""` and `None`, it turns both answers into one -- and the four
+    callers test the value.
+
+    Tests: `test_ida_compat.TestTheFunctionName` (the empty answer, and a wrapper
+    that answers `None`), `test_apidocs` (the model: no function is `""`, any
+    address in the chunk gives the same name), `test_ui` (a slot whose function
+    was deleted is not renamed and keeps its name; one is given a function and
+    then moved into its class folder; a ctor address with no function is never
+    moved from the root).
+
+    Item 9.50 of `docs/real-ida-checks.md` is the measurement: print
+    `ida_funcs.get_func_name()` for an address in no function and write down
+    which of the two it is.  Nothing in the plugin depends on the answer any
+    more, which is the point of the helper.
 
 ## 5. The message channel (`print`)
 

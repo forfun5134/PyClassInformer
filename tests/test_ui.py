@@ -692,6 +692,26 @@ class TestMethodClassifier(unittest.TestCase):
         self.assertEqual(ida_funcs.get_func_name(vfea - 8), "Dog::speak")
         self.assertTrue(ida_funcs.get_func_flags(vfea - 8) & ida_funcs.FUNC_LIB)
 
+    def test_a_slot_that_is_not_a_function_is_not_named(self):
+        """The empty answer, not ``None``: ``get_func_name()`` returns a length.
+
+        ``funcs.hpp:516`` -- "``\\return`` length of the function name", so no
+        function at the address is a length of zero.  The model answered ``None``
+        and the guard here tested ``is None``: a vftable slot that points at
+        something that is not a function was given a method's name (round 85).
+        """
+        img, expected = harness.build(classes_mixed(), x64=True, name_functions=False)
+        result = harness.quiet(harness.parse, img)
+        import ida_funcs
+        import ida_name
+        import pyclassinformer.method_classifier as mc
+        vfea = list(result.values())[0].vfeas[0]
+        ida_funcs.del_func(vfea)
+        before = ida_name.get_name(vfea)
+        self.assertEqual("", ida_funcs.get_func_name(vfea))
+        self.assertFalse(mc.rename_func(vfea, "Dog::", "speak"))
+        self.assertEqual(ida_name.get_name(vfea), before)
+
     def test_disabled_config_does_nothing(self):
         img, expected = harness.build(classes_mixed(), x64=True, name_functions=False)
         result = harness.quiet(harness.parse, img)
@@ -1180,6 +1200,58 @@ class TestMoveInto(unittest.TestCase):
         import pyclassinformer.dirtree_utils as dirtree_utils
         paths = {path for path, de, cur in dirtree_utils.get_full_paths(tree, recurse=True)}
         self.assertIn("/classes/Animal/virtual methods/Animal::speak", paths)
+
+    def test_a_ctor_that_is_not_a_function_is_not_moved_from_the_root(self):
+        """The empty answer again, and the root of the tree (§4.44).
+
+        Read as a name, the empty answer makes a path of ``"/"`` -- which is what
+        the tree answers for an entry it does not know -- and the move would
+        rename the *root* into the class folder.  A ctor address that holds no
+        function is skipped, not moved.
+        """
+        import ida_dirtree
+        import ida_funcs
+        import pyclassinformer.method_classifier as mc
+        tree = ida_dirtree.get_std_dirtree(ida_dirtree.DIRTREE_FUNCS)
+        ctor = None
+        for vftable_ea in self.paths:
+            refs = mc.get_ref_funcs(self.result, vftable_ea)
+            if refs:
+                ctor = refs[0]
+                break
+        self.assertIsNotNone(ctor)
+        ida_funcs.del_func(ctor)
+        self.assertEqual("", ida_funcs.get_func_name(ctor))
+        moved_from = []
+        saved = mc.move_into
+        mc.move_into = lambda *args: moved_from.append(args[1]) or False
+        try:
+            mc.change_dir_of_ctors_dtors(self.paths, self.result, tree)
+        finally:
+            mc.move_into = saved
+        self.assertNotIn("/", moved_from)
+
+    def test_a_slot_with_no_function_is_made_one_and_then_moved(self):
+        """``get_func_name()`` answers `""` there, not ``None`` (§4.44).
+
+        That empty answer is what sends the slot through ``add_func()``; read as
+        a name, it becomes a path of ``"/"`` and the slot is left where it was --
+        without a function and without a folder.
+        """
+        import ida_funcs
+        import pyclassinformer.dirtree_utils as dirtree_utils
+        import pyclassinformer.method_classifier as mc
+        animal = [col for col in self.result.values() if col.name == "Animal"][0]
+        slot = animal.vfeas[0]
+        ida_funcs.del_func(slot)
+        self.assertEqual("", ida_funcs.get_func_name(slot))
+        tree = self._tree()
+        mc.change_dir_of_vfuncs(self.paths, self.result, tree)
+        self.assertIsNotNone(ida_funcs.get_func(slot))
+        self.assertTrue(
+            dirtree_utils.get_abs_path_by_inode(tree, slot).startswith(
+                "/classes/Animal/virtual methods/"),
+            dirtree_utils.get_abs_path_by_inode(tree, slot))
 
     def test_a_refused_move_is_not_counted_and_is_reported(self):
         import pyclassinformer.method_classifier as mc

@@ -122,8 +122,10 @@ def change_dir_of_ctors_dtors(paths, data, dirtree):
             dirtree, path_prefix + class_name + "/possible ctors or dtors/", created)
 
         for funcea in get_ref_funcs(data, vftable_ea):
-            func_name = ida_funcs.get_func_name(funcea)
-            if func_name is None:
+            # ida_compat.func_name(): "no function at this address" is the empty
+            # answer, not None (funcs.hpp:516, round 85)
+            func_name = ida_compat.func_name(funcea)
+            if not func_name:
                 continue
 
             # if the vfunc is at the top level, move it into the vftables folder.
@@ -160,11 +162,11 @@ def change_dir_of_vfuncs(paths, data, dirtree):
 
         # move virtual functions into the class name folder
         for vfea in vfunc_eas:
-            func_name = ida_funcs.get_func_name(vfea)
+            func_name = ida_compat.func_name(vfea)
 
             # sometimes, a function is not form of a function.
             # try to fix it or skip it
-            if func_name is None:
+            if not func_name:
                 ida_funcs.add_func(vfea)
                 if ida_compat.func_start(vfea) == ida_idaapi.BADADDR:
                     print("[PyClassInformer] Warning: a virtual method at {:#x} in {} is not a function and "
@@ -172,8 +174,8 @@ def change_dir_of_vfuncs(paths, data, dirtree):
                     continue
 
                 # get func name again after creating a function
-                func_name = ida_funcs.get_func_name(vfea)
-                if func_name is None:
+                func_name = ida_compat.func_name(vfea)
+                if not func_name:
                     print("[PyClassInformer] Warning: the func name of the virtual method at {:#x} in {} could not "
                           "be obtained. Skipping...".format(vfea, class_name))
                     continue
@@ -196,10 +198,12 @@ def change_dir_of_vfuncs(paths, data, dirtree):
 
 
 def rename_func(ea, prefix="", fn="", is_lib=False):
-    func_name = ida_funcs.get_func_name(ea)
+    func_name = ida_compat.func_name(ea)
 
-    # if a virtual method is not a valid function, skip it
-    if func_name is None:
+    # if a virtual method is not a valid function, skip it: the answer is ""
+    # and not None (funcs.hpp:516 -- the C function returns a length), so this
+    # used to name an address that holds no function at all (round 85)
+    if not func_name:
         return False
 
     # the address the name and the flags belong to is the function's *start*: a

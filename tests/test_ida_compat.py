@@ -174,6 +174,35 @@ class TestTheFunctionStart(CompatTestCase):
             self.assertEqual(with_address, with_pointer, hex(ea))
 
 
+class TestTheFunctionName(CompatTestCase):
+    """``func_name``: no function at the address is the empty answer (§4.44).
+
+    ``get_func_name()`` fills a ``qstring`` and answers with the *length* of the
+    name (funcs.hpp:516), so zero is what `no function here` means.  The plugin
+    tested ``is None`` in four places, which is a shape the SDK does not promise;
+    the helper here answers ``""`` whatever the wrapper gives.
+    """
+
+    def setUp(self):
+        CompatTestCase.setUp(self)
+        import ida_funcs
+        self.ida_funcs = ida_funcs
+        self.saved = ida_funcs.get_func_name
+
+    def tearDown(self):
+        self.ida_funcs.get_func_name = self.saved
+        self.ida_funcs.del_func(0x2000)
+
+    def test_no_function_is_the_empty_answer(self):
+        self.assertEqual("", self.ida_compat.func_name(0x9000))
+        self.assertTrue(self.ida_funcs.add_func(0x2000, 0x2020))
+        self.assertTrue(self.ida_compat.func_name(0x2000))
+
+    def test_a_wrapper_that_answers_none_says_the_same(self):
+        self.ida_funcs.get_func_name = lambda ea: None
+        self.assertEqual("", self.ida_compat.func_name(0x2000))
+
+
 class TestTheKindOfAName(CompatTestCase):
     """``name_kind``: dummy, auto or user -- the database's answer (§4.42).
 

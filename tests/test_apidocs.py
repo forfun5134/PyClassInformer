@@ -597,6 +597,22 @@ class TestDocumentedConstants(unittest.TestCase):
         self.assertFalse(ida_name.set_name(0x8000, "n" * 512))
         self.assertNotEqual(ida_name.get_name(0x8000), "n" * 512)
 
+    def test_no_function_has_no_name(self):
+        """``funcs.hpp:516`` -- the C function answers with the *length* of the name.
+
+        So "there is no function at this address" is a length of zero, and the
+        model answered ``None`` -- a shape no header promises, and the one the
+        plugin's four ``is None`` guards had been written against (round 85).
+        """
+        import ida_funcs
+        self.assertEqual("", ida_funcs.get_func_name(0xB000))
+        self.assertTrue(ida_funcs.add_func(0xB000, 0xB020))
+        self.assertTrue(ida_funcs.get_func_name(0xB000))
+        # any address in the chunk gives the same name, which is what "any
+        # address in the function" (funcs.hpp:516) says
+        self.assertEqual(ida_funcs.get_func_name(0xB000),
+                         ida_funcs.get_func_name(0xB018))
+
     def test_the_two_addresses_a_function_has(self):
         """``set_func_flags()`` wants the chunk's start (funcs.hpp:913), a tail
         byte takes no name (name.hpp:39), and ``get_func_flags()`` is the one

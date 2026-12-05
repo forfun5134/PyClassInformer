@@ -410,6 +410,21 @@ def func_start(ea):
     return func.start_ea if func is not None else ida_idaapi.BADADDR
 
 
+def func_name(ea):
+    """The name of the function at ``ea``, and ``""`` when there is none.
+
+    ``get_func_name()`` fills a ``qstring`` and answers with the *length* of the
+    name -- "``\return`` length of the function name" (funcs.hpp:516) -- so an
+    address outside every function is a length of zero: the empty answer.  The
+    model answered ``None``, and the four call sites that tested ``is None`` were
+    then testing a shape the SDK does not promise (round 85).  Whether the
+    wrapper turns zero into ``""`` or ``None`` is not written down -- the export
+    list has the name and no signature -- so this answers ``""`` and every caller
+    tests the answer as a value.
+    """
+    return ida_funcs.get_func_name(ea) or ""
+
+
 def name_kind(ea):
     """Which kind of name the database holds at ``ea``: dummy, auto, user, None.
 

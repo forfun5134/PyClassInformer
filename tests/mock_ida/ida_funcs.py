@@ -93,9 +93,18 @@ def get_func_start(ea):
 
 
 def get_func_name(ea):
+    """``funcs.hpp:516`` -- the name of the function at ``ea``, or ``""``.
+
+    The C function fills a ``qstring`` and answers with the *length* of the name
+    (``:516``), so `no function at this address` is a length of zero -- the empty
+    answer, not ``None``.  What the Python wrapper turns that into is not written
+    down anywhere in the SDK, and this model used to answer ``None``: the four
+    call sites that tested ``is None`` were then testing a shape a real IDA may
+    never give them (round 85).
+    """
     f = get_func(ea)
     if f is None:
-        return None
+        return ""
     return image.IMAGE.get_name(f.start_ea) or "sub_%X" % f.start_ea
 
 
