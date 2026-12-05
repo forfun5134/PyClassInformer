@@ -1322,12 +1322,16 @@ def apply_plan(answer, options=None, dry_run=False):
                 # the name of the analyst or of a symbol: it stays
                 _count(counters, "kept")
             if entry.get("library") and not dry_run \
-                    and not (ida_funcs.get_func_flags(ea) & ida_funcs.FUNC_LIB):
+                    and not (ida_funcs.get_func_flags(start) & ida_funcs.FUNC_LIB):
                 # funcs.hpp:884/917 -- the address form is the documented one;
                 # func_t.flags + update_func() is what 9.5 deprecates
-                # (funcs.hpp:326/413)
+                # (funcs.hpp:326/413).  The address is the function's *start*:
+                # get_func_flags() takes "any address in a function chunk"
+                # (:881) but set_func_flags() takes "start address of the
+                # function chunk" (:913), and a vftable slot may point into the
+                # middle of one (round 84)
                 if ida_funcs.set_func_flags(
-                        ea, ida_funcs.get_func_flags(ea) | ida_funcs.FUNC_LIB):
+                        start, ida_funcs.get_func_flags(start) | ida_funcs.FUNC_LIB):
                     _count(counters, "library")
                 else:
                     _failed(counters, "failed",

@@ -597,6 +597,30 @@ class TestDocumentedConstants(unittest.TestCase):
         self.assertFalse(ida_name.set_name(0x8000, "n" * 512))
         self.assertNotEqual(ida_name.get_name(0x8000), "n" * 512)
 
+    def test_the_two_addresses_a_function_has(self):
+        """``set_func_flags()`` wants the chunk's start (funcs.hpp:913), a tail
+        byte takes no name (name.hpp:39), and ``get_func_flags()`` is the one
+        call that accepts "any address in a function chunk" (funcs.hpp:881).
+
+        A vftable slot that points into the middle of a function is the case
+        where the three answers are not the same address; the model accepted
+        flags and names anywhere, so no test could tell (round 84).
+        """
+        import ida_funcs
+        import ida_name
+        self.assertTrue(ida_funcs.add_func(0xA000, 0xA040))
+        # flags: the start is the address, the tail byte is not
+        self.assertTrue(ida_funcs.set_func_flags(0xA000, ida_funcs.FUNC_LIB))
+        self.assertFalse(ida_funcs.set_func_flags(0xA010, 0))
+        self.assertTrue(ida_funcs.get_func_flags(0xA010) & ida_funcs.FUNC_LIB)
+        self.assertEqual(ida_funcs.get_func_flags(0xA000),
+                         ida_funcs.get_func_flags(0xA010))
+        # a name: at the start yes, on a tail byte no
+        self.assertFalse(ida_name.set_name(0xA010, "Tail::method"))
+        self.assertTrue(ida_name.set_name(0xA000, "Tail::method"))
+        self.assertEqual(ida_name.get_name(0xA000), "Tail::method")
+        self.assertNotEqual(ida_name.get_name(0xA010), "Tail::method")
+
     def test_the_three_kinds_of_name_are_flags(self):
         """``bytes.hpp:927/933/943`` -- dummy, auto and user names differ.
 

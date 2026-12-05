@@ -1082,6 +1082,41 @@ class TestApplying(unittest.TestCase):
         self.assertEqual(counters["library"], 2)
         self.assertIn("2 marked library", out)
 
+    def test_the_library_flag_goes_to_the_function_not_the_slot(self):
+        """``set_func_flags()`` takes "start address of the function chunk" (funcs.hpp:913).
+
+        A vftable slot is usually the first instruction of its function, and then
+        the two addresses are the same one.  A slot that points into the middle of
+        a function -- a thunk, a body two methods share -- is not, and the model
+        accepted the slot address for both calls, so no test could tell the two
+        apart (round 84).
+        """
+        import ida_funcs
+        import ida_name
+        import pyclassinformer.pci_port as pci_port
+        document = json.loads(json.dumps(self.document))
+        for row in document["vftables"]:
+            row["library"] = row["class"] == "Dog"
+        img, result = target_of(harness.SI_CLASSES)
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        # the first slot now points four bytes into its function; the second one
+        # still points at the start, so the counter has both kinds in it.  The
+        # function in front of the slot is shortened first, or add_func() finds
+        # an address that is already inside a function and does nothing
+        slot = dog.vfeas[0]
+        before = ida_funcs.get_func(slot - 4)
+        before.end_ea = slot - 4
+        ida_funcs.update_func(before)
+        ida_funcs.del_func(slot)
+        self.assertTrue(ida_funcs.add_func(slot - 4, slot + 4))
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, document, result)
+        self.assertTrue(ida_funcs.get_func_flags(slot - 4) & ida_funcs.FUNC_LIB)
+        self.assertEqual(counters["library"], 2)
+        # the name went to the function's start, never to the slot
+        self.assertEqual(ida_name.get_name(slot - 4), "Dog::speak")
+        self.assertNotEqual(ida_name.get_name(slot), "Dog::speak")
+
     def test_a_library_flag_ida_refuses_is_counted(self):
         """The flag is written through ida_funcs.set_func_flags (funcs.hpp:917)."""
         import ida_funcs

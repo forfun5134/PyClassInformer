@@ -202,6 +202,14 @@ def rename_func(ea, prefix="", fn="", is_lib=False):
     if func_name is None:
         return False
 
+    # the address the name and the flags belong to is the function's *start*: a
+    # vftable slot may point into the middle of a function (a thunk, a body two
+    # methods share), and "tail bytes can't have names" (name.hpp:39) while
+    # set_func_flags() takes "start address of the function chunk"
+    # (funcs.hpp:913) -- the model accepted both at the slot, so the two
+    # addresses looked the same (round 84)
+    start = ida_compat.func_start(ea)
+
     renamed = False
     # rename the function name if it is a name IDA generated (an empty virtual
     # method is a "nullsub_", a library name IDA could not resolve an
@@ -209,7 +217,7 @@ def rename_func(ea, prefix="", fn="", is_lib=False):
     # alone.  The database says which kind of name it is (bytes.hpp:927/933/943)
     # -- a prefix is a guess, and an analyst's "sub_parse_header" carries the
     # prefix without being IDA's (round 83)
-    kind = ida_compat.name_kind(ea)
+    kind = ida_compat.name_kind(start if start != ida_idaapi.BADADDR else ea)
     if (kind in ("dummy", "auto")) if kind is not None \
             else func_name.startswith(("sub_", "unknown_", "nullsub_")):
         # change the function name to the specific name
@@ -220,17 +228,18 @@ def rename_func(ea, prefix="", fn="", is_lib=False):
         # "_": either way the function would carry a name nobody asked for, so
         # the name is read back instead of trusted (round 80)
         wanted = prefix + func_name
-        if ida_name.set_name(ea, wanted, ida_name.SN_NOWARN) \
-                and (ida_name.get_name(ea) or "") == wanted:
+        at = start if start != ida_idaapi.BADADDR else ea
+        if ida_name.set_name(at, wanted, ida_name.SN_NOWARN) \
+                and (ida_name.get_name(at) or "") == wanted:
             renamed = True
 
     # add FUNC_LIB to make ida recognize the function as a part of static linked libraries
     # (funcs.hpp:884/917: the address form; func_t.flags + update_func() is
     # what IDA 9.5 deprecates, funcs.hpp:326/413)
-    if is_lib and ida_compat.func_start(ea) != ida_idaapi.BADADDR:
-        flags = ida_funcs.get_func_flags(ea)
+    if is_lib and start != ida_idaapi.BADADDR:
+        flags = ida_funcs.get_func_flags(start)
         if not flags & ida_funcs.FUNC_LIB:
-            ida_funcs.set_func_flags(ea, flags | ida_funcs.FUNC_LIB)
+            ida_funcs.set_func_flags(start, flags | ida_funcs.FUNC_LIB)
     return renamed
 
 
