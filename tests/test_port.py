@@ -1713,6 +1713,191 @@ class TestApplying(unittest.TestCase):
         self.assertIn("IDA refused to mark the function at {:#x} as a library "
                       "function; it is still user code.".format(dog.vfeas[0]), out)
 
+    def test_a_name_call_that_raises_is_a_sentence(self):
+        """An API that raises is not a name that was written, and not a crash.
+
+        ``set_name()`` documents its *return* (name.hpp:49); what it does when
+        it raises is nothing a menu action can show the analyst, and a raise in
+        the middle of a run would leave the database half named with no summary
+        at all (round 98).
+        """
+        import ida_name
+        def boom(*args, **kwargs):
+            raise RuntimeError("boom")
+        saved = ida_name.set_name
+        ida_name.set_name = boom
+        try:
+            img, result, counters, out = self.run_port()
+        finally:
+            ida_name.set_name = saved
+        self.assertNotIn("renamed", counters)
+        self.assertEqual(counters["raised"], 4)
+        self.assertNotIn("failed", counters)
+        self.assertIn("[PyClassInformer] Warning: IDA raised RuntimeError: boom "
+                      "while naming the function at ", out)
+        self.assertIn("Ported the names of 2 vftables: 4 raised an exception.", out)
+
+    def test_a_name_that_cannot_be_read_back_is_not_counted(self):
+        """The read-back is the fact the counter is about, and it can fail too."""
+        import ida_name
+        def boom(*args, **kwargs):
+            raise RuntimeError("no name")
+        saved = ida_name.get_name
+        ida_name.get_name = boom
+        try:
+            img, result, counters, out = self.run_port()
+        finally:
+            ida_name.get_name = saved
+        self.assertNotIn("renamed", counters)
+        self.assertEqual(counters["raised"], 4)
+        self.assertIn("was written but cannot be read back (RuntimeError: no "
+                      "name), so this run does not count it as renamed.", out)
+
+    def test_a_function_question_that_raises_is_a_sentence(self):
+        """``func_start()`` is an SDK call like any other: it can raise."""
+        import pyclassinformer.ida_compat as ida_compat
+        def boom(ea):
+            raise RuntimeError("no functions")
+        saved = ida_compat.func_start
+        ida_compat.func_start = boom
+        try:
+            img, result, counters, out = self.run_port()
+        finally:
+            ida_compat.func_start = saved
+        self.assertNotIn("renamed", counters)
+        self.assertEqual(counters["raised"], 4)
+        self.assertIn("could not be asked about (RuntimeError: no functions), so "
+                      "its slot keeps its own name.", out)
+
+    def test_making_a_function_that_raises_is_a_sentence(self):
+        """``add_func()`` with the option on: a raise is not a new function."""
+        import ida_funcs
+        import ida_idaapi
+        import pyclassinformer.ida_compat as ida_compat
+        import pyclassinformer.pci_port as pci_port
+        def no_function(ea):
+            return ida_idaapi.BADADDR
+        def boom(ea):
+            raise RuntimeError("busy")
+        saved_start, saved_add = ida_compat.func_start, ida_funcs.add_func
+        ida_compat.func_start, ida_funcs.add_func = no_function, boom
+        try:
+            img, result, counters, out = self.run_port(
+                options=pci_port.port_options(force=False, add_funcs=True,
+                                              comments=False, confirm=False))
+        finally:
+            ida_compat.func_start, ida_funcs.add_func = saved_start, saved_add
+        self.assertNotIn("renamed", counters)
+        self.assertEqual(counters["raised"], 4)
+        self.assertIn("IDA raised RuntimeError: busy while making a function at ", out)
+
+    def test_a_function_already_marked_library_is_left_alone(self):
+        """The flag is already there: no second call, and no second counter.
+
+        ``calls`` is a list and not an assertion inside the fake: an
+        ``AssertionError`` raised in there would be caught by the very handler
+        this test is about, and the test would pass with the branch removed
+        (found while mutating, round 98).
+        """
+        import ida_funcs
+        calls = []
+        def already(ea):
+            return ida_funcs.FUNC_LIB
+        def remember(*args, **kwargs):
+            calls.append((args, kwargs))
+            return True
+        saved_get, saved_set = ida_funcs.get_func_flags, ida_funcs.set_func_flags
+        ida_funcs.get_func_flags, ida_funcs.set_func_flags = already, remember
+        try:
+            img, result, counters, out = self.run_port(
+                document=self.library_document())
+        finally:
+            ida_funcs.get_func_flags, ida_funcs.set_func_flags = saved_get, saved_set
+        self.assertEqual([], calls)
+        self.assertEqual(counters["renamed"], 4)
+        self.assertNotIn("library", counters)
+        self.assertNotIn("raised", counters)
+        self.assertNotIn("failed", counters)
+
+    def test_a_name_that_does_not_come_back_is_not_counted(self):
+        """``set_name()`` said yes, the address holds no name: not a rename.
+
+        The read-back is the fact the counter is about, so an empty answer is a
+        failure with its own sentence -- not a name this run may call renamed.
+        """
+        import ida_name
+        saved_set, saved_get = ida_name.set_name, ida_name.get_name
+        ida_name.set_name = lambda *args, **kwargs: True
+        ida_name.get_name = lambda ea: ""
+        try:
+            img, result, counters, out = self.run_port()
+        finally:
+            ida_name.set_name, ida_name.get_name = saved_set, saved_get
+        self.assertNotIn("renamed", counters)
+        self.assertEqual(counters["failed"], 4)
+        self.assertIn("IDA stored the name nothing instead of Animal::speak for "
+                      "the function at ", out)
+
+    def test_the_flags_of_a_function_that_raise_are_a_sentence(self):
+        """``get_func_flags()``: "flags, or 0 if no chunk" (funcs.hpp:884)."""
+        import ida_funcs
+        def boom(ea):
+            raise RuntimeError("no flags")
+        saved = ida_funcs.get_func_flags
+        ida_funcs.get_func_flags = boom
+        try:
+            img, result, counters, out = self.run_port(
+                document=self.library_document())
+        finally:
+            ida_funcs.get_func_flags = saved
+        self.assertNotIn("library", counters)
+        self.assertEqual(counters["raised"], 4)
+        self.assertIn("could not be read (RuntimeError: no flags), so it is not "
+                      "marked as library code.", out)
+
+    def test_marking_a_function_that_raises_is_a_sentence(self):
+        """``set_func_flags()``: ":return: success" (funcs.hpp:915)."""
+        import ida_funcs
+        def boom(*args, **kwargs):
+            raise RuntimeError("read-only")
+        saved = ida_funcs.set_func_flags
+        ida_funcs.set_func_flags = boom
+        try:
+            img, result, counters, out = self.run_port(
+                document=self.library_document())
+        finally:
+            ida_funcs.set_func_flags = saved
+        self.assertNotIn("library", counters)
+        self.assertEqual(counters["raised"], 4)
+        self.assertIn("IDA raised RuntimeError: read-only while marking the "
+                      "function at ", out)
+
+    def test_a_comment_whose_question_raises_is_a_sentence(self):
+        """The comment path asks the same question: it gets the same answer."""
+        import pyclassinformer.ida_compat as ida_compat
+        def boom(ea):
+            raise RuntimeError("no functions")
+        document = json.loads(json.dumps(self.document))
+        for row in document["vftables"]:
+            row["methods"][0]["comment"] = "the analyst's note"
+        saved = ida_compat.func_start
+        ida_compat.func_start = boom
+        try:
+            img, result, counters, out = self.run_port(document=document)
+        finally:
+            ida_compat.func_start = saved
+        self.assertEqual(counters.get("comment_failed", 0), 2)
+        self.assertIn("whether there is a function at ", out)
+        self.assertIn("could not be asked (RuntimeError: no functions), so a "
+                      "comment stays where it was.", out)
+
+    def library_document(self):
+        """The port file with every row marked as library code."""
+        document = json.loads(json.dumps(self.document))
+        for row in document["vftables"]:
+            row["library"] = True
+        return document
+
     def test_a_comment_that_cannot_be_read_is_a_warning(self):
         import ida_bytes
         import pyclassinformer.pci_port as pci_port
