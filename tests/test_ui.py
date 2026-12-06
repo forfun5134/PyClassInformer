@@ -1613,6 +1613,115 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         self.assertIn("nothing to repair", out)
         self.assertIn("is PyClassInformer in Edit > Plugins at all", out)
 
+    def test_the_load_detaches_and_attaches_every_entry_again(self):
+        """``True`` from ``attach_action_to_menu()`` is not "an item is drawn".
+
+        A real IDA 9.5 answered ``True`` for all seven entries, had a label for
+        all seven, and showed three of them in *Edit/Plugins* (round 114).  What
+        a menu shows cannot be asked, so the load writes the menu again -- detach,
+        then attach -- and says that it did (round 115).
+        """
+        import ida_kernwin
+        _value, out = harness.capture_stdout(self.entry.init)
+        self.assertIn("the 7 entries were detached from the menu and attached "
+                      "again: IDA answered True for every one", out)
+        self.assertEqual(len(ida_kernwin.MENU_ATTACHMENTS), 7)
+
+    def test_every_entry_is_detached_before_it_is_attached(self):
+        """The order is the whole point: an attach without the detach adds a
+        second item when the first one is still there."""
+        import ida_kernwin
+        calls = []
+        real_detach = ida_kernwin.detach_action_from_menu
+        real_attach = ida_kernwin.attach_action_to_menu
+
+        def detach(path, name):
+            calls.append(("detach", name, None))
+            return real_detach(path, name)
+
+        def attach(path, name, flags=0):
+            calls.append(("attach", name, flags))
+            return real_attach(path, name, flags)
+
+        ida_kernwin.detach_action_from_menu = detach
+        ida_kernwin.attach_action_to_menu = attach
+        try:
+            answers = self.entry.attach_the_entries_again()
+        finally:
+            ida_kernwin.detach_action_from_menu = real_detach
+            ida_kernwin.attach_action_to_menu = real_attach
+        names = [name for name, _detached, _attached, _note in answers]
+        self.assertEqual(names, [name for _w, _l, name in self.plugin._menu_entries()])
+        for name in names:
+            self.assertLess(calls.index(("detach", name, None)),
+                            calls.index(("attach", name, ida_kernwin.SETMENU_APP)))
+        # every one of the seven is attached with SETMENU_APP, the flag the six
+        # entries of the two modules are attached with (kernwin.hpp:139)
+        self.assertEqual([flags for what, _name, flags in calls if what == "attach"],
+                         [ida_kernwin.SETMENU_APP] * 7)
+
+    def test_an_entry_ida_will_not_attach_again_is_named(self):
+        """Which of the two calls was refused is the thing to write down."""
+        import ida_kernwin
+        saved = ida_kernwin.attach_action_to_menu
+        ida_kernwin.attach_action_to_menu = \
+            lambda path, name, flags=0: name != "pyclassinformer:port_save"
+        try:
+            _value, out = harness.capture_stdout(self.entry.init)
+        finally:
+            ida_kernwin.attach_action_to_menu = saved
+        self.assertIn("the attach answered False for 1 of the 7 entries", out)
+        # ``register_menu_action()`` takes the action back when the attach is
+        # refused (the SDK's own helper does: kernwin.hpp:5823-5826), so by the
+        # time the menu is written again, IDA has no action of that name left to
+        # attach -- and the pass says that instead of pretending it tried
+        self.assertIn("pyclassinformer:port_save (no action by that name)", out)
+        # ... and the banner does not claim an entry that is not in the menu
+        self.assertIn("Only 6 of the 7 entries are in Edit/Plugins", out)
+        self.assertIn("pyclassinformer:port_save (not registered)", out)
+
+    def test_a_detach_that_raises_does_not_stop_the_attach(self):
+        """A raise is one answer, not a reason to skip the call that puts it
+        back -- and a ``False`` attach after a refused detach is not evidence
+        that an entry is missing."""
+        import ida_kernwin
+        saved = ida_kernwin.detach_action_from_menu
+
+        def raises(path, name):
+            raise RuntimeError("no menu")
+
+        ida_kernwin.detach_action_from_menu = raises
+        try:
+            _value, out = harness.capture_stdout(self.entry.init)
+        finally:
+            ida_kernwin.detach_action_from_menu = saved
+        self.assertIn("(detach raised, attach False)", out)
+        self.assertEqual(len(ida_kernwin.MENU_ATTACHMENTS), 7)
+        self.assertIn("The JSON entries (import, preview, save) are in Edit/Plugins",
+                      out)
+
+    def test_repair_menu_writes_the_menu_again_when_nothing_is_missing(self):
+        """The state that has no symptom to ask about: everything answers True."""
+        _value, out = harness.capture_stdout(self.plugin.repair_menu)
+        self.assertIn("nothing to repair", out)
+        self.assertIn("each of the seven is detached from the menu and attached "
+                      "again now", out)
+        self.assertIn("IDA answered True for every one", out)
+
+    def test_an_entry_ida_has_no_action_for_is_not_attempted(self):
+        """``attach_action_to_menu()`` takes an action *name*: a record of a
+        registration is not a name IDA has."""
+        import ida_kernwin
+        import pyclassinformer.ida_compat as ida_compat
+        where = self.plugin.pci_plugin_t.menu_path
+        ida_compat.unregister_menu_action("pyclassinformer:execute", where)
+        answers = {name: note for name, _d, _a, note in
+                   self.entry.attach_the_entries_again()}
+        self.assertEqual(answers["pyclassinformer:execute"],
+                         "no action by that name")
+        self.assertNotIn((where, "pyclassinformer:execute"),
+                         ida_kernwin.MENU_ATTACHMENTS)
+
     def test_the_report_says_which_copy_and_which_ida(self):
         """The first two things to rule out, and neither is in the record.
 
