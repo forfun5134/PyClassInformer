@@ -2373,6 +2373,62 @@ them was a wrong *explanation* rather than a wrong call.
     rewritten.  What changed is that 24 of them are now read by a test, and the
     23 above have a reason written next to them.
 
+66. **The features, one row each, and what proves them (round 120).**  The
+    rounds above say what the *calls* do; this is the other direction -- every
+    feature a person can use, where it is entered, and what stands behind it.
+    Built by walking the entry points (``pyclassinformer_plugin.py``), the
+    options (``pyclassinformer/pci_config.py``) and the README's own list, and
+    then checking each against the tests.  **Sixteen features, none without
+    evidence, and two without a real IDA answer** -- the last column names the
+    section of ``docs/real-ida-checks.md`` that would prove it, not that it is
+    proven:
+
+    | # | Feature | Entered from | Proven by | Real IDA |
+    |---|---|---|---|---|
+    | 1 | the options dialog, and the config it builds | the plugin's menu entry (``run_pci()`` asks first) | ``test_utils.TestOptions`` (11: the defaults, form vs options, the documentation table, every control reaching the config, every option left at a non-default by some test) | 6.4 |
+    | 2 | the five RTTI structures, registered and typed | the run | ``test_rtti``, ``test_ida_compat``, ``test_ida_9_5_api`` | 1.1-1.3 |
+    | 3 | find the vftables, the class names, the hierarchy, the methods | the run (``alldata`` picks the search area) | ``test_rtti``, ``test_facts``, ``test_inheritance``, ``test_search_area`` | 2.1-2.5 |
+    | 4 | vftables only a symbol names (a PDB, no RTTI) | ``pdbsyms`` | ``test_symbols`` | 3.1-3.2, 5.1-5.8 |
+    | 5 | the hierarchy the database's types know | a PDB that brings types | ``test_inheritance`` | 4.1-4.4 |
+    | 6 | the result list (columns, rows, double-click jump, right-click menu) | the run opens ``[PyClassInformer] N vftables`` | ``test_ui.TestChooser`` and the list tests | 6.1, 6.5, 9.31 |
+    | 7 | the Output dump, the summary, the verbose dump | ``rtti``, ``summary``, ``verbose`` | ``test_report`` (105) | 8.1-8.6, 8.10-8.11 |
+    | 8 | comments on the vftables, the ctors/dtors and the structures | ``annotate`` | ``test_annotation`` (73) | 2.3, 8.13, 9.9-9.10, 9.35 |
+    | 9 | renaming the virtual methods and the possible ctors/dtors | ``rnvm``, ``rncd`` | ``test_ui.TestMethodClassifier`` | 6.8, 9.4, 9.26-9.28 |
+    | 10 | the class folders of *Functions*/*Names*, and the tree window | ``exana``, ``mvvm``, ``mvcd`` | ``test_ui`` (the folder and tree classes) | 6.2-6.3, 6.6-6.7 |
+    | 11 | library classes: the ``FUNC_LIB`` flag and the colours | automatic | ``test_utils``, ``test_colors``, ``lib_classes.json``'s own rules test | 5.7-5.8, 9.14, 9.34, 9.37 |
+    | 12 | the exports: JSON, CSV, text | three menu entries and three in the list's right-click menu | ``test_report`` | 7.1-7.4 |
+    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (227) | 9.1-9.51, 9.52-9.74 open |
+    | 14 | the seven menu entries, the hotkey and the toolbar | the menu bar menu, ``Alt+Shift+L``, the toolbar | ``test_ui``, ``test_qtutils`` | 9.70-9.78 |
+    | 15 | every sentence the plugin says | the Output window | ``test_the_sentences`` (21), item 65 | 8.1-8.13 |
+    | 16 | the IDA 9.5 layer itself: the 9.5 calls, the older ones, ARM/ARM64 | all of the above | ``test_ida_9_5_api``, ``test_ida_compat``, ``test_apidocs``, ``test_sdk_check`` | every row of §1-§9 |
+
+    What the table made clear, and what did not need a change:
+
+    * **no feature is entered from nowhere.**  The options dialog is not a
+      console call that the README forgot to mention: the plugin's own menu entry
+      asks the questions first (``run_pci()``, ``pyclassinformer_plugin.py:996``),
+      and ``Canceled`` is printed when the dialog comes back empty;
+    * **no option is plumbed but unread.**  All twelve of ``pci_config`` are read
+      where they matter (``getattr(config, "summary", True)`` and friends in
+      ``pyclassinformer.py``; ``config.mvvm`` and friends in
+      ``method_classifier.py``), each is a control of the form, each has a row in
+      the README's options table, and -- the two checks this round added -- each
+      one *reaches the config through* ``show()`` and each one is set to a
+      non-default value by some test, so both of its paths run;
+    * **the exports and the port entries are the same seven entries**, three in
+      the menu bar's menu and the import/preview/save three in the list's
+      right-click menu: the labels differ, the action names do not
+      (``pyclassinformer:port_save`` / ``:port_check`` / ``:port_apply``,
+      ``pyclassinformer:export_json`` / ``:export_csv`` / ``:export_text`` --
+      ``pci_port.PORT_ACTIONS`` and ``pci_chooser.EXPORT_ACTIONS``).
+
+    What is *not* proven, and is not going to be pretended otherwise: the real
+    IDA column is a list of sections, and a section is a list of rows a person
+    has to paste an answer for.  Of the 125 rows, the ones rounds 114-118
+    answered are 9.70-9.78; rows 9.52-9.74 need a second build of the same
+    binary, and most of 1.x-8.x need a binary this repository does not ship.
+    Each row says what it needs and what to write down.
+
 ## 5. The message channel (`print`)
 
 The plugin writes every warning and note with `print()`. That is a deliberate

@@ -629,6 +629,69 @@ class TestOptions(unittest.TestCase):
             ida_kernwin.Form.MOCK_EXECUTE_RESULT = original
         self.assertEqual(len(ida_kernwin.Form.FREED), 1)
 
+    def test_every_control_reaches_the_config(self):
+        """A control the dialog shows and ``show()`` forgets is a silent option.
+
+        The form is built from the options and the options are built from the
+        form, and both halves are checked one by one: a control missing from the
+        ``pci_config(...)`` call of ``show()`` would look like a checkbox that
+        does nothing (round 120).
+        """
+        import ida_kernwin
+        original = ida_kernwin.Form.MOCK_EXECUTE_RESULT
+        ida_kernwin.Form.MOCK_EXECUTE_RESULT = 1
+        options = sorted(self._option_names() - {"alldata"})
+        wanted = {}
+        for name in options:
+            wanted[name] = not getattr(self.config.pci_config, name)
+        form_cls = self.form_mod.pci_form_t
+
+        def filled(dirtree=True):
+            form = form_cls(dirtree=dirtree)
+            form.OnFormChange(0)
+            form.SetControlValue(form.alldata, True)
+            for name in options:
+                form.SetControlValue(getattr(form, name), wanted[name])
+            return form
+
+        self.form_mod.pci_form_t = filled
+        try:
+            config = form_cls.show()
+        finally:
+            self.form_mod.pci_form_t = form_cls
+            ida_kernwin.Form.MOCK_EXECUTE_RESULT = original
+        self.assertIsNotNone(config)
+        self.assertTrue(config.alldata)
+        for name in options:
+            self.assertEqual(getattr(config, name), wanted[name], name)
+
+    def test_every_option_has_a_test_that_leaves_its_default(self):
+        """An option only ever seen at its default has one path untested."""
+        import ast
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        seen = {}
+        for name in sorted(os.listdir(os.path.join(root, "tests"))):
+            if not name.startswith("test_") or not name.endswith(".py"):
+                continue
+            path = os.path.join(root, "tests", name)
+            with open(path, encoding="utf-8") as f:
+                tree = ast.parse(f.read())
+            # every keyword argument a test passes, whatever it passes it to:
+            # the options also travel through helpers (``self._run(pdbsyms=False)``)
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                for keyword in node.keywords:
+                    if keyword.arg is None:
+                        continue
+                    value = (keyword.value.value
+                             if isinstance(keyword.value, ast.Constant) else None)
+                    seen.setdefault(keyword.arg, set()).add(value)
+        for name in sorted(self._option_names()):
+            self.assertIn(name, seen, "no test sets %s at all" % name)
+            self.assertIn(not getattr(self.config.pci_config, name), seen[name],
+                          "no test sets %s to its non-default value" % name)
+
     def test_the_dialog_form_has_no_dead_state(self):
         form = self.form_mod.pci_form_t(dirtree=True)
         self.assertFalse(hasattr(form, "invert"))
