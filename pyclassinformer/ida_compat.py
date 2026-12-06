@@ -685,6 +685,53 @@ def entry_is_there(name, menu_path):
     return action_label_in_ida(name) is not None
 
 
+def attach_to_menu_again(name, menu_path, menu_flags):
+    """Take the item out of the menu and put it back; ``(detached, attached)``.
+
+    This is the one thing that can be *done* about the gap ``entry_is_there()``
+    cannot see (round 115).  No call answers whether an action is *in a menu*:
+    ``get_action_label()`` says only that the name is taken (:6235-6240), and a
+    real IDA 9.5 answered ``True`` for all seven entries, had a label for all
+    seven, and still showed three of them in *Edit/Plugins* (the paste of round
+    114).  An answer of ``True`` says the call was accepted, not that an item is
+    drawn, so the state that matters cannot be read -- it has to be written
+    again.
+
+    ``detach_action_from_menu()`` is "``\\return`` success" (kernwin.hpp:5766,
+    the declaration is :5768) and ``attach_action_to_menu()`` is the same
+    (:5752, :5754), so both answers are returned and the caller says which one
+    was refused.  ``None`` is a call that raised: the two are separate calls, and
+    the second has to run even when the first one fails -- a detach that raises
+    leaves nothing behind to undo, while a skipped attach leaves the entry out of
+    the menu.
+
+    The record is updated with the answer, for the same reason
+    :func:`register_menu_action` updates it: a ``False`` here means the entry is
+    not in the menu, and the banner must not go on claiming it is.
+    """
+    import ida_kernwin
+    record = _registry()
+    try:
+        detached = bool(ida_kernwin.detach_action_from_menu(menu_path, name))
+    except Exception:
+        detached = None
+    try:
+        attached = bool(ida_kernwin.attach_action_to_menu(menu_path, name,
+                                                          menu_flags))
+    except Exception:
+        attached = None
+    if attached:
+        record["attaches"].add((menu_path, name))
+    elif detached is True:
+        # out of the menu and not put back: the one case in which a ``False``
+        # *is* evidence.  A ``False`` for the attach alone is not -- an attach of
+        # a pair that is already attached is a refusal too, and the SDK does not
+        # say which of the two a ``False`` is (this is why the answer is returned
+        # and said, rather than acted on).
+        record["attaches"].discard((menu_path, name))
+    return (detached, attached)
+
+
 def jump_to(ea):
     """Move the cursor to ``ea``; ``False`` when IDA would not go there.
 

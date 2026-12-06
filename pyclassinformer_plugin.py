@@ -120,6 +120,12 @@ ENTRY_COUNT = 7
 _IMPORT_FAILURES = []
 
 
+#: the flag each of the seven entries is attached with: ``SETMENU_APP`` -- "add
+#: menu item after the specified path" -- is 0x1 (kernwin.hpp:139), read the same
+#: way the two modules that own six of the entries read it
+MENU_FLAGS = getattr(ida_kernwin, "SETMENU_APP", 0x1)
+
+
 def _menu_entries():
     """``[(where, label, name)]`` of every entry this plugin adds to a menu.
 
@@ -180,6 +186,13 @@ def _identity_line():
     return "version %s, %s (%s), IDA %s" % (
         _version() or "unknown", os.path.abspath(__file__), _file_date(__file__),
         ida_kernwin.get_kernel_version())
+
+
+def _answer_word(answer):
+    """IDA's answer to one call as one word: ``True``, ``False`` or ``raised``."""
+    if answer is None:
+        return "raised"
+    return "True" if answer else "False"
 
 
 def _entry_reason(name):
@@ -273,16 +286,27 @@ def repair_menu():
     if not missing:
         print("[PyClassInformer] all %d entries are in Edit/Plugins; nothing to "
               "repair." % ENTRY_COUNT)
-        return
-    entry.put_the_entries_back()
-    still = entry.missing_entries()
-    print("[PyClassInformer] %d of the %d entries were not in Edit/Plugins; %d are "
-          "back now." % (len(missing), ENTRY_COUNT, len(missing) - len(still)))
-    if still:
-        print("[PyClassInformer] still missing: %s"
-              % ", ".join("%s (%s)" % (name, _entry_reason(name)) for name in still))
-        print("[PyClassInformer] paste report_menu_entries() with this: the reason "
-              "of each one is either IDA's answer or what this session recorded")
+    else:
+        entry.put_the_entries_back()
+        still = entry.missing_entries()
+        print("[PyClassInformer] %d of the %d entries were not in Edit/Plugins; %d "
+              "are back now."
+              % (len(missing), ENTRY_COUNT, len(missing) - len(still)))
+        if still:
+            print("[PyClassInformer] still missing: %s"
+                  % ", ".join("%s (%s)" % (name, _entry_reason(name))
+                              for name in still))
+            print("[PyClassInformer] paste report_menu_entries() with this: the "
+                  "reason of each one is either IDA's answer or what this session "
+                  "recorded")
+    # Nothing above can see an item IDA stopped *drawing*: the name is still
+    # taken, the record still says attached, and the entry is not in the menu
+    # (round 115).  So the menu is written again in every case, and a refused
+    # attach is named with its answer.
+    print("[PyClassInformer] whether an item is drawn cannot be asked (only "
+          "whether its name is taken), so each of the seven is detached from the "
+          "menu and attached again now:")
+    entry.say_the_entries_were_attached_again(entry.attach_the_entries_again())
 
 
 #: the owner of the entries, hung off ``ida_kernwin`` for the reason
@@ -574,6 +598,62 @@ class pci_plugin_t(ida_idaapi.plugin_t):
                            ", ".join("%s (%s)" % (name, _entry_reason(name))
                                      for _where, name in missing), os.linesep))
 
+    def attach_the_entries_again(self):
+        """Take each of the seven out of the menu and put it back (round 115).
+
+        ``[(name, detached, attached, note)]``: each answer is ``True``,
+        ``False``, or ``None`` for a call that raised, and ``note`` says why an
+        entry was not attempted at all.
+
+        The state that matters here cannot be *read*.  No call answers whether an
+        action is in a menu -- ``get_action_label()`` says only that the name is
+        taken (kernwin.hpp:6235-6240) -- and a real IDA 9.5 answered ``True`` to
+        ``register_action()`` and ``attach_action_to_menu()`` for all seven,
+        answered a label for all seven, and still showed three of them in
+        *Edit/Plugins* (the paste of round 114).  So the menu is written again:
+        detach, then attach, which is the one operation that can put back an item
+        IDA stopped drawing, and every answer is kept so the refused one can be
+        named.
+
+        A name IDA has no action for is not attempted -- ``attach_action_to_menu()``
+        takes an action *name* (kernwin.hpp:5752), and the record of what this
+        session did is not an action IDA has.
+        """
+        answers = []
+        for where, _label, name in _menu_entries():
+            if ida_compat.action_label_in_ida(name) is None:
+                answers.append((name, None, None, "no action by that name"))
+                continue
+            detached, attached = ida_compat.attach_to_menu_again(
+                name, where, MENU_FLAGS)
+            answers.append((name, detached, attached, ""))
+        return answers
+
+    def say_the_entries_were_attached_again(self, answers):
+        """One line for the seven answers, and silence when all of them are True.
+
+        A load that put every entry back has nothing to report: the banner below
+        says all seven are there.  A refused attach is named with both answers,
+        because which of the two calls a real IDA refuses is the thing nobody has
+        measured yet (``docs/real-ida-checks.md`` row 9.75).
+        """
+        refused = [answer for answer in answers if not answer[2]]
+        if not refused:
+            ida_kernwin.msg(
+                "[PyClassInformer] the %d entries were detached from the menu and "
+                "attached again: IDA answered True for every one.%s"
+                % (len(answers), os.linesep))
+            return
+        ida_kernwin.msg(
+            "[PyClassInformer] the attach answered False for %d of the %d entries: "
+            "%s.%s"
+            % (len(refused), len(answers),
+               ", ".join("%s (%s)" % (name, note or "detach %s, attach %s"
+                                      % (_answer_word(detached),
+                                         _answer_word(attached)))
+                         for name, detached, attached, note in refused),
+               os.linesep))
+
     def attach_to_menu_and_toolbar(self, only=()):
         """Register the action, its menu entry, and the toolbar.
 
@@ -698,6 +778,13 @@ class pci_plugin_t(ida_idaapi.plugin_t):
         # were not there that the JSON entries were in Edit/Plugins (round 108).
         self.say_what_was_missing(put_back,
                                   "had been taken out while this load was running")
+        # Round 115: every call above answers "success", and a real IDA answered
+        # True for all seven entries, had a label for all seven, and still showed
+        # three of them (the paste of round 114).  Whether a menu *item* is drawn
+        # cannot be asked, so the menu is written again -- detach, attach -- and
+        # the answers are said when one of them is refused.  It runs before the
+        # banner, so the banner counts what IDA has *after* this.
+        self.say_the_entries_were_attached_again(self.attach_the_entries_again())
         self.say_where_the_entries_are()
 
         r = self.flags

@@ -527,7 +527,7 @@ that test with a category that says why silence is right there:
 | `cleanup` | teardown: unhooking, unregistering | `qtutils.enable_toolbar_t.__del__` |
 
 A new silent handler fails the test until it is either given a message or put on
-the list, and the list fails the test when it goes stale. 78 handlers in 59
+the list, and the list fails the test when it goes stale. 80 handlers in 60
 functions are on the list today; the test checks those two numbers against the
 scan, so this sentence cannot drift away from the code.
 
@@ -1076,7 +1076,21 @@ import pyclassinformer_plugin as plugin; plugin.repair_menu()
 
 That is the same repair the load and the ten-second watch run, on demand, and it
 prints which entries were not in the menu, how many came back, and the reason
-for each one that did not. The load itself now says which copy it is
+for each one that did not.
+
+Round 115 added the answer to the state that has no symptom a call can see: a
+menu item IDA stopped drawing while the action is still there.  Nothing in the
+SDK answers whether an action is *in a menu*, so the menu is written again --
+each of the seven detached from its menu and attached again, once per load and
+in `repair_menu()` -- and the load says what IDA answered:
+
+```
+[PyClassInformer] the 7 entries were detached from the menu and attached again: IDA answered True for every one.
+```
+
+When one of the fourteen answers is `False`, the line names the entry with both
+answers (`pyclassinformer:port_save (detach True, attach False)`), because which
+of the two calls a real IDA refuses is the one thing nobody has measured yet. The load itself now says which copy it is
 (`[PyClassInformer] version 1.1, <file> (<date>), IDA <kernel>`), and a banner
 that cannot claim all seven names the entries that are missing instead of only
 counting them.
@@ -1583,7 +1597,7 @@ rounds, the widgets and the exports.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 60 things that comparison fixed. Round 112 also turned the
+each one — and the 61 things that comparison fixed. Round 112 also turned the
 sweep on `pyclassinformer_plugin.py` itself: the file IDA loads was outside it,
 so its calls and citations were the only ones nobody had compared, and the two
 names it had never mentioned (`detach_action_from_toolbar`, `unregister_timer`)
