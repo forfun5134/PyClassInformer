@@ -63,6 +63,19 @@ See the URL if you don't know about "$IDAUSR".
 
 You will need at least IDA Pro 7.4 or later because of the APIs that I use. If you want to use full features, use IDA 8.3 or later. Otherwise, some features will be limited to use or skipped.
 
+**Every sentence the plugin says is a sentence a test names.** A message is a
+claim like any other: "Nothing to export: run PyClassInformer first" is all the
+export entry says when it does nothing, and a sentence nobody asserts can rot
+with every test still green. Round 119 walked the syntax tree for the **112**
+``print()``/``msg()`` sentences of the plugin and the modules under
+``pyclassinformer/``, split each at the values it fills in, and asked which one a
+test names: 78 before, **89 now**, with the rest listed in
+``docs/ida-9.5-api-check.md`` item 65 -- twelve of them are format skeletons with
+no words of their own ("%s", "Done", "Canceled"), and two need a crafted binary
+to reach at all. The same round closed the last **eight** lines no test had ever
+executed: the two ``except`` lines of ``init()``, the note of a session without
+``ida_dirtree``, the three folder sentences, and the two structure failures.
+
 ## What is new in the IDA 9.5 compatible version
 The parsing core was reworked so that it depends on neither the IDA version nor on
 analysis settings (see "IDA 9.5 compatibility notes" below). In short:
@@ -1629,7 +1642,7 @@ rounds, the widgets and the exports.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 64 things that comparison fixed. Round 112 also turned the
+each one — and the 65 things that comparison fixed. Round 112 also turned the
 sweep on `pyclassinformer_plugin.py` itself: the file IDA loads was outside it,
 so its calls and citations were the only ones nobody had compared, and the two
 names it had never mentioned (`detach_action_from_toolbar`, `unregister_timer`)

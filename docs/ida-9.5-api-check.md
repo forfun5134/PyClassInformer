@@ -56,7 +56,7 @@ with the numbers the table quotes:
 | `signatures` | every callable the mock defines (254) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (117) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 27 compared directly and **18 through their `idc` name** (§4.37), 206 not resolvable (158 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 117 module-level functions exists** (103 in the export list, 14 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (61, in 37 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (87) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1055 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **762 name a symbol their module exports**, 119 are the comment for the parameter the sentence names, 174 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **80 quoted phrases, all of them in the file they cite** (§4.34), with **1 worth a look** (the `\\param menupath` line of `create_menu()`, which names a parameter and not a symbol) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1056 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **762 name a symbol their module exports**, 119 are the comment for the parameter the sentence names, 175 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **81 quoted phrases, all of them in the file they cite** (§4.34), with **1 worth a look** (the `\\param menupath` line of `create_menu()`, which names a parameter and not a symbol) |
 
 The block below is what the seven checks print on this tree, verbatim; the column
 above is the same numbers in prose.  `counts` compares the block line by line and
@@ -77,7 +77,7 @@ constants: 252 in the model, 244 compared (4 through their OBSOLETE_* original),
 coverage: 87 IDAPython names are called, 87 of them are named in the documentation, 0 are not
 signatures: 254 callables in the model: 27 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 206 not resolvable (158 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 117 module-level functions the model defines, 103 are in the export list, 14 only in the SDK's Python source, 0 nowhere: 
-citations: 1055 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 762 name a symbol their module exports, 119 are the comment for the parameter the sentence names, 174 point into code (behaviour, not a name); 80 quoted phrases, 80 of them in the cited file; 0 worth a look
+citations: 1056 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 762 name a symbol their module exports, 119 are the comment for the parameter the sentence names, 175 point into code (behaviour, not a name); 81 quoted phrases, 81 of them in the cited file; 0 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -2323,6 +2323,55 @@ them was a wrong *explanation* rather than a wrong call.
     searches for, and `MENU_PATH` is that label plus `/`; the docstring of
     `test_the_load_creates_its_own_menu` now states the *before* rule and cites
     kernwin.hpp:5699-5701.
+
+65. **Every sentence, and the test that names it (round 119).**  Rounds 1-118
+    checked the *calls*; this round asked the same question of the *words*.  A
+    message is a claim like any other -- "Nothing to export: run PyClassInformer
+    first" is the whole of what the export entry says when it does nothing -- and
+    a sentence nobody asserts is a sentence that can rot with every test green.
+
+    The walk: every ``print()`` and ``msg()`` call in ``pyclassinformer_plugin.py``
+    and under ``pyclassinformer/`` whose text is a constant (through ``%``,
+    ``.format()`` and f-strings) is one sentence: **112** of them.  Each is split
+    at the values it fills in, and a sentence counts as *named* when a prefix of
+    one of its value-free runs, letters only and at least twelve of them, appears
+    in ``tests/``.
+
+    * **78** of the 112 were named before this round;
+    * **89** are named now.  The round added **24 tests**: 21 in the new
+      ``tests/test_the_sentences.py``, two for the two ``create_struct()`` /
+      ``parse_bca()`` failures in ``test_rtti.py``, one for a refused struct
+      member in ``test_ida_compat.py``;
+    * **eight code lines that no test had ever executed** now run: the two
+      ``except`` lines of ``init()`` (``pyclassinformer_plugin.py:832`` and
+      ``:842``), the note of a session without ``ida_dirtree``
+      (``pci_config.py:51``), the three folder sentences
+      (``method_classifier.py:172``, ``:179`` and ``:388``), and the two
+      structure failures (``msvc_rtti.py:984`` and ``:1926``).  Coverage went
+      from 374 missed statements to 355 at 5381, still 93 % of the whole.
+
+    What the walk still lists, said plainly rather than smoothed over -- **23**
+    sentences:
+
+    * twelve are *not sentences*: format skeletons with no words of their own
+      (``"[PyClassInformer] %s"``, ``"%s: %s"``, ``"%-14s %-62s %s"``, the banner's
+      ``"############### %s (%s) ###############"``, ``"Warning: {}"``, ``"at {}"``)
+      and the two one-word answers ``Starting`` / ``Canceled`` / ``Done``;
+    * nine are sentences a test *does* quote with a value inside them, which a
+      word match cannot see: the two repair banners of ``pyclassinformer_plugin.py``
+      ``:622`` / ``:627``, the identity line ``:272``, ``lib_classes_checker.py:56``,
+      ``pci_port.py:1138`` and ``:2013`` -- ``grep`` finds their text in ``tests/``,
+      and ``:1138`` / ``:2013`` are spelled out in the port tests;
+    * **two** are quoted by nothing and can only be reached with a crafted
+      binary: ``msvc_rtti.py:1406`` (a base class array whose paths list is empty
+      for an offset) and ``pci_utils.py:506`` (a class name longer than the 8192
+      bytes ``get_strlit()`` reads).  Both are warnings about a damaged input, so
+      the input has to be damaged to reach them -- recorded here instead of
+      claimed as tested.
+
+    Nothing in the code changed for this: no sentence was wrong, and none was
+    rewritten.  What changed is that 24 of them are now read by a test, and the
+    23 above have a reason written next to them.
 
 ## 5. The message channel (`print`)
 

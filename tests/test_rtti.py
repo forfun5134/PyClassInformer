@@ -365,6 +365,64 @@ class TestTheStructuresTheDatabaseRefused(unittest.TestCase):
                       "the parse itself is unaffected.", out)
 
 
+class TestTheStructuresThatRaise(unittest.TestCase):
+    """A structure IDA cannot make is a warning and a layout, not a lost parse.
+
+    ``create_struct()`` is called through :mod:`pyclassinformer.ida_compat`, and
+    an *exception* there is not the ``False`` of the rows above: the parser falls
+    back to a layout computed from the member list and keeps going
+    (``msvc_rtti.py:980-986``).  Nothing tested that sentence, so nothing would
+    have noticed it going away.
+    """
+
+    def parse_with(self, patch):
+        """Build the image *first*: ``harness.build()`` reloads the modules."""
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        saved = patch()
+        try:
+            return harness.capture_stdout(harness.parse, img)
+        finally:
+            saved()
+
+    def test_a_structure_that_raises_becomes_a_layout(self):
+        import pyclassinformer.ida_compat as ida_compat
+
+        def refuse():
+            saved = ida_compat.create_struct
+
+            def boom(name, members, x64, *args, **kwargs):
+                raise ValueError("boom")
+
+            ida_compat.create_struct = boom
+            return lambda: setattr(ida_compat, "create_struct", saved)
+
+        result, out = self.parse_with(refuse)
+        # the parse does not depend on the type being in the database ...
+        self.assertEqual(2, len(result))
+        # ... and the sentence names the structure and the reason
+        self.assertIn("[PyClassInformer] Warning: could not create "
+                      "RTTITypeDescriptor (boom).", out)
+
+    def test_a_hierarchy_that_raises_is_one_line_per_vftable(self):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+
+        def refuse():
+            saved = msvc_rtti.RTTIBaseClassArray.parse_bca
+
+            def boom(self, *args, **kwargs):
+                raise ValueError("boom")
+
+            msvc_rtti.RTTIBaseClassArray.parse_bca = boom
+            return lambda: setattr(msvc_rtti.RTTIBaseClassArray, "parse_bca",
+                                   saved)
+
+        result, out = self.parse_with(refuse)
+        self.assertEqual(2, len(result))
+        self.assertIn("[PyClassInformer] Warning: parsing the class hierarchy "
+                      "of Animal at ", out)
+        self.assertIn("failed (boom).", out)
+
+
 class TestX86(unittest.TestCase):
 
     def setUp(self):
