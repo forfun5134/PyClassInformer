@@ -389,6 +389,36 @@ class TestCreatingAStruct(CompatTestCase):
     #: the three members of ``self.members``, by name
     names = ("signature", "type", "self")
 
+    def test_a_member_ida_refuses_is_named_with_the_hole_it_leaves(self):
+        """``idc.py:4225``: "0 - ok, otherwise error code"; the answer was dropped.
+
+        A refused member is skipped and every member after it sits one hole too
+        early, while ``get_struc_size()`` can still come out right -- so the
+        only thing that tells the analyst is this sentence (round 91).  Nothing
+        quoted it (round 119): the refusal is patched in here, member by member.
+        """
+        import idc
+        saved = idc.add_struc_member
+        calls = []
+
+        def refuse(sid, name, *args, **kwargs):
+            calls.append(name)
+            # the second member is refused, the others are fine
+            return 1 if name == "type" else 0
+
+        idc.add_struc_member = refuse
+        try:
+            _info, out = harness.capture_stdout(
+                self.ida_compat.create_struct, "TestStruct", self.members, False,
+                prefer_legacy=True)
+        finally:
+            idc.add_struc_member = saved
+        self.assertEqual(["signature", "type", "self"], calls)
+        self.assertIn("[PyClassInformer] Warning: the type TestStruct was not "
+                      "created: IDA refused 1 of its members (the first is type, "
+                      "error 1), and every member after a refused one sits at "
+                      "the wrong offset.", out)
+
     def test_the_type_is_created_with_the_first_backend(self):
         for prefer in (True, False):
             harness.build([], x64=False)
