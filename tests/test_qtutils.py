@@ -788,6 +788,14 @@ class TestTheMenuWalk(QtTestCase):
         self.assertEqual(found, [("Plugins", ["PyClassInformer",
                                               "PyClassInformer: Export RTTI report as JSON..."])])
 
+    def test_our_own_menu_is_returned_even_when_it_is_empty(self):
+        """"The menu is there and empty" and "there is no menu" are different."""
+        import pyclassinformer.qtutils as qtutils
+        self.install_menus([_Menu("PyClassInformer", []),
+                            _Menu("File", ["Open"])])
+        self.assertEqual(qtutils.menus_holding("PyClassInformer"),
+                         [("PyClassInformer", [])])
+
     def test_a_menu_with_none_of_our_items_is_not_returned(self):
         import pyclassinformer.qtutils as qtutils
         self.install_menus([_Menu("File", ["Open", "NotPyClassInformer"]),

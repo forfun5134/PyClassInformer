@@ -222,7 +222,12 @@ def say_what_the_menu_holds():
     (idalib, text mode); that is said as "not read", never as "empty".
     """
     entries = _menu_entries()
-    menus = qtutils.menus_holding("PyClassInformer")
+    answer = getattr(ida_kernwin, _MENU_ANSWER, None)
+    if answer is not None:
+        ok, why = answer
+        print("[PyClassInformer] create_menu() answered %s%s"
+              % (ok, "" if not why else " (%s)" % why))
+    menus = qtutils.menus_holding(ida_compat.MENU_LABEL)
     if menus is None:
         print("[PyClassInformer] the menu itself cannot be read here (no Qt in "
               "this session), so this report is the record and IDA's answers only")
@@ -235,7 +240,8 @@ def say_what_the_menu_holds():
     print("[PyClassInformer] what IDA's menus hold now (read from Qt):")
     texts = []
     for title, items in menus:
-        print("  %s: %s" % (title or "(a menu without a title)", " | ".join(items)))
+        print("  %s: %s" % (title or "(a menu without a title)",
+                            " | ".join(items) if items else "(no items)"))
         texts.extend(items)
     absent = [(name, label) for _where, label, name in entries if label not in texts]
     print("[PyClassInformer] %d of the %d labels are in a menu text for text%s"
@@ -357,6 +363,10 @@ def repair_menu():
 #: a module-level name would come back empty while the entries are still in the
 #: menu.  ``False`` means "a load is in progress": see :func:`_entry_owner`.
 _OWNER = "_pyclassinformer_entry_owner"
+
+#: what ``create_menu()`` answered, hung off ``ida_kernwin`` for the reason
+#: ``_OWNER`` and ``_PLUGIN_OBJECT`` are (round 117)
+_MENU_ANSWER = "_pyclassinformer_menu_answer"
 
 #: the plugin object of the last load, hung off ``ida_kernwin`` for the reason
 #: ``_OWNER`` is: a console call has to reach the object of a session that is
@@ -715,6 +725,16 @@ class pci_plugin_t(ida_idaapi.plugin_t):
         answer on a reload (the name "must be unique", kernwin.hpp:5716).
         """
         ok, why = ida_compat.create_the_menu()
+        #: which answer ``create_menu()`` gave, for the session: a ``False`` on a
+        #: fresh start is not the reload it is meant to be, and that is exactly
+        #: the thing the Qt block of the report has to be read with (round 117)
+        try:
+            # the *first* answer of the session: the later calls answer ``False``
+            # because the menu this load just made is there, which says nothing
+            if getattr(ida_kernwin, _MENU_ANSWER, None) is None:
+                setattr(ida_kernwin, _MENU_ANSWER, (bool(ok), why))
+        except Exception:
+            pass
         if not ok and why:
             ida_kernwin.msg("PyClassInformer: the menu could not be created (%s); "
                             "the entries have nowhere to go.%s" % (why, os.linesep))
@@ -853,6 +873,9 @@ class pci_plugin_t(ida_idaapi.plugin_t):
         # the answers are said when one of them is refused.  It runs before the
         # banner, so the banner counts what IDA has *after* this.
         self.say_the_entries_were_attached_again(self.attach_the_entries_again())
+        # ... and what the menus actually hold, read from Qt: the one thing the
+        # answers above cannot say (round 117)
+        say_what_the_menu_holds()
         self.say_where_the_entries_are()
 
         r = self.flags
