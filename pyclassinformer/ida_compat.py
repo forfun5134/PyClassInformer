@@ -543,8 +543,12 @@ def create_the_menu(menu_name=MENU_NAME, menu_label=MENU_LABEL, near="View"):
 
     ``create_menu()`` is "``\\return`` success" (kernwin.hpp:5719, the declaration
     is :5720) and takes the name (which "must be unique", :5716), the label, and
-    where to insert it (:5718) -- a top-level menu after *View*, which is what
-    the SDK's example does (:5707 inserts a submenu, :5715 appends to the menu
+    where to insert it (:5718).  A top-level menu: ``menupath`` is "resolved
+    ... by its name" first, and if the menu it names is in the menubar then the
+    new menu "will be inserted in the menubar **before** it" (kernwin.hpp:5699-
+    5701) -- so ``"View"`` puts *PyClassInformer* just before *View*, which is
+    where a real IDA 9.5 put it (docs/real-ida-checks.md 9.78) and what the
+    SDK's own example does (:5707 inserts a submenu, :5715 appends to the menu
     bar when the path does not resolve).
 
     A ``False`` is not an error this plugin can act on: the usual cause is the

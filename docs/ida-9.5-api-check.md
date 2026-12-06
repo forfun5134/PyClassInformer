@@ -56,7 +56,7 @@ with the numbers the table quotes:
 | `signatures` | every callable the mock defines (254) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (117) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 27 compared directly and **18 through their `idc` name** (§4.37), 206 not resolvable (158 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 117 module-level functions exists** (103 in the export list, 14 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (61, in 37 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (87) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1027 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **742 name a symbol their module exports**, 118 are the comment for the parameter the sentence names, 166 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **78 quoted phrases, all of them in the file they cite** (§4.34), with **1 worth a look** (the `\\param menupath` line of `create_menu()`, which names a parameter and not a symbol) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1055 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **762 name a symbol their module exports**, 119 are the comment for the parameter the sentence names, 174 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **80 quoted phrases, all of them in the file they cite** (§4.34), with **1 worth a look** (the `\\param menupath` line of `create_menu()`, which names a parameter and not a symbol) |
 
 The block below is what the seven checks print on this tree, verbatim; the column
 above is the same numbers in prose.  `counts` compares the block line by line and
@@ -77,7 +77,7 @@ constants: 252 in the model, 244 compared (4 through their OBSOLETE_* original),
 coverage: 87 IDAPython names are called, 87 of them are named in the documentation, 0 are not
 signatures: 254 callables in the model: 27 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 206 not resolvable (158 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 117 module-level functions the model defines, 103 are in the export list, 14 only in the SDK's Python source, 0 nowhere: 
-citations: 1027 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 742 name a symbol their module exports, 118 are the comment for the parameter the sentence names, 166 point into code (behaviour, not a name); 78 quoted phrases, 78 of them in the cited file; 1 worth a look
+citations: 1055 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 762 name a symbol their module exports, 119 are the comment for the parameter the sentence names, 174 point into code (behaviour, not a name); 80 quoted phrases, 80 of them in the cited file; 0 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -139,7 +139,7 @@ see §7.
 | `ida_name.is_ident(name)` (round 60: the gate before a name is written) | `bool is_ident(const char *name)` — name.hpp:233, "Is a valid name? (including ::MangleChars)"; exported at api_contents.brief:14046 | ✅ the database's own `ida.cfg` answers which characters a name may have — the only authority, see §7 |
 | `ida_funcs.get_func_start(ea)` (through `ida_compat.func_start()`) | `idaman ea_t ida_export get_func_start(ea_t ea);` -- funcs.hpp:822, "if `ea` is in a tail chunk, returns the owning function's start address" (:818), `BADADDR` when there is no function (:820); the documented replacement for the deprecated `get_func()` (:326) | ✅ same answer as `get_func(ea)->start_ea` for every call site (§4.29); the pointer form stays for IDAs without the address API |
 | `ida_kernwin.action_desc_t(name, label, handler, shortcut, tooltip)` + `register_action(desc)` / `unregister_action(name)` | `struct action_desc_t` — kernwin.hpp:5053; `bool register_action(const action_desc_t &desc)` — :5647; `bool unregister_action(const char *name)` — :5657; the apidoc builds one with three arguments for a dynamic action (`apidoc/ida_kernwin.py:401`) | ✅ the plugin passes `(name, label, handler, None, label)`, so `shortcut` is empty and the tooltip repeats the label; a `False` answer is the "not registered" case the plugin reports once |
-| `attach_action_to_menu("Edit/Plugins/", name, SETMENU_APP)` / `detach_action_from_menu("Edit/Plugins/", name)` | `attach_action_to_menu(const char *menupath, const char *name, int flags=0)` — kernwin.hpp:5754-5760; `detach_action_from_menu(const char *menupath, const char *name)` — :5768-5774 | ✅ the pair is symmetric (same path, same name), which is what makes the unregister path work |
+| `attach_action_to_menu("PyClassInformer/", name, SETMENU_APP)` / `detach_action_from_menu("PyClassInformer/", name)` (round 116 took the path out of `Edit/Plugins/`) | `attach_action_to_menu(const char *menupath, const char *name, int flags=0)` — kernwin.hpp:5754-5760; `detach_action_from_menu(const char *menupath, const char *name)` — :5768-5774 | ✅ the pair is symmetric (same path, same name), which is what makes the unregister path work |
 | `attach_action_to_popup(widget, popup_handle, name)` | `attach_action_to_popup(TWidget *, TPopupMenu *, const char *name, const char *popuppath=nullptr, int flags=0)` — kernwin.hpp:6090-6095 | ✅ the two optional arguments default to appending to the popup, which is what a plugin wants |
 | `ida_kernwin.get_screen_ea()` (the navband of the result window) | `inline ea_t get_screen_ea()` — kernwin.hpp:5374 | ✅ |
 | `ida_kernwin.get_kernel_version()` (the last fallback of `get_sdk_version()`) | `ssize_t get_kernel_version(char *buf, size_t bufsize)` — kernwin.hpp:1424 (the Python wrapper returns the string) | ✅ it is only asked when `ida_pro.IDA_SDK_VERSION` is missing (§4.1) and the string is parsed defensively |
@@ -2155,8 +2155,11 @@ them was a wrong *explanation* rather than a wrong call.
     * `ida_compat.create_the_menu()` -- `create_menu(name, label, near)`, whose
       name "must be unique" (kernwin.hpp:5716), label and insertion point are
       documented at :5717-5718, and which returns "success" (kernwin.hpp:5719,
-      the declaration is :5720); a top-level menu after *View*, the same shape
-      as the SDK's own example
+      the declaration is :5720).  A top-level menu, and ``menupath="View"``
+      names an existing menu, which IDA resolves "by its name" and then inserts
+      the new menu in the menubar **before** it (kernwin.hpp:5699-5701) -- a
+      real IDA 9.5 drew *PyClassInformer* between *Search* and *View*
+      (docs/real-ida-checks.md 9.78), the same shape as the SDK's own example
       (`plugins/idapython/examples/ui/misc/add_menus.py:22`, which attaches into
       it with the menu label as the path, :52-63).  A `False` is the previous
       load's menu and is not an error -- a reload is how this plugin is
@@ -2239,6 +2242,87 @@ them was a wrong *explanation* rather than a wrong call.
     answered, an empty menu of ours is said as empty with `0 of the 7 labels`,
     and the report keeps saying it; `test_qtutils` -- a menu with our title and no
     items is returned, while a menu with neither is not.
+
+64. **The menu, checked against all three statements the SDK makes (round
+    118).**  Round 116 moved the entries; round 117 made the load say what IDA
+    holds; a real IDA 9.5 then drew the menu -- so this round asked the other
+    question: is *our* description of it right, or does it only look right
+    because it happens to work?  Three sources exist in the SDK tree, and every
+    claim below was checked against each of them:
+
+    * `include/kernwin.hpp` -- `create_menu()` kernwin.hpp:5695-5719 (the
+      declaration at kernwin.hpp:5720), `delete_menu()` kernwin.hpp:5729-5735,
+      the note on `attach_action_to_menu()` kernwin.hpp:5739-5741 and its
+      `menupath` rules kernwin.hpp:5742-5752 (declaration kernwin.hpp:5754), the
+      `SETMENU_*` block kernwin.hpp:131-140;
+    * `plugins/idapython/examples/ui/misc/add_menus.py` -- the top-level menu
+      at add_menus.py:22, the submenu at add_menus.py:23, the attach loop at
+      add_menus.py:52-63;
+    * `plugins/idapython/apidoc/ida_kernwin.py` -- the Python-level docstrings.
+      **It says nothing about any of these calls** (624 lines; the only
+      `SETMENU_` mention is the `flags` of
+      `attach_dynamic_action_to_popup()`, ida_kernwin.py:408).  So the header is the only
+      authority here, and that is worth knowing before trusting a Python-side
+      impression of what the calls mean.
+
+    What the cross-check found, and what it changed:
+
+    * **The menu goes *before* the menu it names, not after.**  "First, IDA will
+      try and resolve the corresponding menu by its name. If such an existing
+      menu is found and is present in the menubar, then the new menu will be
+      inserted in the menubar before it" (kernwin.hpp:5699-5701).  The docstring
+      of `create_the_menu()`, item 62, row 9.76, the README and a test all said
+      *after* *View* -- an assumption nothing said, and a real IDA 9.5 put
+      *PyClassInformer* between *Search* and *View* (row 9.78).  All five now say
+      *before*, with the citation.  The example's `"View"`
+      (add_menus.py:22) is the same string we pass, which is what makes the header's "by its name" apply to
+      us at all;
+    * **`SETMENU_APP` is "add menu item after the specified path"**
+      (kernwin.hpp:139), not
+      "append to the end of the menu"; the comment in `pci_port.py` /
+      `pci_chooser.py` / `pci_plugin_t` already quoted it right, and the field
+      note that said otherwise is not in the tree.  With a path ending in `/`
+      ("the menu itself") "after" is the end of that menu, which is the order a
+      real IDA drew (row 9.78);
+    * **The path form differs from the example's, on purpose.**  For its
+      top-level menu the example attaches with the plain label
+      (``add_menus.py:52-63``, `"Custom menu"`, `SETMENU_INS`); this plugin
+      attaches with `"PyClassInformer/"` and `SETMENU_APP`, which is the
+      *submenu* form the example itself uses for `"View/Custom submenu/"`.  Both
+      are the trailing-slash convention of kernwin.hpp:5707-5714 and the prefix
+      rule of kernwin.hpp:5745; ours is the one a real 9.5 was measured with, so
+      it stays.  This is
+      recorded as a difference, not as support for changing a path that draws
+      all seven entries;
+    * **"You should not change top level menu, or the Edit,Plugins submenus"**
+      (kernwin.hpp:5739-5741) still names *top level* menus, and the menu this plugin makes
+      *is* top level.  The reading taken here is that the note lists IDA's own
+      menus -- the sentence continues "If you want to modify the debugger menu,
+      do it at the ui_debugger_menu_change event (ida might destroy your menu
+      item if you do it elsewhere)", and both sentences are about menus IDA
+      builds and rebuilds.  A menu made by `create_menu()` exists to be filled
+      (the example does exactly that, add_menus.py:22 + add_menus.py:52-63),
+      and 9.5 drew all seven
+      (row 9.78).  The header does not spell out "IDA's own", so this is marked
+      as the reading the evidence supports, not as a sentence that says it;
+    * **`delete_menu()` has no note about attached items**
+      (kernwin.hpp:5729-5735).  The
+      teardown detaches and unregisters the seven first, then deletes the menu,
+      so the order never depends on what an undocumented `delete_menu()` would
+      do with a full menu.  Not measured in a real IDA: a teardown at exit
+      cannot be seen, and a reload's is checked by row 9.78 (b).
+
+    Unmeasured, and said so: that a *reload* in a real 9.5 leaves one menu with
+    each entry once (`delete_menu()` at teardown, `create_menu()` at the next
+    load, which then answers `False` because the menu is there).  The mock
+    covers the sequence; row 9.78 (b) is where a person writes down the real
+    answer.
+
+    Tests: `test_ui` -- the seven labels are distinct and each starts with the
+    menu label followed by `:`, which is the string the Qt probe of round 116
+    searches for, and `MENU_PATH` is that label plus `/`; the docstring of
+    `test_the_load_creates_its_own_menu` now states the *before* rule and cites
+    kernwin.hpp:5699-5701.
 
 ## 5. The message channel (`print`)
 
