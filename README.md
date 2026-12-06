@@ -994,14 +994,30 @@ changed: "You should not change top level menu, or the Edit,Plugins submenus"
 (`kernwin.hpp:5739-5741`, the note on `attach_action_to_menu()`). IDA 9.5
 accepted every attach into it, answered `True`, and drew three of the seven
 entries -- which is that sentence taking effect. All seven are now in a menu
-this plugin creates itself, **PyClassInformer** in the menu bar (right after
-*View*, as the SDK's own `add_menus.py` example does it), and every one of them
-starts with `PyClassInformer:`, the plugin's own one included
-(`PyClassInformer: Yet Another RTTI Parser`). The JSON import is also in the
-**right-click menu of the result list** (`[PyClassInformer] N vftables`), first,
-above the three export entries -- the window shows the classes, so it is where a
-person looks for the way in. The hotkey `Alt-Shift-L` and the toolbar are
-unchanged. The banner in the Output window says where they are at every load:
+this plugin creates itself, **PyClassInformer** in the menu bar, just *before*
+*View*: `menupath="View"` names a menu, and IDA inserts the new one "before it"
+(`kernwin.hpp:5699-5701`), the same call the SDK's own `add_menus.py` example
+makes. Every entry starts with `PyClassInformer:`, the plugin's own one included
+(`PyClassInformer: Yet Another RTTI Parser`). A real IDA 9.5 (9.5.0.261026)
+draws it like this, in the order the entries are attached:
+
+```
+File  Edit  Jump  Search  [PyClassInformer]  View  Debugger  Extensions  Options  Windows  Help
+                            ├ PyClassInformer: Yet Another RTTI Parser
+                            ├ PyClassInformer: Save the RTTI names for another database...
+                            ├ PyClassInformer: Preview the RTTI names of another database...
+                            ├ PyClassInformer: Import the RTTI names from a JSON file...
+                            ├ PyClassInformer: Export RTTI report as JSON...
+                            ├ PyClassInformer: Export RTTI report as CSV...
+                            └ PyClassInformer: Export RTTI report as text...
+```
+
+*Edit > Plugins* now holds only IDA's own `PyClassInformer` entry with
+`Alt+Shift+L` -- that is the plugin, not the seven. The JSON import is also in
+the **right-click menu of the result list** (`[PyClassInformer] N vftables`),
+first, above the three export entries -- the window shows the classes, so it is
+where a person looks for the way in. The hotkey `Alt-Shift-L` and the toolbar
+are unchanged. The banner in the Output window says where they are at every load:
 
 ```
 The JSON entries (import, preview, save) are in the PyClassInformer menu and in the right-click menu of the result list.
@@ -1613,7 +1629,7 @@ rounds, the widgets and the exports.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 63 things that comparison fixed. Round 112 also turned the
+each one — and the 64 things that comparison fixed. Round 112 also turned the
 sweep on `pyclassinformer_plugin.py` itself: the file IDA loads was outside it,
 so its calls and citations were the only ones nobody had compared, and the two
 names it had never mentioned (`detach_action_from_toolbar`, `unregister_timer`)

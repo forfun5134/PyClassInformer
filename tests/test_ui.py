@@ -1730,7 +1730,8 @@ class TestWhereTheEntriesAre(unittest.TestCase):
 
         "You should not change top level menu, or the Edit,Plugins submenus"
         (kernwin.hpp:5739-5741) -- so the seven entries get a menu this plugin
-        makes: ``create_menu()`` right after *View*, the shape of the SDK's own
+        makes: ``create_menu()`` just *before* View (kernwin.hpp:5699-5701
+        inserts a named menu "before it"), the shape of the SDK's own
         example (plugins/idapython/examples/ui/misc/add_menus.py:22, round 116).
         """
         import ida_kernwin
@@ -1806,6 +1807,18 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         _value, out = harness.capture_stdout(self.plugin.report_menu_entries)
         self.assertIn("the menu itself cannot be read here (no Qt in this "
                       "session)", out)
+
+    def test_every_entry_label_starts_with_the_menu_name(self):
+        """The Qt probe of round 116 finds the menu *by* these labels."""
+        import pyclassinformer.ida_compat as ida_compat
+        labels = [label for _name, label, _path in self.plugin._menu_entries()]
+        self.assertEqual(7, len(labels))
+        self.assertEqual(7, len(set(labels)))       # no two the same text
+        for label in labels:
+            self.assertTrue(label.startswith(ida_compat.MENU_LABEL + ":"),
+                            label)
+        # ... and the path is that label: a menu is named by its label in a path
+        self.assertEqual(ida_compat.MENU_LABEL + "/", ida_compat.MENU_PATH)
 
     def test_the_report_says_what_create_menu_answered(self):
         """A ``False`` on a fresh start is not the reload it is meant to be."""

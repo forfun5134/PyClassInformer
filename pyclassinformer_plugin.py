@@ -297,7 +297,8 @@ def report_menu_entries():
               "pyclassinformer_plugin.py, and complete?" % (module_name, error))
     if not _IMPORT_FAILURES:
         # the context menu would be missing exactly the entries that are
-        # missing from *Edit/Plugins*, so the sentence is not said (round 108)
+        # missing from the *PyClassInformer* menu, so the sentence is not said
+        # (round 108; the menu is the plugin's own since round 116)
         print("[PyClassInformer] the JSON entries are also in the right-click "
               "menu of the result list; the JSON import needs a database that is "
               "open")
@@ -523,10 +524,11 @@ class pci_plugin_t(ida_idaapi.plugin_t):
     #: attach there while drawing three of the seven entries.
     menu_path = ida_compat.MENU_PATH
     #: the text of the menu entry.  ``comment`` is what IDA's plugin list calls
-    #: this plugin; in *Edit/Plugins* the entry is grouped with the six JSON and
-    #: export ones under the name a person looks for (round 104) -- a menu entry
-    #: called "Yet Another RTTI Parser" is one nobody scanning for
-    #: "PyClassInformer" finds.
+    #: this plugin; in the *PyClassInformer* menu the entry is grouped with the
+    #: six JSON and export ones under the name a person looks for (round 104) --
+    #: a menu entry called "Yet Another RTTI Parser" is one nobody scanning for
+    #: "PyClassInformer" finds.  A real IDA 9.5 draws them in exactly that
+    #: shape (docs/real-ida-checks.md 9.78).
     menu_label = wanted_name + ": " + comment
 
     act_icon = _load_icon()
@@ -862,8 +864,9 @@ class pci_plugin_t(ida_idaapi.plugin_t):
         # reported that the entry was missing (round 103) -- so the banner says
         # where it is.  It is said *after* the registration attempts and only
         # for the entries that made it: a copy whose folder was not replaced, or
-        # an IDA that refused a name, was told right below the warning that they
-        # were not there that the JSON entries were in Edit/Plugins (round 108).
+        # an IDA that refused a name, is told right below the warning that they
+        # were not there that the JSON entries are in the *PyClassInformer* menu
+        # (round 108; that menu since round 116).
         self.say_what_was_missing(put_back,
                                   "had been taken out while this load was running")
         # Round 115: every call above answers "success", and a real IDA answered

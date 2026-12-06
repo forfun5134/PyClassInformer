@@ -148,8 +148,8 @@ def popup_entries():
     imported here rather than at the top of the file: it pulls in the parser, and
     a chooser must open (and offer its export entries) even when that import
     fails.  The failure is not silent where it matters -- ``pci_port`` says it
-    itself when it cannot register an action, and the menu of *Edit/Plugins* is
-    where the entries are supposed to be.
+    itself when it cannot register an action, and the *PyClassInformer* menu of
+    the menu bar is where the entries are supposed to be (round 116).
     """
     entries = []
     try:
@@ -261,8 +261,9 @@ class pci_chooser_t(ida_kernwin.Choose):
         103).
 
         A failure is said once per session: the context menu would otherwise
-        be missing an entry with nothing to explain it.  The menu of
-        *Edit/Plugins* still has them, so the sentence says where to look.
+        be missing an entry with nothing to explain it.  The *PyClassInformer*
+        menu of the menu bar still has them (round 116 took them out of
+        *Edit/Plugins*), so the sentence says where to look.
 
         ``attach_action_to_popup()`` answers "``\\return`` success"
         (kernwin.hpp:6088), so a ``False`` is a failure too and is said the same
