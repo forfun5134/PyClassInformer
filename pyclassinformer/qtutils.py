@@ -156,12 +156,17 @@ def menus_holding(prefix):
         except Exception:
             continue
         texts = [text for text in texts if text]
-        if not any(text.startswith(prefix) for text in texts):
-            continue
         try:
             title = menu.title()
         except Exception:
             title = ""
+        # a menu that is *ours* is returned even when it holds nothing yet: the
+        # difference between "the menu is there and empty" and "the menu was
+        # never made" is the whole question of round 116-117, and a filter on
+        # the items alone cannot tell them apart
+        if not any(text.startswith(prefix) for text in texts) \
+                and not (title or "").startswith(prefix):
+            continue
         key = (title, tuple(texts))
         if key in seen:
             continue

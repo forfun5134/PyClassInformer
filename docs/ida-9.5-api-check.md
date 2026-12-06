@@ -56,7 +56,7 @@ with the numbers the table quotes:
 | `signatures` | every callable the mock defines (254) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (117) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 27 compared directly and **18 through their `idc` name** (§4.37), 206 not resolvable (158 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 117 module-level functions exists** (103 in the export list, 14 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (61, in 37 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (87) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1026 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **742 name a symbol their module exports**, 118 are the comment for the parameter the sentence names, 165 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **78 quoted phrases, all of them in the file they cite** (§4.34), with **1 worth a look** (the `\\param menupath` line of `create_menu()`, which names a parameter and not a symbol) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1027 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **742 name a symbol their module exports**, 118 are the comment for the parameter the sentence names, 166 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **78 quoted phrases, all of them in the file they cite** (§4.34), with **1 worth a look** (the `\\param menupath` line of `create_menu()`, which names a parameter and not a symbol) |
 
 The block below is what the seven checks print on this tree, verbatim; the column
 above is the same numbers in prose.  `counts` compares the block line by line and
@@ -77,7 +77,7 @@ constants: 252 in the model, 244 compared (4 through their OBSOLETE_* original),
 coverage: 87 IDAPython names are called, 87 of them are named in the documentation, 0 are not
 signatures: 254 callables in the model: 27 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 206 not resolvable (158 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 117 module-level functions the model defines, 103 are in the export list, 14 only in the SDK's Python source, 0 nowhere: 
-citations: 1026 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 742 name a symbol their module exports, 118 are the comment for the parameter the sentence names, 165 point into code (behaviour, not a name); 78 quoted phrases, 78 of them in the cited file; 1 worth a look
+citations: 1027 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 742 name a symbol their module exports, 118 are the comment for the parameter the sentence names, 166 point into code (behaviour, not a name); 78 quoted phrases, 78 of them in the cited file; 1 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -2193,6 +2193,52 @@ them was a wrong *explanation* rather than a wrong call.
     reload's `False` says nothing, and the report reads the menu when Qt is there
     (`test_qtutils.TestTheMenuWalk` covers the walk: the menu found by an item,
     an unreadable menu skipped, two wrappers of one menu, no Qt, no application).
+
+63. **The load reads the menus, and says what `create_menu()` answered (round
+    117).**  Round 116 moved the seven entries out of *Edit/Plugins* into a menu
+    of the plugin's own, and the next screenshot showed the first half working:
+    *Edit > Plugins* no longer holds a single `PyClassInformer:` item (only IDA's
+    own entry for the plugin, with its hotkey).  What the screenshot could not
+    show is the menu bar -- and the entry point of `report_menu_entries()`, which
+    is where the Qt block of round 116 lives, was a console command nobody had
+    run yet.  So the load says it now:
+
+    * `say_what_the_menu_holds()` runs at the end of `init()`, right after the
+      re-attach of round 115 and before the banner, so the Output window of an
+      ordinary load carries the menus and the labels they hold -- the paste is
+      the measurement;
+    * the answer of the *first* `create_menu()` of the session is kept on
+      `ida_kernwin` (`_MENU_ANSWER`, for the reason `_OWNER` lives there) and
+      printed as `create_menu() answered True` / `False`.  The later calls of a
+      load answer `False` because the menu this load just made is there, which
+      says nothing, so only the first answer is kept;
+    * `qtutils.menus_holding()` now returns a menu whose *title* starts with the
+      prefix even when it holds no item, and the report prints it as
+      `PyClassInformer: (no items)`.  "The menu exists and is empty" and "the menu
+      was never made" are different states, and the filter on the item texts of
+      round 116 could not tell them apart.
+
+    What the three readings mean, and the reason each is in the output:
+
+    * `create_menu() answered True` and `PyClassInformer: (no items)` -- the menu
+      is there, `attach_action_to_menu()` answered `True` for all seven, and no
+      item is drawn: then the *path* is what IDA does not resolve as this plugin
+      reads it (`PyClassInformer/` against the plain label the SDK's example
+      passes, ``plugins/idapython/examples/ui/misc/add_menus.py:52-63``), and the
+      next round changes the form of the path, not the place;
+    * `create_menu() answered False` on a fresh start, and no menu with that
+      title in the list -- then the name was taken by something else, and the
+      entries were attached into a menu that never existed;
+    * the menu listed with `create_menu() answered True` and all seven texts --
+      then round 116 fixed it, and the entries are where the README says.
+
+    Unmeasured until the paste arrives: which of the three it is.  The row to
+    write it down in is `docs/real-ida-checks.md` 9.77.
+
+    Tests: `test_ui` -- the load reads the menus and says what `create_menu()`
+    answered, an empty menu of ours is said as empty with `0 of the 7 labels`,
+    and the report keeps saying it; `test_qtutils` -- a menu with our title and no
+    items is returned, while a menu with neither is not.
 
 ## 5. The message channel (`print`)
 

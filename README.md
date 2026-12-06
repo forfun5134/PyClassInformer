@@ -1094,7 +1094,15 @@ in `repair_menu()` -- and the load says what IDA answered:
 
 ```
 [PyClassInformer] the 7 entries were detached from the menu and attached again: IDA answered True for every one.
+[PyClassInformer] create_menu() answered True
+[PyClassInformer] what IDA's menus hold now (read from Qt):
+  PyClassInformer: PyClassInformer: Yet Another RTTI Parser | PyClassInformer: Export RTTI report as JSON... | ...
+[PyClassInformer] 7 of the 7 labels are in a menu text for text
 ```
+
+The last three lines are round 117's: the load reads IDA's own menus (Qt) and
+prints what they hold, because no action-API call can say whether an item is
+*drawn* -- and `attach_action_to_menu()` answering `True` is not that.
 
 When one of the fourteen answers is `False`, the line names the entry with both
 answers (`pyclassinformer:port_save (detach True, attach False)`), because which
@@ -1605,7 +1613,7 @@ rounds, the widgets and the exports.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 62 things that comparison fixed. Round 112 also turned the
+each one — and the 63 things that comparison fixed. Round 112 also turned the
 sweep on `pyclassinformer_plugin.py` itself: the file IDA loads was outside it,
 so its calls and citations were the only ones nobody had compared, and the two
 names it had never mentioned (`detach_action_from_toolbar`, `unregister_timer`)

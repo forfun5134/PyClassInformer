@@ -1807,6 +1807,33 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         self.assertIn("the menu itself cannot be read here (no Qt in this "
                       "session)", out)
 
+    def test_the_report_says_what_create_menu_answered(self):
+        """A ``False`` on a fresh start is not the reload it is meant to be."""
+        import ida_kernwin
+        self.assertEqual((True, ""),
+                         getattr(ida_kernwin, self.plugin._MENU_ANSWER))
+        _value, out = harness.capture_stdout(self.plugin.report_menu_entries)
+        self.assertIn("create_menu() answered True", out)
+
+    def test_the_load_reads_the_menus_too(self):
+        """The Output window of a load carries the Qt answer, not only the report."""
+        _value, out = harness.capture_stdout(self.entry.init)
+        self.assertIn("the menu itself cannot be read here (no Qt in this "
+                      "session)", out)          # what a session without Qt says
+        self.assertIn("create_menu() answered", out)
+
+    def test_an_empty_menu_of_ours_is_said_as_empty(self):
+        saved = self.plugin.qtutils.menus_holding
+        self.plugin.qtutils.menus_holding = \
+            lambda prefix: [("PyClassInformer", [])]
+        try:
+            _value, out = harness.capture_stdout(self.plugin.report_menu_entries)
+        finally:
+            self.plugin.qtutils.menus_holding = saved
+        self.assertIn("PyClassInformer: (no items)", out)
+        self.assertIn("0 of the 7 labels are in a menu text for text", out)
+        self.assertIn("the other 7 are not", out)
+
     def test_the_report_lists_what_ida_s_menu_holds(self):
         """The one question the action API cannot answer, asked of the menu.
 
