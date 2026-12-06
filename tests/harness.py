@@ -45,6 +45,7 @@ def reset_modules():
     del ida_kernwin.ASKED[:]
     ida_kernwin.ASK_YN_ANSWER["value"] = 1
     del ida_kernwin.MESSAGES[:]
+    ida_kernwin.MENUS.clear()              # a menu a plugin made goes with it
     ida_kernwin.TIMERS.clear()             # no timer outlives a database
     ida_kernwin.HEADLESS[0] = False
     del ida_kernwin.DOCK_CALLS[:]

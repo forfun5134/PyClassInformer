@@ -78,7 +78,10 @@ class export_action_t(ida_kernwin.action_handler_t):
 _REGISTER_FAILED = set()
 
 #: where the entries go (kernwin.hpp:5742-5754; ``SETMENU_APP`` is 0x1, :139)
-MENU_PATH = "Edit/Plugins/"
+#: the menu of round 116: this plugin creates it (``ida_compat.create_the_menu()``)
+#: instead of attaching into ``Edit/Plugins/``, which IDA documents as not to be
+#: changed (kernwin.hpp:5739-5741)
+MENU_PATH = ida_compat.MENU_PATH
 MENU_FLAGS = getattr(ida_kernwin, "SETMENU_APP", 0x1)
 
 
@@ -123,8 +126,8 @@ def register_export_actions(register=True, only=None):
             continue
         _REGISTER_FAILED.add(name)
         print("[PyClassInformer] Warning: the export action \"{}\" could not be "
-              "registered ({}). It is not in the Edit/Plugins menu."
-              .format(label, why))
+              "registered ({}). It is not in the {} menu."
+              .format(label, why, ida_compat.MENU_LABEL))
 
 
 register_export_actions(register=True)
@@ -280,7 +283,7 @@ class pci_chooser_t(ida_kernwin.Choose):
             label, why = failed[0]
             print("[PyClassInformer] Warning: \"{}\" could not be added to the "
                   "context menu of the list ({}). The same entries are in the "
-                  "Edit/Plugins menu.".format(label, why))
+                  "{} menu.".format(label, why, ida_compat.MENU_LABEL))
         return 0
 
     def OnClose(self):

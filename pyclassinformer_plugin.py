@@ -154,7 +154,7 @@ def _menu_entries():
             _IMPORT_FAILURES.append((module_name, e))
             continue
         for name, label, _what in getattr(module, attribute, ()):
-            entries.append((getattr(module, "MENU_PATH", "Edit/Plugins/"),
+            entries.append((getattr(module, "MENU_PATH", ida_compat.MENU_PATH),
                             label, name))
     return entries
 
@@ -207,6 +207,44 @@ def _entry_reason(name):
     return "IDA has no action by that name"
 
 
+def say_what_the_menu_holds():
+    """Print what IDA's menus hold *now*, read from Qt, and which labels are out.
+
+    Every other line of this report is a question about the *action name*: the
+    record says what this session registered, and ``get_action_label()`` says
+    that the name is taken (kernwin.hpp:6235-6240).  Neither is the menu.  A real
+    IDA 9.5 answered ``True`` to ``detach_action_from_menu()`` and
+    ``attach_action_to_menu()`` for all seven entries (round 115) and still drew
+    three of them, so the list of items is read where it exists: in the Qt menus
+    (round 116).
+
+    ``qtutils.menus_holding()`` answers ``None`` when there is no Qt to ask
+    (idalib, text mode); that is said as "not read", never as "empty".
+    """
+    entries = _menu_entries()
+    menus = qtutils.menus_holding("PyClassInformer")
+    if menus is None:
+        print("[PyClassInformer] the menu itself cannot be read here (no Qt in "
+              "this session), so this report is the record and IDA's answers only")
+        return
+    if not menus:
+        print("[PyClassInformer] no menu of this IDA holds an item starting with "
+              "\"PyClassInformer\": the menu has none of the %d entries"
+              % len(entries))
+        return
+    print("[PyClassInformer] what IDA's menus hold now (read from Qt):")
+    texts = []
+    for title, items in menus:
+        print("  %s: %s" % (title or "(a menu without a title)", " | ".join(items)))
+        texts.extend(items)
+    absent = [(name, label) for _where, label, name in entries if label not in texts]
+    print("[PyClassInformer] %d of the %d labels are in a menu text for text%s"
+          % (len(entries) - len(absent), len(entries),
+             "; the other %d are not: %s"
+             % (len(absent), ", ".join("%s (%s)" % pair for pair in absent))
+             if absent else ""))
+
+
 def report_menu_entries():
     """Print where each menu entry of this plugin is, and why one may be missing.
 
@@ -257,6 +295,7 @@ def report_menu_entries():
         print("[PyClassInformer] the JSON entries are also in the right-click "
               "menu of the result list; the JSON import needs a database that is "
               "open")
+    say_what_the_menu_holds()
 
 
 def repair_menu():
@@ -284,14 +323,15 @@ def repair_menu():
     print("[PyClassInformer] %s" % _identity_line())
     missing = entry.missing_entries()
     if not missing:
-        print("[PyClassInformer] all %d entries are in Edit/Plugins; nothing to "
-              "repair." % ENTRY_COUNT)
+        print("[PyClassInformer] all %d entries are in the %s menu; nothing to "
+              "repair." % (ENTRY_COUNT, ida_compat.MENU_LABEL))
     else:
         entry.put_the_entries_back()
         still = entry.missing_entries()
-        print("[PyClassInformer] %d of the %d entries were not in Edit/Plugins; %d "
+        print("[PyClassInformer] %d of the %d entries were not in the %s menu; %d "
               "are back now."
-              % (len(missing), ENTRY_COUNT, len(missing) - len(still)))
+              % (len(missing), ENTRY_COUNT, ida_compat.MENU_LABEL,
+                 len(missing) - len(still)))
         if still:
             print("[PyClassInformer] still missing: %s"
                   % ", ".join("%s (%s)" % (name, _entry_reason(name))
@@ -303,10 +343,13 @@ def repair_menu():
     # taken, the record still says attached, and the entry is not in the menu
     # (round 115).  So the menu is written again in every case, and a refused
     # attach is named with its answer.
-    print("[PyClassInformer] whether an item is drawn cannot be asked (only "
-          "whether its name is taken), so each of the seven is detached from the "
-          "menu and attached again now:")
+    print("[PyClassInformer] whether an item is drawn cannot be asked of the "
+          "action API (only whether its name is taken), so each of the seven is "
+          "detached from the menu and attached again now:")
     entry.say_the_entries_were_attached_again(entry.attach_the_entries_again())
+    # ... and the menu itself is read afterwards: it is the only place the
+    # question "is the item there" has an answer at all (round 116)
+    say_what_the_menu_holds()
 
 
 #: the owner of the entries, hung off ``ida_kernwin`` for the reason
@@ -464,7 +507,11 @@ class pci_plugin_t(ida_idaapi.plugin_t):
     toolbar_name = toolbar_displayed_name + 'Toolbar'
 
     action_name = "pyclassinformer:execute"
-    menu_path = "Edit/Plugins/"
+    #: the menu of round 116: this plugin's own, created with ``create_menu()``.
+    #: It used to be ``Edit/Plugins/``, which IDA documents as not to be changed
+    #: (kernwin.hpp:5739-5741) -- and a real IDA 9.5 answered "success" to every
+    #: attach there while drawing three of the seven entries.
+    menu_path = ida_compat.MENU_PATH
     #: the text of the menu entry.  ``comment`` is what IDA's plugin list calls
     #: this plugin; in *Edit/Plugins* the entry is grouped with the six JSON and
     #: export ones under the name a person looks for (round 104) -- a menu entry
@@ -585,16 +632,16 @@ class pci_plugin_t(ida_idaapi.plugin_t):
         there = [name for where, _label, name in entries
                  if ida_compat.entry_is_there(name, where)]
         if not _IMPORT_FAILURES and len(there) == ENTRY_COUNT:
-            ida_kernwin.msg("The JSON entries (import, preview, save) are in "
-                            "Edit/Plugins and in the right-click menu of the "
-                            "result list.%s" % os.linesep)
+            ida_kernwin.msg("The JSON entries (import, preview, save) are in the "
+                            "%s menu and in the right-click menu of the result "
+                            "list.%s" % (ida_compat.MENU_LABEL, os.linesep))
             return
         missing = [(where, name) for where, _label, name in entries
                    if not ida_compat.entry_is_there(name, where)]
-        ida_kernwin.msg("Only %d of the %d entries are in Edit/Plugins: %s. The "
+        ida_kernwin.msg("Only %d of the %d entries are in the %s menu: %s. The "
                         "Output window above says what IDA answered; "
                         "report_menu_entries() lists them.%s"
-                        % (len(there), ENTRY_COUNT,
+                        % (len(there), ENTRY_COUNT, ida_compat.MENU_LABEL,
                            ", ".join("%s (%s)" % (name, _entry_reason(name))
                                      for _where, name in missing), os.linesep))
 
@@ -619,6 +666,10 @@ class pci_plugin_t(ida_idaapi.plugin_t):
         takes an action *name* (kernwin.hpp:5752), and the record of what this
         session did is not an action IDA has.
         """
+        # the menu has to be there before anything is attached into it, and a
+        # session that lost it (a teardown that ran, a repair after an unload)
+        # must not lose the entries with it (round 116)
+        pci_plugin_t.make_the_menu()
         answers = []
         for where, _label, name in _menu_entries():
             if ida_compat.action_label_in_ida(name) is None:
@@ -653,6 +704,21 @@ class pci_plugin_t(ida_idaapi.plugin_t):
                                          _answer_word(attached)))
                          for name, detached, attached, note in refused),
                os.linesep))
+
+    @staticmethod
+    def make_the_menu():
+        """Create the menu the seven entries go into (round 116).
+
+        Every path that registers an entry calls this first: a repair of one
+        entry needs the menu as much as a load does, and ``create_menu()``
+        answers ``False`` for a menu that is already there, which is the normal
+        answer on a reload (the name "must be unique", kernwin.hpp:5716).
+        """
+        ok, why = ida_compat.create_the_menu()
+        if not ok and why:
+            ida_kernwin.msg("PyClassInformer: the menu could not be created (%s); "
+                            "the entries have nowhere to go.%s" % (why, os.linesep))
+        return ok
 
     def attach_to_menu_and_toolbar(self, only=()):
         """Register the action, its menu entry, and the toolbar.
@@ -731,6 +797,8 @@ class pci_plugin_t(ida_idaapi.plugin_t):
         #: the plugin object of this load, so a console call can repair the menu
         #: of a session that is already running (`repair_menu()`, round 114)
         setattr(ida_kernwin, _PLUGIN_OBJECT, self)
+        # the menu has to exist before anything is attached into it (round 116)
+        self.make_the_menu()
         ida_kernwin.msg("############### %s (%s) ###############%s" % (self.wanted_name, self.comment, os.linesep))
         ida_kernwin.msg("[PyClassInformer] %s%s" % (_identity_line(), os.linesep))
         ida_kernwin.msg("%s%s" % (self.help, os.linesep))
@@ -885,6 +953,9 @@ class pci_plugmod_t(g_obj):
             lambda: _unregister_export_actions(),
             # the same for the two port actions of pci_port
             lambda: _unregister_port_actions(),
+            # ... and the menu itself, which this plugin made: a menu left
+            # behind would list entries that are gone (round 116)
+            lambda: ida_compat.delete_the_menu(),
         ):
             try:
                 step()

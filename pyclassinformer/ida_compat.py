@@ -522,6 +522,62 @@ def _registry():
     return record
 
 
+#: the menu this plugin creates for its seven entries (round 116).
+#:
+#: It used to attach them to ``Edit/Plugins/``, which IDA documents as something
+#: not to do: "You should not change top level menu, or the Edit,Plugins
+#: submenus." (kernwin.hpp:5739-5741, the note on ``attach_action_to_menu()``).
+#: A real IDA 9.5 answered "success" to every attach into that submenu and drew
+#: three of the seven entries -- which is that sentence taking effect, not a bug
+#: in this project's reading of the answers.  The SDK's own example creates a
+#: menu and attaches into it (plugins/idapython/examples/ui/misc/add_menus.py:22),
+#: so this
+#: plugin does the same.
+MENU_NAME = "pyclassinformer"
+MENU_LABEL = "PyClassInformer"
+MENU_PATH = MENU_LABEL + "/"
+
+
+def create_the_menu(menu_name=MENU_NAME, menu_label=MENU_LABEL, near="View"):
+    """Create this plugin's menu in the menu bar; ``(ok, why)``.
+
+    ``create_menu()`` is "``\\return`` success" (kernwin.hpp:5719, the declaration
+    is :5720) and takes the name (which "must be unique", :5716), the label, and
+    where to insert it (:5718) -- a top-level menu after *View*, which is what
+    the SDK's example does (:5707 inserts a submenu, :5715 appends to the menu
+    bar when the path does not resolve).
+
+    A ``False`` is not an error this plugin can act on: the usual cause is the
+    previous load's menu, which is still there and is the one to use ("must be
+    unique" is what makes the second call answer ``False``).  So the caller says
+    nothing about it and lets the entries' own answers speak.
+    """
+    import ida_kernwin
+    try:
+        ok = bool(ida_kernwin.create_menu(menu_name, menu_label, near))
+    except Exception as e:
+        return (False, "{}: {}".format(type(e).__name__, e))
+    # a ``False`` is the previous load's menu, which is the one to use: the name
+    # "must be unique" (:5716), and a reload is the normal way this plugin is
+    # updated.  It is not an error and it is not said.
+    return (ok, "")
+
+
+def delete_the_menu(menu_name=MENU_NAME):
+    """Delete this plugin's menu; ``True`` when IDA says it did.
+
+    ``delete_menu()`` is "``\\return`` success" (kernwin.hpp:5731, the
+    declaration is :5732).  Called from the teardown that owns the entries, for
+    the same reason the entries are taken out: a menu nobody owns is a menu of
+    dead entries.
+    """
+    import ida_kernwin
+    try:
+        return bool(ida_kernwin.delete_menu(menu_name))
+    except Exception:
+        return False
+
+
 def register_menu_action(name, label, handler, menu_path, menu_flags, icon=-1,
                          tooltip=None):
     """Register an action and attach it to a menu; ``(ok, why)``.

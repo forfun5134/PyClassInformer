@@ -527,7 +527,7 @@ that test with a category that says why silence is right there:
 | `cleanup` | teardown: unhooking, unregistering | `qtutils.enable_toolbar_t.__del__` |
 
 A new silent handler fails the test until it is either given a message or put on
-the list, and the list fails the test when it goes stale. 80 handlers in 60
+the list, and the list fails the test when it goes stale. 87 handlers in 64
 functions are on the list today; the test checks those two numbers against the
 scan, so this sentence cannot drift away from the code.
 
@@ -535,11 +535,11 @@ Handlers that used to be silent now speak, because what they hid was visible --
 two of them in `ida_compat.apply_struct()` in round 102, where the two
 `except: pass` around `del_items()` and `create_struct()` also threw away the
 answer a `bool` return gives. `pci_chooser.register_export_actions()` names the export action IDA
-refused to register -- an entry missing from *Edit/Plugins* would otherwise have
+refused to register -- an entry missing from the plugin menu would otherwise have
 no explanation -- one line per action, and it does not repeat itself when the
 plugin registers twice. The context-menu handler says once per session that the
 export entries could not be added to the right-click menu of the list, and that
-they are still in *Edit/Plugins*. Failing to *unregister* at shutdown stays
+they are still in the plugin menu. Failing to *unregister* at shutdown stays
 silent: nothing the user can see is missing.
 
 ### Virtual method classification (<= IDA 7.7)
@@ -955,7 +955,8 @@ patched and an unpatched binary, an older and a newer version -- have the same
 classes in them, but usually only one of them has the *names*: a PDB, a mangled
 symbol table, or an hour of analysis. The port tool moves what one database
 knows into the other. It is a second, independent entry of the plugin: three
-entries in *Edit/Plugins*, under the three *Export RTTI report ...* ones --
+entries in the plugin's own **PyClassInformer** menu, under the three *Export
+RTTI report ...* ones --
 **Save** the names, **Preview** them, and **Import** them back from the JSON
 file.
 
@@ -987,23 +988,30 @@ its own RTTI is what the match is checked against.)
    the entry is still `pyclassinformer:port_apply`: only the label changed, in
    round 92, so that it reads as the counterpart of the three exports.)
 
-**Where the entries are, and what to do if one is missing.** The three are in
-*Edit/Plugins* -- all seven entries there start with `PyClassInformer:`, the
-plugin's own one included (`PyClassInformer: Yet Another RTTI Parser`), so they
-read as one group in the submenu -- and the JSON import is also in the **right-click
-menu of the result list** (`[PyClassInformer] N vftables`), first, above the
-three export entries -- the window shows the classes, so it is where a person
-looks for the way in. The banner in the Output window says so at every load:
+**Where the entries are, and what to do if one is missing.** Round 116 moved
+them out of *Edit/Plugins*, because IDA documents that submenu as one not to be
+changed: "You should not change top level menu, or the Edit,Plugins submenus"
+(`kernwin.hpp:5739-5741`, the note on `attach_action_to_menu()`). IDA 9.5
+accepted every attach into it, answered `True`, and drew three of the seven
+entries -- which is that sentence taking effect. All seven are now in a menu
+this plugin creates itself, **PyClassInformer** in the menu bar (right after
+*View*, as the SDK's own `add_menus.py` example does it), and every one of them
+starts with `PyClassInformer:`, the plugin's own one included
+(`PyClassInformer: Yet Another RTTI Parser`). The JSON import is also in the
+**right-click menu of the result list** (`[PyClassInformer] N vftables`), first,
+above the three export entries -- the window shows the classes, so it is where a
+person looks for the way in. The hotkey `Alt-Shift-L` and the toolbar are
+unchanged. The banner in the Output window says where they are at every load:
 
 ```
-The JSON entries (import, preview, save) are in Edit/Plugins and in the right-click menu of the result list.
+The JSON entries (import, preview, save) are in the PyClassInformer menu and in the right-click menu of the result list.
 ```
 
 and says something else when they are not all there -- a copy without its
 `pyclassinformer` folder, or an action IDA refused, gets this instead:
 
 ```
-Only 4 of the 7 entries are in Edit/Plugins: the Output window above says what IDA answered, and report_menu_entries() lists them.
+Only 4 of the 7 entries are in the PyClassInformer menu: the Output window above says what IDA answered, and report_menu_entries() lists them.
 ```
 
 The sentence is printed after the registrations, so it cannot claim what the
@@ -1047,7 +1055,7 @@ these two:
 
 `N of the 7 entries had been taken out while this load was running and K of them could not be put back`
 
-and the banner of round 108 then says `Only N of the 7 entries are in Edit/Plugins`,
+and the banner of round 108 then says `Only N of the 7 entries are in the PyClassInformer menu`,
 so that no line claims an entry that is not there. If you saw only some
 entries after updating, **quit and restart IDA** before anything else -- a
 restart has no old object to collect, and all seven come from a single load.
@@ -1597,7 +1605,7 @@ rounds, the widgets and the exports.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 61 things that comparison fixed. Round 112 also turned the
+each one — and the 62 things that comparison fixed. Round 112 also turned the
 sweep on `pyclassinformer_plugin.py` itself: the file IDA loads was outside it,
 so its calls and citations were the only ones nobody had compared, and the two
 names it had never mentioned (`detach_action_from_toolbar`, `unregister_timer`)

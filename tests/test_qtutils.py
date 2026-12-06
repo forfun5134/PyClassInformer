@@ -705,3 +705,114 @@ class TestTheMainWindow(QtTestCase):
             self.assertFalse(checker.is_dark_mode_with_main())
         finally:
             checker.get_main_window, checker.get_bgcolor = saved_main, saved_bg
+
+
+class _MenuItem(object):
+    """A stand-in ``QAction``: the text is all this walk reads."""
+
+    def __init__(self, text):
+        self._text = text
+
+    def text(self):
+        return self._text
+
+
+class _Menu(object):
+    """A stand-in ``QMenu``: a title and the texts of its actions."""
+
+    def __init__(self, title, texts, error=None):
+        self._title = title
+        self._texts = texts
+        self._error = error
+
+    def title(self):
+        return self._title
+
+    def actions(self):
+        if self._error is not None:
+            raise self._error
+        return [_MenuItem(text) for text in self._texts]
+
+
+class _MenuApplication(object):
+    """A stand-in ``QApplication`` for the menu walk."""
+
+    menus = []
+    has_instance = True
+
+    @classmethod
+    def instance(cls):
+        return cls if cls.has_instance else None
+
+    @classmethod
+    def allWidgets(cls):
+        return list(cls.menus)
+
+    @classmethod
+    def topLevelWidgets(cls):
+        return list(cls.menus)
+
+
+class TestTheMenuWalk(QtTestCase):
+    """The question the action API cannot answer: what a menu actually holds.
+
+    ``get_action_label()`` says only that an action *name* is taken
+    (kernwin.hpp:6235-6240) and ``attach_action_to_menu()`` only "success"
+    (:5752) -- a real IDA answered ``True`` to all fourteen calls of round 115
+    and still drew three of the seven entries (round 116).
+    """
+
+    def install_menus(self, menus, instance=True):
+        qt_core = types.SimpleNamespace(qVersion=lambda: "6.12.0",
+                                        Qt=types.SimpleNamespace())
+        QtWidgets = types.SimpleNamespace(
+            QMenu=_Menu, QApplication=_MenuApplication, QWidget=object,
+            QSplitter=object, QToolBar=object, QMainWindow=object)
+        fake = types.SimpleNamespace(QtCore=qt_core, QtWidgets=QtWidgets,
+                                     QtGui=types.SimpleNamespace(QImage=object))
+        sys.modules["PySide6"] = fake
+        sys.modules["shiboken6"] = types.SimpleNamespace(wrapInstance=lambda *a: a)
+        sys.modules["PyQt5"] = None
+        sys.modules["sip"] = None
+        self.use_sdk(950)
+        _MenuApplication.menus = list(menus)
+        _MenuApplication.has_instance = instance
+
+    def test_the_menus_that_hold_our_items_are_found(self):
+        import pyclassinformer.qtutils as qtutils
+        self.install_menus([
+            _Menu("File", ["Open", "Save"]),
+            _Menu("Plugins", ["PyClassInformer", "PyClassInformer: Export RTTI report as JSON..."]),
+        ])
+        found = qtutils.menus_holding("PyClassInformer")
+        self.assertEqual(found, [("Plugins", ["PyClassInformer",
+                                              "PyClassInformer: Export RTTI report as JSON..."])])
+
+    def test_a_menu_with_none_of_our_items_is_not_returned(self):
+        import pyclassinformer.qtutils as qtutils
+        self.install_menus([_Menu("File", ["Open", "NotPyClassInformer"]),
+                            _Menu("Options", [""])])
+        self.assertEqual(qtutils.menus_holding("PyClassInformer"), [])
+
+    def test_a_menu_that_cannot_be_read_is_skipped(self):
+        import pyclassinformer.qtutils as qtutils
+        self.install_menus([_Menu("broken", [], error=RuntimeError("no actions")),
+                            _Menu("Plugins", ["PyClassInformer: ..."])])
+        self.assertEqual(qtutils.menus_holding("PyClassInformer"),
+                         [("Plugins", ["PyClassInformer: ..."])])
+
+    def test_two_wrappers_of_one_menu_are_one_answer(self):
+        import pyclassinformer.qtutils as qtutils
+        texts = ["PyClassInformer: Export RTTI report as text."]
+        self.install_menus([_Menu("Plugins", texts), _Menu("Plugins", texts)])
+        self.assertEqual(qtutils.menus_holding("PyClassInformer"), [("Plugins", texts)])
+
+    def test_no_qt_is_no_answer(self):
+        import pyclassinformer.qtutils as qtutils
+        self.install(pyside6=False, pyqt5=False)
+        self.assertIsNone(qtutils.menus_holding("PyClassInformer"))
+
+    def test_no_application_is_no_answer(self):
+        import pyclassinformer.qtutils as qtutils
+        self.install_menus([_Menu("Plugins", ["PyClassInformer: ..."])], instance=False)
+        self.assertIsNone(qtutils.menus_holding("PyClassInformer"))

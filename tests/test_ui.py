@@ -452,7 +452,7 @@ class TestExportActions(unittest.TestCase):
         for name, label, fmt in self.chooser.EXPORT_ACTIONS:
             self.assertIn(name, ida_kernwin.ACTIONS, name)
             self.assertEqual(ida_kernwin.ACTIONS[name].label, label)
-            self.assertIn(("Edit/Plugins/", name), ida_kernwin.MENU_ATTACHMENTS)
+            self.assertIn(("PyClassInformer/", name), ida_kernwin.MENU_ATTACHMENTS)
             self.assertEqual(label, "PyClassInformer: Export RTTI report as {}...".format(
                 {"json": "JSON", "csv": "CSV", "txt": "text"}[fmt]))
 
@@ -469,7 +469,7 @@ class TestExportActions(unittest.TestCase):
         self.chooser.register_export_actions(register=False)
         for name, _, _ in self.chooser.EXPORT_ACTIONS:
             self.assertNotIn(name, ida_kernwin.ACTIONS)
-            self.assertNotIn(("Edit/Plugins/", name), ida_kernwin.MENU_ATTACHMENTS)
+            self.assertNotIn(("PyClassInformer/", name), ida_kernwin.MENU_ATTACHMENTS)
 
     def test_they_are_in_the_context_menu_of_the_list(self):
         import ida_kernwin
@@ -505,7 +505,7 @@ class TestExportActions(unittest.TestCase):
 
         A False is not an exception: it is the ordinary answer when the name is
         already in use.  The old code waited for an exception, so a menu entry
-        IDA refused was simply missing from Edit/Plugins (round 88).
+        IDA refused was simply missing from the PyClassInformer menu (round 88).
         """
         import ida_kernwin
         import pyclassinformer.ida_compat as ida_compat
@@ -513,7 +513,7 @@ class TestExportActions(unittest.TestCase):
         ida_kernwin.register_action = lambda desc: False
         try:
             ok, why = ida_compat.register_menu_action(
-                "pyclassinformer:round88a", "Round 88", None, "Edit/Plugins/", 0)
+                "pyclassinformer:round88a", "Round 88", None, "PyClassInformer/", 0)
         finally:
             ida_kernwin.register_action = saved
             ida_compat._registry()["actions"].discard("pyclassinformer:round88a")
@@ -539,7 +539,7 @@ class TestExportActions(unittest.TestCase):
         ida_kernwin.unregister_action = cannot_be_unregistered
         try:
             ok, why = ida_compat.register_menu_action(
-                name, "Round 104", None, "Edit/Plugins/", 0)
+                name, "Round 104", None, "PyClassInformer/", 0)
         finally:
             ida_kernwin.register_action = saved_register
             ida_kernwin.unregister_action = saved_unregister
@@ -561,12 +561,12 @@ class TestExportActions(unittest.TestCase):
         ida_kernwin.attach_action_to_menu = lambda path, aname, flags=0: False
         try:
             ok, why = ida_compat.register_menu_action(
-                name, "Round 88", None, "Edit/Plugins/", 0)
+                name, "Round 88", None, "PyClassInformer/", 0)
             still_registered = name in ida_kernwin.ACTIONS
         finally:
             ida_kernwin.attach_action_to_menu = saved
             ida_compat._registry()["actions"].discard(name)
-            ida_compat._registry()["attaches"].discard(("Edit/Plugins/", name))
+            ida_compat._registry()["attaches"].discard(("PyClassInformer/", name))
             ida_kernwin.ACTIONS.pop(name, None)
         self.assertFalse(ok)
         self.assertIn("its menu entry could not be added", why)
@@ -618,7 +618,7 @@ class TestExportActions(unittest.TestCase):
                 len([l for l in lines if label in l]) == 1,
                 "no warning named the action {}".format(label))
         self.assertIn("(ValueError: the action is taken)", lines[0])
-        self.assertIn("Edit/Plugins", lines[0])
+        self.assertIn("PyClassInformer menu", lines[0])
         self.assertIn("[PyClassInformer] Warning:", lines[0])
 
     def test_the_registration_warning_is_said_once(self):
@@ -674,7 +674,7 @@ class TestExportActions(unittest.TestCase):
         # one sentence for the three entries, and not one per right-click
         self.assertEqual(first.count("[PyClassInformer] Warning:"), 1)
         self.assertIn("(ValueError: no popup)", first)
-        self.assertIn("Edit/Plugins", first)
+        self.assertIn("PyClassInformer menu", first)
         self.assertEqual(second, "")
 
     def test_a_popup_entry_that_answers_false_is_said(self):
@@ -698,7 +698,7 @@ class TestExportActions(unittest.TestCase):
             self.chooser._POPUP_WARNED["said"] = False
         self.assertEqual(first.count("[PyClassInformer] Warning:"), 1)
         self.assertIn("attach_action_to_popup answered False", first)
-        self.assertIn("Edit/Plugins", first)
+        self.assertIn("The same entries are in the PyClassInformer menu", first)
         self.assertEqual(second, "")
 
     def test_a_reload_of_the_module_says_nothing(self):
@@ -735,7 +735,7 @@ class TestExportActions(unittest.TestCase):
         entry.term()
         for name in names:
             self.assertNotIn(name, ida_kernwin.ACTIONS)
-            self.assertNotIn(("Edit/Plugins/", name), ida_kernwin.MENU_ATTACHMENTS)
+            self.assertNotIn(("PyClassInformer/", name), ida_kernwin.MENU_ATTACHMENTS)
 
 
 class TestWhereTheEntriesAre(unittest.TestCase):
@@ -874,7 +874,7 @@ class TestWhereTheEntriesAre(unittest.TestCase):
                                      ("pyclassinformer:port_apply", "", ""),
                                      ("pyclassinformer:export_json", "", "")):
             self.assertEqual((False, False),
-                             ida_compat.menu_action_state(name, "Edit/Plugins/"),
+                             ida_compat.menu_action_state(name, "PyClassInformer/"),
                              name)
 
     def test_the_owner_is_marked_while_a_load_is_in_progress(self):
@@ -923,7 +923,7 @@ class TestWhereTheEntriesAre(unittest.TestCase):
                 done.append(True)
                 for name in ("pyclassinformer:execute", "pyclassinformer:port_save",
                              "pyclassinformer:port_check", "pyclassinformer:port_apply"):
-                    ida_compat.unregister_menu_action(name, "Edit/Plugins/")
+                    ida_compat.unregister_menu_action(name, "PyClassInformer/")
             return real()
 
         self.plugin._load_export_actions = export_with_an_old_teardown
@@ -935,7 +935,7 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         self.assertIn("they are back now", out)
         self.assertEqual(self.plugin.pci_plugin_t.missing_entries(self.entry), [])
         self.assertEqual(len(ida_kernwin.MENU_ATTACHMENTS), 7)
-        self.assertIn("The JSON entries (import, preview, save) are in Edit/Plugins", out)
+        self.assertIn("The JSON entries (import, preview, save) are in the PyClassInformer menu", out)
 
     def test_entries_that_cannot_be_put_back_are_said_to_be_missing(self):
         """A teardown that keeps taking them out: say so, do not claim them.
@@ -955,7 +955,7 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         def register_and_lose_the_plugin_entry(only=()):
             self.plugin.pci_plugin_t.attach_to_menu_and_toolbar(
                 self.entry, only)
-            ida_kernwin.detach_action_from_menu("Edit/Plugins/",
+            ida_kernwin.detach_action_from_menu("PyClassInformer/",
                                                 "pyclassinformer:execute")
             ida_kernwin.unregister_action("pyclassinformer:execute")
 
@@ -966,9 +966,9 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         finally:
             self.entry.attach_to_menu_and_toolbar = real
         self.assertIn("could not be put back", out)
-        self.assertNotIn("The JSON entries (import, preview, save) are in Edit/Plugins",
+        self.assertNotIn("The JSON entries (import, preview, save) are in the PyClassInformer menu",
                          out)
-        self.assertIn("Only 6 of the 7 entries are in Edit/Plugins", out)
+        self.assertIn("Only 6 of the 7 entries are in the PyClassInformer menu", out)
 
     def test_a_normal_load_has_nothing_to_put_back(self):
         """``missing_entries()`` is empty and nothing is said about a repair."""
@@ -990,11 +990,11 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         taken = ("pyclassinformer:execute", "pyclassinformer:port_save",
                  "pyclassinformer:port_check", "pyclassinformer:port_apply")
         for name in taken:
-            ida_kernwin.detach_action_from_menu("Edit/Plugins/", name)
+            ida_kernwin.detach_action_from_menu("PyClassInformer/", name)
             ida_kernwin.unregister_action(name)
         # the record still claims them: that is the whole difficulty
         for name in taken:
-            self.assertEqual(ida_compat.menu_action_state(name, "Edit/Plugins/"),
+            self.assertEqual(ida_compat.menu_action_state(name, "PyClassInformer/"),
                              (True, True), name)
         self.assertEqual(sorted(self.plugin.pci_plugin_t.missing_entries(self.entry)),
                          sorted(taken))
@@ -1023,7 +1023,7 @@ class TestWhereTheEntriesAre(unittest.TestCase):
                 done.append(True)
                 for name in ("pyclassinformer:execute", "pyclassinformer:export_json",
                              "pyclassinformer:export_csv", "pyclassinformer:export_text"):
-                    ida_kernwin.detach_action_from_menu("Edit/Plugins/", name)
+                    ida_kernwin.detach_action_from_menu("PyClassInformer/", name)
                     ida_kernwin.unregister_action(name)
             return real()
 
@@ -1036,7 +1036,7 @@ class TestWhereTheEntriesAre(unittest.TestCase):
                       out)
         self.assertIn("they are back now", out)
         self.assertEqual(len(ida_kernwin.MENU_ATTACHMENTS), 7)
-        self.assertIn("The JSON entries (import, preview, save) are in Edit/Plugins", out)
+        self.assertIn("The JSON entries (import, preview, save) are in the PyClassInformer menu", out)
 
     def test_a_teardown_after_the_load_is_repaired_by_the_watch(self):
         """Nothing says *when* IDA collects the old object (round 112).
@@ -1051,7 +1051,7 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         taken = ("pyclassinformer:execute", "pyclassinformer:port_save",
                  "pyclassinformer:port_check", "pyclassinformer:port_apply")
         for name in taken:
-            ida_kernwin.detach_action_from_menu("Edit/Plugins/", name)
+            ida_kernwin.detach_action_from_menu("PyClassInformer/", name)
             ida_kernwin.unregister_action(name)
         _answer, out = harness.capture_stdout(harness.tick_timers)
         self.assertIn("4 of the 7 entries were taken out after this load finished", out)
@@ -1066,12 +1066,12 @@ class TestWhereTheEntriesAre(unittest.TestCase):
 
         def unregister_the_plugin_entry_again(only=()):
             real(only)
-            ida_kernwin.detach_action_from_menu("Edit/Plugins/",
+            ida_kernwin.detach_action_from_menu("PyClassInformer/",
                                                 "pyclassinformer:execute")
             ida_kernwin.unregister_action("pyclassinformer:execute")
 
         for name in ("pyclassinformer:execute", "pyclassinformer:port_save"):
-            ida_kernwin.detach_action_from_menu("Edit/Plugins/", name)
+            ida_kernwin.detach_action_from_menu("PyClassInformer/", name)
             ida_kernwin.unregister_action(name)
         self.plugin._put_back_port_actions = unregister_the_plugin_entry_again
         try:
@@ -1110,7 +1110,7 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         newer = self.plugin.PLUGIN_ENTRY()
         newer.init()
         try:
-            ida_kernwin.detach_action_from_menu("Edit/Plugins/",
+            ida_kernwin.detach_action_from_menu("PyClassInformer/",
                                                 "pyclassinformer:export_csv")
             ida_kernwin.unregister_action("pyclassinformer:export_csv")
             self.assertEqual(stale.tick(), -1)
@@ -1171,7 +1171,7 @@ class TestWhereTheEntriesAre(unittest.TestCase):
                 sys.modules["pyclassinformer.pci_port"] = saved
         self.assertNotIn("had been taken out while this load was running", out)
         self.assertEqual(dict(ida_kernwin.TIMERS), {})
-        self.assertIn("Only 4 of the 7 entries are in Edit/Plugins", out)
+        self.assertIn("Only 4 of the 7 entries are in the PyClassInformer menu", out)
 
     def test_a_second_teardown_does_nothing(self):
         """``term()`` arrives twice: from IDA, and from ``__del__`` later."""
@@ -1192,7 +1192,7 @@ class TestWhereTheEntriesAre(unittest.TestCase):
             raise RuntimeError("no export module")
 
         for name in ("pyclassinformer:execute", "pyclassinformer:export_json"):
-            ida_kernwin.detach_action_from_menu("Edit/Plugins/", name)
+            ida_kernwin.detach_action_from_menu("PyClassInformer/", name)
             ida_kernwin.unregister_action(name)
         self.plugin._put_back_export_actions = export_raises
         try:
@@ -1227,7 +1227,7 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         ida_kernwin.detach_action_from_menu = detach
         try:
             ida_kernwin.unregister_action("pyclassinformer:export_json")
-            ida_kernwin.detach_action_from_menu("Edit/Plugins/",
+            ida_kernwin.detach_action_from_menu("PyClassInformer/",
                                                 "pyclassinformer:export_json")
             del detaches[:]
             self.assertEqual(self.entry.put_the_entries_back(), 1)
@@ -1259,7 +1259,7 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         self.plugin._put_back_port_actions = count("port", real_port)
         try:
             for name in ("pyclassinformer:execute", "pyclassinformer:export_csv"):
-                ida_kernwin.detach_action_from_menu("Edit/Plugins/", name)
+                ida_kernwin.detach_action_from_menu("PyClassInformer/", name)
                 ida_kernwin.unregister_action(name)
             self.assertEqual(self.entry.put_the_entries_back(), 2)
         finally:
@@ -1283,14 +1283,14 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         def ports_then_lose_one(only=()):
             passes.append(sorted(only))
             real_port(only)
-            ida_kernwin.detach_action_from_menu("Edit/Plugins/",
+            ida_kernwin.detach_action_from_menu("PyClassInformer/",
                                                 "pyclassinformer:port_save")
             ida_kernwin.unregister_action("pyclassinformer:port_save")
 
         self.plugin._put_back_port_actions = ports_then_lose_one
         try:
             for name in ("pyclassinformer:execute", "pyclassinformer:port_save"):
-                ida_kernwin.detach_action_from_menu("Edit/Plugins/", name)
+                ida_kernwin.detach_action_from_menu("PyClassInformer/", name)
                 ida_kernwin.unregister_action(name)
             out = self.entry.put_the_entries_back()
         finally:
@@ -1433,7 +1433,7 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         saved = ida_kernwin.register_action
         name = "pyclassinformer:export_json"
         record["actions"].discard(name)
-        record["attaches"].discard(("Edit/Plugins/", name))
+        record["attaches"].discard(("PyClassInformer/", name))
         pci_chooser._REGISTER_FAILED.discard(name)
         ida_kernwin.register_action = lambda desc: False
         try:
@@ -1484,8 +1484,8 @@ class TestWhereTheEntriesAre(unittest.TestCase):
     def test_the_banner_says_where_the_entries_are(self):
         _value, out = harness.capture_stdout(self.entry.init)
         self.assertIn("The JSON entries (import, preview, save) are in "
-                      "Edit/Plugins and in the right-click menu of the result "
-                      "list.", out)
+                      "the PyClassInformer menu and in the right-click menu of the "
+                      "result list.", out)
 
     def test_the_report_names_an_entry_that_is_registered_but_not_in_the_menu(self):
         """The record is the only signal there is; it can say "registered, no item".
@@ -1497,7 +1497,7 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         import ida_kernwin
         import pyclassinformer.ida_compat as ida_compat
         name = "pyclassinformer:export_json"
-        where = "Edit/Plugins/"
+        where = "PyClassInformer/"
         ida_compat.unregister_menu_action(name, where)
         ok, _why = ida_compat.register_menu_action(
             name, "PyClassInformer: Export RTTI report as JSON...", None, where, 0)
@@ -1528,10 +1528,10 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         """
         import ida_kernwin
         for name in ("pyclassinformer:execute", "pyclassinformer:port_save"):
-            ida_kernwin.detach_action_from_menu("Edit/Plugins/", name)
+            ida_kernwin.detach_action_from_menu("PyClassInformer/", name)
             ida_kernwin.unregister_action(name)
         _value, out = harness.capture_stdout(self.entry.say_where_the_entries_are)
-        self.assertIn("Only 5 of the 7 entries are in Edit/Plugins", out)
+        self.assertIn("Only 5 of the 7 entries are in the PyClassInformer menu", out)
         self.assertIn("pyclassinformer:execute (IDA has no action by that name)", out)
         self.assertIn("pyclassinformer:port_save (IDA has no action by that name)", out)
 
@@ -1540,9 +1540,9 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         import ida_kernwin
         import pyclassinformer.ida_compat as ida_compat
         # registered by this session, but not attached any more: the record's answer
-        ida_kernwin.detach_action_from_menu("Edit/Plugins/", "pyclassinformer:port_check")
+        ida_kernwin.detach_action_from_menu("PyClassInformer/", "pyclassinformer:port_check")
         ida_compat._registry()["attaches"].discard(
-            ("Edit/Plugins/", "pyclassinformer:port_check"))
+            ("PyClassInformer/", "pyclassinformer:port_check"))
         _value, out = harness.capture_stdout(self.entry.say_where_the_entries_are)
         self.assertIn("pyclassinformer:port_check (registered, but not in the menu)", out)
 
@@ -1550,10 +1550,10 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         """A console call repairs a session that is already running."""
         import ida_kernwin
         for name in ("pyclassinformer:execute", "pyclassinformer:port_apply"):
-            ida_kernwin.detach_action_from_menu("Edit/Plugins/", name)
+            ida_kernwin.detach_action_from_menu("PyClassInformer/", name)
             ida_kernwin.unregister_action(name)
         _value, out = harness.capture_stdout(self.plugin.repair_menu)
-        self.assertIn("2 of the 7 entries were not in Edit/Plugins; 2 are back now", out)
+        self.assertIn("2 of the 7 entries were not in the PyClassInformer menu; 2 are back now", out)
         self.assertIn("pyclassinformer_plugin.py", out)      # which copy said so
         self.assertEqual(self.plugin.pci_plugin_t.missing_entries(self.entry), [])
         self.assertEqual(len(ida_kernwin.MENU_ATTACHMENTS), 7)
@@ -1565,7 +1565,7 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         real = ida_compat.register_menu_action
 
         ida_kernwin.unregister_action("pyclassinformer:export_text")
-        ida_kernwin.detach_action_from_menu("Edit/Plugins/", "pyclassinformer:export_text")
+        ida_kernwin.detach_action_from_menu("PyClassInformer/", "pyclassinformer:export_text")
 
         def refuses(name, *args, **kwargs):
             if name == "pyclassinformer:export_text":
@@ -1577,7 +1577,7 @@ class TestWhereTheEntriesAre(unittest.TestCase):
             _value, out = harness.capture_stdout(self.plugin.repair_menu)
         finally:
             ida_compat.register_menu_action = real
-        self.assertIn("1 of the 7 entries were not in Edit/Plugins", out)
+        self.assertIn("1 of the 7 entries were not in the PyClassInformer menu", out)
         self.assertIn("0 are back now", out)
         self.assertIn("still missing: pyclassinformer:export_text", out)
         # the record still lists the name from the load, so the reason is IDA's:
@@ -1591,13 +1591,13 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         for where, _label, name in self.plugin._menu_entries():
             ida_compat.unregister_menu_action(name, where)
         _value, out = harness.capture_stdout(self.entry.say_where_the_entries_are)
-        self.assertIn("Only 0 of the 7 entries are in Edit/Plugins", out)
+        self.assertIn("Only 0 of the 7 entries are in the PyClassInformer menu", out)
         self.assertIn("pyclassinformer:execute (not registered)", out)
         self.assertNotIn("(IDA has no action by that name)", out)
 
     def test_repair_menu_with_nothing_missing_says_so(self):
         _value, out = harness.capture_stdout(self.plugin.repair_menu)
-        self.assertIn("all 7 entries are in Edit/Plugins; nothing to repair", out)
+        self.assertIn("all 7 entries are in the PyClassInformer menu; nothing to repair", out)
 
     def test_repair_menu_without_a_load_says_so(self):
         """No load, nothing to repair -- and it does not raise."""
@@ -1677,7 +1677,7 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         # attach -- and the pass says that instead of pretending it tried
         self.assertIn("pyclassinformer:port_save (no action by that name)", out)
         # ... and the banner does not claim an entry that is not in the menu
-        self.assertIn("Only 6 of the 7 entries are in Edit/Plugins", out)
+        self.assertIn("Only 6 of the 7 entries are in the PyClassInformer menu", out)
         self.assertIn("pyclassinformer:port_save (not registered)", out)
 
     def test_a_detach_that_raises_does_not_stop_the_attach(self):
@@ -1697,7 +1697,7 @@ class TestWhereTheEntriesAre(unittest.TestCase):
             ida_kernwin.detach_action_from_menu = saved
         self.assertIn("(detach raised, attach False)", out)
         self.assertEqual(len(ida_kernwin.MENU_ATTACHMENTS), 7)
-        self.assertIn("The JSON entries (import, preview, save) are in Edit/Plugins",
+        self.assertIn("The JSON entries (import, preview, save) are in the PyClassInformer menu",
                       out)
 
     def test_repair_menu_writes_the_menu_again_when_nothing_is_missing(self):
@@ -1706,6 +1706,9 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         self.assertIn("nothing to repair", out)
         self.assertIn("each of the seven is detached from the menu and attached "
                       "again now", out)
+        # ... and it reads the menu afterwards, so one command has one answer
+        self.assertIn("the menu itself cannot be read here (no Qt in this "
+                      "session)", out)
         self.assertIn("IDA answered True for every one", out)
 
     def test_an_entry_ida_has_no_action_for_is_not_attempted(self):
@@ -1721,6 +1724,118 @@ class TestWhereTheEntriesAre(unittest.TestCase):
                          "no action by that name")
         self.assertNotIn((where, "pyclassinformer:execute"),
                          ida_kernwin.MENU_ATTACHMENTS)
+
+    def test_the_load_creates_its_own_menu(self):
+        """IDA documents the Edit and Plugins submenus as not to be changed.
+
+        "You should not change top level menu, or the Edit,Plugins submenus"
+        (kernwin.hpp:5739-5741) -- so the seven entries get a menu this plugin
+        makes: ``create_menu()`` right after *View*, the shape of the SDK's own
+        example (plugins/idapython/examples/ui/misc/add_menus.py:22, round 116).
+        """
+        import ida_kernwin
+        self.assertEqual(ida_kernwin.MENUS.get("pyclassinformer"),
+                         ("PyClassInformer", "View"))
+        # ... and it is there *before* the first entry is attached into it: an
+        # attach to a path that does not exist yet is the state round 109 spent
+        # a round on
+        seen = []
+        ida_kernwin.MENUS.clear()          # as a fresh IDA session starts
+        saved = ida_kernwin.attach_action_to_menu
+
+        def watching(path, name, flags=0):
+            seen.append(bool(ida_kernwin.MENUS))
+            return saved(path, name, flags)
+
+        ida_kernwin.attach_action_to_menu = watching
+        try:
+            self.entry.init()
+        finally:
+            ida_kernwin.attach_action_to_menu = saved
+        self.assertTrue(seen)
+        self.assertTrue(all(seen), "an entry was attached before the menu existed")
+
+    def test_the_entries_are_attached_to_that_menu(self):
+        """Not one of them is in ``Edit/Plugins/`` any more."""
+        import ida_kernwin
+        names = [name for _where, _label, name in self.plugin._menu_entries()]
+        self.assertEqual(sorted(ida_kernwin.MENU_ATTACHMENTS),
+                         sorted(("PyClassInformer/", name) for name in names))
+        self.assertEqual([], [pair for pair in ida_kernwin.MENU_ATTACHMENTS
+                              if pair[0] == "Edit/Plugins/"])
+
+    def test_the_teardown_deletes_the_menu(self):
+        import ida_kernwin
+        self.entry.term()
+        self.assertEqual({}, ida_kernwin.MENUS)
+
+    def test_a_reload_does_not_complain_about_the_menu(self):
+        """``create_menu()`` answers False for a menu that is already there."""
+        import ida_kernwin
+        ida_kernwin.MENUS.clear()          # this session's menu was never made
+        self.plugin.pci_plugin_t.make_the_menu()
+        _value, out = harness.capture_stdout(self.plugin.pci_plugin_t.make_the_menu)
+        self.assertNotIn("the menu could not be created", out)
+        self.assertEqual(1, len(ida_kernwin.MENUS))
+
+    def test_attaching_again_makes_the_menu_again(self):
+        """A session that lost the menu must not lose the entries with it."""
+        import ida_kernwin
+        ida_kernwin.MENUS.clear()
+        self.entry.attach_the_entries_again()
+        self.assertEqual(("PyClassInformer", "View"),
+                         ida_kernwin.MENUS.get("pyclassinformer"))
+
+    def test_a_menu_that_cannot_be_made_is_said(self):
+        import ida_kernwin
+        saved = ida_kernwin.create_menu
+        ida_kernwin.MENUS.clear()
+
+        def refuses(name, label, menupath=None):
+            raise RuntimeError("no menu bar")
+
+        ida_kernwin.create_menu = refuses
+        try:
+            _value, out = harness.capture_stdout(self.plugin.pci_plugin_t.make_the_menu)
+        finally:
+            ida_kernwin.create_menu = saved
+        self.assertIn("the menu could not be created (RuntimeError: no menu bar)", out)
+
+    def test_the_report_says_when_the_menu_cannot_be_read(self):
+        """No Qt (idalib, text mode) is "not read", never "holds nothing"."""
+        _value, out = harness.capture_stdout(self.plugin.report_menu_entries)
+        self.assertIn("the menu itself cannot be read here (no Qt in this "
+                      "session)", out)
+
+    def test_the_report_lists_what_ida_s_menu_holds(self):
+        """The one question the action API cannot answer, asked of the menu.
+
+        A real IDA 9.5 answered True to all fourteen calls of round 115 and drew
+        three of the seven entries (round 116).
+        """
+        labels = [label for _where, label, _name in self.plugin._menu_entries()]
+        menus = [("Plugins", labels[:3] + ["something else"])]
+        saved = self.plugin.qtutils.menus_holding
+        self.plugin.qtutils.menus_holding = lambda prefix: menus
+        try:
+            _value, out = harness.capture_stdout(self.plugin.report_menu_entries)
+        finally:
+            self.plugin.qtutils.menus_holding = saved
+        self.assertIn("what IDA's menus hold now (read from Qt)", out)
+        self.assertIn("Plugins: %s | something else" % " | ".join(labels[:3]), out)
+        self.assertIn("3 of the 7 labels are in a menu text for text", out)
+        self.assertIn("the other 4 are not:", out)
+        self.assertIn(labels[3], out.split("the other 4 are not:")[1])
+
+    def test_the_report_says_when_no_menu_holds_the_entries(self):
+        saved = self.plugin.qtutils.menus_holding
+        self.plugin.qtutils.menus_holding = lambda prefix: []
+        try:
+            _value, out = harness.capture_stdout(self.plugin.report_menu_entries)
+        finally:
+            self.plugin.qtutils.menus_holding = saved
+        self.assertIn('no menu of this IDA holds an item starting with '
+                      '"PyClassInformer"', out)
 
     def test_the_report_says_which_copy_and_which_ida(self):
         """The first two things to rule out, and neither is in the record.
@@ -1753,7 +1868,7 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         import ida_kernwin
         import pyclassinformer.ida_compat as ida_compat
         name = "pyclassinformer:port_apply"
-        where = "Edit/Plugins/"
+        where = "PyClassInformer/"
         _value, before = harness.capture_stdout(self.plugin.report_menu_entries)
         self.assertNotIn("IDA has no action", before)
         ida_kernwin.unregister_action(name)       # IDA drops it, the record does not
@@ -1825,7 +1940,7 @@ class TestWhereTheEntriesAre(unittest.TestCase):
             ida_kernwin.get_action_label = saved
         self.assertNotIn("IDA has no action", out)
         self.assertNotIn("Only", banner)
-        self.assertIn("The JSON entries (import, preview, save) are in Edit/Plugins",
+        self.assertIn("The JSON entries (import, preview, save) are in the PyClassInformer menu",
                       banner)
 
     def test_a_module_that_will_not_import_is_named_by_the_report(self):
@@ -1857,9 +1972,9 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         self.assertIn("is the pyclassinformer folder next to", out)
         self.assertNotIn("the JSON entries are also in the right-click menu", out)
         self.assertEqual(len(entries), 4)          # its three cannot be named
-        self.assertIn("Only 4 of the 7 entries are in Edit/Plugins", loaded)
+        self.assertIn("Only 4 of the 7 entries are in the PyClassInformer menu", loaded)
         self.assertNotIn("The JSON entries (import, preview, save) are in "
-                         "Edit/Plugins", loaded)
+                         "PyClassInformer menu", loaded)
 
     def test_the_banner_does_not_claim_an_entry_that_is_not_there(self):
         """The sentence is printed for the entries that made it, not for all.
@@ -1883,8 +1998,8 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         finally:
             ida_kernwin.register_action = saved
         self.assertNotIn("The JSON entries (import, preview, save) are in "
-                         "Edit/Plugins", out)
-        self.assertIn("Only 4 of the 7 entries are in Edit/Plugins", out)
+                         "PyClassInformer menu", out)
+        self.assertIn("Only 4 of the 7 entries are in the PyClassInformer menu", out)
         self.assertIn("report_menu_entries() lists them", out)
 
     def test_a_teardown_after_an_unload_is_harmless(self):
