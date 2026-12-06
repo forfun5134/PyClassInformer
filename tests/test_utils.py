@@ -946,7 +946,7 @@ class TestPluginEntry(unittest.TestCase):
         self.assertIsNotNone(flags)
         import ida_kernwin
         self.assertIn("pyclassinformer:execute", ida_kernwin.ACTIONS)
-        self.assertIn("Edit/Plugins/", [m[0] for m in ida_kernwin.MENU_ATTACHMENTS])
+        self.assertIn("PyClassInformer/", [m[0] for m in ida_kernwin.MENU_ATTACHMENTS])
         plugin.term()
 
     def test_the_menu_entry_reads_the_answers(self):

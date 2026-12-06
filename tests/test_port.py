@@ -3334,7 +3334,7 @@ class TestTheMenu(unittest.TestCase):
         for name, label, _what in self.port.PORT_ACTIONS:
             self.assertIn(name, ida_kernwin.ACTIONS)
             self.assertEqual(ida_kernwin.ACTIONS[name].label, label)
-            self.assertIn(("Edit/Plugins/", name), ida_kernwin.MENU_ATTACHMENTS)
+            self.assertIn(("PyClassInformer/", name), ida_kernwin.MENU_ATTACHMENTS)
 
     def test_the_entry_is_always_available(self):
         import ida_kernwin
@@ -3353,7 +3353,7 @@ class TestTheMenu(unittest.TestCase):
         self.port.register_port_actions(register=False)
         for name, _label, _what in self.port.PORT_ACTIONS:
             self.assertNotIn(name, ida_kernwin.ACTIONS)
-            self.assertNotIn(("Edit/Plugins/", name), ida_kernwin.MENU_ATTACHMENTS)
+            self.assertNotIn(("PyClassInformer/", name), ida_kernwin.MENU_ATTACHMENTS)
         self.port.register_port_actions(register=True)
 
     def test_a_refused_registration_is_named_once(self):
@@ -3664,7 +3664,7 @@ class TestTheMenu(unittest.TestCase):
         entry.term()
         for name in names:
             self.assertNotIn(name, ida_kernwin.ACTIONS)
-            self.assertNotIn(("Edit/Plugins/", name), ida_kernwin.MENU_ATTACHMENTS)
+            self.assertNotIn(("PyClassInformer/", name), ida_kernwin.MENU_ATTACHMENTS)
 
 
 if __name__ == "__main__":

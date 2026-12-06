@@ -47,6 +47,10 @@ TIMERS = {}
 #: returned" (kernwin.hpp:5576).  ``HEADLESS[0]`` so a test can flip it.
 HEADLESS = [False]
 ACTIONS = {}
+#: ``{name: (label, menupath)}`` of the menus a plugin created with
+#: ``create_menu()``.  The name "must be unique" (kernwin.hpp:5716), so a second
+#: creation is a ``False`` -- which is what a reload sees (round 116).
+MENUS = {}
 POPUP_ATTACHMENTS = []
 MENU_ATTACHMENTS = []
 TOOLBAR_ATTACHMENTS = []
@@ -359,6 +363,19 @@ def unregister_action(name):
         if action_name == name:
             TOOLBAR_ATTACHMENTS.remove((toolbar, action_name))
     return True
+
+
+def create_menu(name, label, menupath=None):
+    """``\\return`` success (kernwin.hpp:5719, the declaration is :5720)."""
+    if name in MENUS:
+        return False
+    MENUS[name] = (label, menupath)
+    return True
+
+
+def delete_menu(name):
+    """``\\return`` success (kernwin.hpp:5731, the declaration is :5732)."""
+    return MENUS.pop(name, None) is not None
 
 
 def attach_action_to_menu(menu_path, name, flags=0):

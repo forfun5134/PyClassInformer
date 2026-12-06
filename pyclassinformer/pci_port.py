@@ -6,7 +6,7 @@ classes in them, but usually only one of them has the *names*: a PDB, a mangled
 symbol table, or an hour of analysis.  This module moves what is known from one
 to the other, and nothing else.
 
-The flow is three actions of the *Edit/Plugins* menu:
+The flow is three actions of the plugin's own *PyClassInformer* menu:
 
 1. **Save the RTTI names for another database** -- in the database that knows the
    names, write a port file (a small JSON document): per vftable the class, the
@@ -189,7 +189,10 @@ _REGISTER_FAILED = set()
 #: where the three entries go: ``attach_action_to_menu()`` takes the menu path
 #: and a ``SETMENU_*`` flag (kernwin.hpp:5742-5754); ``SETMENU_APP`` -- "add menu
 #: item after the specified path" -- is 0x1 (kernwin.hpp:139)
-MENU_PATH = "Edit/Plugins/"
+#: the menu of round 116: this plugin creates it (``ida_compat.create_the_menu()``)
+#: instead of attaching into ``Edit/Plugins/``, which IDA documents as not to be
+#: changed (kernwin.hpp:5739-5741)
+MENU_PATH = ida_compat.MENU_PATH
 MENU_FLAGS = getattr(ida_kernwin, "SETMENU_APP", 0x1)
 
 
@@ -2114,8 +2117,8 @@ def register_port_actions(register=True, only=None):
             continue
         _REGISTER_FAILED.add(name)
         print("[PyClassInformer] Warning: the port action \"{}\" could not be "
-              "registered ({}). It is not in the Edit/Plugins menu."
-              .format(label, why))
+              "registered ({}). It is not in the {} menu."
+              .format(label, why, ida_compat.MENU_LABEL))
 
 
 register_port_actions(register=True)

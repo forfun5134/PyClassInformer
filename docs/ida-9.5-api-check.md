@@ -50,13 +50,13 @@ with the numbers the table quotes:
 
 | Check | What it compares | Result on this tree |
 | --- | --- | --- |
-| `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` *and* in `pyclassinformer_plugin.py`, the file IDA loads (303 call sites; round 112 widened the sweep to it) against the Python signature in `apidoc/`, `pywraps/` and `python/` (877 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name against the export list, the module's header *and* its Python source (§4.36), and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**; **88 of the 303 call sites are compared** with a documented signature, 64 call this repository's own module (not IDAPython), 27 construct an SDK type, and 124 (59 names) have no documented signature (§4.35); **0 of the 85 called names unknown** (80 in the export list, 5 only in the module's Python source, which the export list does not list at all, §4.36), **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
-| `surface` | every name the mock exposes (575) against the headers, the Python layer and the export list | **76 not in the SDK**, all visibly model-only (§4.17; the newest are `ida_kernwin.TIMERS` and `ida_kernwin.HEADLESS`, the timer registry of round 112 (§58), `idc.REFUSED_MEMBERS` (§50), the jump lists `ida_kernwin.JUMPED`, `JUMP_CALLS` and `REFUSED_JUMPS` (§49), then `image.name_kind` (§4.42), `image.owner_of_name`, `image.delete_name` and `ida_name._free_variation`, §4.39) |
+| `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` *and* in `pyclassinformer_plugin.py`, the file IDA loads (308 call sites; round 112 widened the sweep to it) against the Python signature in `apidoc/`, `pywraps/` and `python/` (877 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name against the export list, the module's header *and* its Python source (§4.36), and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**; **89 of the 308 call sites are compared** with a documented signature, 66 call this repository's own module (not IDAPython), 27 construct an SDK type, and 126 (61 names) have no documented signature (§4.35); **0 of the 87 called names unknown** (82 in the export list, 5 only in the module's Python source, which the export list does not list at all, §4.36), **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
+| `surface` | every name the mock exposes (578) against the headers, the Python layer and the export list | **77 not in the SDK**, all visibly model-only (§4.17; the newest is `ida_kernwin.MENUS`, the menu registry of round 116 (§62), then `ida_kernwin.TIMERS` and `ida_kernwin.HEADLESS`, the timer registry of round 112 (§58), `idc.REFUSED_MEMBERS` (§50), the jump lists `ida_kernwin.JUMPED`, `JUMP_CALLS` and `REFUSED_JUMPS` (§49), then `image.name_kind` (§4.42), `image.owner_of_name`, `image.delete_name` and `ida_name._free_variation`, §4.39) |
 | `constants` | every integer constant of the mock (252) against every `#define`, `enum` and `const` of the headers and the `pywraps/` layer | **244 compared** (4 of them through their `OBSOLETE_*` original), **0 disagree**, 8 have no integer form in the SDK |
-| `signatures` | every callable the mock defines (252) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (115) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 27 compared directly and **18 through their `idc` name** (§4.37), 204 not resolvable (156 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 115 module-level functions exists** (101 in the export list, 14 only in the Python source, §4.36) |
+| `signatures` | every callable the mock defines (254) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (117) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 27 compared directly and **18 through their `idc` name** (§4.37), 206 not resolvable (158 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 117 module-level functions exists** (103 in the export list, 14 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (61, in 37 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
-| `coverage` | every IDAPython name the plugin calls (85) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (987 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **716 name a symbol their module exports**, 110 are the comment for the parameter the sentence names, 161 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **73 quoted phrases, all of them in the file they cite** (§4.34) |
+| `coverage` | every IDAPython name the plugin calls (87) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1026 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **742 name a symbol their module exports**, 118 are the comment for the parameter the sentence names, 165 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **78 quoted phrases, all of them in the file they cite** (§4.34), with **1 worth a look** (the `\\param menupath` line of `create_menu()`, which names a parameter and not a symbol) |
 
 The block below is what the seven checks print on this tree, verbatim; the column
 above is the same numbers in prose.  `counts` compares the block line by line and
@@ -69,15 +69,15 @@ citations to 827 without the rows following).  Neither can go stale now without 
 <!-- sdk_check:begin -- written by `sdk_check.py ... counts --update`, checked by `sdk_check.py ...` -->
 ```text
 arguments: 61 parameters of the model are never read, 61 of them are on the §4.30 list, 0 are not
-calls: 303 call sites: 88 compared with a documented signature, 0 problems; 64 call this repository's own module (not IDAPython), 27 construct an SDK type, 124 have no documented signature (59 names)
-calls: 85 called names: 80 in the export list, 5 only in the module's Python source, 0 unknown: 
-calls: 8 of the 85 called functions carry a deprecation note (8 only in fallbacks for older IDAs, 0 reached on this SDK):
-surface: 575 names the model exposes, 76 of them not in the SDK:
+calls: 308 call sites: 89 compared with a documented signature, 0 problems; 66 call this repository's own module (not IDAPython), 27 construct an SDK type, 126 have no documented signature (61 names)
+calls: 87 called names: 82 in the export list, 5 only in the module's Python source, 0 unknown: 
+calls: 8 of the 87 called functions carry a deprecation note (8 only in fallbacks for older IDAs, 0 reached on this SDK):
+surface: 578 names the model exposes, 77 of them not in the SDK:
 constants: 252 in the model, 244 compared (4 through their OBSOLETE_* original), 244 agree, 0 disagree, 8 not found in a header
-coverage: 85 IDAPython names are called, 85 of them are named in the documentation, 0 are not
-signatures: 252 callables in the model: 27 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 204 not resolvable (156 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere)
-signatures: of the 115 module-level functions the model defines, 101 are in the export list, 14 only in the SDK's Python source, 0 nowhere: 
-citations: 987 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 716 name a symbol their module exports, 110 are the comment for the parameter the sentence names, 161 point into code (behaviour, not a name); 73 quoted phrases, 73 of them in the cited file; 0 worth a look
+coverage: 87 IDAPython names are called, 87 of them are named in the documentation, 0 are not
+signatures: 254 callables in the model: 27 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 206 not resolvable (158 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere)
+signatures: of the 117 module-level functions the model defines, 103 are in the export list, 14 only in the SDK's Python source, 0 nowhere: 
+citations: 1026 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 742 name a symbol their module exports, 118 are the comment for the parameter the sentence names, 165 point into code (behaviour, not a name); 78 quoted phrases, 78 of them in the cited file; 1 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -2129,6 +2129,70 @@ them was a wrong *explanation* rather than a wrong call.
     that raises does not stop the attach and is not read as an absent entry;
     `repair_menu()` writes the menu again when nothing is missing; a name IDA
     has no action for is not attempted.
+
+62. **The Edit and Plugins submenus are not to be changed -- and the plugin
+    changed them (round 116).**  The paste of round 115 and the menu beside it
+    closed the circle: `the 7 entries were detached from the menu and attached
+    again: IDA answered True for every one` -- all fourteen answers of
+    `detach_action_from_menu()` and `attach_action_to_menu()` -- while *Edit >
+    Plugins* held three of the seven.  Both halves were true at once, and the
+    reason is in the header all along:
+
+    > The note on `attach_action_to_menu()`, kernwin.hpp:5739-5741:
+    > "You should not change top level menu, or the Edit,Plugins submenus."
+
+    and, in the same note, what happens to an item attached elsewhere:
+    "ida might destroy your menu item if you do it elsewhere".
+
+    Rounds 109-115 kept asking better questions about a state that was already
+    documented as unsupported: this plugin put all seven entries into
+    `Edit/Plugins/`, IDA accepted every call and answered "success", and it is
+    entitled to drop those items -- which is exactly what the reader saw.
+    Nothing in the *call* was wrong; the *place* was.
+
+    So the seven entries moved to a menu this plugin creates:
+
+    * `ida_compat.create_the_menu()` -- `create_menu(name, label, near)`, whose
+      name "must be unique" (kernwin.hpp:5716), label and insertion point are
+      documented at :5717-5718, and which returns "success" (kernwin.hpp:5719,
+      the declaration is :5720); a top-level menu after *View*, the same shape
+      as the SDK's own example
+      (`plugins/idapython/examples/ui/misc/add_menus.py:22`, which attaches into
+      it with the menu label as the path, :52-63).  A `False` is the previous
+      load's menu and is not an error -- a reload is how this plugin is
+      updated;
+    * `ida_compat.MENU_NAME` / `MENU_LABEL` / `MENU_PATH` -- one place that says
+      where the entries go; `pci_port.MENU_PATH` and `pci_chooser.MENU_PATH` are
+      that constant now, and so is `pci_plugin_t.menu_path`;
+    * `ida_compat.delete_the_menu()` -- `delete_menu()`
+      (kernwin.hpp:5731, the declaration is :5732), called from the teardown
+      that owns the entries, because a menu nobody owns is a menu of dead
+      entries.
+
+    And the round added the one witness the action API does not have:
+    `qtutils.menus_holding(prefix)` reads the Qt menus (`QMenu.actions()`) and
+    returns every menu that holds an item starting with the prefix, with its
+    item texts -- `None` when there is no Qt to ask (idalib, text mode), which is
+    reported as "not read", never as "empty".  `report_menu_entries()` and
+    `repair_menu()` print it, so "is the item *drawn*" is now answered by the
+    menu instead of guessed from a `True`:
+
+    ```
+    [PyClassInformer] what IDA's menus hold now (read from Qt):
+      Plugins: PyClassInformer | PyClassInformer: Export RTTI report as JSON... | ...
+    [PyClassInformer] 3 of the 7 labels are in a menu text for text; the other 4 are not: ...
+    ```
+
+    What is still unmeasured: whether the seven entries stay in the new menu on a
+    real IDA 9.5 (`docs/real-ida-checks.md` row 9.76).  The note says IDA *may*
+    destroy an item attached to the Edit/Plugins submenus; it says nothing about
+    a menu the plugin created itself, which is why this is the place to be.
+
+    Tests: `test_ui` -- the menu is created before anything is attached into it,
+    the entries are attached to `PyClassInformer/`, the teardown deletes it, a
+    reload's `False` says nothing, and the report reads the menu when Qt is there
+    (`test_qtutils.TestTheMenuWalk` covers the walk: the menu found by an item,
+    an unreadable menu skipped, two wrappers of one menu, no Qt, no application).
 
 ## 5. The message channel (`print`)
 

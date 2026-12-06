@@ -124,6 +124,79 @@ def get_qmain_window(w, max_try=100):
     return None
 
 
+def menus_holding(prefix):
+    """``[(title, [item text])]`` of every Qt menu that holds an item starting
+    with ``prefix``; ``None`` when Qt cannot be asked.
+
+    This is the only place the question "is this menu entry *there*" can be
+    answered at all.  IDA's action API answers the *name* and nothing else --
+    ``get_action_label()`` says only that the name is taken (kernwin.hpp:6235-6240),
+    and ``attach_action_to_menu()`` answers "success" (:5752, the declaration is
+    :5754) -- while a real IDA 9.5 answered ``True`` to all fourteen calls of
+    round 115 and still showed three of the seven entries in *Edit > Plugins*.
+    A menu is a Qt object, and its ``actions()`` are readable, so the entries IDA
+    actually draws are read here instead of guessed at (round 116).
+
+    The walk goes over ``allWidgets()``, not over the menu bar: a submenu is a
+    ``QMenu`` of its own, and looking for the menu that *holds* one of the texts
+    needs no knowledge of IDA's menu titles (which are different in every
+    language and different in every IDA that renames them).  Two wrappers of one
+    C++ menu are de-duplicated by their title and their texts.
+
+    ``None`` is "no Qt" (idalib, text mode): the caller has to say that the menu
+    was not read rather than that it holds nothing.
+    """
+    menus = _menus()
+    if menus is None:
+        return None
+    found, seen = [], set()
+    for menu in menus:
+        try:
+            texts = [action.text() for action in menu.actions()]
+        except Exception:
+            continue
+        texts = [text for text in texts if text]
+        if not any(text.startswith(prefix) for text in texts):
+            continue
+        try:
+            title = menu.title()
+        except Exception:
+            title = ""
+        key = (title, tuple(texts))
+        if key in seen:
+            continue
+        seen.add(key)
+        found.append((title, texts))
+    return found
+
+
+def _menus():
+    """Every ``QMenu`` Qt has now, or ``None`` when Qt is not there."""
+    qt = _import_qt()
+    if qt is None:
+        return None
+    _, _, QtWidgets, _, _ = qt
+    try:
+        app = QtWidgets.QApplication.instance()
+    except Exception:
+        return None
+    if app is None:
+        return None
+    menus = []
+    for source in ("allWidgets", "topLevelWidgets"):
+        try:
+            widgets = list(getattr(app, source)())
+        except Exception:
+            continue
+        for widget in widgets:
+            try:
+                if isinstance(widget, QtWidgets.QMenu):
+                    menus.append(widget)
+            except Exception:
+                continue
+    return menus
+
+
 def find_toolbar(widget, toolbar_name):
     qt = _import_qt()
     if qt is None or widget is None:
