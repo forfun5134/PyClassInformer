@@ -346,6 +346,69 @@ class TestReport(unittest.TestCase):
         finally:
             self.report.LAST_PATH.update(saved)
 
+    def test_the_dialog_defaults_to_the_format_it_exports(self):
+        """A CSV export must offer a CSV name and a CSV filter (round 125 caught
+        this branch untested: the three exports with no path were never asked)."""
+        import ida_kernwin
+        for fmt in ("json", "csv", "txt"):
+            self.assertIsNone(self.report.export(self.result, fmt=fmt))
+            for_saving, default, prompt = ida_kernwin.ASKED_FILES[-1]
+            self.assertEqual(1, for_saving)
+            self.assertTrue(default.endswith("." + fmt), default)
+            self.assertIn("*." + fmt, prompt)
+
+    def test_the_export_dialog_starts_in_the_last_folder(self):
+        """Round 125: a second export is a name and Enter, not a navigation.
+
+        The dialog gets a *file name*; the folder comes from the record the
+        last export left behind, so the analyst does not walk to the same
+        folder twice.
+        """
+        import pyclassinformer.pci_config as pci_config
+        import ida_kernwin
+        folder = os.path.join(self.tmpdir, "reports")
+        os.mkdir(folder)
+        saved = pci_config.EXPORT_PATH
+        pci_config.EXPORT_PATH = os.path.join(self.tmpdir, "pci_export.json")
+        try:
+            pci_config.remember_export(os.path.join(folder, "first.json"))
+            self.assertIsNone(self.port_export(self.result))
+        finally:
+            pci_config.EXPORT_PATH = saved
+        for_saving, default, _prompt = ida_kernwin.ASKED_FILES[-1]
+        self.assertEqual(1, for_saving)
+        self.assertEqual(folder, os.path.dirname(default))
+        self.assertTrue(os.path.basename(default).endswith("_pci.json"), default)
+
+    def test_a_successful_export_remembers_its_folder(self):
+        import pyclassinformer.pci_config as pci_config
+        saved = pci_config.EXPORT_PATH
+        pci_config.EXPORT_PATH = os.path.join(self.tmpdir, "pci_export.json")
+        try:
+            path = os.path.join(self.tmpdir, "out.json")
+            self.assertEqual(path, self.report.export(self.result, path=path))
+            self.assertEqual(self.tmpdir, pci_config.export_dir())
+        finally:
+            pci_config.EXPORT_PATH = saved
+
+    def test_a_remembered_folder_that_is_gone_is_not_in_the_dialog(self):
+        """The record is right and the disk changed: the name is as it was."""
+        import pyclassinformer.pci_config as pci_config
+        import ida_kernwin
+        gone = os.path.join(self.tmpdir, "deleted")
+        os.mkdir(gone)
+        saved = pci_config.EXPORT_PATH
+        pci_config.EXPORT_PATH = os.path.join(self.tmpdir, "pci_export.json")
+        try:
+            pci_config.remember_export(os.path.join(gone, "first.json"))
+            os.rmdir(gone)
+            self.assertIsNone(self.port_export(self.result))
+        finally:
+            pci_config.EXPORT_PATH = saved
+        _for_saving, default, _prompt = ida_kernwin.ASKED_FILES[-1]
+        self.assertEqual("", os.path.dirname(default))
+        self.assertTrue(default.endswith("_pci.json"), default)
+
     def test_the_export_dialog_has_a_title_and_a_filter(self):
         """The third argument of ask_file() is the title, and the filter is in it.
 

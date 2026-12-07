@@ -26,6 +26,7 @@ ida_idaapi.require("pyclassinformer.msvc_rtti")
 import pyclassinformer.pci_utils as pci_utils
 import pyclassinformer.ida_compat as ida_compat
 import pyclassinformer.msvc_rtti as msvc_rtti
+import pyclassinformer.pci_config as pci_config
 
 #: bumped whenever the JSON/CSV layout changes incompatibly
 #: 2: ``summary.class_names`` was removed (it always equalled ``classes``),
@@ -639,6 +640,11 @@ def export(result, path=None, fmt=None):
         # the third argument is the dialog's title, with a filter in front of a
         # newline (apidoc/ida_kernwin.py:236); a bare mask there is a title of
         # "*.json" and no filter (round 79)
+        # the folder of the last export (round 125), if it is known and still
+        # there: the dialog opens in it, so a second export is a name and Enter
+        folder = pci_config.export_dir()
+        if folder:
+            default = os.path.join(folder, default)
         path = ida_kernwin.ask_file(
             1, default,
             "FILTER Report files|{}\nExport the RTTI report".format(description))
@@ -652,6 +658,9 @@ def export(result, path=None, fmt=None):
         return None
     print("[PyClassInformer] Report exported to {}".format(path))
     remember_path(path)
+    # the next export dialog starts in this folder; a record that cannot be
+    # written says so and does not make the export look failed
+    pci_config.remember_export(path)
     return path
 
 

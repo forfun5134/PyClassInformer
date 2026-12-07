@@ -80,6 +80,9 @@ SILENT = {
     # the defaults are the right answer, so the caller has nothing to add
     # (round 124)
     ("pci_config.py", "saved"): (1, FALLBACK),
+    # no export behind it yet: the dialog starts where IDA puts it, which is
+    # what it did before the folder was remembered at all (round 125)
+    ("pci_config.py", "export_dir"): (1, FALLBACK),
     ("pci_report.py", "architecture"): (1, FALLBACK),
     ("pci_report.py", "input_file_name"): (1, FALLBACK),
     ("pci_report.py", "imagebase"): (1, FALLBACK),

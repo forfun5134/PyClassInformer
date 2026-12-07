@@ -3,6 +3,7 @@
 import io
 import os
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -12,6 +13,37 @@ MOCK_DIR = os.path.join(HERE, "mock_ida")
 for path in (MOCK_DIR, HERE, ROOT):
     if path not in sys.path:
         sys.path.insert(0, path)
+
+
+#: the directory the two files of the *machine* are written to in a test run
+_SCRATCH = {"dir": None}
+
+
+def scratch_dir():
+    """A folder for the files the plugin would keep next to itself.
+
+    ``pci_config.PATH`` (the answers of the dialog, round 124) and
+    ``pci_config.EXPORT_PATH`` (the folder of the last export, round 125) are
+    files of the machine, not of the checkout: a test that exported a report
+    used to write one into ``pyclassinformer/``.
+    """
+    if _SCRATCH["dir"] is None:
+        _SCRATCH["dir"] = tempfile.mkdtemp(prefix="pci_scratch_")
+    return _SCRATCH["dir"]
+
+
+def redirect_state_files():
+    """Point both files at the scratch folder, and empty them."""
+    import pyclassinformer.pci_config as pci_config
+    folder = scratch_dir()
+    pci_config.PATH = os.path.join(folder, "pci_options.json")
+    pci_config.EXPORT_PATH = os.path.join(folder, "pci_export.json")
+    pci_config._WARNED.clear()         # a warning said once per session
+    for path in (pci_config.PATH, pci_config.EXPORT_PATH):
+        try:
+            os.remove(path)
+        except OSError:
+            pass                       # there was nothing there: the normal case
 
 
 def reset_modules():
@@ -31,6 +63,7 @@ def reset_modules():
 
     import pyclassinformer.pci_chooser as pci_chooser
 
+    redirect_state_files()
     pci_report.LAST_RESULT["result"] = None
     pci_report.LAST_RESULT["time"] = None
     pci_chooser.CURRENT["chooser"] = None

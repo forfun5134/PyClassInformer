@@ -11,3 +11,4 @@ __pycache__/
 htmlcov/
 # the answers of the options dialog: a file of the machine, not of the repository
 pyclassinformer/pci_options.json
+pyclassinformer/pci_export.json

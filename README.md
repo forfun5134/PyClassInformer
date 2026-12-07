@@ -570,7 +570,7 @@ that test with a category that says why silence is right there:
 | `cleanup` | teardown: unhooking, unregistering | `qtutils.enable_toolbar_t.__del__` |
 
 A new silent handler fails the test until it is either given a message or put on
-the list, and the list fails the test when it goes stale. 88 handlers in 65
+the list, and the list fails the test when it goes stale. 89 handlers in 66
 functions are on the list today; the test checks those two numbers against the
 scan, so this sentence cannot drift away from the code.
 
@@ -742,6 +742,17 @@ result = pci.parse_rtti()                     # parse without any UI
 lib_classes_checker.set_libflag(result)       # lib / user per class
 pci_report.export(result, "report.json")      # .json / .csv / .txt
 ```
+
+**Where the export dialog starts.** The dialog asks for a file name, and the
+folder is the one you last exported to: it is written to `pci_export.json`, next
+to `pci_config.py`, after every export that succeeded, so a second export is a
+name and Enter rather than a walk through the tree again. A record that cannot
+be read -- broken JSON, another `format`, no folder in it -- says so once, and a
+record that cannot be written says so once (once per file in a session, so six
+exports into a read-only folder print one line, not six); in both cases the dialog starts
+where IDA puts it, which is what it did before. A folder that no longer exists
+is not an error and is silent: the record is right and the disk changed. To
+forget the folder, delete the file; the plugin never needs it to run.
 
 The second call is the library classification (*is the class part of a known
 library?*, a rules file). The plugin runs it before it reports, so the list, the
@@ -1692,7 +1703,7 @@ rounds, the widgets and the exports.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 70 things that comparison fixed. Round 112 also turned the
+each one — and the 71 things that comparison fixed. Round 112 also turned the
 sweep on `pyclassinformer_plugin.py` itself: the file IDA loads was outside it,
 so its calls and citations were the only ones nobody had compared, and the two
 names it had never mentioned (`detach_action_from_toolbar`, `unregister_timer`)

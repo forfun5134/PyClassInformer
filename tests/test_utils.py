@@ -1428,6 +1428,148 @@ class TestAMethodSlotThatIsNotCode(unittest.TestCase):
 
 
 
+class TestTheExportedFolder(unittest.TestCase):
+    """:mod:`pyclassinformer.pci_config` remembers where the last export went.
+
+    The export dialog asks for a *file name* only, so every export started in
+    whatever folder IDA had last used and a second export had to be navigated
+    to the same place again (round 125).  The folder is recorded in
+    ``pci_export.json``, a file of its own: it is written after every export,
+    while the options file is written only when the user asked for it.
+    """
+
+    def setUp(self):
+        harness.reset_modules()
+        import pyclassinformer.pci_config as pci_config
+        self.config = pci_config
+        self.tmpdir = tempfile.mkdtemp(prefix="pci_export_")
+        self.addCleanup(shutil.rmtree, self.tmpdir, True)
+        self.path = os.path.join(self.tmpdir, "pci_export.json")
+        self.folder = os.path.join(self.tmpdir, "reports")
+        os.mkdir(self.folder)
+
+    def write(self, text):
+        with open(self.path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+    def test_a_missing_record_is_silent(self):
+        """The first run has no export behind it, and nothing to say."""
+        value, out = harness.capture_stdout(self.config.export_dir, self.path)
+        self.assertEqual("", value)
+        self.assertEqual("", out)
+
+    def test_the_folder_is_remembered_and_read_back(self):
+        file_path = os.path.join(self.folder, "sample_pci.json")
+        self.assertEqual(self.folder, self.config.remember_export(file_path,
+                                                                  self.path))
+        self.assertEqual(self.folder, self.config.export_dir(self.path))
+
+    def test_the_record_says_what_it_is(self):
+        self.config.remember_export(os.path.join(self.folder, "a.json"), self.path)
+        with open(self.path, encoding="utf-8") as handle:
+            document = json.load(handle)
+        self.assertEqual("pyclassinformer-export", document["format"])
+        self.assertEqual(1, document["format_version"])
+        self.assertEqual(self.folder, document["last_dir"])
+        self.assertTrue(os.path.isabs(document["last_dir"]))
+
+    def test_the_record_ends_with_a_newline(self):
+        self.config.remember_export(os.path.join(self.folder, "a.json"), self.path)
+        with open(self.path, "rb") as handle:
+            self.assertTrue(handle.read().endswith(b"\n"))
+
+    def test_a_damaged_record_says_so_once(self):
+        self.write("{not json")
+        value, out = harness.capture_stdout(self.config.export_dir, self.path)
+        self.assertEqual("", value)
+        self.assertEqual(1, out.count("Warning:"))
+        self.assertIn("the last export folder in {} could not be read (".format(self.path),
+                      out)
+        self.assertIn("starts where IDA puts it", out)
+
+    def test_a_record_of_another_kind_says_so(self):
+        self.write('{"format": "pyclassinformer-options", "last_dir": "/tmp"}')
+        value, out = harness.capture_stdout(self.config.export_dir, self.path)
+        self.assertEqual("", value)
+        self.assertIn("(it is not a file of an export folder)", out)
+
+    def test_a_record_without_a_folder_says_so(self):
+        self.write('{"format": "pyclassinformer-export", "last_dir": 5}')
+        value, out = harness.capture_stdout(self.config.export_dir, self.path)
+        self.assertEqual("", value)
+        self.assertIn("(it holds no folder)", out)
+
+    def test_a_folder_that_is_gone_is_silent(self):
+        """The record is right and the disk changed: nothing to warn about."""
+        gone = os.path.join(self.tmpdir, "deleted")
+        os.mkdir(gone)
+        self.config.remember_export(os.path.join(gone, "a.json"), self.path)
+        os.rmdir(gone)
+        value, out = harness.capture_stdout(self.config.export_dir, self.path)
+        self.assertEqual("", value)
+        self.assertEqual("", out)
+
+    def test_a_record_that_cannot_be_written_says_so(self):
+        path = os.path.join(self.tmpdir, "no", "such", "folder", "pci_export.json")
+        value, out = harness.capture_stdout(
+            self.config.remember_export, os.path.join(self.folder, "a.json"), path)
+        self.assertEqual("", value)
+        self.assertEqual(1, out.count("Warning:"))
+        self.assertIn("the last export folder could not be saved to {}".format(path), out)
+
+    def test_a_bare_name_is_the_current_folder(self):
+        """A script that exports "report.json" exported it where it ran."""
+        self.assertEqual(os.getcwd(),
+                         self.config.remember_export("report.json", self.path))
+        self.assertEqual(os.getcwd(), self.config.export_dir(self.path))
+
+    def test_nothing_to_remember_is_silent(self):
+        value, out = harness.capture_stdout(self.config.remember_export, "",
+                                            self.path)
+        self.assertEqual("", value)
+        self.assertEqual("", out)
+        self.assertFalse(os.path.exists(self.path))
+
+    def test_a_second_broken_record_is_silent(self):
+        """Exporting three reports into a read-only folder says one line, not three."""
+        self.write("{not json")
+        first = harness.capture_stdout(self.config.export_dir, self.path)[1]
+        second = harness.capture_stdout(self.config.export_dir, self.path)[1]
+        third = harness.capture_stdout(self.config.export_dir, self.path)[1]
+        self.assertEqual(1, first.count("Warning:"))
+        self.assertEqual("", second)
+        self.assertEqual("", third)
+
+    def test_a_second_failed_write_is_silent(self):
+        path = os.path.join(self.tmpdir, "no", "such", "folder", "pci_export.json")
+        file_path = os.path.join(self.folder, "a.json")
+        first = harness.capture_stdout(self.config.remember_export, file_path, path)[1]
+        second = harness.capture_stdout(self.config.remember_export, file_path, path)[1]
+        self.assertEqual(1, first.count("Warning:"))
+        self.assertEqual("", second)
+
+    def test_a_different_path_says_its_own_warning(self):
+        """Once per file, not once per session: another path is another thing."""
+        broken = os.path.join(self.tmpdir, "one.json")
+        other = os.path.join(self.tmpdir, "two.json")
+        for path in (broken, other):
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("{not json")
+        first = harness.capture_stdout(self.config.export_dir, broken)[1]
+        second = harness.capture_stdout(self.config.export_dir, other)[1]
+        self.assertEqual(1, first.count("Warning:"))
+        self.assertEqual(1, second.count("Warning:"))
+
+    def test_the_two_files_of_the_machine_are_not_the_checkout(self):
+        """A test may never write next to the module (rounds 124, 125)."""
+        package = os.path.dirname(os.path.abspath(self.config.__file__))
+        for path in (self.config.PATH, self.config.EXPORT_PATH):
+            self.assertNotEqual(package, os.path.dirname(path), path)
+        self.assertEqual(os.path.dirname(self.config.PATH),
+                         os.path.dirname(self.config.EXPORT_PATH))
+        self.assertNotEqual(self.config.PATH, self.config.EXPORT_PATH)
+
+
 class TestTheSavedOptions(unittest.TestCase):
     """:mod:`pyclassinformer.pci_config` remembers the answers (round 124).
 
