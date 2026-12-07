@@ -52,6 +52,9 @@ SILENT = {
     ("ida_compat.py", "get_struct_tid"): (3, FALLBACK),
     ("ida_compat.py", "register_menu_action"): (1, FALLBACK),
     ("ida_compat.py", "attach_to_menu_again"): (2, FALLBACK),
+    # the database the session has open cannot be asked (round 137): one key
+    # for the whole session is the behaviour the flags had before
+    ("ida_compat.py", "database_key"): (1, PROBE),
     ("ida_compat.py", "create_the_menu"): (1, FALLBACK),
     ("ida_compat.py", "delete_the_menu"): (1, CLEANUP),
     ("ida_compat.py", "has_module"): (1, PROBE),

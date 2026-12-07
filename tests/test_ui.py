@@ -130,13 +130,13 @@ class TestChooser(unittest.TestCase):
         chooser = [c for c in ida_kernwin.CHOSERS if c.title.startswith("[PyClassInformer]")][0]
         ea = chooser.OnGetEA(0)
         ida_kernwin.REFUSED_JUMPS.add(ea)
-        pci_chooser._JUMP_WARNED["said"] = False
+        pci_chooser._JUMP_WARNED.clear()
         try:
             _, first = harness.capture_stdout(chooser.OnSelectLine, [0])
             _, second = harness.capture_stdout(chooser.OnSelectLine, [0])
         finally:
             ida_kernwin.REFUSED_JUMPS.discard(ea)
-            pci_chooser._JUMP_WARNED["said"] = False
+            pci_chooser._JUMP_WARNED.clear()
         self.assertEqual(first.count("[PyClassInformer] Warning:"), 1)
         self.assertIn("could not jump to {:#x}".format(ea), first)
         self.assertIn("jumpto() answered False", first)
@@ -883,7 +883,7 @@ class TestExportActions(unittest.TestCase):
     def test_a_refused_context_menu_is_said_once(self):
         import ida_kernwin
         saved = ida_kernwin.attach_action_to_popup
-        self.chooser._POPUP_WARNED["said"] = False
+        self.chooser._POPUP_WARNED.clear()
 
         def boom(widget, handle, name):
             raise ValueError("no popup")
@@ -896,7 +896,7 @@ class TestExportActions(unittest.TestCase):
                                                None, None, None)
         finally:
             ida_kernwin.attach_action_to_popup = saved
-            self.chooser._POPUP_WARNED["said"] = False
+            self.chooser._POPUP_WARNED.clear()
         # one sentence for the three entries, and not one per right-click
         self.assertEqual(first.count("[PyClassInformer] Warning:"), 1)
         self.assertIn("(ValueError: no popup)", first)
@@ -912,7 +912,7 @@ class TestExportActions(unittest.TestCase):
         """
         import ida_kernwin
         saved = ida_kernwin.attach_action_to_popup
-        self.chooser._POPUP_WARNED["said"] = False
+        self.chooser._POPUP_WARNED.clear()
         ida_kernwin.attach_action_to_popup = lambda widget, handle, name: False
         try:
             _, first = harness.capture_stdout(self.chooser.pci_chooser_t.OnPopup,
@@ -921,7 +921,7 @@ class TestExportActions(unittest.TestCase):
                                                None, None, None)
         finally:
             ida_kernwin.attach_action_to_popup = saved
-            self.chooser._POPUP_WARNED["said"] = False
+            self.chooser._POPUP_WARNED.clear()
         self.assertEqual(first.count("[PyClassInformer] Warning:"), 1)
         self.assertIn("attach_action_to_popup answered False", first)
         self.assertIn("The same entries are in the PyClassInformer menu", first)

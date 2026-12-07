@@ -820,13 +820,13 @@ class TestTheTreeOfASymbolVftable(unittest.TestCase):
                  if tree.OnGetEA(i) != ida_idaapi.BADADDR][0]
         ea = tree.OnGetEA(index)
         ida_kernwin.REFUSED_JUMPS.add(ea)
-        mc_tree._JUMP_WARNED["said"] = False
+        mc_tree._JUMP_WARNED.clear()
         try:
             _, first = harness.capture_stdout(tree.OnSelectLine, index)
             _, second = harness.capture_stdout(tree.OnSelectLine, index)
         finally:
             ida_kernwin.REFUSED_JUMPS.discard(ea)
-            mc_tree._JUMP_WARNED["said"] = False
+            mc_tree._JUMP_WARNED.clear()
         self.assertEqual(first.count("[PyClassInformer] Warning:"), 1)
         self.assertIn("could not jump to {:#x}".format(ea), first)
         self.assertIn("jumpto() answered False", first)
