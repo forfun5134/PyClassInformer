@@ -394,8 +394,24 @@ def split_name(name):
 
 
 def looks_like_a_name(name):
-    """Is this a name IDA accepts, rather than a demangled signature?"""
-    return bool(name) and not any(char in name for char in _SIGNATURE_CHARS)
+    """Is this a name IDA accepts, rather than a demangled signature?
+
+    Two things are asked, and the second one is the round 145 fix: a character
+    that cannot be printed is not a character of a name either.  The list of
+    signature characters catches ``void Dog::speak(int)`` (a demangled
+    signature, spaces and parentheses); a *control* character -- a newline from
+    a name pasted out of a list, a stray ``\r`` from a file written on another
+    system -- was not caught, so ``"speak\nsecond"`` was answered "a name",
+    kept *without* its class (``Dog::`` only for the names this tool composes)
+    and refused two steps later, by :func:`name_ida_can_keep`, with the name
+    printed raw across two lines.  Which characters a name may have is a list
+    in ``ida.cfg`` and the authority is `ida_name.is_ident()` (name.hpp:233),
+    which :func:`name_ida_can_keep` asks; this function only has to say "this
+    is not a name at all", and a character that cannot be printed on one line
+    answers that.
+    """
+    return (bool(name) and name.isprintable()
+            and not any(char in name for char in _SIGNATURE_CHARS))
 
 
 def is_identifier(text):
@@ -1436,6 +1452,27 @@ def _address_text(address):
     return "{:#x}".format(address) if address else "an unknown slot"
 
 
+def shown(name):
+    """``name`` on one line, whatever the file that holds it put in it.
+
+    The names of a port file are text a tool or a person wrote: the plugin
+    writes them from a database, but the file can be edited, merged, or written
+    by another tool, and one control character in a name is enough to tear a
+    sentence in two -- the Output window then shows what reads like two
+    messages, only the first one prefixed, and a search for
+    ``[PyClassInformer] Warning:`` finds half a sentence (round 145).
+
+    A character that cannot be printed is shown the way Python spells it
+    (``\\n``, ``\\r``, ``\\x00``), so the sentence stays on one line and the
+    file can still be recognised from it.  Everything printable is left alone:
+    a space or a non-ASCII letter is what the file has, and hiding it would be
+    a lie about the file.
+    """
+    return "".join(char if char.isprintable()
+                   else char.encode("unicode_escape").decode("ascii")
+                   for char in name or "")
+
+
 def _bases_text(names, class_name):
     """The base classes of ``names`` without the class itself, for a sentence.
 
@@ -1446,7 +1483,7 @@ def _bases_text(names, class_name):
     the warning about two hierarchies said (round 95).  A class whose list holds
     nothing but itself is a root class here, and is named as one.
     """
-    others = [name for name in names or () if name != class_name]
+    others = [shown(name) for name in names or () if name != class_name]
     return ", ".join(others) if others else "no class"
 
 
@@ -1983,10 +2020,10 @@ def refusal_sentence(reason, name, ea, signatures=None):
         here, there = signatures or ("", "")
         return ("the slot at {:#x} holds a method with the signature {} here and "
                 "{} in the port file, so the name {} belongs to another function "
-                "and the slot keeps its own.".format(ea, here, there, name))
+                "and the slot keeps its own.".format(ea, here, there, shown(name)))
     return ("the name {} would be stored with '_' in it here (ida.cfg decides "
             "which characters a name may have), so the function at {:#x} keeps "
-            "its own.".format(name, ea))
+            "its own.".format(shown(name), ea))
 
 
 def apply_plan(answer, options=None, dry_run=False):

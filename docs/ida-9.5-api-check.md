@@ -56,7 +56,7 @@ with the numbers the table quotes:
 | `signatures` | every callable the mock defines (257) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (119) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 27 compared directly and **18 through their `idc` name** (§4.37), 209 not resolvable (161 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 119 module-level functions exists** (105 in the export list, 14 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (61, in 37 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (88) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1171 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **862 name a symbol their module exports**, 120 are the comment for the parameter the sentence names, 189 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **96 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1177 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **868 name a symbol their module exports**, 120 are the comment for the parameter the sentence names, 189 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **96 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
 
 The block below is what the seven checks print on this tree, verbatim; the column
 above is the same numbers in prose.  `counts` compares the block line by line and
@@ -78,7 +78,7 @@ constants: 266 in the model, 258 compared (4 through their OBSOLETE_* original),
 coverage: 88 IDAPython names are called, 88 of them are named in the documentation, 0 are not
 signatures: 257 callables in the model: 27 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 209 not resolvable (161 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 119 module-level functions the model defines, 105 are in the export list, 14 only in the SDK's Python source, 0 nowhere: 
-citations: 1171 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 862 name a symbol their module exports, 120 are the comment for the parameter the sentence names, 189 point into code (behaviour, not a name); 96 quoted phrases, 96 of them in the cited file; 0 worth a look
+citations: 1177 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 868 name a symbol their module exports, 120 are the comment for the parameter the sentence names, 189 point into code (behaviour, not a name); 96 quoted phrases, 96 of them in the cited file; 0 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -2418,7 +2418,7 @@ them was a wrong *explanation* rather than a wrong call.
     | 10 | the class folders of *Functions*/*Names*, and the tree window | ``exana``, ``mvvm``, ``mvcd`` | ``test_ui`` (the folder and tree classes) | 6.2-6.3, 6.6-6.7 |
     | 11 | library classes: the ``FUNC_LIB`` flag and the colours | automatic | ``test_utils``, ``test_colors``, ``lib_classes.json``'s own rules test | 5.7-5.8, 9.14, 9.34, 9.37 |
     | 12 | the exports: JSON, CSV, text | three menu entries and three in the list's right-click menu | ``test_report`` | 7.1-7.4 |
-    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (263) | 9.1-9.51, 9.52-9.74 open |
+    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (267) | 9.1-9.51, 9.52-9.74 open |
     | 14 | the seven menu entries, the hotkey and the toolbar | the menu bar menu, ``Alt+Shift+L``, the toolbar | ``test_ui``, ``test_qtutils`` | 9.70-9.78 |
     | 15 | every sentence the plugin says | the Output window | ``test_the_sentences`` (26), ``test_sentences_tool`` (17), items 65 and 69 | 8.1-8.13 |
     | 16 | the IDA 9.5 layer itself: the 9.5 calls, the older ones, ARM/ARM64 | all of the above | ``test_ida_9_5_api``, ``test_ida_compat``, ``test_apidocs``, ``test_sdk_check`` | every row of §1-§9 |
@@ -2445,9 +2445,10 @@ them was a wrong *explanation* rather than a wrong call.
 
     What is *not* proven, and is not going to be pretended otherwise: the real
     IDA column is a list of sections, and a section is a list of rows a person
-    has to paste an answer for.  Of the 133 rows, the ones rounds 114-118
+    has to paste an answer for.  Of the 134 rows, the ones rounds 114-118
     answered are 9.70-9.78; 9.79 is round 121's own question, 9.80 is round
-    133's, 9.81 is round 135's, 9.82 is round 136's and 9.83 is round 137's;
+    133's, 9.81 is round 135's, 9.82 is round 136's, 9.83 is round 137's and
+    9.87 is round 145's;
     rows 9.52-9.74 need a second build of the same binary, and most of 1.x-8.x
     need a binary this repository does not ship.  Each row says what it needs
     and what to write down.
@@ -3799,8 +3800,8 @@ them was a wrong *explanation* rather than a wrong call.
       added later is covered the day it is added), and asks for the name where
       the document put it: an attribute of that module, or a method of a class
       the module defines -- the document writes ``pci_chooser.OnPopup()`` for a
-      method, which is where a reader would look for it.  It is 76 names over 16
-      modules today (17 in the README, 56 in this document, 3 in
+      method, which is where a reader would look for it.  It is 77 names over 16
+      modules today (17 in the README, 57 in this document, 3 in
       `docs/real-ida-checks.md`), and the failure names the line:
       "ida-9.5-api-check.md:1610 names pyclassinformer.run(), which
       pyclassinformer/pyclassinformer.py does not have".  Those five numbers are
@@ -3852,6 +3853,64 @@ them was a wrong *explanation* rather than a wrong call.
 
     This round has no question for a real IDA: a name in a document is answered
     by the code, and the test reads the code.
+
+90. **A name that cannot be printed on one line (round 145).**
+    A port file is text: this tool writes it from a database, but it can be
+    edited, merged or written by another tool, and every name in it is printed in
+    a sentence when it cannot be written.  One control character in such a name
+    did two things:
+
+    * `looks_like_a_name()` (`pci_port.py`, line 396) answered "this is a name"
+      for ``"speak\nsecond"``.  It asks about three characters -- a space, a tab
+      and the parentheses of a demangled signature (``_SIGNATURE_CHARS``, line
+      148) -- and about nothing else, so a newline passed.  `destination_name()`
+      then kept the name *as it is*, which is the one answer that puts no class
+      in front of the method, and `plan()` refused it two steps later through
+      `name_ida_can_keep()` (name.hpp:233) -- two answers for one kind of file:
+      ``"speak second"`` is refused where the name is composed, ``"speak\nsecond"``
+      was refused where it would be written;
+    * every sentence that names such a name printed it raw, so the Output window
+      held a message in two lines, the second one without the ``[PyClassInformer]``
+      prefix -- and a base class named ``"Ani\nmal"`` in the file split the
+      hierarchy warning (``... derives from ... in the port file and from ... in
+      this database``) in the same way.  A sentence that starts with
+      ``Warning:`` and ends without it is what a reader quotes into a bug report
+      and what a search for the prefix does not find.
+
+    The fix is in two places, and neither is the sentence:
+
+    * a character that cannot be printed is not a character of a name either, so
+      `looks_like_a_name()` asks ``name.isprintable()`` as well.  Which
+      characters a name may have is a list in ``ida.cfg``, and the authority is
+      `ida_name.is_ident()` (name.hpp:233) -- which `name_ida_can_keep()` asks
+      before a write; a function whose only question is "is this a name at all"
+      must not answer it with a list of three characters;
+    * `pci_port.shown()` (line 1455) shows a name on one line: every character
+      that cannot be printed is written the way Python spells it (``\\n``,
+      ``\\r``, ``\\x00``), and everything printable is left alone.  It is used by
+      the two branches of `refusal_sentence()` (line 2000) that name a name --
+      the third one says how long it is and never shows it -- and by the base
+      class names of the hierarchy warning (`_bases_text()`, line 1476).  The
+      *class* in that warning needs no such help: it is this database's name
+      (``entry["class"]`` is the matched class of *this* binary), and a name a
+      database holds is a name IDA accepted.
+
+    The printable half is deliberate: a name such as ``speak#1`` or ``名前`` is a
+    name this database may refuse (``is_ident()`` says so, and the run counts it
+    as *could not be named here*), but it is what the file has, and showing
+    ``\u540d`` in its place would be a lie about the file.  What the round
+    guarantees is only that the sentence stays on one line -- the four tests of
+    `tests/test_port.py` (`test_a_character_that_cannot_be_printed_is_not_a_name`,
+    `test_a_name_in_a_sentence_keeps_the_sentence_on_one_line`,
+    `test_a_slot_name_with_a_newline_is_not_a_name_here`,
+    `test_the_sentence_that_names_a_refused_name_keeps_to_one_line`) hold it
+    there, and the second and the third also read every line of a run.
+
+    What is **not** claimed: that a name in a port file can hold a newline in a
+    real workflow -- the plugin writes names IDA stores, and IDA stores none of
+    these.  The round is about the file being text.  Row 9.87 asks a real IDA the
+    one question the model cannot answer for itself: what `is_ident()` says about
+    a control character, and what `set_name()` would store.
 
 ## 5. The message channel (`print`)
 
