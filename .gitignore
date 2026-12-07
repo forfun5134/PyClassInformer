@@ -7,3 +7,5 @@ idaapi.py
 *.pyc
 .DS_Store
 __pycache__/
+.coverage
+htmlcov/
