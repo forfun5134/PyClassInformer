@@ -2417,7 +2417,7 @@ them was a wrong *explanation* rather than a wrong call.
     | 10 | the class folders of *Functions*/*Names*, and the tree window | ``exana``, ``mvvm``, ``mvcd`` | ``test_ui`` (the folder and tree classes) | 6.2-6.3, 6.6-6.7 |
     | 11 | library classes: the ``FUNC_LIB`` flag and the colours | automatic | ``test_utils``, ``test_colors``, ``lib_classes.json``'s own rules test | 5.7-5.8, 9.14, 9.34, 9.37 |
     | 12 | the exports: JSON, CSV, text | three menu entries and three in the list's right-click menu | ``test_report`` | 7.1-7.4 |
-    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (248) | 9.1-9.51, 9.52-9.74 open |
+    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (254) | 9.1-9.51, 9.52-9.74 open |
     | 14 | the seven menu entries, the hotkey and the toolbar | the menu bar menu, ``Alt+Shift+L``, the toolbar | ``test_ui``, ``test_qtutils`` | 9.70-9.78 |
     | 15 | every sentence the plugin says | the Output window | ``test_the_sentences`` (25), ``test_sentences_tool`` (17), items 65 and 69 | 8.1-8.13 |
     | 16 | the IDA 9.5 layer itself: the 9.5 calls, the older ones, ARM/ARM64 | all of the above | ``test_ida_9_5_api``, ``test_ida_compat``, ``test_apidocs``, ``test_sdk_check`` | every row of §1-§9 |
@@ -2444,10 +2444,10 @@ them was a wrong *explanation* rather than a wrong call.
 
     What is *not* proven, and is not going to be pretended otherwise: the real
     IDA column is a list of sections, and a section is a list of rows a person
-    has to paste an answer for.  Of the 126 rows, the ones rounds 114-118
-    answered are 9.70-9.78; 9.79 is round 121's own question; rows 9.52-9.74
-    need a second build of the same binary, and most of 1.x-8.x need a binary
-    this repository does not ship.  Each row says what it needs and what to
+    has to paste an answer for.  Of the 127 rows, the ones rounds 114-118
+    answered are 9.70-9.78; 9.79 is round 121's own question and 9.80 is round
+    133's; rows 9.52-9.74 need a second build of the same binary, and most of
+    1.x-8.x need a binary this repository does not ship.  Each row says what it needs and what to
     write down.
 
 67. **The signature of a slot, and the slot that holds another name (round
@@ -3198,6 +3198,59 @@ them was a wrong *explanation* rather than a wrong call.
     * what a real 9.5 does with a function made at a slot -- its size, its flags,
       whether `add_func()` finds a function IDA had already made -- is a real-IDA
       measurement this round does not take;
+    * nothing here is a real-IDA measurement.
+
+79. **A preview counts what the run would do, not one write per slot (round
+    133).**  Round 132 made a preview count the function it *would* make, and
+    that count asked no question about the name: it counted a rename for every
+    address it would make a function at.  Round 133 asked the question, and the
+    answer was three divergences, not one.
+
+    * the question is the run's question (`_rename_verdict()`): the file's name
+      is already at the address (``same``), the name there is IDA's own or the
+      run is forced (``renamed``), or it is somebody else's and stays
+      (``other_signature``/``kept``).  A function deleted and made again keeps
+      its name -- `del_func()` does not remove it -- and an analyst may have
+      named an address that holds no function yet, which is the name the made
+      function gets.  The preview said ``renamed`` for both
+      (`test_a_dry_run_does_not_promise_a_rename_of_a_name_that_stays`,
+      `test_a_dry_run_does_not_promise_to_replace_an_analysts_name`,
+      `test_a_preview_says_a_signature_kept_the_name_of_a_made_function`);
+    * one function, one ``added``: two slots of a vftable can hold one address
+      (an inline method called twice, two names for one function, ICF in a
+      release build), and the run makes that function once.  The preview made it
+      twice ("2 functions added") because nothing was written between the two
+      slots
+      (`test_a_preview_counts_one_function_for_two_slots`);
+    * one function, one flag: the same, one pass later.  A dry run cannot see the
+      flag it did not set, so the run's answer -- `get_func_flags()` says
+      ``FUNC_LIB`` the second time -- has to be remembered
+      (`test_a_preview_counts_one_flag_for_one_function`);
+    * the same divergence was there for a **rename** all along, since the preview
+      entry (round 92): one function in two slots of one vftable, or in two
+      classes, is renamed once and its second name is *kept* -- the run reads the
+      name it has just written -- and the preview counted two renames
+      (`test_a_preview_does_not_promise_a_rename_of_a_shared_function`).  It was
+      not a round 132 regression, and it is fixed here;
+    * the memory is the **run's**: ``would_write`` (the name each function would
+      have, keyed by the function's start) and ``flagged`` (the starts whose flag
+      it has counted) are made once in `apply_plan()`, not once per vftable, so a
+      function two classes share is one function for both;
+    * the question is asked of the database, and asking can raise:
+      `_ida_owns_name()` answers with the guess the tool already had
+      (`is_auto_name()`) when it does, which is also what an IDA too old to be
+      asked gets (round 83).  The sweep of
+      `test_no_call_of_the_sdk_ends_an_entry` found the unguarded question
+      before this round was written.
+
+    What it does **not** claim:
+
+    * that the numbers agree when IDA refuses a write: `set_name()` and
+      `set_func_flags()` can answer ``False`` or raise, and a preview counts what
+      it would try (item 78's shape, unchanged);
+    * what name IDA gives a function it makes at an unnamed address: the preview
+      assumes one of its own, which a run replaces.  Until a real 9.5 says
+      otherwise that is an assumption about ``sub_<ea>``, not a measurement;
     * nothing here is a real-IDA measurement.
 
 ## 5. The message channel (`print`)

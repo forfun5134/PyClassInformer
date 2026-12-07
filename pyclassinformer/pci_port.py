@@ -1741,7 +1741,47 @@ def _function_start(ea):
         return (ida_idaapi.BADADDR, "{}: {}".format(type(e).__name__, e))
 
 
-def _library_flag(start, ea, counters, dry_run=False):
+def _ida_owns_name(ea, name):
+    """``name_is_ida_s_own()`` with the question answered when it raises.
+
+    ``ida_compat.name_kind()`` asks ``ida_bytes`` (``get_full_flags()`` and the
+    three name predicates) and a call like any other can raise (rounds 98-102);
+    the answer it stands for is a guess the tool already has -- ``is_auto_name()``
+    -- and a preview asks the question about names the run *would* have written,
+    so the guess has to answer for both.  It is also the fallback for an IDA too
+    old to be asked (round 83), which is the same situation: no answer.
+    """
+    try:
+        return name_is_ida_s_own(ea, name)
+    except Exception:
+        return is_auto_name(name)
+
+
+def _rename_verdict(current, action, options, ida_own):
+    """What a run would do with the name of a slot: one counter word.
+
+    ``current`` is the name at the slot, and ``ida_own`` says whether the
+    database calls that name its own -- an argument and not a question, because
+    a preview asks about a name the run *would* have written, which is in no
+    database yet.  The rules are the import's rules: the file's name is already
+    there (``same``), the name there is IDA's own or the run is forced
+    (``renamed``), or it is somebody else's and stays (``other_signature`` when
+    the slot holds another method, ``kept`` otherwise).
+
+    Round 133: a preview of a function a run would make asked none of this and
+    counted a rename, so it promised a write the run does not make -- and, with
+    an analyst's name at the address, one the tool is forbidden to make.
+    """
+    if current == action["name"]:
+        return "same"
+    if ida_own or options.force:
+        return "renamed"
+    if action.get("other_signature"):
+        return "other_signature"
+    return "kept"
+
+
+def _library_flag(start, ea, counters, dry_run=False, flagged=None):
     """Mark a function as library code; count what the database answered.
 
     ``get_func_flags()`` is "flags, or 0 if no chunk at ea" (funcs.hpp:884) and
@@ -1750,7 +1790,11 @@ def _library_flag(start, ea, counters, dry_run=False):
 
     ``dry_run`` asks the question and writes nothing: the flag a run *would*
     set is counted, because a dry run that says nothing about it is a run that
-    hides half of what it would do (round 131).
+    hides half of what it would do (round 131).  A dry run cannot see the flag
+    it did not set, so ``flagged`` -- a set of function starts, one per run -- is
+    how it counts one function once: a function in two vftables, or a slot that
+    shares an address with one the run would make, is one function and one flag
+    (round 133).
     """
     try:
         flags = ida_funcs.get_func_flags(start)
@@ -1763,6 +1807,10 @@ def _library_flag(start, ea, counters, dry_run=False):
     if flags & ida_funcs.FUNC_LIB:
         return
     if dry_run:
+        if flagged is not None:
+            if start in flagged:
+                return
+            flagged.add(start)
         _count(counters, "library")
         return
     try:
@@ -1783,7 +1831,7 @@ def _library_flag(start, ea, counters, dry_run=False):
                 "library function; it is still user code.".format(ea))
 
 
-def _library_flags(entry, counters, dry_run=False, would_make=()):
+def _library_flags(entry, counters, dry_run=False, would_make=(), flagged=None):
     """Mark every function of a library class, named or not.
 
     The flag says the *function* comes from a library, and a class is library
@@ -1796,8 +1844,12 @@ def _library_flags(entry, counters, dry_run=False, would_make=()):
 
     A slot with no function at all is not marked, and says nothing here: the
     pass that carries a name has already said what happened to that address --
-    except in a dry run that would *make* the function (``would_make``), where
-    the run would mark it right after making it, and the preview says so.
+    except in a dry run that would *make* the function (``would_make``, the
+    addresses it would make one at), where the run would mark it right after
+    making it, and the preview says so.  ``flagged`` is the memory of the
+    function starts this dry run has already counted, so one function is one
+    flag however many slots name it (r131's rule for a real run, where the
+    database answers).
     """
     for action in entry.get("actions") or []:
         ea = action.get("ea")
@@ -1806,9 +1858,10 @@ def _library_flags(entry, counters, dry_run=False, would_make=()):
             continue
         if start == ida_idaapi.BADADDR:
             if dry_run and ea in would_make:
-                _count(counters, "library")
+                # the function the run would make starts at ea
+                _library_flag(ea, ea, counters, dry_run=True, flagged=flagged)
             continue
-        _library_flag(start, ea, counters, dry_run=dry_run)
+        _library_flag(start, ea, counters, dry_run=dry_run, flagged=flagged)
 
 
 def refusal_sentence(reason, name, ea, signatures=None):
@@ -1854,6 +1907,14 @@ def apply_plan(answer, options=None, dry_run=False):
     # counter with them (a name the file has and this tool may not compose is
     # counted under the same word)
     said = set()
+    # a dry run writes nothing, so it has to remember what it would have
+    # written: the name at each function it would name (keyed by the function's
+    # start), and the functions whose library flag it has counted.  A slot that
+    # shares a function with one already counted -- two slots of a vftable, two
+    # vftables of a class, ICF -- sees the name and the flag that run has
+    # already given it, not a second function that needs both (round 133)
+    would_write = {}
+    flagged = set()
     for entry in answer.get("matched") or []:
         if entry.get("hierarchy_differs"):
             _count(counters, "hierarchy_differs")
@@ -1864,7 +1925,6 @@ def apply_plan(answer, options=None, dry_run=False):
                       .format(entry["class"],
                               _bases_text(difference["port"], entry["class"]),
                               _bases_text(difference["here"], entry["class"])))
-        would_make = set()
         for action in entry["actions"]:
             if not action["name"]:
                 if action.get("refused"):
@@ -1894,11 +1954,39 @@ def apply_plan(answer, options=None, dry_run=False):
                 if dry_run:
                     # making the function is a write (round 132): the address is
                     # counted as the function a run would make -- add_func(ea)
-                    # makes one that starts at ea -- and the plan already knows
-                    # the name it would write there
-                    _count(counters, "added")
-                    _count(counters, "renamed")
-                    would_make.add(ea)
+                    # makes one that starts at ea -- and the name at the address
+                    # is the name the function gets, so the question the run
+                    # would ask about it can be asked now (round 133).  Only a
+                    # name IDA makes for a function that had none is unknowable
+                    # here, and a name IDA made is one the run replaces.
+                    if ea in would_write:
+                        # a slot that shares the address with one this run has
+                        # already counted: the function would exist by now, and
+                        # the name is the one the earlier action left there
+                        current, ida_own = would_write[ea]
+                        verdict = _rename_verdict(current, action, options,
+                                                  ida_own)
+                    else:
+                        current = msvc_rtti.func_name(ea) or ""
+                        ida_own = (True if not current
+                                   else _ida_owns_name(ea, current))
+                        verdict = ("renamed" if not current
+                                   else _rename_verdict(current, action, options,
+                                                        ida_own))
+                        _count(counters, "added")
+                    if verdict == "other_signature":
+                        _failed(counters, "other_signature",
+                                refusal_sentence("other_signature",
+                                                 action["name"], ea,
+                                                 (action.get("signature_here"),
+                                                  action.get("signature_there"))))
+                        would_write[ea] = (current, ida_own)
+                    elif verdict == "renamed":
+                        _count(counters, "renamed")
+                        would_write[ea] = (action["name"], False)
+                    else:
+                        _count(counters, verdict)
+                        would_write[ea] = (current, ida_own)
                     continue
                 try:
                     ida_funcs.add_func(ea)
@@ -1923,11 +2011,20 @@ def apply_plan(answer, options=None, dry_run=False):
                 _count(counters, "no_function")
                 continue
             current = msvc_rtti.func_name(ea) or ""
-            if current == action["name"]:
+            if start in would_write:
+                # a function this run has already named (or would name): the
+                # database still holds the old name, the run would hold this one
+                current, ida_own = would_write[start]
+                verdict = _rename_verdict(current, action, options, ida_own)
+            else:
+                verdict = _rename_verdict(current, action, options,
+                                          _ida_owns_name(start, current))
+            if verdict == "same":
                 _count(counters, "same")
-            elif name_is_ida_s_own(start, current) or options.force:
+            elif verdict == "renamed":
                 if dry_run:
                     _count(counters, "renamed")
+                    would_write[start] = (action["name"], False)
                 else:
                     written, why_not, raised = _write_name(start, action["name"])
                     if written:
@@ -1936,17 +2033,16 @@ def apply_plan(answer, options=None, dry_run=False):
                         # a raise and a False are two facts, and the summary
                         # says which this run had
                         _failed(counters, "raised" if raised else "failed", why_not)
-            else:
+            elif verdict == "other_signature":
                 # the name of the analyst or of a symbol: it stays.  When the
                 # signature of the slot and that of the file disagree, the name
                 # stayed for a *reason*, and the counter says which (round 121)
-                if action.get("other_signature"):
-                    _failed(counters, "other_signature",
-                            refusal_sentence("other_signature", action["name"],
-                                             ea, (action.get("signature_here"),
-                                                  action.get("signature_there"))))
-                else:
-                    _count(counters, "kept")
+                _failed(counters, "other_signature",
+                        refusal_sentence("other_signature", action["name"],
+                                         ea, (action.get("signature_here"),
+                                              action.get("signature_there"))))
+            else:
+                _count(counters, "kept")
         if entry.get("library"):
             # funcs.hpp:884/917 -- the address form is the documented one;
             # func_t.flags + update_func() is what 9.5 deprecates
@@ -1959,7 +2055,7 @@ def apply_plan(answer, options=None, dry_run=False):
             # names were written first so that a slot `add_funcs` made has one
             # (round 131)
             _library_flags(entry, counters, dry_run=dry_run,
-                           would_make=would_make)
+                           would_make=would_write, flagged=flagged)
         if options.comments:
             if _has_text(entry.get("comment")):
                 if dry_run:
