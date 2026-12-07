@@ -56,7 +56,7 @@ with the numbers the table quotes:
 | `signatures` | every callable the mock defines (255) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (117) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 27 compared directly and **18 through their `idc` name** (§4.37), 207 not resolvable (159 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 117 module-level functions exists** (103 in the export list, 14 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (61, in 37 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (87) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1080 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **778 name a symbol their module exports**, 119 are the comment for the parameter the sentence names, 183 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **83 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1082 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **779 name a symbol their module exports**, 120 are the comment for the parameter the sentence names, 183 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **84 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
 
 The block below is what the seven checks print on this tree, verbatim; the column
 above is the same numbers in prose.  `counts` compares the block line by line and
@@ -78,7 +78,7 @@ constants: 252 in the model, 244 compared (4 through their OBSOLETE_* original),
 coverage: 87 IDAPython names are called, 87 of them are named in the documentation, 0 are not
 signatures: 255 callables in the model: 27 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 207 not resolvable (159 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 117 module-level functions the model defines, 103 are in the export list, 14 only in the SDK's Python source, 0 nowhere: 
-citations: 1080 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 778 name a symbol their module exports, 119 are the comment for the parameter the sentence names, 183 point into code (behaviour, not a name); 83 quoted phrases, 83 of them in the cited file; 0 worth a look
+citations: 1082 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 779 name a symbol their module exports, 120 are the comment for the parameter the sentence names, 183 point into code (behaviour, not a name); 84 quoted phrases, 84 of them in the cited file; 0 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -2417,7 +2417,7 @@ them was a wrong *explanation* rather than a wrong call.
     | 10 | the class folders of *Functions*/*Names*, and the tree window | ``exana``, ``mvvm``, ``mvcd`` | ``test_ui`` (the folder and tree classes) | 6.2-6.3, 6.6-6.7 |
     | 11 | library classes: the ``FUNC_LIB`` flag and the colours | automatic | ``test_utils``, ``test_colors``, ``lib_classes.json``'s own rules test | 5.7-5.8, 9.14, 9.34, 9.37 |
     | 12 | the exports: JSON, CSV, text | three menu entries and three in the list's right-click menu | ``test_report`` | 7.1-7.4 |
-    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (240) | 9.1-9.51, 9.52-9.74 open |
+    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (244) | 9.1-9.51, 9.52-9.74 open |
     | 14 | the seven menu entries, the hotkey and the toolbar | the menu bar menu, ``Alt+Shift+L``, the toolbar | ``test_ui``, ``test_qtutils`` | 9.70-9.78 |
     | 15 | every sentence the plugin says | the Output window | ``test_the_sentences`` (25), ``test_sentences_tool`` (17), items 65 and 69 | 8.1-8.13 |
     | 16 | the IDA 9.5 layer itself: the 9.5 calls, the older ones, ARM/ARM64 | all of the above | ``test_ida_9_5_api``, ``test_ida_compat``, ``test_apidocs``, ``test_sdk_check`` | every row of §1-§9 |
@@ -3105,6 +3105,47 @@ them was a wrong *explanation* rather than a wrong call.
       names, falls back to "neither", and the line says so when it happens;
     * `idc.*` is not compared this way: those wrappers are hand-written Python in
       `python/idc.py`, which the apidoc reader already reads (§4.31);
+    * nothing here is a real-IDA measurement.
+
+77. **The library flag belongs to the class, not to the name a slot got (round
+    131).**  A port file says of each vftable whether its class is library code,
+    and `apply_plan()` marked that on the functions of the class's slots.  The
+    call sat *inside* the loop that writes names, below the `continue` of a slot
+    the file has no name for -- so a library class whose slot the file left
+    unnamed stayed user code: the colour, the *Lib* column and the next port
+    file's `library` field all said user code about a function the class says is
+    library.
+
+    * the flags are a pass of their own (`_library_flags()`), and it runs after
+      the names, so a slot `add_funcs` has just made a function for is asked
+      about as well;
+    * every slot of the class is asked about: a slot the file has no name for, a
+      pure one (the CRT stub belongs to no class; the *function* is still the
+      class's) and one whose name the tool refused (a character, a length,
+      another signature) are all functions of a library class;
+    * an address that holds no function says nothing new here: the pass that
+      carries a name has already said what happened to it, so `no_function` is
+      counted once and `set_func_flags()` is never called at `BADADDR`;
+    * a **dry run says the flags it would set**, which it did not: with nothing
+      to write the flag was skipped, so "Would port the names of 2 vftables: 4
+      renamed." was half of what the run would do.  It now reads "4 renamed, 2
+      marked library";
+    * the two paths agree again, and the classifier is the one they agree on:
+      `rename_func()` writes the flag *before* it looks at the name (round 84), so
+      a parse has always marked a library class's unnamed slots, and an import
+      did not;
+    * a function that is already library is not counted twice, and two slots that
+      point into one function are one mark -- round 84's rule, unchanged, and
+      `_library_flag()` is still the only place the flag is written.
+
+    What it does **not** claim:
+
+    * that a real IDA paints the row from the flag: `set_func_flags()` answering
+      success (funcs.hpp:915) is where the model stops, and what the *Lib* column
+      and the colour do with `FUNC_LIB` (funcs.hpp:884) is a measurement this
+      round does not take;
+    * a class whose *entry* the plan could not match is not marked at all: there is
+      no list of slots to walk, and the entry is reported as unmatched;
     * nothing here is a real-IDA measurement.
 
 ## 5. The message channel (`print`)

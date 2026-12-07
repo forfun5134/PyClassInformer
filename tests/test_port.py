@@ -1901,6 +1901,77 @@ class TestApplying(unittest.TestCase):
         self.assertIn("IDA refused to mark the function at {:#x} as a library "
                       "function; it is still user code.".format(dog.vfeas[0]), out)
 
+    def test_a_library_class_marks_the_slots_the_file_has_no_name_for(self):
+        """The flag says the function is library code; the name is another question.
+
+        It used to be written inside the loop that writes names, so a slot the
+        port file has no name for stayed user code -- while the classifier marks
+        the flag before it looks at the name (``rename_func()``), so the two
+        paths said different things about the same class (round 131).
+        """
+        import ida_funcs
+        document = json.loads(json.dumps(self.document))
+        for row in document["vftables"]:
+            row["library"] = row["class"] == "Dog"
+            if row["class"] == "Dog":
+                row["methods"][0]["name"] = ""
+        img, result, counters, out = self.run_port(document=document)
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        self.assertEqual([True, True],
+                         [bool(ida_funcs.get_func_flags(ea) & ida_funcs.FUNC_LIB)
+                          for ea in dog.vfeas])
+        self.assertEqual(counters["library"], 2)
+        self.assertEqual(counters["no_name"], 1)
+        self.assertIn("3 renamed, 1 had no name in the port file, 2 marked library.", out)
+
+    def test_a_pure_slot_of_a_library_class_is_still_a_function_of_it(self):
+        """The CRT stub belongs to no class, and the function is still library code."""
+        import ida_funcs
+        document = json.loads(json.dumps(self.document))
+        for row in document["vftables"]:
+            row["library"] = True
+            if row["class"] == "Animal":
+                row["methods"][1]["pure"] = True
+        img, result, counters, out = self.run_port(document=document)
+        animal = [col for col in result.values() if col.name == "Animal"][0]
+        # slot 1 of Animal is the pure one
+        self.assertTrue(ida_funcs.get_func_flags(animal.vfeas[1]) & ida_funcs.FUNC_LIB)
+        self.assertEqual(counters["pure"], 1)
+        self.assertEqual(counters["library"], 4)
+
+    def test_a_dry_run_says_the_flags_it_would_set(self):
+        """A dry run that says nothing about the flags hides half of what it would do."""
+        import ida_funcs
+        document = json.loads(json.dumps(self.document))
+        for row in document["vftables"]:
+            row["library"] = row["class"] == "Dog"
+        img, result, counters, out = self.run_port(document=document, dry_run=True)
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        self.assertEqual([False, False],
+                         [bool(ida_funcs.get_func_flags(ea) & ida_funcs.FUNC_LIB)
+                          for ea in dog.vfeas])
+        self.assertEqual(counters["library"], 2)
+        self.assertIn("Would port the names of 2 vftables: 4 renamed, 2 marked library.", out)
+
+    def test_a_slot_with_no_function_is_not_a_library_mark(self):
+        """An address that holds no function is counted once, by the pass that names."""
+        import ida_funcs
+        document = json.loads(json.dumps(self.document))
+        for row in document["vftables"]:
+            row["library"] = row["class"] == "Dog"
+        img, result = target_of(harness.SI_CLASSES)
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        ida_funcs.del_func(dog.vfeas[1])
+        import pyclassinformer.pci_port as pci_port
+        counters, out = harness.capture_stdout(pci_port.apply_document, document, result)
+        self.assertEqual(counters["no_function"], 1)
+        self.assertEqual(counters["library"], 1)
+        # and nothing was asked of the address: it holds no function, so the
+        # flag pass has nothing to read or to write there
+        self.assertNotIn("raised", counters)
+        self.assertNotIn("failed", counters)
+        self.assertNotIn("could not be read", out)
+
     def test_a_name_check_that_raises_lets_ida_decide(self):
         """``is_ident()`` documents an answer (name.hpp:233); an IDA that cannot
         answer writes the name without ``SN_NOCHECK`` and refuses what it will

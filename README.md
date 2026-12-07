@@ -1302,6 +1302,14 @@ left after the new one, and every number the script prints stayed the same. The
 items are now checked to be numbered once, without a gap, with no two lines of one
 item copied into another.
 
+Round 131 moved the library flag out of the loop that writes names. A port file
+says whether a class is library code; the flag was written per slot *inside* the
+naming loop, so a slot the file has no name for -- unnamed, pure, or a name the
+tool refused -- stayed user code, while a parse marks every slot of a library
+class (`rename_func()` writes the flag before it looks at the name). The flag is a
+pass of its own now, and a dry run counts it too: its summary says
+`4 renamed, 2 marked library` where it used to stop at `4 renamed`.
+
 When one of the fourteen answers is `False`, the line names the entry with both
 answers (`pyclassinformer:port_save (detach True, attach False)`), because which
 of the two calls a real IDA refuses is the one thing nobody has measured yet. The load itself now says which copy it is
@@ -1831,7 +1839,7 @@ rounds, the widgets and the exports.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 76 things that comparison fixed. Round 112 also turned the
+each one — and the 77 things that comparison fixed. Round 112 also turned the
 sweep on `pyclassinformer_plugin.py` itself: the file IDA loads was outside it,
 so its calls and citations were the only ones nobody had compared, and the two
 names it had never mentioned (`detach_action_from_toolbar`, `unregister_timer`)
