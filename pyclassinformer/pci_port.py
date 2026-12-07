@@ -132,7 +132,7 @@ KIND = "pyclassinformer-port"
 ROW_TEXT = ("class", "mangled", "comment")
 ROW_NUMBERS = ("vftable", "offset", "slots", "walk_stopped_at")
 ROW_FLAGS = ("complete", "library")
-SLOT_TEXT = ("name", "method", "comment", "repeatable")
+SLOT_TEXT = ("name", "method", "signature", "comment", "repeatable")
 SLOT_FLAGS = ("pure",)
 
 #: bumped whenever the layout of the port file changes incompatibly
@@ -440,6 +440,12 @@ def slot_signature(name):
     if end == 0 or not pieces[end:]:
         return ""
     signature = "@".join(pieces[end:])
+    # a decorated *function* starts with its access and its calling convention
+    # ("UEAA...", "QEAA...", "MEAA..."); a static data member's tail starts with
+    # a digit ("2HA" -- public, int), and a vftable slot never holds one.  A
+    # digit there means "this is not a function name", not "another method"
+    if not signature[1:2].isalpha():
+        return ""
     # "@Z" is the terminator of the name and nothing else: a signature that
     # short says nothing, and an empty one has to mean "cannot tell"
     return signature if len(signature) > 3 else ""
@@ -916,6 +922,12 @@ def document_from_report(report, notes=None):
                 return (None, "a slot of vftable entry {} has a name that is not "
                               "text".format(index))
             methods.append({"name": name, "method": split_name(name)[1],
+                            # the signature is read off the name, so a report
+                            # carries it as well as a saved port file does
+                            # (round 122: the conversion dropped it, and an
+                            # imported report then could not tell an overload
+                            # from the method the slot holds)
+                            "signature": slot_signature(name),
                             "pure": bool(slot.get("pure"))})
         if notes is not None and seen_classes.get(class_name, 0) > 1 \
                 and _paths_damaged(row):
@@ -1408,6 +1420,11 @@ def plan(document, result, u=None):
             # would give this database a name that is not wrong but *false*
             here = slot_signature(msvc_rtti.func_name(vfea) or "")
             there = slot.get("signature") or ""
+            if not isinstance(there, str):
+                # document_problem() refuses a signature that is not text before
+                # the apply ever runs; a caller of plan() that skips the gate
+                # gets "cannot tell" rather than a comparison with a number
+                there = ""
             # a difference is *said*, not refused: a forced write is the
             # analyst's decision, and without force a slot that already has a
             # name keeps it anyway.  What the mark buys is the reason -- "your
@@ -1762,9 +1779,13 @@ def _library_flag(start, ea, counters):
 def refusal_sentence(reason, name, ea, signatures=None):
     """Why the function at ``ea`` keeps its own name, in one sentence.
 
-    Two reasons a name in the port file cannot be written here, and they are not
+    Three reasons a name in the port file is not written here, and they are not
     the same sentence: the characters (``ida.cfg`` decides which a name may
-    have, name.hpp:57) and the length (``MAXNAMELEN``, name.hpp:26).  A
+    have, name.hpp:57), the length (``MAXNAMELEN``, name.hpp:26), and the
+    signature of the slot, which says the name belongs to another function in
+    this build (round 121).  The third one is not a refusal of the file: the
+    slot keeps its own name, and the sentence says which two signatures were
+    compared.  A
     ``too_long`` name is refused before ``set_name()`` is called at all, because
     the header fixes the maximum and says nothing about what IDA does past it --
     a truncation or a variation would both be a name nobody asked for, which is

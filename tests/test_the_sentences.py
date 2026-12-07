@@ -117,6 +117,60 @@ class TestThePortSentences(unittest.TestCase):
                       "vftable.", out)
 
 
+class TestTheRefusalSentences(unittest.TestCase):
+    """The three sentences of ``refusal_sentence()`` (rounds 82, 121, 122).
+
+    The round-119 walk reads the text of ``print()``/``msg()`` calls, and these
+    three are built by a helper and spliced into one: the walk cannot see them,
+    so they are quoted here, one by one, and the three are asserted to be three
+    different sentences -- the reason a name stays has to be readable from the
+    line alone.
+    """
+
+    def setUp(self):
+        import pyclassinformer.pci_port as pci_port
+        self.port = pci_port
+
+    def test_a_name_that_is_too_long(self):
+        name = "?" + "a" * (self.port.MAX_NAME_LENGTH + 5) + "@Dog@@UEAAXXZ"
+        self.assertEqual(
+            "the name of the function at 0x140001000 is {} characters and IDA "
+            "keeps at most {}, so it keeps its own.".format(
+                len(name), self.port.MAX_NAME_LENGTH),
+            self.port.refusal_sentence("too_long", name, 0x140001000))
+
+    def test_a_name_whose_characters_this_database_refuses(self):
+        self.assertEqual(
+            "the name Dog::speak would be stored with '_' in it here (ida.cfg "
+            "decides which characters a name may have), so the function at "
+            "0x140001000 keeps its own.",
+            self.port.refusal_sentence("not_a_name", "Dog::speak", 0x140001000))
+
+    def test_a_slot_that_holds_another_method(self):
+        self.assertEqual(
+            "the slot at 0x140001000 holds a method with the signature "
+            "@UEAAXH@Z here and @UEAAXXZ in the port file, so the name "
+            "?speak@Dog@@UEAAXXZ belongs to another function and the slot "
+            "keeps its own.",
+            self.port.refusal_sentence(
+                "other_signature", "?speak@Dog@@UEAAXXZ", 0x140001000,
+                ("@UEAAXH@Z", "@UEAAXXZ")))
+
+    def test_the_three_are_three_sentences(self):
+        """A copy-pasted branch would give the same words for two reasons."""
+        here = [
+            self.port.refusal_sentence("too_long", "?" + "a" * 600, 0x1000),
+            self.port.refusal_sentence("not_a_name", "Dog::speak", 0x1000),
+            self.port.refusal_sentence("other_signature", "?f@Dog@@UEAAXXZ",
+                                       0x1000, ("@UEAAXH@Z", "@UEAAXXZ")),
+        ]
+        self.assertEqual(3, len(set(here)))
+        # and each one starts by naming the thing it is about
+        self.assertTrue(here[0].startswith("the name of the function at "))
+        self.assertTrue(here[1].startswith("the name Dog::speak would be "))
+        self.assertTrue(here[2].startswith("the slot at "))
+
+
 class TestTheParseSentences(unittest.TestCase):
     """:mod:`pyclassinformer.pyclassinformer`: a database with nothing to find."""
 

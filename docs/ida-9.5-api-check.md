@@ -2350,6 +2350,16 @@ them was a wrong *explanation* rather than a wrong call.
       structure failures (``msvc_rtti.py:984`` and ``:1926``).  Coverage went
       from 374 missed statements to 355 at 5381, still 93 % of the whole.
 
+    What the walk cannot see, and what round 122 found: the three sentences of
+    ``refusal_sentence()``.  That function builds the sentence and one
+    ``print()`` splices it in, so the walk -- which reads the *text of the print
+    call* -- counts none of them: ``too_long`` (a name past ``MAXNAMELEN``),
+    ``not_a_name`` (the characters ``ida.cfg`` refuses) and ``other_signature``
+    (round 121).  All three are quoted in ``tests/test_the_sentences.py``, in a
+    class of their own, and asserted to be three different sentences.  So the
+    audited total is **115** sentences, **92** of them named, and the 23 below
+    still explained rather than tested.
+
     What the walk still lists, said plainly rather than smoothed over -- **23**
     sentences:
 
@@ -2397,9 +2407,9 @@ them was a wrong *explanation* rather than a wrong call.
     | 10 | the class folders of *Functions*/*Names*, and the tree window | ``exana``, ``mvvm``, ``mvcd`` | ``test_ui`` (the folder and tree classes) | 6.2-6.3, 6.6-6.7 |
     | 11 | library classes: the ``FUNC_LIB`` flag and the colours | automatic | ``test_utils``, ``test_colors``, ``lib_classes.json``'s own rules test | 5.7-5.8, 9.14, 9.34, 9.37 |
     | 12 | the exports: JSON, CSV, text | three menu entries and three in the list's right-click menu | ``test_report`` | 7.1-7.4 |
-    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (233) | 9.1-9.51, 9.52-9.74 open |
+    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (240) | 9.1-9.51, 9.52-9.74 open |
     | 14 | the seven menu entries, the hotkey and the toolbar | the menu bar menu, ``Alt+Shift+L``, the toolbar | ``test_ui``, ``test_qtutils`` | 9.70-9.78 |
-    | 15 | every sentence the plugin says | the Output window | ``test_the_sentences`` (21), item 65 | 8.1-8.13 |
+    | 15 | every sentence the plugin says | the Output window | ``test_the_sentences`` (25), item 65 | 8.1-8.13 |
     | 16 | the IDA 9.5 layer itself: the 9.5 calls, the older ones, ARM/ARM64 | all of the above | ``test_ida_9_5_api``, ``test_ida_compat``, ``test_apidocs``, ``test_sdk_check`` | every row of §1-§9 |
 
     What the table made clear, and what did not need a change:
@@ -2425,7 +2435,7 @@ them was a wrong *explanation* rather than a wrong call.
     What is *not* proven, and is not going to be pretended otherwise: the real
     IDA column is a list of sections, and a section is a list of rows a person
     has to paste an answer for.  Of the 126 rows, the ones rounds 114-118
-    answered are 9.70-9.78; 9.79 is this round's own question; rows 9.52-9.74
+    answered are 9.70-9.78; 9.79 is round 121's own question; rows 9.52-9.74
     need a second build of the same binary, and most of 1.x-8.x need a binary
     this repository does not ship.  Each row says what it needs and what to
     write down.
@@ -2501,6 +2511,102 @@ them was a wrong *explanation* rather than a wrong call.
     ``test_a_pdb_name_of_this_database_is_not_replaced`` now asserts the new
     counter and the sentence instead of only ``kept`` -- the name still stays,
     which was and is the contract; only the reason it stayed is said.
+
+68. **The audit of round 121, and the five things it found (round 122).**
+    Round 121 changed the *file* -- a new key, a comparison, a counter -- and a
+    change to a file format is the kind that is wrong in a corner nobody looks
+    at.  This round re-checked every claim item 67 and the README make, by
+    running them rather than reading them, and by asking the same question of
+    every path that produces a document of the same kind:
+
+    * **the documented example is the written file** --
+      ``tests/test_port.py::TestThePortFile::test_the_documented_example_is_what_is_written``
+      compares the README's JSON with ``collect()``: the top level, a vftable
+      row and a *method's* keys (as sorted key sets, so a key in one and not the
+      other fails, while the order inside a row is not compared).  That is the
+      check the new key had to pass, and it did -- the r121 edit was made
+      because this test failed without it;
+    * **an older file still imports**: a saved file with the key deleted is
+      applied and every name is written (``test_a_file_from_before_this_round_still_imports``);
+    * **the other direction too** (new this round): a file carrying a key this
+      version does not know is *accepted*, because a format that refuses
+      unknown keys turns every addition into a new ``format_version``
+      (``test_a_key_from_a_later_version_is_ignored``).  So a 9.5 user with the
+      r120 plugin can import a file written by r121: that version validates the
+      keys it knows and never looks for ``signature``;
+    * **the preview's number is the apply's number** (new):
+      ``test_the_plan_counts_what_the_apply_counts`` builds two moved slots and
+      asserts that the plan says 2, the apply counts 2, and the sentence is said
+      once;
+    * **the sentence is named by a test** -- the one line round 121 added is
+      quoted in full in ``test_a_pdb_name_of_this_database_is_not_replaced`` and
+      in the new refusal class of ``tests/test_the_sentences.py``;
+    * **and two counts of this document are checks now**, because the audit
+      found them stale by hand: item 66 said 233 for ``test_port`` when the
+      module had 238, and it had 240 by the end of this round.
+      ``test_the_feature_table_counts_its_tests`` loads every ``module (N)`` of
+      the table and compares it with the count, and
+      ``test_every_test_the_documentation_names_exists`` refuses a name no test
+      defines -- the two ways a document about tests rots quietly.
+
+    The five things the audit found, all fixed here:
+
+    1. **``document_from_report()`` dropped the signature.**  A port file has
+       two sources: ``collect()`` (a database) and the conversion of a JSON
+       report (``document_from_report()``).  Only the first wrote the new key,
+       so importing a *report* could not tell a moved overload from the method
+       the slot holds, while importing a *port file* of the same names could --
+       two ways of making the same document with different answers.  The
+       signature is read off the name and not off this database's comments, so
+       the conversion writes it too now
+       (``test_a_converted_file_carries_the_signature``,
+       ``test_a_converted_file_says_a_slot_holds_another_method``);
+    2. **``"signature"`` was not in ``SLOT_TEXT``**, the tuple
+       ``document_problem()`` validates.  A file with ``"signature": 5`` passed
+       the gate, and then ``plan()`` compared the number 5 with a mangled tail
+       and said *"another method"* about a damaged file.  Every other field of a
+       slot is refused by name when it is not text; this one is now too
+       (``test_a_signature_that_is_not_text_is_refused``);
+    3. **a static data member's tail was taken for a signature.**
+       ``?value@Dog@@2HA`` gave ``@2HA``: the ``2`` says *public static data*,
+       not a calling convention, and nothing in a vftable is a data member.  A
+       slot named with such a symbol would have been reported as holding
+       another method, which is a false sentence.  ``slot_signature()`` now
+       requires the character after the ``@@`` to be a letter -- a decorated
+       function starts with its access and convention (``UEAA``, ``QEAA``,
+       ``SAXXZ``, ``W3AE``), a data member with a digit -- and three names pin
+       it;
+    4. **``plan()`` compared a signature that is not text.**  The gate
+       (``document_problem()``) refuses such a file, but ``plan()`` is also
+       reachable without it, and there the number went into the comparison and
+       made every such slot "another method".  A value that is not text is
+       *cannot tell* now, and a test calls ``plan()`` directly with a damaged
+       file to pin it (``test_plan_is_not_fooled_by_a_damaged_file``);
+    5. **``refusal_sentence()``'s docstring said "two reasons"** while the
+       function had three branches since round 121.  The docstring is where the
+       next reader learns what the three sentences are for, so it says three
+       now, and the third one's own nature -- not a refusal of the *file*, but
+       of one slot's name -- is written down there.
+
+    And one thing the audit could not check until it was written down: the
+    round-119 walk (item 65) reads the text of ``print()``/``msg()`` calls, so
+    the sentences ``refusal_sentence()`` builds were outside it.  They are
+    quoted in a test of their own now, and item 65's arithmetic says so: **115**
+    sentences, **92** named, 23 explained.
+
+    What this round does *not* claim:
+
+    * a differing signature is still a **reason to look**, not a verdict.  The
+      compared tail begins with the access specifier and the calling
+      convention, so a build that made a method private, or compiled it with
+      another convention, keeps the same function at the same slot with another
+      tail and is reported as "another method"
+      (``test_an_access_change_is_a_different_signature``).  ``force`` is the
+      way to act on that reading;
+    * nothing here is a real-IDA measurement.  Rows 9.52-9.74 and the new 9.79
+      still need two builds of the same binary; the mock proves the *logic* of
+      the comparison, not that a real PDB's names are shaped the way the tests
+      assume.
 
 ## 5. The message channel (`print`)
 
