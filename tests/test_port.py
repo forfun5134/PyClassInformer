@@ -147,6 +147,40 @@ class TestTheNamesOfAFunction(unittest.TestCase):
         self.assertEqual(klass, "")
         self.assertEqual(kind, "member")
 
+    def test_a_function_that_is_not_a_member(self):
+        """A plain function, a funclet thunk and an anonymous namespace.
+
+        The class path of a mangled name is the part before ``@@``.  When there
+        is none (``?f@@YAXXZ`` is a plain function) or it is a special name
+        (``?0?`` in a funclet thunk, ``?A0x...`` in an anonymous namespace) the
+        name is not a member of a class, and composing ``Cat::f`` from it would
+        name a method the class does not have (round 143).
+        """
+        for name in ("?f@@YAXXZ", "?f@?A0x1234abcd@@YAXXZ",
+                     "?dtor$0@?0???QEAAXZ@4HA", "?catch$0@?0???QEAAXZ@4HA"):
+            self.assertEqual(self.port.split_name(name), ("", "", "other"), name)
+
+    def test_a_special_class_path_is_not_rewritten(self):
+        self.assertEqual(
+            self.port.rewrite_mangled("?f@?A0x1234abcd@@YAXXZ", "?A0x1234abcd", "Cat"),
+            "")
+
+    def test_the_port_writes_no_name_for_such_a_slot(self):
+        self.assertEqual(self.port.destination_name("", "Cat", "?f@@YAXXZ"),
+                         ("", "not_a_name"))
+        self.assertEqual(
+            self.port.destination_name("?A0x1234abcd", "Cat",
+                                       "?f@?A0x1234abcd@@YAXXZ"),
+            ("", "not_a_name"))
+
+    def test_a_template_method_is_still_a_method(self):
+        """The class cannot be rebuilt; the method name is still a method."""
+        self.assertEqual(self.port.split_name("?push_back@?$vector@H@@QEAAXAEBH@Z"),
+                         ("", "push_back", "member"))
+        self.assertEqual(
+            self.port.destination_name("Dog", "Cat", "?push_back@?$vector@H@@QEAAXAEBH@Z"),
+            ("Cat::push_back", ""))
+
     def test_empty_and_plain(self):
         self.assertEqual(self.port.split_name(""), ("", "", "other"))
         self.assertEqual(self.port.split_name("speak"), ("", "", "other"))

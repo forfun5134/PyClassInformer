@@ -2418,7 +2418,7 @@ them was a wrong *explanation* rather than a wrong call.
     | 10 | the class folders of *Functions*/*Names*, and the tree window | ``exana``, ``mvvm``, ``mvcd`` | ``test_ui`` (the folder and tree classes) | 6.2-6.3, 6.6-6.7 |
     | 11 | library classes: the ``FUNC_LIB`` flag and the colours | automatic | ``test_utils``, ``test_colors``, ``lib_classes.json``'s own rules test | 5.7-5.8, 9.14, 9.34, 9.37 |
     | 12 | the exports: JSON, CSV, text | three menu entries and three in the list's right-click menu | ``test_report`` | 7.1-7.4 |
-    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (259) | 9.1-9.51, 9.52-9.74 open |
+    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (263) | 9.1-9.51, 9.52-9.74 open |
     | 14 | the seven menu entries, the hotkey and the toolbar | the menu bar menu, ``Alt+Shift+L``, the toolbar | ``test_ui``, ``test_qtutils`` | 9.70-9.78 |
     | 15 | every sentence the plugin says | the Output window | ``test_the_sentences`` (26), ``test_sentences_tool`` (17), items 65 and 69 | 8.1-8.13 |
     | 16 | the IDA 9.5 layer itself: the 9.5 calls, the older ones, ARM/ARM64 | all of the above | ``test_ida_9_5_api``, ``test_ida_compat``, ``test_apidocs``, ``test_sdk_check`` | every row of §1-§9 |
@@ -2445,7 +2445,7 @@ them was a wrong *explanation* rather than a wrong call.
 
     What is *not* proven, and is not going to be pretended otherwise: the real
     IDA column is a list of sections, and a section is a list of rows a person
-    has to paste an answer for.  Of the 132 rows, the ones rounds 114-118
+    has to paste an answer for.  Of the 133 rows, the ones rounds 114-118
     answered are 9.70-9.78; 9.79 is round 121's own question, 9.80 is round
     133's, 9.81 is round 135's, 9.82 is round 136's and 9.83 is round 137's;
     rows 9.52-9.74 need a second build of the same binary, and most of 1.x-8.x
@@ -3728,6 +3728,50 @@ them was a wrong *explanation* rather than a wrong call.
     * that the sentence is worth a different wording for the third case in a
       real database: it is the honest one, and row 9.84's *Save the RTTI names*
       step now expects it (the row said "no earlier run" until this round).
+
+88. **A name that is not a member of a class (round 143).**
+    The class path of a mangled name is the part before the ``@@``
+    (``?speak@Dog@@UEAAXXZ`` -> ``Dog``, ``?speak@Inner@Outer@@...`` ->
+    ``Outer::Inner``).  Three shapes have no class path to read, and the port
+    used to treat all three as members:
+
+    * **none** -- ``?f@@YAXXZ`` is a plain function; the text between the first
+      ``@`` and the ``@@`` is empty.  `split_name()` answered
+      ``("", "f", "member")``, and `destination_name()` composed ``Cat::f``:
+      a method name for a function that is not a method;
+    * **special** -- a special name: ``?0?`` in a funclet thunk
+      (``?dtor$0@?0???QEAAXZ@4HA``, and ``?catch$0@...``) and ``?A0x...`` in an
+      anonymous namespace (``?f@?A0x1234abcd@@YAXXZ``).  `split_name()` rebuilt
+      a class out of the junk (``4HA::?0???QEAAXZ``), and for the anonymous
+      namespace it composed ``Cat::f`` as well; `rewrite_mangled()` would even
+      rewrite the class *inside* a special name when the source class string
+      happened to match it;
+    * **template** -- ``?push_back@?$vector@H@@QEAAXAEBH@Z``: a class too, but
+      its readable form cannot be rebuilt here (round 122 said so).  *This one
+      is a member*, and the round keeps it: only its class is unreadable, and
+      the method name is what the port puts under the target class
+      (``Cat::push_back``).
+
+    `pci_port.class_path_kind()` answers ``class``, ``template``, ``special`` or
+    ``none`` for the components it is given; `split_name()` returns ``other`` for
+    ``special`` and ``none`` (so `destination_name()` answers ``not_a_name`` and
+    nothing is written for such a slot), `rewrite_mangled()` refuses a path that
+    is not a class, and `_class_from_rest()` rebuilds only a ``class``.  The
+    four shapes are tested in `tests/test_port.py::TestTheNamesOfAFunction`.
+
+    What it does **not** claim:
+
+    * that a real binary puts one of these in a vftable: no case is known (a
+      funclet thunk is called from the destructor's body, not through a
+      vftable, and a vftable slot holds a member function).  The round is a
+      guard, and this list says so;
+    * that the letters after the ``@@`` are read: ``YAXXZ`` says "a function
+      without a ``this`` pointer" and ``UEAAXXZ`` says "a public virtual member"
+      in the mangling, and this tool reads the *path* and not the calling
+      convention, because the mangling grammar is not in the IDA SDK (no header
+      documents it, and a table written from memory is not evidence).  Row 9.86
+      asks a real IDA what such a name looks like, which is the measurement
+      that would make the letters readable.
 
 ## 5. The message channel (`print`)
 

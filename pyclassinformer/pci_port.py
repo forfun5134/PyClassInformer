@@ -279,14 +279,46 @@ def _method_from_tail(tail):
     return text.split("(")[0].strip()
 
 
-def _class_from_rest(text):
-    """``Dog@@UEAAXXZ`` -> ``Dog``; ``Inner@Outer@@...`` -> ``Outer::Inner``."""
-    part = (text or "").split("@@")[0]
-    if not part or part.startswith("?$"):
-        # a template class mangling: the readable form cannot be rebuilt here
-        return ""
-    pieces = [piece for piece in part.split("@") if piece]
+def class_path_kind(pieces):
+    """What the class path of a mangled name is: a class, a template, a special
+    name, or nothing.
+
+    ``pieces`` are the components between the method and the ``@@`` that ends
+    the class path -- ``?speak@Dog@@UEAAXXZ`` gives ``["Dog"]``,
+    ``?speak@Inner@Outer@@UEAAXXZ`` gives ``["Inner", "Outer"]``.  The four
+    answers mean four different things to the port (round 143):
+
+    * ``"class"``: the path, and :func:`_class_from_rest` rebuilds it
+      (``Outer::Inner``);
+    * ``"template"``: ``?$vector`` -- a class too, but its readable form cannot
+      be rebuilt here (the arguments are mangled in their own way), so the
+      *method* is all this tool knows about the name;
+    * ``"special"``: a special name -- ``?0?`` in a funclet thunk
+      (``?dtor$0@?0???QEAAXZ@4HA``), ``?A0x...`` in an anonymous namespace
+      (``?f@?A0x1234abcd@@YAXXZ``).  It is not a class, so the name is not a
+      member of one;
+    * ``"none"``: nothing before the ``@@`` -- ``?f@@YAXXZ`` is a plain
+      function, not a method of anything.
+    """
     if not pieces:
+        return "none"
+    if pieces[0].startswith("?$"):
+        return "template"
+    if any(piece.startswith("?") for piece in pieces):
+        return "special"
+    return "class"
+
+
+def _class_from_rest(text):
+    """``Dog@@UEAAXXZ`` -> ``Dog``; ``Inner@Outer@@...`` -> ``Outer::Inner``.
+
+    A template (``?$vector@H``) and a special name (``?0?``, ``?A0x...``) give
+    ``""``: the readable class cannot be rebuilt from them
+    (:func:`class_path_kind`).
+    """
+    part = (text or "").split("@@")[0]
+    pieces = [piece for piece in part.split("@") if piece]
+    if class_path_kind(pieces) != "class":
         return ""
     return "::".join(reversed(pieces))
 
@@ -307,6 +339,14 @@ def split_name(name):
     called ``operator new`` (round 136 -- until then they were ``operator`` and
     ``new``, and a port to another class would write ``Cat::operator`` and
     ``Cat::new``).
+
+    A name whose mangled class path is missing or is a *special* name is
+    ``other``: ``?f@@YAXXZ`` is a plain function, ``?f@?A0x1234abcd@@YAXXZ``
+    one of an anonymous namespace and ``?dtor$0@?0???QEAAXZ@4HA`` a funclet
+    thunk; none of them is a member of a class, and composing ``Cat::f`` from
+    one would name a method the class does not have (round 143).  A *template*
+    (``?push_back@?$vector@H@@QEAAXAEBH@Z``) is still a member: its class cannot
+    be rebuilt, but its method is a method.
     """
     if not name:
         return ("", "", "other")
@@ -320,11 +360,17 @@ def split_name(name):
         if name.startswith("??"):
             # ??_7 (a vftable) and the other special names are not methods
             return ("", "", "other")
-        body = name[1:]
-        if "@" not in body:
+        pieces = name[1:].split("@")
+        if "" not in pieces:
             return ("", "", "other")
-        method, _, rest = body.partition("@")
-        return (_class_from_rest(rest), method, "member")
+        end = pieces.index("")            # the "@@" in front of the signature
+        method = pieces[0]
+        classes = pieces[1:end]
+        path = class_path_kind(classes)
+        if not method or path in ("special", "none"):
+            return ("", "", "other")
+        klass = "" if path == "template" else "::".join(reversed(classes))
+        return (klass, method, "member")
 
     if "::" in name:
         head, _, tail = name.rpartition("::")
@@ -434,6 +480,11 @@ def rewrite_mangled(name, source_class, target_class):
     method = pieces[0]
     classes = pieces[1:end]
     if not classes or not is_identifier(method):
+        return ""
+    if class_path_kind(classes) != "class":
+        # a template or a special name: the class inside the name is not one
+        # this tool can read, so it cannot say the rewrite keeps the method
+        # (round 143)
         return ""
     if "::".join(reversed(classes)) != source_class:
         return ""
