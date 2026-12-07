@@ -50,7 +50,7 @@ with the numbers the table quotes:
 
 | Check | What it compares | Result on this tree |
 | --- | --- | --- |
-| `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` *and* in `pyclassinformer_plugin.py`, the file IDA loads (316 call sites; round 112 widened the sweep to it) against the Python signature in `apidoc/`, `pywraps/` and `python/` (877 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name against the export list, the module's header *and* its Python source (§4.36), and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**; **92 of the 316 call sites are compared** with a documented signature, 66 call this repository's own module (not IDAPython), 28 construct an SDK type, and 130 (61 names) have no documented signature (§4.35); **0 of the 87 called names unknown** (82 in the export list, 5 only in the module's Python source, which the export list does not list at all, §4.36), **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
+| `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` *and* in `pyclassinformer_plugin.py`, the file IDA loads (317 call sites; round 112 widened the sweep to it) against the Python signature in `apidoc/`, `pywraps/` and `python/` (877 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name against the export list, the module's header *and* its Python source (§4.36), and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**; **93 of the 317 call sites are compared** with a documented signature, 66 call this repository's own module (not IDAPython), 28 construct an SDK type, and 130 (61 names) have no documented signature (§4.35); **0 of the 87 called names unknown** (82 in the export list, 5 only in the module's Python source, which the export list does not list at all, §4.36), **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
 | `surface` | every name the mock exposes (581) against the headers, the Python layer and the export list | **79 not in the SDK**, all visibly model-only (§4.17; the newest is `ida_kernwin.Choose.REFRESHED`, the refresh record of round 127 (§73), then `ida_kernwin.Form.DISABLED`, the greying-out record of round 126 (§72), then `ida_kernwin.MENUS`, the menu registry of round 116 (§62), then `ida_kernwin.TIMERS` and `ida_kernwin.HEADLESS`, the timer registry of round 112 (§58), `idc.REFUSED_MEMBERS` (§50), the jump lists `ida_kernwin.JUMPED`, `JUMP_CALLS` and `REFUSED_JUMPS` (§49), then `image.name_kind` (§4.42), `image.owner_of_name`, `image.delete_name` and `ida_name._free_variation`, §4.39) |
 | `constants` | every integer constant of the mock (252) against every `#define`, `enum` and `const` of the headers and the `pywraps/` layer | **244 compared** (4 of them through their `OBSOLETE_*` original), **0 disagree**, 8 have no integer form in the SDK |
 | `signatures` | every callable the mock defines (255) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (117) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 27 compared directly and **18 through their `idc` name** (§4.37), 207 not resolvable (159 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 117 module-level functions exists** (103 in the export list, 14 only in the Python source, §4.36) |
@@ -69,7 +69,7 @@ citations to 827 without the rows following).  Neither can go stale now without 
 <!-- sdk_check:begin -- written by `sdk_check.py ... counts --update`, checked by `sdk_check.py ...` -->
 ```text
 arguments: 61 parameters of the model are never read, 61 of them are on the §4.30 list, 0 are not
-calls: 316 call sites: 92 compared with a documented signature, 0 problems; 66 call this repository's own module (not IDAPython), 28 construct an SDK type, 130 have no documented signature (61 names)
+calls: 317 call sites: 93 compared with a documented signature, 0 problems; 66 call this repository's own module (not IDAPython), 28 construct an SDK type, 130 have no documented signature (61 names)
 calls: 87 called names: 82 in the export list, 5 only in the module's Python source, 0 unknown: 
 calls: 8 of the 87 called functions carry a deprecation note (8 only in fallbacks for older IDAs, 0 reached on this SDK):
 surface: 581 names the model exposes, 79 of them not in the SDK:
@@ -2649,7 +2649,7 @@ them was a wrong *explanation* rather than a wrong call.
 
     On this tree, verbatim::
 
-        sentences: 126 in 14 files: 86 quoted whole, 23 partly, 17 with no twelve letters in a test (10 of them skeletons)
+        sentences: 127 in 14 files: 87 quoted whole, 23 partly, 17 with no twelve letters in a test (10 of them skeletons)
 
     The 21 *partly* sentences are printed one per line with the window that is
     in a test (``'ParsingtheRT'``, ``'thiscannotbe'``, ...), so a reader can see
@@ -2858,8 +2858,7 @@ them was a wrong *explanation* rather than a wrong call.
     * nothing here is a real-IDA measurement: that a real IDA greys a
       ``ChkGroupControl`` member out, and that a disabled member cannot be
       clicked, is the header's ``EnableField(TWidget *, bool)`` and the model's
-      reading of it -- a real dialog is what row 9.81 would record (there is no
-      such row yet).
+      reading of it -- a real dialog is the measurement that is still missing.
 
 73. **Hiding the library classes from the list (round 127).**  On a Microsoft
     binary most vftables are library code -- ``std::``, MFC, the C++ runtime --
@@ -2996,11 +2995,49 @@ them was a wrong *explanation* rather than a wrong call.
     * a session without Qt keeps the old behaviour on purpose: this round takes
       no measurement away from a text-mode session, and the round-115 line is
       unchanged there.
-    * the count in the sentence is the rows *this* list hid; a parse that found
-      no library class says ``Hiding 0 library classes of 40 rows`` rather than
-      pretending the filter did something.
-      reading of it -- a real dialog is what row 9.81 would record (there is no
-      such row yet).
+
+75. **A load that stops leaves a record a session can use (round 129).**  The
+    owner record is what keeps a reload from taking its own entries away (round
+    103): ``_OWNER`` is the plugmod that owns the entries, ``None`` when no load
+    does, and ``False`` while a load is in progress.  Every reader treats
+    ``False`` as hands off -- ``pci_plugmod_t.term()`` returns without taking
+    anything down, and the watch forgets itself when it sees an owner that is not
+    its own -- so a load that raised anywhere between claiming the entries and
+    taking them left the record saying "a load is in progress" for the rest of
+    the session, and an *unload* afterwards kept the entries in the menu for
+    good.
+
+    * the rest of ``init()`` is one call, ``finish_the_load()``, so a failure
+      anywhere in it is repaired in one place.  Sixty lines inside a ``try`` say
+      the same thing less clearly;
+    * ``the_load_stopped()`` sets the record back to ``None`` (the state a
+      session has after an unload), stops a watch this load had already started,
+      and says one line:
+      ``[PyClassInformer] the load did not finish (RuntimeError: ...): no load
+      owns the entries now, so a teardown and repair_menu() still work.``;
+    * the plugin object stays on ``ida_kernwin``: ``repair_menu()`` reaches this
+      load through it, and the object can repair the menu without a plugmod
+      (``put_the_entries_back()`` never reads ``plugin_mod``);
+    * the entries the failed load registered stay where they are.  They have the
+      names the next load registers, and taking them down in a failure path
+      could take down the entries of a session that is still using them;
+    * the exception is re-raised, so IDA's own report -- the traceback -- follows
+      the line instead of being replaced by it.
+
+    What it does **not** claim:
+
+    * what a real IDA does with a plugin whose ``init()`` raised: whether the
+      plugin stays in *Edit > Plugins*, whether ``term()`` is called afterwards,
+      and whether the entries it registered are left in the menu.  Nothing in the
+      SDK describes it; row 9.81 is the measurement, and the record is left in a
+      state a session can use whichever of the three it is;
+    * the repair is the *record's*, not the menu's: an entry that is missing when
+      the load stops is still missing, and the next load or ``repair_menu()`` is
+      what puts it back -- which is exactly what the line says;
+    * nothing here is a real-IDA measurement either: the tests raise from
+      ``put_the_entries_back()`` and from the watch's start, which is the model.
+      no measurement away from a text-mode session, and the round-115 line is
+      unchanged there.
 
 ## 5. The message channel (`print`)
 
@@ -3134,6 +3171,13 @@ header what "a name" is:
   `OBSOLETE_` bit) really shows the class tree -- the Python shim re-exports
   the name, the header calls the bit deprecated, and only an installed IDA
   shows whether the tree appears.
+* what a real IDA does with a plugin whose `init()` raised (row 9.81): whether it
+  stays in *Edit > Plugins*, whether `term()` is called afterwards, and whether
+  the entries the failed load registered are left in the menu.  Nothing in the
+  SDK or in the Python layer describes it, and the plugin now leaves a record a
+  session can use whatever the answer is -- `the_load_stopped()` sets the owner
+  back to `None`, stops the watch and keeps the plugin object reachable -- but
+  which of the three a real 9.5 does is what the row records;
 * that `choose.Refresh()` re-draws a chooser whose `OnGetSize()` now answers a
   smaller number, and that the call does not fight the widget's own refresh
   (row 9.80).  The SDK says only "Causes the refresh callback to trigger"
