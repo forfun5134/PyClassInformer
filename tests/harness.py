@@ -99,8 +99,13 @@ def reset_modules():
     pci_report.LAST_PATH.update({"path": "", "time": None})
     #: "the cursor did not move" is said once per session, so a reset forgets it
     import pyclassinformer.mc_tree as mc_tree
-    pci_chooser._JUMP_WARNED["said"] = False
-    mc_tree._JUMP_WARNED["said"] = False
+    import pyclassinformer.dirtree_utils as dirtree_utils
+    import ida_loader
+    pci_chooser._JUMP_WARNED.clear()
+    pci_chooser._POPUP_WARNED.clear()
+    mc_tree._JUMP_WARNED.clear()
+    dirtree_utils._MKDIR_SAID.clear()
+    ida_loader.IDB_PATH = "/tmp/pyclassinformer-test.i64"
 
     ida_compat.PREFER_LEGACY_STRUCT_API = None   # automatic (per IDA version)
     #: the mock keeps its ACTIONS across a reset (in IDA they belong to the

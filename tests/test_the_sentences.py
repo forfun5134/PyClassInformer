@@ -207,14 +207,12 @@ class TestTheJumpSentence(unittest.TestCase):
         import pyclassinformer.mc_tree as mc_tree
         saved = ida_compat.jump_to
         ida_compat.jump_to = lambda _ea: False
-        warned = dict(mc_tree._JUMP_WARNED)
         mc_tree._JUMP_WARNED.clear()
         try:
             moved, out = harness.capture_stdout(mc_tree._jump, 0x140003020)
         finally:
             ida_compat.jump_to = saved
             mc_tree._JUMP_WARNED.clear()
-            mc_tree._JUMP_WARNED.update(warned)
         self.assertFalse(moved)
         self.assertIn("[PyClassInformer] Warning: could not jump to 0x140003020 "
                       "(jumpto() answered False). The cursor did not move.", out)

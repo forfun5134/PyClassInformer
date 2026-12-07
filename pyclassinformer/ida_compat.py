@@ -32,8 +32,68 @@ import ida_auto
 import ida_bytes
 import ida_funcs
 import ida_idaapi
+import ida_loader
 import ida_nalt
 import ida_typeinf
+
+
+def database_key():
+    """A name for the database this session has open, ``""`` when it cannot be
+    asked.
+
+    ``get_path()`` is "Get the file path" and answers ``PATH_TYPE_IDB``, the
+    "full path of IDB file" (loader.hpp:1069-1072, the enum at :1064), with a
+    promise that it "never returns nullptr".  An IDA too old to have it, and
+    the offline harness, answer ``""`` -- one key for the whole session, which
+    is how the said-once flags behaved before round 137.
+    """
+    try:
+        return ida_loader.get_path(ida_loader.PATH_TYPE_IDB) or ""
+    except Exception:
+        return ""
+
+
+class SaidOnce(object):
+    """A set of things already said, forgotten when another database is opened.
+
+    Every "say it once" line of the plugin -- the analysis that did not finish,
+    the context menu IDA refused, the folder that could not be made -- is worth
+    one line per run and not one per class (rounds 90-135).  The flags that hold
+    them were module-level sets, so they lived for the whole *session*: open a
+    second database and its problem was never printed, because the first
+    database had already said it (round 137).  A key from `database_key()`
+    decides when to forget, so the set behaves like the set it replaces while
+    the same database is open.
+
+    The key is read once per call and not cached for the session: switching
+    databases *is* the event this class exists for.
+    """
+
+    def __init__(self):
+        self.key = None
+        self.items = set()
+
+    def _bucket(self):
+        key = database_key()
+        if key != self.key:
+            self.key = key
+            self.items = set()
+        return self.items
+
+    def __contains__(self, item):
+        return item in self._bucket()
+
+    def add(self, item):
+        self._bucket().add(item)
+
+    def clear(self):
+        """Forget everything, the way a new database does (the harness calls it)."""
+        self.items = set()
+        self.key = None
+
+    def __len__(self):
+        return len(self._bucket())
+
 
 # --------------------------------------------------------------------------
 # Member kinds used by the RTTI structure description
@@ -1122,7 +1182,13 @@ _UNTYPED = {}
 
 
 def reset_cache():
-    """Forget which structures were applied (called for every new database)."""
+    """Forget which structures were applied.
+
+    Called from ``rtti_parser.prepare()``, once per parse and not once per
+    database (round 137 corrected this docstring, which said "for every new
+    database": a database can be parsed more than once in one session, and each
+    parse starts from nothing).
+    """
     _APPLIED.clear()
     _KEPT_TYPES.clear()
     _UNTYPED.clear()

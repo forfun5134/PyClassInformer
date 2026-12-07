@@ -16,8 +16,9 @@ import pyclassinformer.msvc_rtti as msvc_rtti
 import pyclassinformer.pci_utils as pci_utils
 
 #: whether a double-click that could not move the cursor has been said (once per
-#: session: the same row is clicked again and again)
-_JUMP_WARNED = {"said": False}
+#: database: the same row is clicked again and again, and the next database says
+#: its own, round 137)
+_JUMP_WARNED = ida_compat.SaidOnce()
 
 
 def _jump(ea):
@@ -28,8 +29,8 @@ def _jump(ea):
     """
     if ida_compat.jump_to(ea):
         return True
-    if not _JUMP_WARNED.get("said"):
-        _JUMP_WARNED["said"] = True
+    if "said" not in _JUMP_WARNED:
+        _JUMP_WARNED.add("said")
         print("[PyClassInformer] Warning: could not jump to {:#x} (jumpto() answered "
               "False). The cursor did not move.".format(ea))
     return False

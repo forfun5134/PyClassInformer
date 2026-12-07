@@ -19,11 +19,12 @@ CURRENT = {"chooser": None}
 
 #: whether the context-menu failure has been said (once is enough: the menu is
 #: shown every time the user right-clicks)
-_POPUP_WARNED = {"said": False}
+_POPUP_WARNED = ida_compat.SaidOnce()
 
-#: the same for a double-click that cannot move the cursor (once per session:
-#: the row is clicked again and again, and the sentence would be noise)
-_JUMP_WARNED = {"said": False}
+#: the same for a double-click that cannot move the cursor (once per database:
+#: the row is clicked again and again, the sentence would be noise, and the next
+#: database says its own -- round 137)
+_JUMP_WARNED = ida_compat.SaidOnce()
 
 
 def _jump(ea):
@@ -34,8 +35,8 @@ def _jump(ea):
     """
     if ida_compat.jump_to(ea):
         return True
-    if not _JUMP_WARNED.get("said"):
-        _JUMP_WARNED["said"] = True
+    if "said" not in _JUMP_WARNED:
+        _JUMP_WARNED.add("said")
         print("[PyClassInformer] Warning: could not jump to {:#x} (jumpto() answered "
               "False). The cursor did not move.".format(ea))
     return False
@@ -400,8 +401,8 @@ class pci_chooser_t(ida_kernwin.Choose):
                 continue
             if not attached:
                 failed.append((label, "attach_action_to_popup answered False"))
-        if failed and not _POPUP_WARNED.get("said"):
-            _POPUP_WARNED["said"] = True
+        if failed and "said" not in _POPUP_WARNED:
+            _POPUP_WARNED.add("said")
             label, why = failed[0]
             print("[PyClassInformer] Warning: \"{}\" could not be added to the "
                   "context menu of the list ({}). The same entries are in the "

@@ -995,6 +995,101 @@ class TestEnsureDir(unittest.TestCase):
         self.assertEqual(dirtree_utils.mkdir_answer_name(99), "99")
 
 
+class TestWhatIsSaidOnce(unittest.TestCase):
+    """A "say it once" line is once per *database*, not once per session.
+
+    The flags were module-level sets, so the second database of a session said
+    nothing about a failure the first one had already printed (round 137).  What
+    decides is ``database_key()``, which asks ``get_path()`` for the
+    "full path of IDB file" (loader.hpp:1064, :1069-1072).
+    """
+
+    def setUp(self):
+        import ida_loader
+        import pyclassinformer.ida_compat as ida_compat
+        self.loader = ida_loader
+        self.compat = ida_compat
+        self.saved = ida_loader.IDB_PATH
+        ida_loader.IDB_PATH = "/tmp/one.i64"
+
+    def tearDown(self):
+        self.loader.IDB_PATH = self.saved
+
+    def test_the_path_of_the_database_is_the_key(self):
+        self.assertEqual(self.compat.database_key(), "/tmp/one.i64")
+        self.loader.IDB_PATH = "/tmp/two.i64"
+        self.assertEqual(self.compat.database_key(), "/tmp/two.i64")
+        self.loader.IDB_PATH = ""
+        self.assertEqual(self.compat.database_key(), "")
+
+    def test_a_key_that_cannot_be_asked_is_one_session(self):
+        saved = self.loader.get_path
+
+        def refuse(_pt):
+            raise RuntimeError("no loader")
+
+        self.loader.get_path = refuse
+        try:
+            self.assertEqual(self.compat.database_key(), "")
+            said = self.compat.SaidOnce()
+            said.add("x")
+            self.assertIn("x", said)
+        finally:
+            self.loader.get_path = saved
+
+    def test_what_was_said_is_forgotten_when_the_database_changes(self):
+        said = self.compat.SaidOnce()
+        self.assertNotIn("x", said)
+        said.add("x")
+        self.assertIn("x", said)
+        self.assertIn("x", said)            # said again, same database: silent
+        self.loader.IDB_PATH = "/tmp/two.i64"
+        self.assertNotIn("x", said)         # another database says its own
+        said.add("x")
+        self.assertIn("x", said)
+        self.loader.IDB_PATH = "/tmp/one.i64"
+        self.assertNotIn("x", said)         # forgetting is one-way
+        said.add("y")                       # and clear() is what a reset uses
+        self.assertIn("y", said)
+        said.clear()
+        self.assertNotIn("y", said)
+
+    def test_a_folder_that_cannot_be_made_is_said_in_the_next_database(self):
+        import contextlib
+        import io
+        import ida_dirtree
+        import pyclassinformer.dirtree_utils as dirtree_utils
+        dirtree_utils._MKDIR_SAID.clear()
+        tree = ida_dirtree.dirtree_t(ida_dirtree.dirspec_t())
+        tree.mkdir = lambda path: ida_dirtree.DTE_MAX_DIR
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            dirtree_utils.ensure_dir(tree, "/a/")
+            dirtree_utils.ensure_dir(tree, "/b/")
+            self.loader.IDB_PATH = "/tmp/two.i64"
+            dirtree_utils.ensure_dir(tree, "/c/")
+        self.assertEqual(out.getvalue().count("could not be made"), 2)
+
+    def test_a_jump_that_cannot_move_is_said_in_the_next_database(self):
+        import contextlib
+        import io
+        import pyclassinformer.mc_tree as mc_tree
+        saved = self.compat.jump_to
+        self.compat.jump_to = lambda _ea: False
+        mc_tree._JUMP_WARNED.clear()
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                mc_tree._jump(0x140003020)
+                self.assertFalse(mc_tree._jump(0x140003020))
+                self.loader.IDB_PATH = "/tmp/two.i64"
+                self.assertFalse(mc_tree._jump(0x140003020))
+        finally:
+            self.compat.jump_to = saved
+            mc_tree._JUMP_WARNED.clear()
+        self.assertEqual(out.getvalue().count("could not jump to"), 2)
+
+
 class TestDirtreeUtils(unittest.TestCase):
     """The dirtree helpers must survive cursors the tree cannot resolve."""
 

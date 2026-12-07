@@ -14,6 +14,8 @@ Example::
 
 import ida_dirtree
 
+import pyclassinformer.ida_compat as ida_compat
+
 #: ``dterr_t``: the two answers that mean the folder is there (dirtree.hpp:214-215,
 #: the enum is :212-225).  They are read from the module when the running IDA has
 #: them and fall back to the documented values (the offline harness has no
@@ -21,9 +23,10 @@ import ida_dirtree
 DTE_OK = getattr(ida_dirtree, "DTE_OK", 0)
 DTE_ALREADY_EXISTS = getattr(ida_dirtree, "DTE_ALREADY_EXISTS", 1)
 
-#: one sentence per answer for the whole session: a tree that cannot hold one
-#: folder cannot hold the next one either, and the caller walks hundreds of them
-_MKDIR_SAID = set()
+#: one sentence per answer and per database: a tree that cannot hold one folder
+#: cannot hold the next one either, and the caller walks hundreds of them.  The
+#: next database is a new tree and says its own (round 137)
+_MKDIR_SAID = ida_compat.SaidOnce()
 
 
 def mkdir_answer_name(answer):
