@@ -10,8 +10,15 @@ except NameError:
 #: all read this one tuple, so an option cannot be added to one of them and
 #: forgotten in the others (``tests/test_utils.TestOptions`` compares it with
 #: the constructor and with the form).
-OPTIONS = ("alldata", "rtti", "summary", "verbose", "exana", "mvvm", "mvcd",
-           "rnvm", "rncd", "annotate", "pdbsyms", "export_report", "remember")
+OPTIONS = ("alldata", "report_only", "rtti", "summary", "verbose", "exana",
+           "mvvm", "mvcd", "rnvm", "rncd", "annotate", "pdbsyms",
+           "export_report", "remember")
+
+#: The options that write to the database: a name, a comment, a folder.  The
+#: ``report_only`` option is the whole of these five turned off, and the form
+#: disables exactly these five -- one tuple, so the option, the dialog and the
+#: documentation cannot drift apart (round 126).
+WRITES = ("annotate", "rnvm", "rncd", "mvvm", "mvcd")
 
 #: The file the answers of the last dialog are remembered in, next to this
 #: module: no registry key, no database, and a user can read -- or delete -- it.
@@ -52,6 +59,7 @@ class pci_config(object):
     :meth:`__init__` (the options form shows the same values)."""
 
     alldata = False
+    report_only = False   # do not change the database: the five WRITES are off
     rtti = True
     exana = True
     mvvm = True
@@ -73,7 +81,9 @@ class pci_config(object):
 
     def __init__(self, alldata=False, rtti=True, exana=True, mvvm=True, mvcd=True,
                  rnvm=True, rncd=True, summary=True, verbose=False, export_report=False,
-                 annotate=True, pdbsyms=True, remember=True):
+                 annotate=True, pdbsyms=True, remember=True, report_only=False):
+        #: the new option is last so that a call written before this round --
+        #: ``pci_config(True, False)`` -- still means what it meant
         self.alldata = alldata
         self.rtti = rtti
         self.exana = exana
@@ -87,6 +97,14 @@ class pci_config(object):
         self.annotate = annotate
         self.pdbsyms = pdbsyms
         self.remember = remember
+        self.report_only = report_only
+        if self.report_only:
+            # "report only" is exactly this and nothing else: the five options
+            # that write are off, so a script that asks for it cannot change the
+            # database by also passing annotate=True.  The form shows the same
+            # plan, which is why it can be checked before the run (round 126).
+            for _name in WRITES:
+                setattr(self, _name, False)
         self.check_dirtree()
 
     def check_dirtree(self):
@@ -109,7 +127,7 @@ def saved(path=None):
 
     The answers of the dialog are written next to this module by
     :func:`save` and read back here, so a run does not start by re-ticking the
-    same twelve boxes.  A file that cannot be used is not fatal -- the defaults
+    same thirteen boxes.  A file that cannot be used is not fatal -- the defaults
     are the safe answer -- but it is *said*, once, because a dialog that
     silently forgets is worse than one that admits it forgot.
     """

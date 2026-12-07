@@ -18,6 +18,7 @@ class pci_form_t(ida_kernwin.Form):
 {FormChangeCb}
 
 <##Search area##Only .rdata section:{rdata}> <##All data sections:{alldata}>{search_area}>
+<##Report only##Report only: do not change the database (no name, comment or folder):{report_only}>{acts}>
 
 <##Actions##Display RTTI parsed results on the Output window:{rtti}>
 <##Print a summary of the parsed RTTI data:{summary}>
@@ -34,24 +35,32 @@ class pci_form_t(ida_kernwin.Form):
 """, {
             'FormChangeCb': F.FormChangeCb(self.OnFormChange),
             'search_area': F.RadGroupControl(("rdata", "alldata")),
-            'acts': F.ChkGroupControl(("rtti", "summary", "verbose", "exana",
-                                       "mvvm", "mvcd", "rnvm", "rncd", "annotate",
-                                       "pdbsyms", "remember", "export_report")),
+            'acts': F.ChkGroupControl(("report_only", "rtti", "summary",
+                                       "verbose", "exana", "mvvm", "mvcd",
+                                       "rnvm", "rncd", "annotate", "pdbsyms",
+                                       "remember", "export_report")),
         })
 
         self.dirtree = dirtree
         self.defaults = defaults
         self.executed = False
+        #: what the five writing options were when the dialog opened, so that
+        #: unticking "report only" gives them back instead of leaving them off
+        self.opened_with = None
 
         # Compile (in order to populate the controls)
         self.Compile()
         self.set_default_settings(defaults)
 
     def OnFormChange(self, fid):
-        # set only once when it is called
+        # the defaults are set once: the dirtree note first, then what the
+        # writing options were before "report only" can hide them
         if not self.executed:
             self.change_dirtree_settings()
+            self.opened_with = {name: bool(getattr(self, name).checked)
+                                for name in pci_config.WRITES}
             self.executed = True
+        self.change_report_only_settings()
         return 1
 
     def change_dirtree_settings(self):
@@ -69,6 +78,30 @@ class pci_form_t(ida_kernwin.Form):
             self.SetControlValue(self.exana, False)
             self.SetControlValue(self.mvvm, False)
             self.SetControlValue(self.mvcd, False)
+
+    def change_report_only_settings(self):
+        """``report_only`` is shown, not hidden: the five are unticked and grey.
+
+        A plan the dialog does not show is a plan the user cannot check.  When
+        the box is ticked the five options that write to the database are
+        unticked *and* disabled, so the dialog says what the run will do; when
+        it is unticked they come back as they were when the dialog opened
+        (``opened_with``), which is the only value a user can reason about.
+        """
+        writing = [getattr(self, name) for name in pci_config.WRITES]
+        if self.report_only.checked:
+            for control in writing:
+                self.SetControlValue(control, False)
+                self.EnableField(control, False)
+            return
+        for name, control in zip(pci_config.WRITES, writing):
+            if name in ("exana", "mvvm", "mvcd") and not self.dirtree:
+                # these three belong to the dirtree note: an IDA without
+                # ida_dirtree keeps them off, whatever this option does
+                continue
+            self.EnableField(control, True)
+            if self.opened_with is not None:
+                self.SetControlValue(control, self.opened_with.get(name, False))
 
     def set_default_settings(self, defaults=None):
         """Fill the controls: the defaults of a run, or the last answers.
@@ -101,7 +134,8 @@ class pci_form_t(ida_kernwin.Form):
             if f.Execute() != 1:
                 return None
             return pci_config.pci_config(
-                alldata=f.alldata.selected, rtti=f.rtti.checked,
+                alldata=f.alldata.selected, report_only=f.report_only.checked,
+                rtti=f.rtti.checked,
                 exana=f.exana.checked, mvvm=f.mvvm.checked, mvcd=f.mvcd.checked,
                 rnvm=f.rnvm.checked, rncd=f.rncd.checked,
                 summary=f.summary.checked, verbose=f.verbose.checked,

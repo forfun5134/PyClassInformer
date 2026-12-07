@@ -51,7 +51,7 @@ with the numbers the table quotes:
 | Check | What it compares | Result on this tree |
 | --- | --- | --- |
 | `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` *and* in `pyclassinformer_plugin.py`, the file IDA loads (308 call sites; round 112 widened the sweep to it) against the Python signature in `apidoc/`, `pywraps/` and `python/` (877 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name against the export list, the module's header *and* its Python source (§4.36), and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**; **89 of the 308 call sites are compared** with a documented signature, 66 call this repository's own module (not IDAPython), 27 construct an SDK type, and 126 (61 names) have no documented signature (§4.35); **0 of the 87 called names unknown** (82 in the export list, 5 only in the module's Python source, which the export list does not list at all, §4.36), **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
-| `surface` | every name the mock exposes (578) against the headers, the Python layer and the export list | **77 not in the SDK**, all visibly model-only (§4.17; the newest is `ida_kernwin.MENUS`, the menu registry of round 116 (§62), then `ida_kernwin.TIMERS` and `ida_kernwin.HEADLESS`, the timer registry of round 112 (§58), `idc.REFUSED_MEMBERS` (§50), the jump lists `ida_kernwin.JUMPED`, `JUMP_CALLS` and `REFUSED_JUMPS` (§49), then `image.name_kind` (§4.42), `image.owner_of_name`, `image.delete_name` and `ida_name._free_variation`, §4.39) |
+| `surface` | every name the mock exposes (579) against the headers, the Python layer and the export list | **78 not in the SDK**, all visibly model-only (§4.17; the newest is `ida_kernwin.Form.DISABLED`, the greying-out record of round 126 (§72), then `ida_kernwin.MENUS`, the menu registry of round 116 (§62), then `ida_kernwin.TIMERS` and `ida_kernwin.HEADLESS`, the timer registry of round 112 (§58), `idc.REFUSED_MEMBERS` (§50), the jump lists `ida_kernwin.JUMPED`, `JUMP_CALLS` and `REFUSED_JUMPS` (§49), then `image.name_kind` (§4.42), `image.owner_of_name`, `image.delete_name` and `ida_name._free_variation`, §4.39) |
 | `constants` | every integer constant of the mock (252) against every `#define`, `enum` and `const` of the headers and the `pywraps/` layer | **244 compared** (4 of them through their `OBSOLETE_*` original), **0 disagree**, 8 have no integer form in the SDK |
 | `signatures` | every callable the mock defines (254) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (117) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 27 compared directly and **18 through their `idc` name** (§4.37), 206 not resolvable (158 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 117 module-level functions exists** (103 in the export list, 14 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (61, in 37 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
@@ -72,7 +72,7 @@ arguments: 61 parameters of the model are never read, 61 of them are on the §4.
 calls: 308 call sites: 89 compared with a documented signature, 0 problems; 66 call this repository's own module (not IDAPython), 27 construct an SDK type, 126 have no documented signature (61 names)
 calls: 87 called names: 82 in the export list, 5 only in the module's Python source, 0 unknown: 
 calls: 8 of the 87 called functions carry a deprecation note (8 only in fallbacks for older IDAs, 0 reached on this SDK):
-surface: 578 names the model exposes, 77 of them not in the SDK:
+surface: 579 names the model exposes, 78 of them not in the SDK:
 constants: 252 in the model, 244 compared (4 through their OBSOLETE_* original), 244 agree, 0 disagree, 8 not found in a header
 coverage: 87 IDAPython names are called, 87 of them are named in the documentation, 0 are not
 signatures: 254 callables in the model: 27 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 206 not resolvable (158 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere)
@@ -2427,7 +2427,7 @@ them was a wrong *explanation* rather than a wrong call.
       console call that the README forgot to mention: the plugin's own menu entry
       asks the questions first (``run_pci()``, ``pyclassinformer_plugin.py:996``),
       and ``Canceled`` is printed when the dialog comes back empty;
-    * **no option is plumbed but unread.**  All twelve of ``pci_config`` are read
+    * **no option is plumbed but unread.**  All fourteen of ``pci_config`` are read
       where they matter (``getattr(config, "summary", True)`` and friends in
       ``pyclassinformer.py``; ``config.mvvm`` and friends in
       ``method_classifier.py``), each is a control of the form, each has a row in
@@ -2649,7 +2649,7 @@ them was a wrong *explanation* rather than a wrong call.
 
     On this tree, verbatim::
 
-        sentences: 118 in 14 files: 80 quoted whole, 21 partly, 17 with no twelve letters in a test (10 of them skeletons)
+        sentences: 119 in 14 files: 81 quoted whole, 21 partly, 17 with no twelve letters in a test (10 of them skeletons)
 
     The 21 *partly* sentences are printed one per line with the window that is
     in a test (``'ParsingtheRT'``, ``'thiscannotbe'``, ...), so a reader can see
@@ -2802,6 +2802,64 @@ them was a wrong *explanation* rather than a wrong call.
     * nothing here is a real-IDA measurement: a real dialog on a network share,
       and a full path in a dialog that a user then edits, are the two cases the
       model cannot show.
+
+72. **"Report only", and the five options that write (round 126).**  Five of
+    the options change the database: ``annotate`` writes comments, ``rnvm`` and
+    ``rncd`` write names, ``mvvm`` and ``mvcd`` move functions into class
+    folders.  Running without any of that meant unticking five boxes and
+    remembering to untick them again next time.
+
+    * one option, ``report_only``, is exactly those five turned off.  The five
+      are one tuple, ``pci_config.WRITES``, and not a list copied into three
+      places: the constructor, the dialog and the README all read it, and a test
+      fails if the tuple stops being the five documented options;
+    * the constructor *enforces* it -- ``pci_config(report_only=True,
+      annotate=True)`` has ``annotate`` off -- because "report only" is the
+      whole meaning of the option, not a suggestion a later argument can
+      override.  A dialog that showed one plan and built another would be the
+      dead control this repository has a test against;
+    * the dialog shows the plan: ticking the box unticks the five *and* greys
+      them out (``EnableField(ctrl, False)``), and unticking it gives them back
+      as they were when the dialog opened.  The model used to throw
+      ``EnableField()`` away, so "the options are greyed out" was a claim no
+      test could see (round 126 made the mock record it in ``Form.DISABLED``);
+    * the run says so once, in the Output window: ``[PyClassInformer] Report
+      only: no name, comment or folder was written to the database.``  Without
+      it a user cannot tell a read-only run from a run whose steps all failed
+      quietly, and a run *without* the option says nothing about it.  A run that
+      found nothing returns before the line, because it carried out no plan and
+      ``Nothing found`` already says why;
+    * the option is the *last* parameter of the constructor, so a positional
+      call written before this round -- ``pci_config(True, False)`` -- still
+      means "all data, no RTTI dump".  The form and the README put it second,
+      where a reader looks for it, and nothing compares that order with the
+      signature on purpose: one is presentation, the other is compatibility;
+    * the option is remembered with the others (round 124), so a read-only run
+      stays read-only.  The saved file holds the resolved plan, which is what
+      makes the next dialog show it without a second rule;
+    * two owners of one control do not fight: on an IDA without ``ida_dirtree``
+      the note of round 120 owns ``exana``, ``mvvm`` and ``mvcd`` and keeps them
+      off, so unticking "report only" gives the other two back and leaves those
+      three where the note put them.  The first version of this code gave them
+      back as enabled fields on a dialog that cannot use them, and the test that
+      asks for a form without a dirtree is what noticed.
+
+    What it does **not** claim:
+
+    * it does not make the run read-only *of the database file*: a parse still
+      defines structures and applies types (``create_struct()``,
+      ``apply_tinfo()``, ``del_items()``), because that is what the plugin reads
+      RTTI through.  The five options are about names, comments and folders;
+      "report only" is those five and nothing else.  A run that must not touch
+      the ``.idb`` at all needs a copy of it, and the README says so;
+    * "the five" is a list, and the list can be wrong: a *sixth* writing option
+      added later is off no test until someone puts it in ``WRITES``.  The test
+      that names the five is the reminder, not a proof;
+    * nothing here is a real-IDA measurement: that a real IDA greys a
+      ``ChkGroupControl`` member out, and that a disabled member cannot be
+      clicked, is the header's ``EnableField(TWidget *, bool)`` and the model's
+      reading of it -- a real dialog is what row 9.81 would record (there is no
+      such row yet).
 
 ## 5. The message channel (`print`)
 
