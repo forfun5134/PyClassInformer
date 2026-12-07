@@ -192,6 +192,33 @@ class TestTheNamesOfAFunction(unittest.TestCase):
         self.assertFalse(self.port.looks_like_a_name("public: void Dog::speak (int)"))
         self.assertFalse(self.port.looks_like_a_name(""))
 
+    def test_a_character_that_cannot_be_printed_is_not_a_name(self):
+        """A name pasted out of a list is not a name (round 145).
+
+        ``looks_like_a_name()`` asked about a space, a tab and the parentheses
+        of a demangled signature, and about nothing else.  A control character
+        therefore passed as part of a name: ``"speak\\nsecond"`` was kept as it
+        is -- without the ``Dog::`` this tool puts in front of a name it
+        composes -- and was refused two steps later, by ``name_ida_can_keep()``,
+        with the name printed raw across two lines of the Output window.
+        Which characters a name may have is ``ida.cfg``'s list, asked through
+        ``ida_name.is_ident()``; a character that cannot be printed is answered
+        here, because it is not a character of a name at all.
+        """
+        for name in ("speak\nsecond", "speak\rsecond", "speak\x00second",
+                     "speak\x0bsecond", "speak\x7fsecond", "speak\u00a0second"):
+            self.assertFalse(self.port.looks_like_a_name(name), repr(name))
+            self.assertEqual(self.port.destination_name("Dog", "Dog", name),
+                             ("", "not_a_name"), repr(name))
+        # a name a database can keep is still a name, and a *printable* one it
+        # cannot keep still reaches the database's own answer
+        self.assertTrue(self.port.looks_like_a_name("?speak@Dog@@UEAAXXZ"))
+        self.assertTrue(self.port.looks_like_a_name("Dog::speak"))
+        self.assertEqual(self.port.destination_name("Dog", "Dog", "speak#1"),
+                         ("speak#1", ""))
+        self.assertEqual(self.port.destination_name("Dog", "Dog", "speak second"),
+                         ("", "not_a_name"))
+
     def test_a_pure_call_stub_is_recognized(self):
         self.assertTrue(self.port.is_purecall_name("_purecall"))
         self.assertFalse(self.port.is_purecall_name("Dog::speak"))
@@ -1802,6 +1829,69 @@ class TestApplying(unittest.TestCase):
         self.assertNotIn("Dog derives from Dog", out)
         self.assertEqual(counters["hierarchy_differs"], 1)
         self.assertIn("1 with another hierarchy.", out)
+
+    def test_a_name_in_a_sentence_keeps_the_sentence_on_one_line(self):
+        """A port file is text a person can edit, and a name can hold a newline.
+
+        A base class named ``"Ani\\nmal"`` in the file split the hierarchy
+        warning into two lines -- the first one starting with
+        ``[PyClassInformer] Warning:`` and the second one without the prefix,
+        which reads like another message and is not found by a search for the
+        prefix (round 145).  The character is shown the way Python spells it.
+        """
+        document = json.loads(json.dumps(self.document))
+        for row in document["vftables"]:
+            if row["class"] == "Dog":
+                row["bases"] = ["Dog", "Ani\nmal"]
+        img, result, counters, out = self.run_port(document=document)
+        self.assertEqual(counters["hierarchy_differs"], 1)
+        self.assertEqual(counters["renamed"], 4)
+        self.assertIn("[PyClassInformer] Warning: Dog derives from Ani\\nmal in the "
+                      "port file and from Animal in this database; its names were "
+                      "applied anyway.", out)
+        # ... and the sentence is one line, with the prefix on it, whatever the
+        # file put in the name
+        warning = [line for line in out.splitlines() if "derives from" in line]
+        self.assertEqual(1, len(warning))
+        self.assertTrue(warning[0].startswith("[PyClassInformer] Warning: "))
+        for line in out.splitlines():
+            self.assertTrue(all(char.isprintable() for char in line), repr(line))
+
+    def test_a_slot_name_with_a_newline_is_not_a_name_here(self):
+        """The slot keeps its own name, and no line of the run is torn.
+
+        The name is refused where a name with a space is refused (``not_a_name``
+        at compose time), not later and under a different sentence (round 145).
+        """
+        document = json.loads(json.dumps(self.document))
+        for row in document["vftables"]:
+            if row["class"] == "Dog":
+                row["methods"][0]["name"] = "Dog::speak\nsecond"
+        img, result, counters, out = self.run_port(document=document)
+        self.assertEqual(counters["not_a_name"], 1)
+        self.assertNotIn("no_name", counters)
+        self.assertEqual(counters["renamed"], 3)
+        import pyclassinformer.pci_port as pci_port
+        self.assertTrue(pci_port.is_auto_name(names_of(result)["Dog"][0]))
+        self.assertEqual(names_of(result)["Dog"][1], "Dog::fetch")
+        for line in out.splitlines():
+            self.assertTrue(all(char.isprintable() for char in line), repr(line))
+
+    def test_the_sentence_that_names_a_refused_name_keeps_to_one_line(self):
+        """``refusal_sentence()`` names a name, so it shows one that fits a line."""
+        import pyclassinformer.pci_port as pci_port
+        self.assertEqual("Dog::speak\\nsecond", pci_port.shown("Dog::speak\nsecond"))
+        self.assertEqual("Dog::speak", pci_port.shown("Dog::speak"))
+        # a printable character is shown as it is, whatever it is: a name IDA
+        # may refuse is still the name the file has, and hiding its letters
+        # would be a lie about the file
+        self.assertEqual("\u540d\u524d::speak", pci_port.shown("\u540d\u524d::speak"))
+        for reason, signatures in (("not_a_name", None),
+                                   ("other_signature", ("@UEAAXXZ", "@UEAAXH@Z"))):
+            text = pci_port.refusal_sentence(reason, "Dog::speak\nsecond",
+                                             0x140001000, signatures)
+            self.assertNotIn("\n", text)
+            self.assertIn("Dog::speak\\nsecond", text)
 
     def test_a_root_class_in_the_file_derives_from_no_class(self):
         """The other way round: the file says root, this database has a base."""
