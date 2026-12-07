@@ -2417,7 +2417,7 @@ them was a wrong *explanation* rather than a wrong call.
     | 10 | the class folders of *Functions*/*Names*, and the tree window | ``exana``, ``mvvm``, ``mvcd`` | ``test_ui`` (the folder and tree classes) | 6.2-6.3, 6.6-6.7 |
     | 11 | library classes: the ``FUNC_LIB`` flag and the colours | automatic | ``test_utils``, ``test_colors``, ``lib_classes.json``'s own rules test | 5.7-5.8, 9.14, 9.34, 9.37 |
     | 12 | the exports: JSON, CSV, text | three menu entries and three in the list's right-click menu | ``test_report`` | 7.1-7.4 |
-    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (244) | 9.1-9.51, 9.52-9.74 open |
+    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (248) | 9.1-9.51, 9.52-9.74 open |
     | 14 | the seven menu entries, the hotkey and the toolbar | the menu bar menu, ``Alt+Shift+L``, the toolbar | ``test_ui``, ``test_qtutils`` | 9.70-9.78 |
     | 15 | every sentence the plugin says | the Output window | ``test_the_sentences`` (25), ``test_sentences_tool`` (17), items 65 and 69 | 8.1-8.13 |
     | 16 | the IDA 9.5 layer itself: the 9.5 calls, the older ones, ARM/ARM64 | all of the above | ``test_ida_9_5_api``, ``test_ida_compat``, ``test_apidocs``, ``test_sdk_check`` | every row of §1-§9 |
@@ -3146,6 +3146,58 @@ them was a wrong *explanation* rather than a wrong call.
       round does not take;
     * a class whose *entry* the plan could not match is not marked at all: there is
       no list of slots to walk, and the entry is reported as unmatched;
+    * nothing here is a real-IDA measurement.
+
+78. **A dry run makes no function (round 132).**  The docstring of `apply_plan()`
+    says a dry run "counts what it *would* do and writes nothing", and the
+    preview entry of the menu (round 92) is the caller that relies on it.  Four of
+    the five writes kept the promise: a rename, a comment, a hierarchy comment
+    and, since round 131, the library flag.  The fifth did not -- `add_func(ea)`
+    was called before `dry_run` was looked at, so a preview of an import with the
+    "make a function for a slot that has none" option on **created the function**:
+    the database changed, and the line the user read said *Would port the names*.
+
+    * the preview makes nothing.  The address is counted as the function a run
+      would make -- `add_func(ea)` makes one that starts at `ea` -- and the name
+      the plan would write there is counted with it, so the preview's numbers are
+      the apply's numbers (`test_a_dry_run_makes_no_function` runs both and
+      compares their counters);
+    * a run that *does* make a function says so: a counter word (`added`,
+      "function added"/"functions added") is printed where a rename used to be
+      printed alone -- ``4 renamed, 1 function added`` -- in the same order in the
+      preview and in the apply;
+    * a made function is counted when it can be read back, not when `add_func()`
+      answered: a `True` and a `False` are both answers about a write, and the
+      function that exists is the fact (the rule of rounds 99-102, and the reason
+      `test_making_a_function_that_raises_is_a_sentence` exists).  A function the
+      run made and then could not ask about says so on the address it made
+      (`test_a_function_made_that_cannot_be_read_keeps_its_own_name`);
+    * the flag of such a function is counted too: a library class whose slot has
+      no function *and* the option on would get the function and the flag in one
+      run, so a dry run says ``1 function added, 2 marked library``; without the
+      option nothing would be marked there, and the same preview says
+      ``1 not in a function`` instead.  Round 131's pass is told which addresses
+      the run would make, and counts those alone;
+    * a preview is a promise IDA can refuse.  A run may be told ``False`` by
+      `add_func()` -- an address inside another function is the case a real IDA
+      refuses -- and then the slot stays as it was and the line says
+      `not in a function`, not `function added`
+      (`test_a_function_ida_refuses_to_make_is_not_counted`).  The preview cannot
+      know that answer without writing, and writing is what it may not do; it is
+      the same shape as a rename the preview counts and `set_name()` then
+      refuses.
+
+    What it does **not** claim:
+
+    * that a **preview writes nothing at all**.  The file has to be matched
+      against *this* database's RTTI, and a preview without a parsed result parses
+      it -- and a parse defines the RTTI structures and applies the types to the
+      RTTI bytes, which is exactly the exception item 72 lists for "report only".
+      What this round makes true is the narrower promise of `apply_plan()`: the
+      plan itself is carried out nowhere;
+    * what a real 9.5 does with a function made at a slot -- its size, its flags,
+      whether `add_func()` finds a function IDA had already made -- is a real-IDA
+      measurement this round does not take;
     * nothing here is a real-IDA measurement.
 
 ## 5. The message channel (`print`)

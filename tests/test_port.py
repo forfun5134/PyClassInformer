@@ -1810,6 +1810,139 @@ class TestApplying(unittest.TestCase):
         self.assertIsNotNone(ida_funcs.get_func(dog.vfeas[0]))
         self.assertEqual(ida_funcs.get_func_name(dog.vfeas[0]), "Dog::speak")
         self.assertNotIn("no_function", counters)
+        # the function that can be read back is the fact, and the line says it
+        self.assertEqual(counters["added"], 1)
+        self.assertIn("1 function added", out)
+
+    def test_a_function_ida_refuses_to_make_is_not_counted(self):
+        """``add_func()`` answers a bool; a refusal leaves the slot as it was.
+
+        The preview counts the function a run *would* make, and IDA is the one
+        that decides: a refusal -- an address inside another function is the case
+        a real IDA refuses -- is a ``not in a function`` line and no ``added``,
+        so the preview's ``1 function added`` is a promise only IDA can keep
+        (round 132).
+        """
+        import ida_funcs
+        import pyclassinformer.pci_port as pci_port
+        img, result = target_of(harness.SI_CLASSES)
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        ida_funcs.del_func(dog.vfeas[0])
+        def no(ea):
+            return False
+        saved = ida_funcs.add_func
+        ida_funcs.add_func = no
+        try:
+            counters, out = harness.capture_stdout(
+                pci_port.apply_document, self.document, result,
+                options=pci_port.port_options(add_funcs=True))
+        finally:
+            ida_funcs.add_func = saved
+        self.assertIsNone(ida_funcs.get_func(dog.vfeas[0]))
+        self.assertNotIn("added", counters)
+        self.assertEqual(counters["no_function"], 1)
+        self.assertEqual(counters["renamed"], 3)
+        self.assertIn("3 renamed, 1 not in a function", out)
+
+    def test_a_function_made_that_cannot_be_read_keeps_its_own_name(self):
+        """``add_func()`` answered; the read-back raised: no rename, and a line.
+
+        The function a run made is the fact the counter is about, and asking
+        about it can raise like any other SDK call (rounds 98-102).  The slot
+        keeps its own name and the run says why, on the address it made.
+        """
+        import ida_funcs
+        import ida_idaapi
+        import pyclassinformer.ida_compat as ida_compat
+        import pyclassinformer.pci_port as pci_port
+        img, result = target_of(harness.SI_CLASSES)
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        ida_funcs.del_func(dog.vfeas[0])
+        made = {"yes": False}
+        real_start = ida_compat.func_start
+        def start(ea):
+            if made["yes"] and ea == dog.vfeas[0]:
+                raise RuntimeError("gone")
+            return real_start(ea)
+        def add(ea):
+            made["yes"] = True
+            return True
+        saved_start, saved_add = ida_compat.func_start, ida_funcs.add_func
+        ida_compat.func_start, ida_funcs.add_func = start, add
+        try:
+            counters, out = harness.capture_stdout(
+                pci_port.apply_document, self.document, result,
+                options=pci_port.port_options(add_funcs=True))
+        finally:
+            ida_compat.func_start, ida_funcs.add_func = saved_start, saved_add
+        self.assertNotIn("added", counters)
+        self.assertNotIn("no_function", counters)
+        self.assertEqual(counters["raised"], 1)
+        self.assertEqual(counters["renamed"], 3)
+        self.assertIn("the function just made at ", out)
+        self.assertIn("could not be asked about (RuntimeError: gone)", out)
+
+    def test_a_dry_run_makes_no_function(self):
+        """``add_func()`` is a write, and "writes nothing" is the whole promise.
+
+        ``apply_plan()``'s docstring says a dry run "counts what it *would* do and
+        writes nothing", and the option that makes a function for a slot called
+        ``add_func()`` before it looked at ``dry_run``: a preview of a run with
+        that option on created the function (round 132).  It is counted now --
+        the address is the function a run would make, and the plan knows the name
+        it would write there -- so, when IDA makes the function, the preview's
+        numbers are the apply's numbers.
+        """
+        import ida_funcs
+        import pyclassinformer.pci_port as pci_port
+        img, result = target_of(harness.SI_CLASSES)
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        ida_funcs.del_func(dog.vfeas[0])
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, self.document, result,
+            options=pci_port.port_options(add_funcs=True), dry_run=True)
+        self.assertIsNone(ida_funcs.get_func(dog.vfeas[0]))
+        self.assertEqual(counters["added"], 1)
+        self.assertEqual(counters["renamed"], 4)
+        self.assertIn("Would port the names of 2 vftables: 4 renamed, 1 function added.", out)
+        # the same run, writing this time: the numbers of the preview are its own
+        written, out = harness.capture_stdout(
+            pci_port.apply_document, self.document, result,
+            options=pci_port.port_options(add_funcs=True))
+        self.assertIsNotNone(ida_funcs.get_func(dog.vfeas[0]))
+        self.assertEqual(counters, written)
+        self.assertIn("Ported the names of 2 vftables: 4 renamed, 1 function added.", out)
+
+    def test_a_dry_run_counts_the_flag_of_the_function_it_would_make(self):
+        """The flag goes on right after the function is made; the preview says so."""
+        import ida_funcs
+        import pyclassinformer.pci_port as pci_port
+        document = json.loads(json.dumps(self.document))
+        for row in document["vftables"]:
+            row["library"] = row["class"] == "Dog"
+        img, result = target_of(harness.SI_CLASSES)
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        ida_funcs.del_func(dog.vfeas[0])
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, document, result,
+            options=pci_port.port_options(add_funcs=True), dry_run=True)
+        self.assertIsNone(ida_funcs.get_func(dog.vfeas[0]))
+        self.assertEqual(counters["added"], 1)
+        self.assertEqual(counters["library"], 2)
+        self.assertIn("1 function added, 2 marked library", out)
+        # without the option that makes the function, nothing would be marked
+        # there: the slot is not in a function, and the counter says so
+        import importlib
+        harness.reset_modules()
+        pci_port = importlib.import_module("pyclassinformer.pci_port")
+        img, result = target_of(harness.SI_CLASSES)
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        ida_funcs.del_func(dog.vfeas[0])
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, document, result, dry_run=True)
+        self.assertEqual(counters["library"], 1)
+        self.assertEqual(counters["no_function"], 1)
+        self.assertNotIn("added", counters)
 
     def test_a_pure_slot_is_left_alone(self):
         classes = [{"name": "Animal", "bases": [], "vftables": [
