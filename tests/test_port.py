@@ -106,6 +106,30 @@ class TestTheNamesOfAFunction(unittest.TestCase):
             self.port.split_name("public: virtual void __cdecl Dog::speak(void)"),
             ("Dog", "speak", "member"))
 
+    def test_a_demangled_operator_keeps_its_own_name(self):
+        """The name ends at the *parameter list*, not at the first ``(``.
+
+        The short demangled form has no prototype and the long one has it --
+        ``GN_SHORT``/``GN_LONG`` differ in that bit alone (name.hpp:360-361) --
+        so the parameter list is at the end, and the call operator's own ``()``
+        is part of its name (round 136).
+        """
+        self.assertEqual(self.port.split_name("Dog::operator()"),
+                         ("Dog", "operator()", "member"))
+        self.assertEqual(self.port.split_name("Dog::operator()(int)"),
+                         ("Dog", "operator()", "member"))
+        self.assertEqual(self.port.split_name("Dog::operator new(unsigned __int64)"),
+                         ("Dog", "operator new", "member"))
+        self.assertEqual(self.port.split_name("Dog::operator int(void)"),
+                         ("Dog", "operator int", "member"))
+        self.assertEqual(self.port.split_name("Dog::operator[](unsigned __int64)"),
+                         ("Dog", "operator[]", "member"))
+        self.assertEqual(self.port.split_name("Dog::operator=="),
+                         ("Dog", "operator==", "member"))
+        # the prototype and a postfix const go, the name stays
+        self.assertEqual(self.port.split_name("Dog::speak(void) const"),
+                         ("Dog", "speak", "member"))
+
     def test_an_auto_generated_name_has_no_class(self):
         for name in ("sub_140001000", "nullsub_3", "unknown_libname_7", "j_sub_401000"):
             self.assertEqual(self.port.split_name(name), ("", "", "other"), name)
@@ -202,6 +226,16 @@ class TestTheDestinationName(unittest.TestCase):
             ("", "not_a_name"))
         self.assertEqual(self.port.destination_name("Dog", "Puppy", "Dog::operator="),
                          ("", "not_a_name"))
+        # `Puppy::operator` is not the call operator and `Puppy::new` is not
+        # `operator new`: both name nothing, so neither is written (round 136)
+        self.assertEqual(self.port.destination_name("Dog", "Puppy", "Dog::operator()"),
+                         ("", "not_a_name"))
+        self.assertEqual(
+            self.port.destination_name("Dog", "Puppy", "Dog::operator new(unsigned __int64)"),
+            ("", "not_a_name"))
+        # a plain method of the same shape is still put under the class
+        self.assertEqual(self.port.destination_name("Dog", "Puppy", "Dog::speak(void)"),
+                         ("Puppy::speak", ""))
         # a template method: the mangled class is the template's, so no rewrite,
         # and "$Vector" is not the method's name
         self.assertEqual(self.port.destination_name("Dog", "Puppy", "?$Vector@H@@QEAAXXZ"),

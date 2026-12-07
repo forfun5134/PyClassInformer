@@ -254,6 +254,31 @@ def is_purecall_name(name):
     return bool(lowered) and any(sym in lowered for sym in msvc_rtti.PURE_VIRTUAL_SYMBOLS)
 
 
+def _method_from_tail(tail):
+    """The method name at the end of a demangled name, without its prototype.
+
+    A demangled name comes in two spellings -- the short form without the
+    prototype and the long one with it -- and they differ in ``GN_SHORT`` /
+    ``GN_LONG`` only (name.hpp:360-361), where the short form is the flag that
+    does not inhibit the types (``MNG_SHORT_FORM`` holds ``MNG_NOTYPE``,
+    demangle.hpp:153/201).  So the parameter list, if there is one, is at the
+    *end* of the text, and the name ends where it begins -- which is not the
+    first ``(`` when the name is the call operator: ``Dog::operator()`` is a
+    name whose last two characters are a pair of parentheses, and cutting at
+    the first ``(`` left ``operator`` (round 136).  A postfix ``const`` after
+    the parameter list goes with it (``MNG_NOPOSTFC`` is "Inhibit postfix
+    const", demangle.hpp:160).
+    """
+    text = (tail or "").strip()
+    if not text:
+        return ""
+    if text.startswith("operator()"):
+        # the call operator: its empty parameter list is part of the name, and
+        # whatever follows it is the prototype
+        return "operator()"
+    return text.split("(")[0].strip()
+
+
 def _class_from_rest(text):
     """``Dog@@UEAAXXZ`` -> ``Dog``; ``Inner@Outer@@...`` -> ``Outer::Inner``."""
     part = (text or "").split("@@")[0]
@@ -272,9 +297,16 @@ def split_name(name):
     ``kind`` is ``member``, ``ctor``, ``dtor`` or ``other`` (a form this parser
     does not understand).  The spellings that matter are the mangled one
     (``?speak@Dog@@UEAAXXZ``, ``??0Dog@@QEAA@XZ``), the demangled one
-    (``Dog::speak``, ``Dog::Dog``, ``Dog::~Dog``, or the whole prototype with
-    "demangle in place") and IDA's auto-generated one (``sub_140001000``), which
-    has no class and no method.
+    (``Dog::speak``, ``Dog::Dog``, ``Dog::~Dog``, ``Dog::operator()``, or the
+    whole prototype with "demangle in place") and IDA's auto-generated one
+    (``sub_140001000``), which has no class and no method.
+
+    A demangled name is cut at its *parameter list*, not at its first
+    parenthesis, and the name is kept whole: ``Dog::operator()`` is a method
+    called ``operator()``, and ``Dog::operator new(unsigned __int64)`` is one
+    called ``operator new`` (round 136 -- until then they were ``operator`` and
+    ``new``, and a port to another class would write ``Cat::operator`` and
+    ``Cat::new``).
     """
     if not name:
         return ("", "", "other")
@@ -296,9 +328,7 @@ def split_name(name):
 
     if "::" in name:
         head, _, tail = name.rpartition("::")
-        method = tail.split("(")[0].strip()
-        pieces = method.split()
-        method = pieces[-1] if pieces else ""
+        method = _method_from_tail(tail)
         words = head.split()
         klass = words[-1] if words else ""
         if not method or not klass:
