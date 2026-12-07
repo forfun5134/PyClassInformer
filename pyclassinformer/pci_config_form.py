@@ -8,7 +8,8 @@ import pyclassinformer.pci_config as pci_config
 # --------------------------------------------------------------------------
 class pci_form_t(ida_kernwin.Form):
 
-    def __init__(self, dirtree=True):
+    def __init__(self, dirtree=True, defaults=None):
+        """``defaults``: the answers of the last run (``pci_config.saved()``)."""
         F = ida_kernwin.Form
         F.__init__(
             self,
@@ -28,21 +29,23 @@ class pci_form_t(ida_kernwin.Form):
 <##Rename possible constructors and destructors:{rncd}>
 <##Add comments to the vftable, the ctors/dtors (visible in the pseudocode) and the RTTI structures:{annotate}>
 <##Also add vftables that only a symbol names (a PDB, RTTI disabled):{pdbsyms}>
+<##Remember these answers for the next run (a small file next to the plugin):{remember}>{acts}>
 <##Export a JSON report after parsing:{export_report}>{acts}>
 """, {
             'FormChangeCb': F.FormChangeCb(self.OnFormChange),
             'search_area': F.RadGroupControl(("rdata", "alldata")),
             'acts': F.ChkGroupControl(("rtti", "summary", "verbose", "exana",
                                        "mvvm", "mvcd", "rnvm", "rncd", "annotate",
-                                       "pdbsyms", "export_report")),
+                                       "pdbsyms", "remember", "export_report")),
         })
 
         self.dirtree = dirtree
+        self.defaults = defaults
         self.executed = False
 
         # Compile (in order to populate the controls)
         self.Compile()
-        self.set_default_settings()
+        self.set_default_settings(defaults)
 
     def OnFormChange(self, fid):
         # set only once when it is called
@@ -52,9 +55,13 @@ class pci_form_t(ida_kernwin.Form):
         return 1
 
     def change_dirtree_settings(self):
-        self.SetControlValue(self.exana, True)
-        self.SetControlValue(self.mvvm, True)
-        self.SetControlValue(self.mvcd, True)
+        # the answers of the last run are what the dialog shows, so a folder
+        # option that was off last time stays off; without them (a first run,
+        # or a console call) the three start on, as they always did
+        for name in ("exana", "mvvm", "mvcd"):
+            wanted = True if self.defaults is None else bool(
+                getattr(self.defaults, name, True))
+            self.SetControlValue(getattr(self, name), wanted)
         if not self.dirtree:
             self.EnableField(self.exana, False)
             self.EnableField(self.mvvm, False)
@@ -63,29 +70,32 @@ class pci_form_t(ida_kernwin.Form):
             self.SetControlValue(self.mvvm, False)
             self.SetControlValue(self.mvcd, False)
 
-    def set_default_settings(self):
-        self.rdata.selected = True
-        self.rtti.checked = True
-        self.summary.checked = True
-        self.verbose.checked = False
-        self.exana.checked = True
-        self.mvvm.checked = True
-        self.mvcd.checked = True
-        self.rnvm.checked = True
-        self.rncd.checked = True
-        self.annotate.checked = True
-        self.pdbsyms.checked = True
-        self.export_report.checked = False
+    def set_default_settings(self, defaults=None):
+        """Fill the controls: the defaults of a run, or the last answers.
+
+        One loop over ``pci_config.OPTIONS`` instead of twelve assignments: an
+        option that reaches the config and not the form (or the other way) is
+        the mistake this replaces, and ``tests/test_utils.TestOptions`` says so.
+        """
+        config = defaults or pci_config.pci_config()
+        self.rdata.selected = not config.alldata
+        self.alldata.selected = bool(config.alldata)
+        for name in pci_config.OPTIONS:
+            control = getattr(self, name, None)
+            if control is not None and hasattr(control, "checked"):
+                control.checked = bool(getattr(config, name))
 
     @staticmethod
-    def show():
+    def show(saved_path=None):
         """Run the dialog; the options of the user, or None when they canceled.
 
         The form is disposed on both paths: a canceled dialog used to leave it
         behind, because ``Free()`` was only called after a successful run.
+        ``saved_path`` is where the answers of the last run are read from (the
+        real one by default; a test passes its own file).
         """
-        pcic = pci_config.pci_config()
-        f = pci_form_t(dirtree=pcic.dirtree)
+        pcic = pci_config.saved(saved_path) or pci_config.pci_config()
+        f = pci_form_t(dirtree=pcic.dirtree, defaults=pcic)
 
         try:
             if f.Execute() != 1:
@@ -96,7 +106,7 @@ class pci_form_t(ida_kernwin.Form):
                 rnvm=f.rnvm.checked, rncd=f.rncd.checked,
                 summary=f.summary.checked, verbose=f.verbose.checked,
                 annotate=f.annotate.checked, export_report=f.export_report.checked,
-                pdbsyms=f.pdbsyms.checked)
+                pdbsyms=f.pdbsyms.checked, remember=f.remember.checked)
         finally:
             # Dispose the form, on every path
             f.Free()

@@ -76,6 +76,10 @@ SILENT = {
     ("pci_chooser.py", "export_action_t.activate"): (1, FALLBACK),
     ("pci_chooser.py", "popup_entries"): (1, FALLBACK),
     ("pci_chooser.py", "register_export_actions"): (1, CLEANUP),
+    # the first run of this version: there is no file of saved answers yet, and
+    # the defaults are the right answer, so the caller has nothing to add
+    # (round 124)
+    ("pci_config.py", "saved"): (1, FALLBACK),
     ("pci_report.py", "architecture"): (1, FALLBACK),
     ("pci_report.py", "input_file_name"): (1, FALLBACK),
     ("pci_report.py", "imagebase"): (1, FALLBACK),

@@ -2649,7 +2649,7 @@ them was a wrong *explanation* rather than a wrong call.
 
     On this tree, verbatim::
 
-        sentences: 112 in 14 files: 75 quoted whole, 20 partly, 17 with no twelve letters in a test (10 of them skeletons)
+        sentences: 115 in 14 files: 78 quoted whole, 20 partly, 17 with no twelve letters in a test (10 of them skeletons)
 
     The 20 *partly* sentences are printed one per line with the window that is
     in a test (``'ParsingtheRT'``, ``'thiscannotbe'``, ...), so a reader can see
@@ -2698,6 +2698,60 @@ them was a wrong *explanation* rather than a wrong call.
     * the two hand numbers of round 119 are superseded, not corrected: 89/23
       cannot be reproduced, and that is the defect this round removes.  The
       numbers that count from here are the script's.
+
+70. **The answers of the dialog, kept between runs (round 124).**  Not one
+    call of this document was needed for it -- ``json``, ``open`` and ``print``
+    are the standard library -- which is why the round is written down here as a
+    *format*, the one new surface a user can see and hand-edit:
+
+    * the file is ``pci_options.json``, beside ``pyclassinformer/pci_config.py``
+      (``pci_config.PATH``).  No registry, no database, no Qt setting: a plugin
+      folder copied to another machine takes the answers with it, and one folder
+      is one set of answers;
+    * it holds a marker and a version, the same shape as a port file:
+      ``{"format": "pyclassinformer-options", "format_version": 1,
+      "options": {...}}`` -- one boolean per option of ``pci_config.OPTIONS``.
+      The shape is what lets a reader tell one of this plugin's files from
+      another, and what lets a later version add a key;
+    * read on **every** dialog (``pci_config.saved()``, from
+      ``pci_form_t.show()``), written **only** when the user pressed OK *and*
+      the new ``remember`` box was ticked (``pci_config.save()``, from the menu
+      entry, before the run).  Cancel writes nothing; unticking the box keeps
+      the run and leaves the file alone;
+    * the reading is forgiving on purpose, one key at a time: a name this
+      version does not know and a value that is not a boolean are both ignored,
+      so a file written by a later version never breaks an older one, and a
+      hand-edited ``"verbose": "yes"`` is the default rather than an error;
+    * a file that cannot be *used* -- broken JSON, another ``format``, no
+      ``options`` object, a file that cannot be read -- is **one** warning
+      naming the path and the reason, and the dialog starts from the defaults.
+      A missing file is silent: the first run of this version has nothing to
+      read, and a warning there would be a warning about nothing.  A folder that
+      cannot be written is the other warning, and the run goes on: the answers
+      are a convenience, never a reason for a run not to happen.
+
+    What it does **not** claim:
+
+    * it is not per database.  Two databases opened with one plugin folder share
+      one set of answers.  Naming the .idb in the file would make a copied
+      binary forget its answers, which is worse than sharing them;
+    * the write is not atomic -- no temporary file and rename.  A crash in the
+      middle of ``json.dump()`` leaves a truncated file, and the truncated file
+      is refused by the reader with the warning above.  The defaults are the
+      fallback, so the worst case is exactly the behaviour before this round;
+    * the ``remember`` option is itself an option: it is in the file like the
+      other twelve, so a user who unticks it once does not have to untick it
+      again -- and a user who wants the old behaviour sets it false and the file
+      stops changing;
+    * nothing here is a real-IDA measurement.  What a real IDA does with a
+      read-only plugin directory is what Python does with it (``OSError`` from
+      ``open``), and the model is Python -- but a plugin folder under a
+      protected ``Program Files``, and an IDA that runs it as a different user,
+      are the two cases nobody has run;
+    * the file is not checked for a byte-order mark, unlike the class rules
+      file (round 96): it is written by ``json.dump()`` here, and a hand-edited
+      file with a mark is refused with the warning.  A mark-tolerant reader is
+      a change to make if a real user ever reports it.
 
 ## 5. The message channel (`print`)
 
