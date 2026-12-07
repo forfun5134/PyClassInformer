@@ -322,21 +322,42 @@ class TestTheColourSentences(unittest.TestCase):
 
     def test_the_refused_chooser_read_is_said_once(self):
         import pyclassinformer.get_func_colors as colors
-        saved = list(colors._CHOOSER_REFUSED)
-        del colors._CHOOSER_REFUSED[:]
+        colors._CHOOSER_REFUSED.clear()
         try:
             _one, out = harness.capture_stdout(
                 colors._chooser_refused, "Functions", "GCRF_ALL")
             _two, again = harness.capture_stdout(
                 colors._chooser_refused, "Functions", "GCRF_ALL")
         finally:
-            del colors._CHOOSER_REFUSED[:]
-            colors._CHOOSER_REFUSED.extend(saved)
+            colors._CHOOSER_REFUSED.clear()
         self.assertIn("[PyClassInformer] Warning: the rows of the Functions "
                       "chooser could not be read (get_chooser_rows() answered "
                       "False for GCRF_ALL), so this run uses IDA's default "
                       "colors.", out)
         self.assertEqual("", again)      # once per run, not once per row
+
+    def test_the_next_database_says_its_own(self):
+        """The answer is the kernel's, but the run it degrades is this one's.
+
+        A database whose colours were the default silently is the same defect
+        the other flags of round 137 had: the first database of the session had
+        already printed the line (round 140).
+        """
+        import ida_loader
+        import pyclassinformer.get_func_colors as colors
+        colors._CHOOSER_REFUSED.clear()
+        saved = ida_loader.IDB_PATH
+        try:
+            _one, first = harness.capture_stdout(
+                colors._chooser_refused, "Functions", "GCRF_ALL")
+            ida_loader.IDB_PATH = "/tmp/two.i64"
+            _two, second = harness.capture_stdout(
+                colors._chooser_refused, "Functions", "GCRF_ALL")
+        finally:
+            ida_loader.IDB_PATH = saved
+            colors._CHOOSER_REFUSED.clear()
+        self.assertIn("could not be read", first)
+        self.assertIn("could not be read", second)
 
 
 class TestTheCommentSentences(unittest.TestCase):

@@ -107,8 +107,10 @@ def reset_modules():
     mc_tree._JUMP_WARNED.clear()
     mc_tree._TREE_SAID.clear()
     dirtree_utils._MKDIR_SAID.clear()
+    import pyclassinformer.get_func_colors as get_func_colors
     import pyclassinformer.pci_port as pci_port
     pci_port._IDENT_SAID.clear()
+    get_func_colors._CHOOSER_REFUSED.clear()
     ida_loader.IDB_PATH = "/tmp/pyclassinformer-test.i64"
 
     ida_compat.PREFER_LEGACY_STRUCT_API = None   # automatic (per IDA version)

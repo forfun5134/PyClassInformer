@@ -4,16 +4,19 @@ import ida_idaapi
 
 ida_idaapi.require("pyclassinformer")
 ida_idaapi.require("pyclassinformer.qtutils")
+ida_idaapi.require("pyclassinformer.ida_compat")
 import pyclassinformer.qtutils as qtutils
+import pyclassinformer.ida_compat as ida_compat
 
 DEFAULT_GEN_COLOR = 0xffffffff
 DEFAULT_LIB_COLOR = 0xffffffe9
 DEFAULT_LIB_COLOR_DARK = 0xff685328
 
 
-#: a chooser read the kernel answered `False` for is worth one line a session:
-#: the answer is the same for every plugin run of that session (round 100)
-_CHOOSER_REFUSED = []
+#: a chooser read the kernel answered `False` for is worth one line per database
+#: and not one per run (round 100; round 137 made the flags per database, and
+#: round 140 found this one still a module-level list)
+_CHOOSER_REFUSED = ida_compat.SaidOnce()
 
 
 def _chooser_refused(chooser, what):
@@ -24,9 +27,9 @@ def _chooser_refused(chooser, what):
     is a read that did not happen, not a chooser with no rows, and the vector
     then holds whatever the call before it left there.
     """
-    if _CHOOSER_REFUSED:
+    if "said" in _CHOOSER_REFUSED:
         return
-    _CHOOSER_REFUSED.append(True)
+    _CHOOSER_REFUSED.add("said")
     print("[PyClassInformer] Warning: the rows of the {} chooser could not be "
           "read (get_chooser_rows() answered False for {}), so this run uses "
           "IDA's default colors.".format(chooser, what))
