@@ -1745,7 +1745,8 @@ def _ida_owns_name(ea, name):
     """``name_is_ida_s_own()`` with the question answered when it raises.
 
     ``ida_compat.name_kind()`` asks ``ida_bytes`` (``get_full_flags()`` and the
-    three name predicates) and a call like any other can raise (rounds 98-102);
+    three name predicates: bytes.hpp:287-289 and :927/:933/:943) and a call like
+    any other can raise (rounds 98-102);
     the answer it stands for is a guess the tool already has -- ``is_auto_name()``
     -- and a preview asks the question about names the run *would* have written,
     so the guess has to answer for both.  It is also the fallback for an IDA too
@@ -1953,12 +1954,14 @@ def apply_plan(answer, options=None, dry_run=False):
             if start == ida_idaapi.BADADDR and options.add_funcs:
                 if dry_run:
                     # making the function is a write (round 132): the address is
-                    # counted as the function a run would make -- add_func(ea)
-                    # makes one that starts at ea -- and the name at the address
-                    # is the name the function gets, so the question the run
-                    # would ask about it can be asked now (round 133).  Only a
-                    # name IDA makes for a function that had none is unknowable
-                    # here, and a name IDA made is one the run replaces.
+                    # counted as the function a run would make -- add_func(ea1,
+                    # ea2=BADADDR) is "Add a new function" whose ea1 is the
+                    # "start address" (funcs.hpp:1782-1789) -- and the name at
+                    # the address is the name the function gets, so the question
+                    # the run would ask about it can be asked now (round 133).
+                    # Only a name IDA makes for a function that had none is
+                    # unknowable here, and a name IDA made is one the run
+                    # replaces.
                     if ea in would_write:
                         # a slot that shares the address with one this run has
                         # already counted: the function would exist by now, and
