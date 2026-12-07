@@ -181,5 +181,50 @@ class TestThisRepository(unittest.TestCase):
                                                                           window))
 
 
+class TestTheWalkIsWrittenOnce(unittest.TestCase):
+    """The items of §4 of the documentation, as a structure and not as prose.
+
+    Rounds 127, 128 and 129 each inserted an item with a script that anchored on
+    a phrase of the *previous* item, and twice the anchor was a line near the end
+    of that item: the item was cut in two, its tail left after the new item, and
+    nothing noticed -- the sentence count, the number check and the section count
+    all read the same either way.  These two tests read the structure those three
+    checks cannot see (round 130).
+    """
+
+    def section_four(self):
+        with open(os.path.join(ROOT, "docs", "ida-9.5-api-check.md"),
+                  encoding="utf-8") as handle:
+            doc = handle.read()
+        return doc[doc.index("\n## 4."):doc.index("\n## 5.")]
+
+    def test_the_items_are_numbered_once_and_without_a_gap(self):
+        numbers = [int(line.split(".")[0]) for line in self.section_four().split("\n")
+                   if line[:1].isdigit() and ". **" in line[:8]]
+        self.assertTrue(numbers)
+        self.assertEqual(list(range(1, len(numbers) + 1)), numbers)
+
+    def test_no_two_lines_of_one_item_are_a_copy_of_another(self):
+        """What a cut item leaves behind is a block of its own lines, somewhere else.
+
+        Two lines, not three: the tail a cut leaves is usually the last two lines
+        of a bullet, and a third line would be the blank after it.  Table rows and
+        code fences are not prose and are skipped; a two-line block of at least
+        twenty letters has no legitimate reason to be written twice.
+        """
+        lines = [line.strip() for line in self.section_four().split("\n")]
+        seen, repeated = {}, []
+        for index in range(len(lines) - 1):
+            block = tuple(lines[index:index + 2])
+            if not all(block) or len(block[0]) < 20:
+                continue
+            if block[0].startswith(("```", "|")):
+                continue
+            if block in seen:
+                repeated.append((seen[block] + 1, index + 1, block[0]))
+            else:
+                seen[block] = index
+        self.assertEqual([], repeated)
+
 if __name__ == "__main__":
     unittest.main()

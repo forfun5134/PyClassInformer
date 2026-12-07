@@ -343,13 +343,181 @@ def sdk_types(sdk):
     return {entry.rsplit(".", 1)[0] for entry in sdk.brief() if entry.count(".") >= 2}
 
 
+#: The C++ prototype of a function names the parameters the Python binding turns
+#: into the *return value*: a leading ``qstring *`` (SWIG maps the out-parameter
+#: to a returned string) or a leading ``char *buf, size_t bufsize`` pair (the
+#: same for the C-style calls).  ``get_func_name(qstring *out, ea_t ea)``
+#: (``funcs.hpp:516``) is ``ida_funcs.get_func_name(ea)`` in Python, and
+#: ``get_file_type_name(char *buf, size_t bufsize)`` (``loader.hpp:501``) takes
+#: no argument at all there (round 130).
+RETURN_BUFFER = ("qstring *", "char *")
+
+
+def split_parameters(text):
+    """``"a, b=0"`` -> ``["a", "b=0"]``: a comma inside ``<>``, ``()`` or quotes is not a split."""
+    parts, depth, current, quote = [], 0, [], None
+    for char in text:
+        if quote:
+            current.append(char)
+            if char == quote:
+                quote = None
+            continue
+        if char in "\"'":
+            quote = char
+            current.append(char)
+            continue
+        if char in "([{<":
+            depth += 1
+        elif char in ")]}>":
+            depth -= 1
+        if char == "," and depth == 0:
+            parts.append("".join(current))
+            current = []
+            continue
+        current.append(char)
+    tail = "".join(current)
+    if tail.strip():
+        parts.append(tail)
+    return parts
+
+
+def declaration_shape(text, drop_buffer=True):
+    """``(parameters, required, vararg)`` of ``(a, b=0)``, or None if unreadable.
+
+    ``drop_buffer`` takes the return-value parameter(s) off the front
+    (``RETURN_BUFFER``): a prototype is what the header says, a Python call is
+    what the binding offers, and the two differ by exactly that buffer.
+    """
+    inner = (text or "").strip()
+    if not inner.startswith("(") or not inner.endswith(")"):
+        return None
+    parts = [part.strip() for part in split_parameters(inner[1:-1])]
+    if len(parts) == 1 and parts[0] in ("", "void"):
+        return (0, 0, False)
+    if drop_buffer and parts:
+        if parts[0].startswith(RETURN_BUFFER[0]) and "*" in parts[0]:
+            parts = parts[1:]
+        elif (len(parts) >= 2 and parts[0].startswith(RETURN_BUFFER[1])
+              and "*" in parts[0] and parts[1].startswith("size_t")):
+            parts = parts[2:]
+    vararg, count, required = False, 0, 0
+    for part in parts:
+        if "..." in part:
+            vararg = True
+            continue
+        count += 1
+        if "=" not in part:
+            required += 1
+    return (count, required, vararg)
+
+
+#: the markers a line carries when it declares or defines a function of the API
+DECLARATION_MARKERS = ("ida_export", "idaman", "idaapi", "inline")
+
+
+def header_path(sdk, module):
+    """The header of an ``ida_xxx`` module: ``ida_kernwin`` -> ``kernwin.hpp``."""
+    if not module.startswith("ida_"):
+        return None
+    return sdk.by_name(module[4:] + ".hpp") or sdk.by_name(module + ".hpp")
+
+
+def header_index(sdk, module):
+    """``{function: [shape]}`` of one header, read once and remembered on the sdk.
+
+    One pass over the header, because two questions ask it: the 317 call sites
+    and the 75 names both the header and the Python layer describe (round 130).  Only a statement on a line that carries a declaration marker
+    (``ida_export``, ``idaman``, ``idaapi``, ``inline``) is read, and only its
+    *first* ``name(`` -- the declared function, not a call inside its body
+    (``inline bool idaapi is_code_ea(...) { return is_code(...); }`` declares
+    ``is_code_ea``).
+    """
+    index = getattr(sdk, "_declarations", None)
+    if index is None:
+        index = sdk._declarations = {}
+    path = header_path(sdk, module)
+    if path in index:
+        return index[path]
+    text = sdk.lines(path) if path else None
+    found = {}
+    for position, line in enumerate(text or []):
+        stripped = line.strip()
+        if stripped.startswith(("//", "*", "/*")):
+            continue
+        if not any(marker in line for marker in DECLARATION_MARKERS):
+            continue
+        match = re.search(r"([A-Za-z_]\w*)\s*\(", line)
+        if not match:
+            continue
+        window = " ".join(text[position:position + 12])
+        begin = window.find("(", match.start())
+        depth, quote = 0, None
+        for offset in range(begin, len(window)):
+            char = window[offset]
+            if quote:
+                if char == quote:
+                    quote = None
+                continue
+            if char in "\"'":
+                quote = char
+                continue
+            if char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+                if depth == 0:
+                    shape = declaration_shape(window[begin:offset + 1])
+                    if shape is not None:
+                        shapes = found.setdefault(match.group(1), [])
+                        if shape not in [s[:3] for s in shapes]:
+                            shapes.append(shape + (position + 1,))
+                    break
+    index[path] = found
+    return found
+
+
+def header_declarations(sdk, key):
+    """Every statement of the header that declares ``module.name``.
+
+    Each one is ``(parameters, required, vararg, line)``, the shape
+    ``declaration_shape()`` reads, so an overloaded name is a list of shapes: a
+    call site fits when *some* declaration accepts it.  A declaration the reader
+    cannot read is not guessed at, it is left out, and the site stays
+    ``uncovered`` (the summary line counts those separately).
+    """
+    module = key.partition(".")[0]
+    func = key.rpartition(".")[2]
+    return header_index(sdk, module).get(func, [])
+
+
+def header_fits(declarations, nargs):
+    """Does ``nargs`` fit one of the declarations?  ``(True, None)`` or the reason."""
+    for parameters, required, vararg, _line in declarations:
+        if nargs > parameters and not vararg:
+            continue
+        if nargs < required:
+            continue
+        return True, None
+    # the reason quotes the declaration that came closest: the one accepting the
+    # most arguments (a call with too many) or the one requiring the fewest
+    if any(nargs > parameters and not vararg
+           for parameters, _required, vararg, _line in declarations):
+        widest = max(parameters for parameters, _r, vararg, _l in declarations
+                     if not vararg)
+        return False, "too many positional: %d > %d" % (nargs, widest)
+    fewest = min(required for _p, required, _v, _l in declarations)
+    return False, "missing argument: %d < %d" % (nargs, fewest)
+
+
 def call_kind(key, signatures, modules, types):
     """Why a call site can or cannot be compared with a documented signature.
 
     ``compared`` -- the SDK documents the Python signature of this call;
     ``local`` -- it calls this repository's own ``ida_compat``, not IDAPython;
     ``type`` -- it constructs an SDK class, which no signature is documented for;
-    ``uncovered`` -- an IDAPython function nobody documents in Python.
+    ``uncovered`` -- an IDAPython function nobody documents in Python.  Such a
+    call is still compared, with the C++ prototype in the module's header
+    (``header_declarations()``, round 130): ``header`` is that comparison.
     """
     if key.split(".")[0] not in modules:
         return "local"
@@ -360,22 +528,32 @@ def call_kind(key, signatures, modules, types):
     return "uncovered"
 
 
-def check_calls(sdk, verbose=False):
-    unparsed = []
-    signatures = harvest_signatures(sdk, unparsed)
-    modules = shipped_modules(sdk)
-    types = sdk_types(sdk)
-    sites = call_sites()
-    problems, uncovered = [], []
-    kinds = {}
-    site_counts = {"compared": 0, "local": 0, "type": 0, "uncovered": 0}
+def compare_call_sites(sdk, sites, signatures, modules, types):
+    """Sort every call site by what could check it, and compare what can be.
+
+    Returns ``(counts, problems, declarations, kinds)``.  A name no Python
+    signature describes is compared with the C++ prototype in the module's header
+    instead (round 130); ``declarations`` keeps what the header said for each
+    name, and ``kinds`` says which comparison each name got.
+    """
+    problems, kinds = [], {}
+    counts = {"compared": 0, "header": 0, "local": 0, "type": 0, "uncovered": 0}
+    declarations = {}
     for name, lineno, key, node in sites:
         kind = call_kind(key, signatures, modules, types)
+        if kind == "uncovered":
+            if key not in declarations:
+                declarations[key] = header_declarations(sdk, key)
+            if declarations[key]:
+                kind = "header"
         kinds[key] = kind
-        site_counts[kind] += 1
+        counts[kind] += 1
+        if kind == "header":
+            fits, why = header_fits(declarations[key], len(node.args))
+            if not fits:
+                problems.append((name, lineno, key, "header: " + why))
+            continue
         if kind != "compared":
-            if kind == "uncovered":
-                uncovered.append((name, lineno, key, len(node.args)))
             continue
         spec = resolve_signature(key, signatures)
         names, required, vararg = spec
@@ -390,6 +568,21 @@ def check_calls(sdk, verbose=False):
         for keyword in kwargs:
             if keyword not in names:
                 problems.append((name, lineno, key, "no such parameter: %s" % keyword))
+    # a name no header declares is remembered as empty (so the header is asked
+    # once) but it is not a declaration the report can quote
+    return counts, problems, {key: shapes for key, shapes in declarations.items() if shapes}, kinds
+
+
+def check_calls(sdk, verbose=False):
+    unparsed = []
+    signatures = harvest_signatures(sdk, unparsed)
+    modules = shipped_modules(sdk)
+    types = sdk_types(sdk)
+    sites = call_sites()
+    site_counts, problems, declarations, kinds = compare_call_sites(
+        sdk, sites, signatures, modules, types)
+    uncovered = [(name, lineno, key, len(node.args)) for name, lineno, key, node in sites
+                 if kinds.get(key) == "uncovered"]
 
     # The module name of the Python binding is not always the header name:
     # ida_funcs -> funcs.hpp, ida_kernwin -> kernwin.hpp, ...
@@ -421,13 +614,32 @@ def check_calls(sdk, verbose=False):
             break
 
     print("calls: %d call sites: %d compared with a documented signature, "
-          "%d problems; %d call this repository's own module (not IDAPython), "
-          "%d construct an SDK type, %d have no documented signature (%d names)"
-          % (len(sites), site_counts["compared"], len(problems),
-             site_counts["local"], site_counts["type"], site_counts["uncovered"],
+          "%d compared with the header declaration, %d problems; %d call this "
+          "repository's own module (not IDAPython), %d construct an SDK type, "
+          "%d have neither (%d names)"
+          % (len(sites), site_counts["compared"], site_counts["header"],
+             len(problems), site_counts["local"], site_counts["type"],
+             site_counts["uncovered"],
              len({key for key, kind in kinds.items() if kind == "uncovered"})))
     for name, lineno, key, why in problems:
         print("  %-22s:%-5d %-38s %s" % (name, lineno, key, why))
+    # The rule the header comparison rests on -- a leading return buffer is not a
+    # parameter of the Python binding -- can be tried where both layers describe
+    # the same function: how often does it hold?  It does not have to hold
+    # everywhere (SWIG also wraps varargs, keeps output parameters and picks an
+    # overload), so this is evidence for the rule, not a claim about the binding.
+    described = sorted(key for key in signatures
+                       if key.count(".") == 1 and key.split(".")[0].startswith("ida_")
+                       and header_declarations(sdk, key))
+    agree = 0
+    for key in described:
+        names, required, vararg = resolve_signature(key, signatures)
+        if (len(names), required, vararg) in [shape[:3] for shape in header_declarations(sdk, key)]:
+            agree += 1
+    print("calls: the prototype and the Python layer give the same shape for "
+          "%d of the %d names both describe; the rest are the binding doing "
+          "more than dropping a return buffer (varargs, output parameters, an "
+          "overload)" % (agree, len(described)))
     print("calls: %d called names: %d in the export list, %d only in the "
           "module's Python source, %d unknown: %s"
           % (len(idapython), list(routes.values()).count("export") +
@@ -457,6 +669,11 @@ def check_calls(sdk, verbose=False):
     if verbose:
         for name, lineno, key, nargs in uncovered:
             print("  no signature: %-22s:%-5d %s (%d args)" % (name, lineno, key, nargs))
+        for key in sorted(declarations):
+            if kinds.get(key) == "header":
+                shapes = ", ".join("%d/%d" % (parameters, required)
+                                   for parameters, required, _vararg, _line in declarations[key])
+                print("  header: %-34s %s" % (key, shapes))
     return 1 if problems else 0
 
 

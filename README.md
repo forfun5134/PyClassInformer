@@ -1279,6 +1279,29 @@ entries the failed load registered stay -- they have the names the next load
 registers, and taking them down in a failure path could take down a session that
 is still using them. IDA's own report, the traceback, follows the line.
 
+Round 130 turned the last line of `sdk_check.py` that asked no question into a
+question. `calls` compared 93 of the 317 call sites with a Python signature and
+*listed* the other 130, because the Python layer of 9.5 does not spell out
+`create_menu()`, `set_cmt()` or `get_segment_info()` -- the header does, so those
+call sites are now read against the prototype (parameter count, required count,
+`...`), with one rule: the buffer the binding returns (a leading `qstring *`, or a
+`char *buf, size_t bufsize` pair) is not a parameter. Without the rule the
+comparison refused 13 calls, and every one of them was such a name.
+
+The cross-check travels with it and is blunt: the prototype and the Python layer
+agree on the shape of just 31 of the 75 names both describe, because SWIG does
+more than drop a buffer (`msg(const char *, ...)` is `msg(text)`, `get_bytes()`
+keeps its buffer, `ask_str()` writes through one). So the 130 comparisons answer
+"too many arguments or too few", not "is this call right" -- and the documentation
+says both halves.
+
+The round also added the reader of the documentation's own structure. Three rounds
+in a row inserted an item with a script anchored on a phrase of the previous item,
+and twice that phrase sat near the end of it: the item was cut in two, its tail
+left after the new one, and every number the script prints stayed the same. The
+items are now checked to be numbered once, without a gap, with no two lines of one
+item copied into another.
+
 When one of the fourteen answers is `False`, the line names the entry with both
 answers (`pyclassinformer:port_save (detach True, attach False)`), because which
 of the two calls a real IDA refuses is the one thing nobody has measured yet. The load itself now says which copy it is
@@ -1808,7 +1831,7 @@ rounds, the widgets and the exports.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 75 things that comparison fixed. Round 112 also turned the
+each one — and the 76 things that comparison fixed. Round 112 also turned the
 sweep on `pyclassinformer_plugin.py` itself: the file IDA loads was outside it,
 so its calls and citations were the only ones nobody had compared, and the two
 names it had never mentioned (`detach_action_from_toolbar`, `unregister_timer`)

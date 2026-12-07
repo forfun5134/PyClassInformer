@@ -50,13 +50,13 @@ with the numbers the table quotes:
 
 | Check | What it compares | Result on this tree |
 | --- | --- | --- |
-| `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` *and* in `pyclassinformer_plugin.py`, the file IDA loads (317 call sites; round 112 widened the sweep to it) against the Python signature in `apidoc/`, `pywraps/` and `python/` (877 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name against the export list, the module's header *and* its Python source (§4.36), and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**; **93 of the 317 call sites are compared** with a documented signature, 66 call this repository's own module (not IDAPython), 28 construct an SDK type, and 130 (61 names) have no documented signature (§4.35); **0 of the 87 called names unknown** (82 in the export list, 5 only in the module's Python source, which the export list does not list at all, §4.36), **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
+| `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` *and* in `pyclassinformer_plugin.py`, the file IDA loads (317 call sites; round 112 widened the sweep to it) against the Python signature in `apidoc/`, `pywraps/` and `python/` (877 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name against the export list, the module's header *and* its Python source (§4.36), and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**; **93 of the 317 call sites are compared** with a documented signature and **130 with the C++ prototype** in the module's header, a leading return buffer taken off the parameters first (§4.76); 66 call this repository's own module (not IDAPython), 28 construct an SDK type, and **0** have neither (§4.35); the cross-check of the one rule the comparison needs is printed with it, and it is blunt: the prototype and the Python layer agree on the shape of **31 of the 75** names both describe (§4.76); **0 of the 87 called names unknown** (82 in the export list, 5 only in the module's Python source, which the export list does not list at all, §4.36), **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
 | `surface` | every name the mock exposes (581) against the headers, the Python layer and the export list | **79 not in the SDK**, all visibly model-only (§4.17; the newest is `ida_kernwin.Choose.REFRESHED`, the refresh record of round 127 (§73), then `ida_kernwin.Form.DISABLED`, the greying-out record of round 126 (§72), then `ida_kernwin.MENUS`, the menu registry of round 116 (§62), then `ida_kernwin.TIMERS` and `ida_kernwin.HEADLESS`, the timer registry of round 112 (§58), `idc.REFUSED_MEMBERS` (§50), the jump lists `ida_kernwin.JUMPED`, `JUMP_CALLS` and `REFUSED_JUMPS` (§49), then `image.name_kind` (§4.42), `image.owner_of_name`, `image.delete_name` and `ida_name._free_variation`, §4.39) |
 | `constants` | every integer constant of the mock (252) against every `#define`, `enum` and `const` of the headers and the `pywraps/` layer | **244 compared** (4 of them through their `OBSOLETE_*` original), **0 disagree**, 8 have no integer form in the SDK |
 | `signatures` | every callable the mock defines (255) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (117) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 27 compared directly and **18 through their `idc` name** (§4.37), 207 not resolvable (159 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 117 module-level functions exists** (103 in the export list, 14 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (61, in 37 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (87) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1065 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **765 name a symbol their module exports**, 119 are the comment for the parameter the sentence names, 181 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **83 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1080 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **778 name a symbol their module exports**, 119 are the comment for the parameter the sentence names, 183 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **83 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
 
 The block below is what the seven checks print on this tree, verbatim; the column
 above is the same numbers in prose.  `counts` compares the block line by line and
@@ -69,7 +69,8 @@ citations to 827 without the rows following).  Neither can go stale now without 
 <!-- sdk_check:begin -- written by `sdk_check.py ... counts --update`, checked by `sdk_check.py ...` -->
 ```text
 arguments: 61 parameters of the model are never read, 61 of them are on the §4.30 list, 0 are not
-calls: 317 call sites: 93 compared with a documented signature, 0 problems; 66 call this repository's own module (not IDAPython), 28 construct an SDK type, 130 have no documented signature (61 names)
+calls: 317 call sites: 93 compared with a documented signature, 130 compared with the header declaration, 0 problems; 66 call this repository's own module (not IDAPython), 28 construct an SDK type, 0 have neither (0 names)
+calls: the prototype and the Python layer give the same shape for 31 of the 75 names both describe; the rest are the binding doing more than dropping a return buffer (varargs, output parameters, an overload)
 calls: 87 called names: 82 in the export list, 5 only in the module's Python source, 0 unknown: 
 calls: 8 of the 87 called functions carry a deprecation note (8 only in fallbacks for older IDAs, 0 reached on this SDK):
 surface: 581 names the model exposes, 79 of them not in the SDK:
@@ -77,7 +78,7 @@ constants: 252 in the model, 244 compared (4 through their OBSOLETE_* original),
 coverage: 87 IDAPython names are called, 87 of them are named in the documentation, 0 are not
 signatures: 255 callables in the model: 27 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 207 not resolvable (159 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 117 module-level functions the model defines, 103 are in the export list, 14 only in the SDK's Python source, 0 nowhere: 
-citations: 1065 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 765 name a symbol their module exports, 119 are the comment for the parameter the sentence names, 181 point into code (behaviour, not a name); 83 quoted phrases, 83 of them in the cited file; 0 worth a look
+citations: 1080 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 778 name a symbol their module exports, 119 are the comment for the parameter the sentence names, 183 point into code (behaviour, not a name); 83 quoted phrases, 83 of them in the cited file; 0 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -2418,7 +2419,7 @@ them was a wrong *explanation* rather than a wrong call.
     | 12 | the exports: JSON, CSV, text | three menu entries and three in the list's right-click menu | ``test_report`` | 7.1-7.4 |
     | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (240) | 9.1-9.51, 9.52-9.74 open |
     | 14 | the seven menu entries, the hotkey and the toolbar | the menu bar menu, ``Alt+Shift+L``, the toolbar | ``test_ui``, ``test_qtutils`` | 9.70-9.78 |
-    | 15 | every sentence the plugin says | the Output window | ``test_the_sentences`` (25), ``test_sentences_tool`` (15), items 65 and 69 | 8.1-8.13 |
+    | 15 | every sentence the plugin says | the Output window | ``test_the_sentences`` (25), ``test_sentences_tool`` (17), items 65 and 69 | 8.1-8.13 |
     | 16 | the IDA 9.5 layer itself: the 9.5 calls, the older ones, ARM/ARM64 | all of the above | ``test_ida_9_5_api``, ``test_ida_compat``, ``test_apidocs``, ``test_sdk_check`` | every row of §1-§9 |
 
     What the table made clear, and what did not need a change:
@@ -3036,8 +3037,75 @@ them was a wrong *explanation* rather than a wrong call.
       what puts it back -- which is exactly what the line says;
     * nothing here is a real-IDA measurement either: the tests raise from
       ``put_the_entries_back()`` and from the watch's start, which is the model.
-      no measurement away from a text-mode session, and the round-115 line is
-      unchanged there.
+
+76. **A call the Python layer does not document is read against its prototype
+    (round 130).**  `calls` compared 93 of the 317 call sites with a Python
+    signature and *listed* the other 130 as "no documented signature" -- an
+    honest line that asked no question of them.  The Python layer of 9.5 does not
+    spell out `ida_kernwin.create_menu()` (`kernwin.hpp:5720`),
+    `ida_bytes.set_cmt()` (`bytes.hpp:2285`) or
+    `ida_segment.get_segment_info()` (`segment.hpp:1012`); the header declares all
+    three, and a call with one argument too many is a mistake whichever of the two
+    layers documents it.
+
+    * the same 130 call sites are compared with the declarations of the module's
+      header (`header_index()`, `compare_call_sites()`), and the summary line
+      carries three numbers: a Python signature, a header declaration, neither;
+    * a declaration is read only when its line carries a marker (`ida_export`,
+      `idaman`, `idaapi`, `inline`) and the parenthesis balances within twelve
+      lines, and only the *first* `name(` of that line is taken:
+      `inline bool idaapi is_code_ea(...) { return is_code(...); }`
+      (`bytes.hpp:764`) declares `is_code_ea()`, and does not declare a second,
+      one-argument `is_code()`;
+    * a name declared more than once is a list of shapes, and a call fits when
+      *some* overload accepts it: `jumpto(ea_t ea, int opnum=-1, int
+      uijmp_flags=UIJMP_ACTIVATE)` (`kernwin.hpp:5337`) and
+      `jumpto(TWidget *, place_t *, int, int)` (`kernwin.hpp:6021`) are both
+      `jumpto()`, so a one-argument call and a four-argument call are both right;
+    * the one rule the comparison needs is the buffer the binding returns: a
+      leading `qstring *` is a returned string in Python, and a leading
+      `char *buf, size_t bufsize` pair is a returned string too --
+      `get_func_name(qstring *out, ea_t ea)` (`funcs.hpp:516`) is
+      `get_func_name(ea)`, and `get_file_type_name(char *buf, size_t bufsize)`
+      (`loader.hpp:501`) takes no argument at all.  Without that rule the
+      comparison refused 13 calls, and every one of them is such a name:
+      `get_func_cmt()` (`funcs.hpp:392`), `get_func_name()`,
+      `get_kernel_version()` (`kernwin.hpp:1424`), `get_input_file_path()`
+      (`nalt.hpp:1411`), `get_file_type_name()`, `get_cmt()` (`bytes.hpp:2295`)
+      and `get_segm_class()` (`segment.hpp:1611`);
+    * the rule is the SDK's own, and not one this round invented for those 13:
+      `python/idc.py` writes `get_func_name(ea)` (`idc.py:3250`) and
+      `get_func_cmt(ea, repeatable)` (`idc.py:3266`) by hand, the buffer already
+      gone;
+    * the round also adds a reader of §4 itself.  Three rounds in a row inserted
+      an item with a script anchored on a phrase of the *previous* item, and twice
+      the phrase sat near the end of that item: the item was cut in two, its tail
+      left after the new one, and every number the script prints stayed the same.
+      `tests/test_sentences_tool.py` now reads the structure those numbers cannot
+      see -- the items are numbered once and without a gap, and no two lines of
+      one item are a copy of another -- and it fails on the duplicate this round
+      found in item 75 and removed.
+
+    What it does **not** claim:
+
+    * that a prototype is the binding.  `calls` prints the cross-check, and it is
+      blunt: the two layers give the same shape for **31 of the 75 names both
+      describe**.  SWIG does much more than drop a buffer -- `msg(const char *,
+      ...)` is `msg(text)`, `get_bytes()` keeps its buffer as an argument,
+      `ask_str()` writes through one, an overload is chosen inside the wrapper --
+      so what the 130 comparisons answer is "does this call pass more arguments
+      than the prototype has, or fewer than it requires", not "is this call
+      right";
+    * the other direction is unchecked on purpose: an argument passed by keyword,
+      and a call that passes the right number of arguments in the wrong order, are
+      both invisible here (the header's parameters are C's, the binding's are
+      Python's);
+    * **0 have neither** is a fact about this SDK, not a property of the reader: a
+      declaration that spans more than twelve lines, or one that no marker line
+      names, falls back to "neither", and the line says so when it happens;
+    * `idc.*` is not compared this way: those wrappers are hand-written Python in
+      `python/idc.py`, which the apidoc reader already reads (§4.31);
+    * nothing here is a real-IDA measurement.
 
 ## 5. The message channel (`print`)
 
@@ -3187,3 +3255,9 @@ header what "a name" is:
   round-127 filter hides rows and calls it once per toggle; whether a real
   window shows the shorter list, keeps the scroll position, or needs a second
   call, the model cannot say.
+* that the C++ prototype of a name the Python layer does not document is the
+  prototype the binding wraps: the two layers give the same shape for 31 of the
+  75 names both describe, so the 130 call sites §4.76 compares are checked for
+  the *count* of arguments against the header's numbers and not the binding's,
+  and a keyword argument is not checked at all.  A real 9.5 that refuses one of
+  those calls would be the measurement; nothing here can stand in for it.
