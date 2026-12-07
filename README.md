@@ -1603,6 +1603,9 @@ python3 tests/run_tests.py -v
 The other half of the check needs the SDK itself, and is a separate script (it
 is not part of the suite, because the SDK is not vendored here):
 
+There is a second script for the *words* instead of the calls:
+`python3 tools/sentences.py` walks every sentence the plugin prints and says whether a test reads it -- as a unit test does, so `--check` fails when a sentence becomes unquoted and nothing explains it (item 69 of the same document).
+
 ```bash
 git clone https://github.com/HexRaysSA/ida-sdk /tmp/ida-sdk      # commit 04c0a98
 python3 tools/sdk_check.py --sdk /tmp/ida-sdk/src                # all eight checks, and counts
@@ -1659,7 +1662,7 @@ rounds, the widgets and the exports.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 68 things that comparison fixed. Round 112 also turned the
+each one — and the 69 things that comparison fixed. Round 112 also turned the
 sweep on `pyclassinformer_plugin.py` itself: the file IDA loads was outside it,
 so its calls and citations were the only ones nobody had compared, and the two
 names it had never mentioned (`detach_action_from_toolbar`, `unregister_timer`)
