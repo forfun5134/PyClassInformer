@@ -23,14 +23,24 @@ import pyclassinformer.ida_compat as ida_compat
 DTE_OK = getattr(ida_dirtree, "DTE_OK", 0)
 DTE_ALREADY_EXISTS = getattr(ida_dirtree, "DTE_ALREADY_EXISTS", 1)
 
+#: the two answers that mean "the tree did what was asked": ``DTE_OK``, and
+#: ``DTE_ALREADY_EXISTS`` for a folder or an entry that is there already
+#: (dirtree.hpp:214-215)
+DTE_FINE = (DTE_OK, DTE_ALREADY_EXISTS)
+
 #: one sentence per answer and per database: a tree that cannot hold one folder
 #: cannot hold the next one either, and the caller walks hundreds of them.  The
 #: next database is a new tree and says its own (round 137)
 _MKDIR_SAID = ida_compat.SaidOnce()
 
 
-def mkdir_answer_name(answer):
-    """The ``DTE_*`` name of a ``dterr_t`` answer, for a sentence (dirtree.hpp:214-224)."""
+def dterr_name(answer):
+    """The ``DTE_*`` name of a ``dterr_t`` answer, for a sentence.
+
+    ``mkdir()``, ``chdir()`` and ``link()`` all answer one of these
+    (dirtree.hpp:494, :336 and :514), so the helper is named for the enum and not
+    for one call (round 138).
+    """
     for name in sorted(dir(ida_dirtree)):
         if name.startswith("DTE_"):
             if getattr(ida_dirtree, name, None) == answer:
@@ -111,9 +121,9 @@ def ensure_dir(dirtree, path, created=None):
         except Exception as e:
             _mkdir_failed(target, "IDA raised {}: {}".format(type(e).__name__, e))
             continue
-        if answer in (DTE_OK, DTE_ALREADY_EXISTS):
+        if answer in DTE_FINE:
             continue
-        _mkdir_failed(target, mkdir_answer_name(answer))
+        _mkdir_failed(target, dterr_name(answer))
     return "/" + "/".join(parts) + "/"
 
 

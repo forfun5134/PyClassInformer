@@ -3273,6 +3273,76 @@ class TestFolderNames(unittest.TestCase):
         self.assertEqual(len([n for n in names if n.startswith("vtable__")]), 2)
 
 
+class TestTheTreeReadsItsOwnAnswers(unittest.TestCase):
+    """``chdir()`` and ``link()`` answer a ``dterr_t`` too (round 138).
+
+    Both answers used to be thrown away: a folder the cursor could not enter
+    left the entry in *whatever folder the cursor was on*, and a refused
+    ``link()`` left the row in the list and no entry in the tree -- visible, and
+    silent.  The two answers are ``dterr_t chdir(const char *path)``
+    (dirtree.hpp:336) and ``dterr_t link(inode_t inode)`` (:514).
+    """
+
+    def setUp(self):
+        harness.reset_modules()
+        import pyclassinformer.mc_tree as mc_tree
+        self.mc_tree = mc_tree
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        result = harness.quiet(harness.parse, img)
+        self.tree = harness.quiet(mc_tree.show_mc_tree_t, result, {})
+        mc_tree._TREE_SAID.clear()
+
+    def tearDown(self):
+        self.mc_tree._TREE_SAID.clear()
+
+    def test_a_tree_that_takes_everything_says_nothing(self):
+        (inode, answer), out = harness.capture_stdout(
+            self.tree.add_item, "/classes/Dog/", 0x140001000, "Dog::speak")
+        self.assertGreaterEqual(inode, 0)
+        self.assertEqual(out, "")
+        self.assertFalse(answer)
+
+    def test_a_folder_the_cursor_cannot_enter_says_so(self):
+        import ida_dirtree
+        self.tree.dirtree.chdir = lambda path: ida_dirtree.DTE_NOT_DIRECTORY
+        (inode, answer), out = harness.capture_stdout(
+            self.tree.add_item, "/classes/Dog/", 0x140001000, "Dog::speak")
+        self.assertGreaterEqual(inode, 0)       # the row is still in the list
+        self.assertEqual(answer, ida_dirtree.DTE_NOT_DIRECTORY)
+        self.assertIn("the folder /classes/Dog/ could not be opened "
+                      "(DTE_NOT_DIRECTORY), so Dog::speak is not in the tree", out)
+        # the row was appended; nothing was linked into the wrong folder
+        self.assertEqual(self.tree.items[-1][1], "Dog::speak")
+
+    def test_a_refused_link_says_so(self):
+        import ida_dirtree
+        self.tree.dirtree.link = lambda inode: ida_dirtree.DTE_MAX_DIR
+        (inode, answer), out = harness.capture_stdout(
+            self.tree.add_item, "/classes/Dog/", 0x140001000, "Dog::speak")
+        self.assertGreaterEqual(inode, 0)
+        self.assertEqual(answer, ida_dirtree.DTE_MAX_DIR)
+        self.assertIn("the entry Dog::speak could not be put in the folder "
+                      "/classes/Dog/ (DTE_MAX_DIR)", out)
+        # the next row with the same answer is silent: once per answer, not per row
+        _again, more = harness.capture_stdout(
+            self.tree.add_item, "/classes/Dog/", 0x140001004, "Dog::bark")
+        self.assertEqual(more, "")
+
+    def test_each_answer_is_said_once_and_a_new_one_is_said(self):
+        import ida_dirtree
+        self.tree.dirtree.chdir = lambda path: ida_dirtree.DTE_NOT_DIRECTORY
+        _first, out = harness.capture_stdout(
+            self.tree.add_item, "/classes/Dog/", 0x140001000, "Dog::speak")
+        _again, more = harness.capture_stdout(
+            self.tree.add_item, "/classes/Dog/", 0x140001004, "Dog::bark")
+        self.assertEqual(out.count("could not be opened"), 1)
+        self.assertEqual(more, "")
+        self.tree.dirtree.chdir = lambda path: ida_dirtree.DTE_BAD_PATH
+        _third, other = harness.capture_stdout(
+            self.tree.add_item, "/classes/Dog/", 0x140001008, "Dog::run")
+        self.assertIn("(DTE_BAD_PATH)", other)
+
+
 class TestTheTreeSaysWhereAMethodWalkStopped(unittest.TestCase):
     """A short method list must say so where it is read (round 46).
 
