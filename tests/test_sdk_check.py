@@ -306,6 +306,153 @@ class TestWhatACallSiteCanBeComparedWith(unittest.TestCase):
         self.assertEqual({"ida_typeinf.tinfo_t"}, sdk_check.sdk_types(Fake()))
 
 
+class TestThePrototypeInTheHeader(unittest.TestCase):
+    """`header_declarations`: the C++ prototype of a call no `apidoc` documents.
+
+    `calls` said "130 have no documented signature", which was true and useless:
+    the Python layer does not document `create_menu()` or `set_cmt()`, but the
+    header declares both, and a call with one argument too many is a mistake
+    whichever layer documents it (round 130).
+    """
+
+    def test_a_parameter_list_is_split_at_its_commas(self):
+        self.assertEqual(["a", " b=0"], sdk_check.split_parameters("a, b=0"))
+        self.assertEqual(["", "void"], sdk_check.split_parameters(",void"))
+
+    def test_a_comma_inside_a_template_or_a_string_is_not_a_split(self):
+        self.assertEqual(
+            ["std::map<int, int> m", " int n"],
+            sdk_check.split_parameters("std::map<int, int> m, int n"))
+        self.assertEqual(['"+," ', " 1"], sdk_check.split_parameters('"+," , 1'))
+
+    def test_the_shape_of_a_parameter_list(self):
+        shape = sdk_check.declaration_shape
+        self.assertEqual((0, 0, False), shape("(void)"))
+        self.assertEqual((2, 2, False), shape("(ea_t ea, bool rptble)"))
+        self.assertEqual((2, 1, False), shape("(const char *cmt, bool rptble = false)"))
+        self.assertEqual((1, 1, True), shape("(const char *format, ...)"))
+        self.assertEqual((4, 3, False),
+                         shape("(ea_t ea, asize_t length, tid_t tid, bool force=false)"))
+        self.assertIsNone(shape("ea_t ea"))                 # not a parameter list
+
+    def test_the_buffer_the_binding_returns_is_taken_off_the_front(self):
+        shape = sdk_check.declaration_shape
+        # ida_funcs.get_func_name(ea) is get_func_name(qstring *out, ea_t ea)
+        self.assertEqual((1, 1, False), shape("(qstring *out, ea_t ea)"))
+        # ida_loader.get_file_type_name() is (char *buf, size_t bufsize)
+        self.assertEqual((0, 0, False), shape("(char *buf, size_t bufsize)"))
+        self.assertEqual((2, 2, False), shape("(ea_t ea, bool rptble)"))
+
+    def test_a_plain_string_parameter_is_not_a_return_value(self):
+        shape = sdk_check.declaration_shape
+        self.assertEqual((2, 2, False), shape("(char *name, int flags)"))
+        self.assertEqual((3, 3, False), shape("(const char *name, int flags, bool x)"))
+        # the pair only counts when the size follows the buffer
+        self.assertEqual((2, 2, False), shape("(char *buf, ea_t ea)"))
+
+    def test_the_declarations_of_a_header(self):
+        header = "\n".join([
+            "// create_menu(name) in a comment is not a declaration",
+            "idaman bool ida_export create_menu(const char *name,",
+            "                                   const char *hotkey=nullptr,",
+            "                                   int flags=0);",
+            "/// \\copydoc create_menu()",
+            "/// the prototype, copied into a comment: inline bool idaapi jumpto(ea_t ea, int n)",
+            "inline bool idaapi jumpto(ea_t ea) { return jumpto(ea); }",
+            "bool not_marked(const char *name);",
+            "idaman bool ida_export jumpto(ea_t ea, int opnum, int flags=0);",
+            "",
+        ])
+        class Fake(object):
+            def by_name(self, name):
+                return "kernwin.hpp" if name == "kernwin.hpp" else None
+            def lines(self, path):
+                return header.split("\n")
+        declarations = sdk_check.header_declarations(Fake(), "ida_kernwin.create_menu")
+        # only `name` has no default: three parameters, one required
+        self.assertEqual([(3, 1, False, 2)], declarations)
+        # an overload is a list, not a choice made here
+        # the comment that copies a prototype is a comment, not a third shape
+        self.assertEqual([(1, 1, False, 7), (3, 2, False, 9)],
+                         sdk_check.header_declarations(Fake(), "ida_kernwin.jumpto"))
+        # a name that carries no marker is not a declaration this reader reads
+        self.assertEqual([], sdk_check.header_declarations(Fake(), "ida_kernwin.not_marked"))
+
+    def test_a_call_fits_when_some_declaration_accepts_it(self):
+        declarations = [(3, 2, False, 1), (4, 4, False, 2)]
+        self.assertEqual((True, None), sdk_check.header_fits(declarations, 3))
+        self.assertEqual((True, None), sdk_check.header_fits(declarations, 4))
+        self.assertEqual((True, None), sdk_check.header_fits([(5, 3, True, 1)], 9))
+        self.assertEqual((False, "too many positional: 5 > 4"),
+                         sdk_check.header_fits(declarations, 5))
+        self.assertEqual((False, "missing argument: 1 < 2"),
+                         sdk_check.header_fits(declarations, 1))
+
+    HEADER = ("idaman bool ida_export create_menu(const char *name,\n"
+              "                                   const char *hotkey=nullptr,\n"
+              "                                   int flags=0);\n"
+              "idaman bool ida_export delete_menu(int menu);\n")
+
+    class Fake(object):
+        def by_name(self, name):
+            return "kernwin.hpp" if name == "kernwin.hpp" else None
+        def lines(self, path):
+            return TestThePrototypeInTheHeader.HEADER.split("\n")
+
+    def call(self, key, nargs):
+        node = ast.parse("f(%s)" % ", ".join(["1"] * nargs)).body[0].value
+        return ("module.py", 1, key, node)
+
+    def compare(self, sites, signatures=None, modules=("ida_kernwin",)):
+        return sdk_check.compare_call_sites(self.Fake(), sites, signatures or {},
+                                            set(modules), set())
+
+    def test_a_call_is_compared_with_the_prototype_when_python_has_no_signature(self):
+        counts, problems, declarations, kinds = self.compare(
+            [self.call("ida_kernwin.create_menu", 3),
+             self.call("ida_kernwin.create_menu", 4),
+             self.call("ida_kernwin.delete_menu", 1)])
+        self.assertEqual({"compared": 0, "header": 3, "local": 0, "type": 0,
+                          "uncovered": 0}, counts)
+        self.assertEqual([("module.py", 1, "ida_kernwin.create_menu",
+                           "header: too many positional: 4 > 3")], problems)
+        self.assertEqual("header", kinds["ida_kernwin.create_menu"])
+        # three parameters, one of them required: `name`
+        self.assertEqual([(3, 1, False, 1)], declarations["ida_kernwin.create_menu"])
+
+    def test_a_call_with_one_argument_too_few_is_a_problem_too(self):
+        _counts, problems, _declarations, _kinds = self.compare(
+            [self.call("ida_kernwin.delete_menu", 0)])
+        self.assertEqual([("module.py", 1, "ida_kernwin.delete_menu",
+                           "header: missing argument: 0 < 1")], problems)
+
+    def test_the_python_signature_wins_when_there_is_one(self):
+        counts, problems, declarations, kinds = self.compare(
+            [self.call("ida_kernwin.create_menu", 3)],
+            {"ida_kernwin.create_menu": (["a", "b", "c"], 3, False)})
+        self.assertEqual(1, counts["compared"])
+        self.assertEqual([], problems)
+        self.assertEqual({}, declarations)
+        self.assertEqual("compared", kinds["ida_kernwin.create_menu"])
+
+    def test_a_name_no_prototype_declares_stays_uncovered(self):
+        counts, problems, declarations, kinds = self.compare(
+            [self.call("ida_kernwin.no_such_function", 1)])
+        self.assertEqual(1, counts["uncovered"])
+        self.assertEqual([], problems)
+        self.assertEqual({}, declarations)
+        self.assertEqual("uncovered", kinds["ida_kernwin.no_such_function"])
+
+    def test_a_module_without_a_header_is_not_read(self):
+        class Fake(object):
+            def by_name(self, name):
+                return None
+            def lines(self, path):
+                return None
+        self.assertIsNone(sdk_check.header_path(Fake(), "idc"))
+        self.assertEqual([], sdk_check.header_declarations(Fake(), "idc.create_struct"))
+
+
 class TestThePythonFilesThatCannotBeRead(unittest.TestCase):
     """`harvest_signatures`: a template is not a syntax error (§4.35).
 
