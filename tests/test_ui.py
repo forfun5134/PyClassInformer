@@ -3906,3 +3906,110 @@ class TestOnlyWhatTheMenuDoesNotDraw(unittest.TestCase):
         self.assertIn("nothing to repair", out)
         self.assertIn("all 7 labels are in the menu IDA draws: no entry was "
                       "taken out or put back.", out)
+
+
+class TestALoadThatStops(unittest.TestCase):
+    """Round 129: a load that raises must not leave the record mid-load.
+
+    ``_OWNER`` is ``False`` while a load is in progress, and every other reader
+    treats that value as "hands off": the teardown of an older load returns
+    without taking anything down, and a repair waits for the load to finish.  A
+    load that raises anywhere after it claimed the entries would leave that
+    ``False`` behind for the rest of the session.
+    """
+
+    def setUp(self):
+        harness.reset_modules()
+        self.plugin = importlib.import_module("pyclassinformer_plugin")
+        self.entry = self.plugin.PLUGIN_ENTRY()
+
+    def tearDown(self):
+        # a load that stopped registered nothing *by itself*: the module-level
+        # entries come from the import, and the imports of this session have
+        # already happened -- put them back the way the import left them, so a
+        # later test does not read this class's reset as "nobody registered"
+        harness.reset_modules()
+        import pyclassinformer.pci_chooser as pci_chooser
+        import pyclassinformer.pci_port as pci_port
+        pci_chooser.register_export_actions(register=True)
+        pci_port.register_port_actions(register=True)
+
+    def init_that_raises(self, error=ValueError, message="no room for the menu"):
+        """Run ``init()`` with ``put_the_entries_back()`` raising; return output."""
+        def refuses():
+            raise error(message)
+
+        self.entry.put_the_entries_back = refuses
+        try:
+            _value, out = harness.capture_stdout(self.entry.init)
+        finally:
+            del self.entry.put_the_entries_back
+        return out
+
+    def test_a_load_that_stops_leaves_no_load_as_the_owner(self):
+        with self.assertRaises(ValueError):
+            self.init_that_raises()
+        self.assertIsNone(self.plugin._entry_owner())
+
+    def test_the_line_names_the_exception(self):
+        """The line is what says what state the menu was left in (the traceback
+        is IDA's own, and it comes after this)."""
+        import ida_kernwin
+        with self.assertRaises(RuntimeError):
+            harness.quiet(self.init_that_raises, RuntimeError,
+                          "no room for the menu")
+        said = "".join(ida_kernwin.MESSAGES)
+        self.assertIn("the load did not finish (RuntimeError: no room for the "
+                      "menu): no load owns the entries now", said)
+        self.assertIn("a teardown and repair_menu() still work", said)
+
+    def test_the_teardown_still_works_after_a_load_that_stopped(self):
+        """``None`` is "no load", so an unload takes the entries away."""
+        import ida_kernwin
+        with self.assertRaises(ValueError):
+            self.init_that_raises()
+        self.assertTrue(ida_kernwin.ACTIONS)        # the load got that far
+        self.plugin.pci_plugmod_t().term()          # what an unload does
+        self.assertEqual({}, ida_kernwin.ACTIONS)
+
+    def test_the_console_repair_still_reaches_this_load(self):
+        """The object stays on ``ida_kernwin``: it repairs without a plugmod."""
+        import ida_kernwin
+        with self.assertRaises(ValueError):
+            self.init_that_raises()
+        self.assertIs(getattr(ida_kernwin, self.plugin._PLUGIN_OBJECT), self.entry)
+        _value, out = harness.capture_stdout(self.plugin.repair_menu)
+        self.assertNotIn("no load of this plugin has registered anything", out)
+        self.assertIn("nothing to repair", out)
+
+    def test_no_watch_is_left_behind(self):
+        """The timer of a load that stopped must not look at the menu later.
+
+        The watch is the last thing ``init()`` starts, so the failure that
+        matters here is one *after* it: the start is made to raise once the
+        timer is up.
+        """
+        import ida_kernwin
+        saved = self.plugin._entry_watch_t.start
+
+        def start_and_stop(*args, **kwargs):
+            saved(*args, **kwargs)
+            raise ValueError("after the watch")
+
+        self.plugin._entry_watch_t.start = start_and_stop
+        try:
+            with self.assertRaises(ValueError):
+                harness.quiet(self.entry.init)
+        finally:
+            self.plugin._entry_watch_t.start = saved
+        self.assertEqual([], list(ida_kernwin.TIMERS))
+        self.assertIsNone(getattr(ida_kernwin, self.plugin._WATCH, None))
+        self.assertIsNone(self.plugin._entry_owner())
+
+    def test_a_second_load_works_after_one_that_stopped(self):
+        with self.assertRaises(ValueError):
+            self.init_that_raises()
+        second = self.plugin.PLUGIN_ENTRY()
+        _value, out = harness.capture_stdout(second.init)
+        self.assertNotIn("Warning", out)
+        self.assertIs(self.plugin._entry_owner(), second.plugin_mod)

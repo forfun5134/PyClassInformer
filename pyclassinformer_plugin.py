@@ -898,6 +898,26 @@ class pci_plugin_t(ida_idaapi.plugin_t):
         #: the plugin object of this load, so a console call can repair the menu
         #: of a session that is already running (`repair_menu()`, round 114)
         setattr(ida_kernwin, _PLUGIN_OBJECT, self)
+        # ``False`` says "a load is in progress", and every reader of the record
+        # treats it as hands off (round 129): the teardown of an older load
+        # returns, and a repair waits for the load to finish.  A load that raises
+        # anywhere below would leave that ``False`` behind for the rest of the
+        # session -- a record that says a load is running when none is -- so the
+        # rest of the load is one call whose failure is repaired and re-raised.
+        try:
+            return self.finish_the_load()
+        except Exception as e:
+            self.the_load_stopped(e)
+            raise
+
+    def finish_the_load(self):
+        """The rest of ``init()``: register, repair, say, and take the entries.
+
+        It is a method of its own so that a failure anywhere in it can be
+        repaired in one place (round 129) -- the record has to be consistent
+        whether the load reached the end or not, and one ``try`` around sixty
+        lines says that better than sixty lines inside a ``try``.
+        """
         # the menu has to exist before anything is attached into it (round 116)
         self.make_the_menu()
         ida_kernwin.msg("############### %s (%s) ###############%s" % (self.wanted_name, self.comment, os.linesep))
@@ -987,6 +1007,33 @@ class pci_plugin_t(ida_idaapi.plugin_t):
         if g_plugmod_flag:
             r = self.plugin_mod
         return r
+
+    def the_load_stopped(self, error):
+        """Put the record back in the state a session has between loads.
+
+        ``_OWNER`` is ``False`` while a load is in progress, and that value is
+        "hands off" to every other reader: the teardown of an older load returns
+        without taking anything down, and a repair waits.  A load that raises
+        would leave it there for the rest of the session, so it is set back to
+        ``None`` -- the state a session has after an unload -- and the watch, if
+        this load had already started one, is stopped.
+
+        The plugin object stays: ``repair_menu()`` reaches this load through it,
+        and this object can still repair the menu (``put_the_entries_back()``
+        needs no ``plugin_mod``).  The entries the failed load registered are
+        left where they are -- they have the names the next load registers, and
+        taking them down here could take down the entries of a session that is
+        still using them.
+
+        The exception is re-raised: IDA's own report is the traceback, and this
+        line is what says what state the menu was left in.
+        """
+        _set_entry_owner(None)
+        _stop_the_watch()
+        ida_kernwin.msg(
+            "[PyClassInformer] the load did not finish (%s: %s): no load owns "
+            "the entries now, so a teardown and repair_menu() still work.%s"
+            % (type(error).__name__, error, os.linesep))
 
     # for old IDA til 7.6
     def run(self, arg):

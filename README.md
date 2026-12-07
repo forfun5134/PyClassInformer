@@ -1260,6 +1260,25 @@ round-115 pass over all seven; and an IDA with no menu of this plugin at all
 gets `create_menu()` and the seven attaches, because the menu is what is
 missing there, not the entries.
 
+Round 129 closed the last way the record could lie about itself. `_OWNER` is
+`False` while a load is in progress, and every reader treats that value as hands
+off: the teardown of an older load returns without taking anything down, and the
+watch forgets itself. A load that raised anywhere after claiming the entries
+left that `False` behind for the rest of the session, so an *unload* afterwards
+kept the entries in the menu for good. The rest of `init()` is one call now,
+whose failure is repaired and re-raised:
+
+```
+[PyClassInformer] the load did not finish (RuntimeError: no room for the menu): no load owns the entries now, so a teardown and repair_menu() still work.
+```
+
+The record goes back to `None` (the state a session has after an unload), a
+watch this load had already started is stopped, the plugin object stays on
+`ida_kernwin` so `repair_menu()` can still repair the menu with it, and the
+entries the failed load registered stay -- they have the names the next load
+registers, and taking them down in a failure path could take down a session that
+is still using them. IDA's own report, the traceback, follows the line.
+
 When one of the fourteen answers is `False`, the line names the entry with both
 answers (`pyclassinformer:port_save (detach True, attach False)`), because which
 of the two calls a real IDA refuses is the one thing nobody has measured yet. The load itself now says which copy it is
@@ -1789,7 +1808,7 @@ rounds, the widgets and the exports.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 74 things that comparison fixed. Round 112 also turned the
+each one — and the 75 things that comparison fixed. Round 112 also turned the
 sweep on `pyclassinformer_plugin.py` itself: the file IDA loads was outside it,
 so its calls and citations were the only ones nobody had compared, and the two
 names it had never mentioned (`detach_action_from_toolbar`, `unregister_timer`)
