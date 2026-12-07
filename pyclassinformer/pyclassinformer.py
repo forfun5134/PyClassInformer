@@ -68,7 +68,10 @@ def run_pci(config=None, icon=-1, export=None):
     ``export`` is an optional path of a report file (``.json``, ``.csv`` or
     ``.txt``).  For compatibility, the function returns the Method Classifier
     tree (or None).  The parsed data is available through
-    ``pyclassinformer.pci_report.LAST_RESULT["result"]``.
+    ``pyclassinformer.pci_report.LAST_RESULT["result"]``; a script that may run
+    in more than one database should ask
+    ``pyclassinformer.pci_report.last_result()`` instead, which answers it only
+    in the database the run was made in (round 139).
     """
     start = time.time()
     print("[PyClassInformer] Starting")

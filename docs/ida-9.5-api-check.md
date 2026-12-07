@@ -50,13 +50,13 @@ with the numbers the table quotes:
 
 | Check | What it compares | Result on this tree |
 | --- | --- | --- |
-| `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` *and* in `pyclassinformer_plugin.py`, the file IDA loads (326 call sites; round 112 widened the sweep to it) against the Python signature in `apidoc/`, `pywraps/` and `python/` (877 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name against the export list, the module's header *and* its Python source (§4.36), and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**; **93 of the 326 call sites are compared** with a documented signature and **131 with the C++ prototype** in the module's header, a leading return buffer taken off the parameters first (§4.76); 74 call this repository's own module (not IDAPython), 28 construct an SDK type, and **0** have neither (§4.35); the cross-check of the one rule the comparison needs is printed with it, and it is blunt: the prototype and the Python layer agree on the shape of **31 of the 75** names both describe (§4.76); **0 of the 88 called names unknown** (83 in the export list, 5 only in the module's Python source, which the export list does not list at all, §4.36), **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
+| `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` *and* in `pyclassinformer_plugin.py`, the file IDA loads (330 call sites; round 112 widened the sweep to it) against the Python signature in `apidoc/`, `pywraps/` and `python/` (877 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name against the export list, the module's header *and* its Python source (§4.36), and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**; **94 of the 330 call sites are compared** with a documented signature and **131 with the C++ prototype** in the module's header, a leading return buffer taken off the parameters first (§4.76); 77 call this repository's own module (not IDAPython), 28 construct an SDK type, and **0** have neither (§4.35); the cross-check of the one rule the comparison needs is printed with it, and it is blunt: the prototype and the Python layer agree on the shape of **31 of the 75** names both describe (§4.76); **0 of the 88 called names unknown** (83 in the export list, 5 only in the module's Python source, which the export list does not list at all, §4.36), **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
 | `surface` | every name the mock exposes (598) against the headers, the Python layer and the export list | **80 not in the SDK**, all visibly model-only (§4.17; the newest is `ida_loader.IDB_PATH`, the path the tests move the session to of round 137 (§82), then `ida_kernwin.Choose.REFRESHED`, the refresh record of round 127 (§73), then `ida_kernwin.Form.DISABLED`, the greying-out record of round 126 (§72), then `ida_kernwin.MENUS`, the menu registry of round 116 (§62), then `ida_kernwin.TIMERS` and `ida_kernwin.HEADLESS`, the timer registry of round 112 (§58), `idc.REFUSED_MEMBERS` (§50), the jump lists `ida_kernwin.JUMPED`, `JUMP_CALLS` and `REFUSED_JUMPS` (§49), then `image.name_kind` (§4.42), `image.owner_of_name`, `image.delete_name` and `ida_name._free_variation`, §4.39) |
 | `constants` | every integer constant of the mock (266) against every `#define`, `enum` and `const` of the headers and the `pywraps/` layer | **258 compared** (4 of them through their `OBSOLETE_*` original), **0 disagree**, 8 have no integer form in the SDK |
 | `signatures` | every callable the mock defines (257) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (119) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 27 compared directly and **18 through their `idc` name** (§4.37), 209 not resolvable (161 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 119 module-level functions exists** (105 in the export list, 14 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (61, in 37 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (88) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1164 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **856 name a symbol their module exports**, 120 are the comment for the parameter the sentence names, 188 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **96 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1166 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **858 name a symbol their module exports**, 120 are the comment for the parameter the sentence names, 188 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **96 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
 
 The block below is what the seven checks print on this tree, verbatim; the column
 above is the same numbers in prose.  `counts` compares the block line by line and
@@ -69,7 +69,7 @@ citations to 827 without the rows following).  Neither can go stale now without 
 <!-- sdk_check:begin -- written by `sdk_check.py ... counts --update`, checked by `sdk_check.py ...` -->
 ```text
 arguments: 61 parameters of the model are never read, 61 of them are on the §4.30 list, 0 are not
-calls: 326 call sites: 93 compared with a documented signature, 131 compared with the header declaration, 0 problems; 74 call this repository's own module (not IDAPython), 28 construct an SDK type, 0 have neither (0 names)
+calls: 330 call sites: 94 compared with a documented signature, 131 compared with the header declaration, 0 problems; 77 call this repository's own module (not IDAPython), 28 construct an SDK type, 0 have neither (0 names)
 calls: the prototype and the Python layer give the same shape for 31 of the 75 names both describe; the rest are the binding doing more than dropping a return buffer (varargs, output parameters, an overload)
 calls: 88 called names: 83 in the export list, 5 only in the module's Python source, 0 unknown: 
 calls: 8 of the 88 called functions carry a deprecation note (8 only in fallbacks for older IDAs, 0 reached on this SDK):
@@ -78,7 +78,7 @@ constants: 266 in the model, 258 compared (4 through their OBSOLETE_* original),
 coverage: 88 IDAPython names are called, 88 of them are named in the documentation, 0 are not
 signatures: 257 callables in the model: 27 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 209 not resolvable (161 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 119 module-level functions the model defines, 105 are in the export list, 14 only in the SDK's Python source, 0 nowhere: 
-citations: 1164 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 856 name a symbol their module exports, 120 are the comment for the parameter the sentence names, 188 point into code (behaviour, not a name); 96 quoted phrases, 96 of them in the cited file; 0 worth a look
+citations: 1166 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 858 name a symbol their module exports, 120 are the comment for the parameter the sentence names, 188 point into code (behaviour, not a name); 96 quoted phrases, 96 of them in the cited file; 0 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -2420,7 +2420,7 @@ them was a wrong *explanation* rather than a wrong call.
     | 12 | the exports: JSON, CSV, text | three menu entries and three in the list's right-click menu | ``test_report`` | 7.1-7.4 |
     | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (257) | 9.1-9.51, 9.52-9.74 open |
     | 14 | the seven menu entries, the hotkey and the toolbar | the menu bar menu, ``Alt+Shift+L``, the toolbar | ``test_ui``, ``test_qtutils`` | 9.70-9.78 |
-    | 15 | every sentence the plugin says | the Output window | ``test_the_sentences`` (25), ``test_sentences_tool`` (17), items 65 and 69 | 8.1-8.13 |
+    | 15 | every sentence the plugin says | the Output window | ``test_the_sentences`` (26), ``test_sentences_tool`` (17), items 65 and 69 | 8.1-8.13 |
     | 16 | the IDA 9.5 layer itself: the 9.5 calls, the older ones, ARM/ARM64 | all of the above | ``test_ida_9_5_api``, ``test_ida_compat``, ``test_apidocs``, ``test_sdk_check`` | every row of §1-§9 |
 
     What the table made clear, and what did not need a change:
@@ -2445,7 +2445,7 @@ them was a wrong *explanation* rather than a wrong call.
 
     What is *not* proven, and is not going to be pretended otherwise: the real
     IDA column is a list of sections, and a section is a list of rows a person
-    has to paste an answer for.  Of the 131 rows, the ones rounds 114-118
+    has to paste an answer for.  Of the 132 rows, the ones rounds 114-118
     answered are 9.70-9.78; 9.79 is round 121's own question, 9.80 is round
     133's, 9.81 is round 135's, 9.82 is round 136's and 9.83 is round 137's;
     rows 9.52-9.74 need a second build of the same binary, and most of 1.x-8.x
@@ -3455,12 +3455,16 @@ them was a wrong *explanation* rather than a wrong call.
       `test_a_key_that_cannot_be_asked_is_one_session`).
 
     The inventory, so that "per database" is not a new blanket claim: the four
-    above are per database now; `msvc_rtti._CANCELLED_SAID` is already cleared
-    by `rtti_parser.run()` at the start of every run, so it needs nothing;
-    `pci_port._REGISTER_FAILED`, `pci_chooser._REGISTER_FAILED` and
-    `pci_config._WARNED` are about a *registration* and a *file*, which belong
-    to the session and not to a database, and stay as they are.  The same
-    reading fixed one docstring: `ida_compat.reset_cache()` said it was "called
+    above are per database now, and later rounds completed it --
+    `pci_port._IDENT_SAID`, the `is_ident()` warning of round 99 (item 84),
+    and `get_func_colors._CHOOSER_REFUSED`, the unreadable-chooser warning of
+    round 100 (item 85), were the last two module-level flags and are
+    `SaidOnce` objects now; `msvc_rtti._CANCELLED_SAID` is already cleared by
+    `rtti_parser.run()` at the start of every run, so it needs nothing;
+    `pci_port._REGISTER_FAILED`, `pci_chooser._REGISTER_FAILED`,
+    `pci_chooser._FILTER_FAILED` and `pci_config._WARNED` are about an
+    *action* and a *file*, which belong to the session and not to a database,
+    and stay as they are.  The same reading fixed one docstring: `ida_compat.reset_cache()` said it was "called
     for every new database" and it is called from `rtti_parser.prepare()`, once
     per parse -- it now says so.
 
@@ -3539,9 +3543,10 @@ them was a wrong *explanation* rather than a wrong call.
     `get_path(PATH_TYPE_IDB)` is the "full path of IDB file"
     (loader.hpp:1069-1072, :1064), the same string the said-once flags use
     since round 137, so the answer to "is this database's?" and the answer to
-    "is this the same session?" are now one question.  `export_last()`,
-    `pci_port._result_for()` and `pci_chooser.activate()` all ask
-    `last_result()`.
+    "is this the same session?" are now one question.  `export_last()` and
+    `pci_port._result_for()` ask `last_result()`, and `pci_chooser.activate()`
+    asks `export_last()`; round 140 made the open list one database's as well
+    (item 85).
 
     What each does when the report is another database's:
 
@@ -3567,9 +3572,12 @@ them was a wrong *explanation* rather than a wrong call.
     (`test_a_name_check_that_cannot_be_asked_is_said_in_the_next_database`).
     Every said-once flag of the plugin is a `SaidOnce` of item 82 now, except
     the ones that are about the session and not about a database: the
-    ``msvc_rtti._CANCELLED_SAID`` of a cancelled run, and the three records of
-    a registration IDA refused -- the menu is the session's, and a name that
-    was refused is refused for the whole session.
+    ``msvc_rtti._CANCELLED_SAID`` of a cancelled run, and the four records of
+    an action IDA refused or a file it could not write
+    (``pci_port._REGISTER_FAILED``, ``pci_chooser._REGISTER_FAILED``,
+    ``pci_chooser._FILTER_FAILED``, ``pci_config._WARNED``) -- the menu is the
+    session's, and a name that was refused is refused for the whole session.
+    (Item 85 closed the last one this list had left out.)
 
     What it does **not** claim:
 
@@ -3584,6 +3592,51 @@ them was a wrong *explanation* rather than a wrong call.
     * that the report of a database is what the plugin *would* parse now: a run
       that is old is still the last run of that database, which is what
       "the last run" has always meant.
+
+85. **The list that is open is one database's too (round 140).**
+    Item 84 made the last run's *result* the database's.  The window that shows
+    it was not: `pci_chooser.CURRENT["chooser"]` is a reference the module keeps
+    so IDA does not collect the list, and `export_action_t.activate()` read
+    `chooser.data` whenever it could.  The ``except`` around it only covers a
+    dead object ("the chooser may outlive the database it was built from"), so a
+    list built in database A and still on screen after *File > Open* to B was a
+    list of **A**'s rows: *Export RTTI report as JSON...* in B wrote A's classes
+    and addresses into a file, and the dialog said nothing about it.  A session
+    where both databases have a class called `Dog` makes that file look like B's.
+
+    `pci_chooser_t` now keeps the key of the database its rows were read from
+    (`ida_compat.database_key()`, `get_path(PATH_TYPE_IDB)` --
+    loader.hpp:1069-1072, :1064 -- the key of items 82, 83 and 84), and
+    `activate()` treats a list of another database as *no list at all*: the
+    export then goes the way
+    it goes with no list open, `export_last()`, so it says which of the two
+    cases it is -- "the last run was in another database, so this one has no
+    report yet. Run PyClassInformer here first." or the never-ran sentence
+    (`test_a_list_of_another_database_is_not_exported`).  A list of *this*
+    database still exports exactly what it shows
+    (`test_the_data_keeps_every_row`, the hidden-library class).
+
+    The same round closed the last module-level "say it once" flag that item
+    82's inventory had left out: `get_func_colors._CHOOSER_REFUSED` (round 100,
+    the `get_chooser_rows()` that answered `False`).  Its comment said the
+    answer "is the same for every plugin run of that session", which is a claim
+    about the kernel; the run it degrades is one database's -- a database whose
+    functions silently kept IDA's default colours -- so it is a `SaidOnce` too,
+    and it says its line again in the next database
+    (`test_the_next_database_says_its_own`).
+
+    What it does **not** claim:
+
+    * that a real 9.5 keeps the window open when another database is opened:
+      row 9.85 is that measurement, and if IDA closes it the guard is a guard
+      and not a fix;
+    * that the rows on the screen are then wrong in any other way: the list is
+      drawn from the result it was built with, and nothing redraws it for the
+      new database;
+    * that the filter entry (*Hide the library classes*, `filter_action_t`) is
+      affected: it toggles the window that is on screen and exports nothing, so
+      a stale window still toggles and prints its own line, which is what it
+      does now.
 
 ## 5. The message channel (`print`)
 

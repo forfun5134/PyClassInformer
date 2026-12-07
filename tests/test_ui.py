@@ -564,7 +564,7 @@ class TestAChooserTheKernelRefuses(unittest.TestCase):
         self.saved_rows = ida_kernwin.CHOOSER_ROWS.get("Functions")
         self.saved_read = ida_kernwin.get_chooser_rows
         self.saved_dark = get_func_colors.qtutils.dark_mode_checker_t.is_dark_mode
-        get_func_colors._CHOOSER_REFUSED[:] = []
+        get_func_colors._CHOOSER_REFUSED.clear()
         get_func_colors.qtutils.dark_mode_checker_t.is_dark_mode = \
             staticmethod(lambda: False)
         ida_kernwin.CHOOSER_ROWS["Functions"] = [
@@ -578,7 +578,7 @@ class TestAChooserTheKernelRefuses(unittest.TestCase):
         ida_kernwin.get_chooser_rows = self.saved_read
         ida_kernwin.CHOOSER_ROWS["Functions"] = self.saved_rows
         get_func_colors.qtutils.dark_mode_checker_t.is_dark_mode = self.saved_dark
-        get_func_colors._CHOOSER_REFUSED[:] = []
+        get_func_colors._CHOOSER_REFUSED.clear()
 
     def refuse(self, what):
         """Make the kernel answer ``False`` for ``what`` (and only there)."""
@@ -714,6 +714,34 @@ class TestExportActions(unittest.TestCase):
         action = self.chooser.export_action_t("json")
         _, output = harness.capture_stdout(action.activate, None)
         self.assertIn("Nothing to export", output)
+
+    def test_a_list_of_another_database_is_not_exported(self):
+        """A window can outlive the ``File > Open`` that showed another database.
+
+        Its rows are still the old database's addresses and classes, and an
+        export that wrote them would carry A's report under B's menu (round 140).
+        """
+        import ida_kernwin
+        import ida_loader
+        import pyclassinformer.pci_report as pci_report
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        result = harness.quiet(harness.parse, img)
+        pci_report.remember(result)
+        self.chooser.show_pci_chooser_t(result)
+        target = os.path.join(tempfile.mkdtemp(), "another.json")
+        saved_answer = ida_kernwin.FILE_ANSWER["value"]
+        saved_path = ida_loader.IDB_PATH
+        ida_loader.IDB_PATH = "/tmp/another-database.i64"
+        ida_kernwin.FILE_ANSWER["value"] = target
+        try:
+            action = self.chooser.export_action_t("json")
+            _, out = harness.capture_stdout(action.activate, None)
+            written = os.path.exists(target)
+        finally:
+            ida_loader.IDB_PATH = saved_path
+            ida_kernwin.FILE_ANSWER["value"] = saved_answer
+        self.assertFalse(written, "the rows of another database were exported")
+        self.assertIn("the last run was in another database", out)
 
     def test_the_report_of_another_database_is_not_exported_from_the_chooser(self):
         """The export action's fallback is ``last_result()``, not the session's.

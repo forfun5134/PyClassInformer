@@ -135,6 +135,10 @@ class export_action_t(ida_kernwin.action_handler_t):
                 result = chooser.data
             except Exception:
                 result = None
+            # a list of another database is not this one's report, whatever it
+            # still holds: the export goes on with "no run here" (round 140)
+            if getattr(chooser, "database", None) != ida_compat.database_key():
+                result = None
         if result is None:
             # no chooser and no run of this database: ``export_last()`` is the
             # sentence for that, and it tells "never ran" from "ran in another
@@ -278,6 +282,10 @@ class pci_chooser_t(ida_kernwin.Choose):
             icon=icon
         )
         self.data = data
+        #: the database these rows were read from.  A window can outlive the
+        #: ``File > Open`` that showed another database, and its rows are still
+        #: the old one's addresses and classes (round 140)
+        self.database = ida_compat.database_key()
         self.u = pci_utils.utils.get()
         #: every row, in the order the report sorts them; ``items`` is what the
         #: window shows, which may be a subset (round 127)
