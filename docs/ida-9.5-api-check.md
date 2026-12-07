@@ -56,7 +56,7 @@ with the numbers the table quotes:
 | `signatures` | every callable the mock defines (255) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (117) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 27 compared directly and **18 through their `idc` name** (§4.37), 207 not resolvable (159 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 117 module-level functions exists** (103 in the export list, 14 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (61, in 37 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (87) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1121 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **813 name a symbol their module exports**, 120 are the comment for the parameter the sentence names, 188 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **90 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1133 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **825 name a symbol their module exports**, 120 are the comment for the parameter the sentence names, 188 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **93 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
 
 The block below is what the seven checks print on this tree, verbatim; the column
 above is the same numbers in prose.  `counts` compares the block line by line and
@@ -78,7 +78,7 @@ constants: 263 in the model, 255 compared (4 through their OBSOLETE_* original),
 coverage: 87 IDAPython names are called, 87 of them are named in the documentation, 0 are not
 signatures: 255 callables in the model: 27 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 207 not resolvable (159 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 117 module-level functions the model defines, 103 are in the export list, 14 only in the SDK's Python source, 0 nowhere: 
-citations: 1121 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 813 name a symbol their module exports, 120 are the comment for the parameter the sentence names, 188 point into code (behaviour, not a name); 90 quoted phrases, 90 of them in the cited file; 0 worth a look
+citations: 1133 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 825 name a symbol their module exports, 120 are the comment for the parameter the sentence names, 188 point into code (behaviour, not a name); 93 quoted phrases, 93 of them in the cited file; 0 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -2417,7 +2417,7 @@ them was a wrong *explanation* rather than a wrong call.
     | 10 | the class folders of *Functions*/*Names*, and the tree window | ``exana``, ``mvvm``, ``mvcd`` | ``test_ui`` (the folder and tree classes) | 6.2-6.3, 6.6-6.7 |
     | 11 | library classes: the ``FUNC_LIB`` flag and the colours | automatic | ``test_utils``, ``test_colors``, ``lib_classes.json``'s own rules test | 5.7-5.8, 9.14, 9.34, 9.37 |
     | 12 | the exports: JSON, CSV, text | three menu entries and three in the list's right-click menu | ``test_report`` | 7.1-7.4 |
-    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (254) | 9.1-9.51, 9.52-9.74 open |
+    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (255) | 9.1-9.51, 9.52-9.74 open |
     | 14 | the seven menu entries, the hotkey and the toolbar | the menu bar menu, ``Alt+Shift+L``, the toolbar | ``test_ui``, ``test_qtutils`` | 9.70-9.78 |
     | 15 | every sentence the plugin says | the Output window | ``test_the_sentences`` (25), ``test_sentences_tool`` (17), items 65 and 69 | 8.1-8.13 |
     | 16 | the IDA 9.5 layer itself: the 9.5 calls, the older ones, ARM/ARM64 | all of the above | ``test_ida_9_5_api``, ``test_ida_compat``, ``test_apidocs``, ``test_sdk_check`` | every row of §1-§9 |
@@ -2444,11 +2444,12 @@ them was a wrong *explanation* rather than a wrong call.
 
     What is *not* proven, and is not going to be pretended otherwise: the real
     IDA column is a list of sections, and a section is a list of rows a person
-    has to paste an answer for.  Of the 128 rows, the ones rounds 114-118
+    has to paste an answer for.  Of the 129 rows, the ones rounds 114-118
     answered are 9.70-9.78; 9.79 is round 121's own question, 9.80 is round
-    133's and 9.81 is round 135's; rows 9.52-9.74 need a second build of the
-    same binary, and most of 1.x-8.x need a binary this repository does not
-    ship.  Each row says what it needs and what to write down.
+    133's, 9.81 is round 135's and 9.82 is round 136's; rows 9.52-9.74 need a
+    second build of the same binary, and most of 1.x-8.x need a binary this
+    repository does not ship.  Each row says what it needs and what to write
+    down.
 
 67. **The signature of a slot, and the slot that holds another name (round
     121).**  A vftable slot is a *position*.  The port file has always carried
@@ -3351,6 +3352,67 @@ them was a wrong *explanation* rather than a wrong call.
       asks for each folder once, so a normal run may well answer `DTE_OK` every
       time.  What is fixed here is what the run does with an answer it did not
       read before -- the failures are the ones nobody could see.
+
+81. **A demangled name ends at its parameter list, not at its first `(` (round
+    136).**  `split_name()` reads the class and the method out of the name of a
+    slot, and for a demangled name it did it by cutting at the first `(`
+    (`tail.split("(")[0]`) and then keeping the last word of what was left.
+    Both halves of that are wrong for the names a demangler produces for
+    operators, and the port wrote names that name nothing:
+
+    * `Dog::operator()` became the method ``operator``,
+      `Dog::operator new(unsigned __int64)` became ``new``, and
+      `Dog::operator int(void)` became ``int``;
+    * `destination_name()` then composed ``Puppy::operator``, ``Puppy::new`` and
+      ``Puppy::int`` for a slot matched through a base class, because
+      `is_identifier()` accepts all three -- they are plain names, just not the
+      names the file has.
+
+    The header says where a demangled name ends.  A name can be demangled in two
+    spellings -- `GN_DEMANGLED` "return demangled name" (name.hpp:358), with
+    `GN_SHORT` "use short form of demangled name" (:360) and `GN_LONG` "use long
+    form of demangled name" (:361) -- and `get_short_name()` and
+    `get_long_name()` are the same call differing in that one bit
+    (name.hpp:389-396).  The short form is the one that inhibits the types:
+    `MNG_SHORT_FORM` holds `MNG_NOTYPE` "Inhibit callc&based" (demangle.hpp:153,
+    :201), which is the parameter list the long form adds.  So the parameter
+    list, if the name has one, is at the *end* of the text, and the name ends
+    where it begins -- and a name can carry a postfix `const` after that list
+    (`MNG_NOPOSTFC` "Inhibit postfix const", demangle.hpp:160), which the cut
+    takes with the prototype.
+
+    `_method_from_tail()` is now the whole rule, in one place:
+
+    * the call operator is the one name that contains a pair of parentheses, so
+      `Dog::operator()` -- and `Dog::operator()(int)`, its long form -- answer
+      the method ``operator()``;
+    * every other name ends at its first `(` (`operator new`, `operator[]`,
+      `operator==`, `speak`), and a postfix `const` after the list goes with
+      the prototype;
+    * the name is kept whole, not reduced to its last word, which is what turned
+      `operator new` into ``new``;
+
+    and what follows is unchanged: `is_identifier()` refuses a name with
+    parentheses or a space, so the three operator forms above are counted
+    `not_a_name` and nothing is written
+    (`test_a_demangled_operator_keeps_its_own_name`,
+    `test_a_name_that_cannot_become_a_name_is_refused`), while
+    `Dog::speak(void)` still becomes ``Puppy::speak`` as it always did.  The
+    port file's ``method`` field records the operator's real name for the same
+    reason.
+
+    What it does **not** claim:
+
+    * how IDA spells the *deleting* destructors in a demangled name:
+      ``Dog::\`scalar deleting destructor'(uint)`` is what the shape looks like,
+      the header says nothing about the spelling, and the tool does the safe
+      thing either way
+      (the text is kept whole and is not an identifier, so it is not written).
+      Row 9.82 is the measurement;
+    * anything about the *mangled* operators: ``??4Dog@@...`` (``operator=``) is
+      still a form this parser does not read, and `rewrite_mangled()` still only
+      rewrites ``?name@Class@@`` -- so a mangled operator of another class is
+      ``not_a_name``, unchanged by this round.
 
 ## 5. The message channel (`print`)
 
