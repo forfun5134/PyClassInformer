@@ -56,7 +56,7 @@ with the numbers the table quotes:
 | `signatures` | every callable the mock defines (257) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (119) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 27 compared directly and **18 through their `idc` name** (§4.37), 209 not resolvable (161 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 119 module-level functions exists** (105 in the export list, 14 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (61, in 37 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (88) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1166 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **858 name a symbol their module exports**, 120 are the comment for the parameter the sentence names, 188 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **96 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1171 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **862 name a symbol their module exports**, 120 are the comment for the parameter the sentence names, 189 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **96 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
 
 The block below is what the seven checks print on this tree, verbatim; the column
 above is the same numbers in prose.  `counts` compares the block line by line and
@@ -78,7 +78,7 @@ constants: 266 in the model, 258 compared (4 through their OBSOLETE_* original),
 coverage: 88 IDAPython names are called, 88 of them are named in the documentation, 0 are not
 signatures: 257 callables in the model: 27 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 209 not resolvable (161 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 119 module-level functions the model defines, 105 are in the export list, 14 only in the SDK's Python source, 0 nowhere: 
-citations: 1166 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 858 name a symbol their module exports, 120 are the comment for the parameter the sentence names, 188 point into code (behaviour, not a name); 96 quoted phrases, 96 of them in the cited file; 0 worth a look
+citations: 1171 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 862 name a symbol their module exports, 120 are the comment for the parameter the sentence names, 189 point into code (behaviour, not a name); 96 quoted phrases, 96 of them in the cited file; 0 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -3637,6 +3637,54 @@ them was a wrong *explanation* rather than a wrong call.
       affected: it toggles the window that is on screen and exports nothing, so
       a stale window still toggles and prints its own line, which is what it
       does now.
+
+86. **The tests pass in any order (round 141).**
+    The verification of rounds 139-140 ran the suite once with the modules in
+    reverse order, and two tests failed there that pass when `discover` runs
+    them alphabetically: `test_facts.TestPlural`'s identity test for the plural
+    and `test_apidocs.test_ida_version`.  A test that depends on which module
+    ran before it is not evidence, so both were tracked down.
+
+    The first is a decoy that stayed behind.  `pro.h:36` defines the SDK macro
+    and IDAPython exports it as ``ida_pro.IDA_SDK_VERSION`` -- a real
+    ``ida_idaapi`` has no such attribute, which is what ``test_ida_version``
+    checks.  `tests/test_qtutils.py` writes one there on purpose (a decoy the Qt
+    code must not believe), and its teardown restored ``ida_pro`` only; two of
+    its tests set ``ida_idaapi.IDA_SDK_VERSION`` to ``0`` and ``940`` and left
+    it.  Worse, the same two tests *read* it unguarded, so they only passed
+    because a test before them in the same class had written one: the module
+    was order-dependent inside itself.  `QtTestCase` now keeps whether the
+    attribute was there and its value, puts it back or takes it away, and
+    ``use_api_sdk_version()`` is the one way a test writes the decoy;
+    `harness.reset_modules()` takes any leftover away as well, which is the
+    state a real IDA has.
+
+    The second is a reload that only looked complete.  `ida_idaapi.require()`
+    *reloads* (py_idaapi.py:60), and `tests/test_ida_9_5_api.py` reloads
+    ``pyclassinformer.pci_report`` to show that a module-level record is
+    forgotten.  `pci_report` requires ``msvc_rtti`` in its own body
+    (pci_report.py:22), so that reload re-executed ``msvc_rtti`` and made a new
+    ``plural`` function object, while `pci_annotate` holds the old one in
+    ``_plural`` (pci_annotate.py:90).  A real plugin reload requires every
+    module in order -- ``pyclassinformer.py:9-17`` loads ``msvc_rtti`` first and
+    ``pci_annotate`` last -- and ends consistent; a lone ``require()`` is the
+    test's own doing, so the test loads ``pci_annotate`` again in a ``finally``.
+
+    Evidence: the suite is **1408 OK** with `discover` (alphabetical), with the
+    modules in reverse order, and in six random orders; the mutations that put
+    either leak back are caught by `tests/test_qtutils.py` and by the two-module
+    run (3 of 3).
+
+    What it does **not** claim:
+
+    * that the plugin is order-independent: a script that ``require()``s one
+      module alone still leaves ``pci_annotate._plural`` bound to the previous
+      function object.  It is the same code, so nothing behaves differently, and
+      the plugin itself reloads all of them in order;
+    * that every order of every *test* inside a module is covered: the six
+      random orders are module orders, and unittest keeps the tests of a class
+      in alphabetical order.  What the round fixed is the two leaks the reverse
+      order found, and the reset now models a real IDA for the decoy.
 
 ## 5. The message channel (`print`)
 

@@ -113,6 +113,13 @@ def reset_modules():
     get_func_colors._CHOOSER_REFUSED.clear()
     ida_loader.IDB_PATH = "/tmp/pyclassinformer-test.i64"
 
+    #: ``pro.h:36`` exports the SDK macro from ``ida_pro``, and a real
+    #: ``ida_idaapi`` has no such attribute; the Qt tests write one there as a
+    #: decoy, and a reset takes it away (round 141)
+    import ida_idaapi
+    if hasattr(ida_idaapi, "IDA_SDK_VERSION"):
+        del ida_idaapi.IDA_SDK_VERSION
+
     ida_compat.PREFER_LEGACY_STRUCT_API = None   # automatic (per IDA version)
     #: the mock keeps its ACTIONS across a reset (in IDA they belong to the
     #: session, not to a database), so the names this session registered stay
