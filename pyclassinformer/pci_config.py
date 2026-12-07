@@ -22,6 +22,30 @@ PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
 KIND = "pyclassinformer-options"
 FORMAT_VERSION = 1
 
+#: Where the plugin remembers the folder it last exported a report to, next to
+#: this module like ``PATH``.  A separate file on purpose: it is written
+#: whenever an export succeeds, while ``PATH`` is written only when the user
+#: asked for it, and one file with two lifetimes is one file that loses one of
+#: them (round 125).
+EXPORT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                           "pci_export.json")
+
+#: what that file says it is: the marker of an *export* record, not of options
+EXPORT_KIND = "pyclassinformer-export"
+EXPORT_VERSION = 1
+
+#: the warnings already printed, so a session that exports six reports into a
+#: read-only folder says each thing once instead of six times (round 125)
+_WARNED = set()
+
+
+def _said_once(key):
+    """True the first time ``key`` is asked for in this session."""
+    if key in _WARNED:
+        return False
+    _WARNED.add(key)
+    return True
+
 
 class pci_config(object):
     """The options of a run; every class attribute is also the default of
@@ -139,3 +163,72 @@ def save(config, path=None):
               "(%s), so the next run starts with the defaults." % (path, e))
         return ""
     return path
+
+
+def export_dir(path=None):
+    """The folder of the last export, or ``""`` when it is not known.
+
+    The export dialog takes a *file name* and opens somewhere; a second export
+    then has to be navigated to the same folder again.  The folder of the last
+    export is remembered here and the dialog starts there.  A missing file is
+    the normal state of a first run and says nothing; a file that cannot be
+    used is said once, and then the dialog starts where IDA puts it, which is
+    what it did before this round.
+    """
+    path = path or EXPORT_PATH
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            document = json.load(handle)
+    except FileNotFoundError:
+        return ""
+    except (OSError, ValueError) as e:
+        if _said_once(("read", path)):
+            print("[PyClassInformer] Warning: the last export folder in %s "
+                  "could not be read (%s), so the export dialog starts where "
+                  "IDA puts it." % (path, e))
+        return ""
+    if not isinstance(document, dict) or document.get("format") != EXPORT_KIND:
+        reason = "it is not a file of an export folder"
+    elif not isinstance(document.get("last_dir"), str):
+        reason = "it holds no folder"
+    else:
+        reason = ""
+    if reason:
+        if _said_once(("read", path)):
+            print("[PyClassInformer] Warning: the last export folder in %s "
+                  "could not be read (%s), so the export dialog starts where "
+                  "IDA puts it." % (path, reason))
+        return ""
+    folder = document["last_dir"]
+    # a folder that is gone is not a damaged file: the record is right and the
+    # disk changed, so this is silent and the dialog behaves as it always did
+    return folder if os.path.isdir(folder) else ""
+
+
+def remember_export(file_path, path=None):
+    """Remember the folder ``file_path`` is in; the folder, or ``""`` on failure.
+
+    Called after an export that succeeded, so the next dialog starts here.  A
+    bare file name is the folder the script ran in -- that *is* where the report
+    went -- and a folder that cannot be written is one warning: neither is a
+    reason for the export itself, which has already happened, to look like it
+    failed.
+    """
+    folder = os.path.dirname(os.path.abspath(file_path)) if file_path else ""
+    if not folder:
+        return ""
+    path = path or EXPORT_PATH
+    document = {"format": EXPORT_KIND,
+                "format_version": EXPORT_VERSION,
+                "last_dir": folder}
+    try:
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(document, handle, indent=2)
+            handle.write("\n")
+    except OSError as e:
+        if _said_once(("write", path)):
+            print("[PyClassInformer] Warning: the last export folder could not "
+                  "be saved to %s (%s), so the export dialog starts where IDA "
+                  "puts it." % (path, e))
+        return ""
+    return folder

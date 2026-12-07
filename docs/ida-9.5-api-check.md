@@ -56,7 +56,7 @@ with the numbers the table quotes:
 | `signatures` | every callable the mock defines (254) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (117) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 27 compared directly and **18 through their `idc` name** (§4.37), 206 not resolvable (158 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 117 module-level functions exists** (103 in the export list, 14 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (61, in 37 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (87) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1056 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **762 name a symbol their module exports**, 119 are the comment for the parameter the sentence names, 175 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **81 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1059 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **765 name a symbol their module exports**, 119 are the comment for the parameter the sentence names, 175 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **81 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
 
 The block below is what the seven checks print on this tree, verbatim; the column
 above is the same numbers in prose.  `counts` compares the block line by line and
@@ -77,7 +77,7 @@ constants: 252 in the model, 244 compared (4 through their OBSOLETE_* original),
 coverage: 87 IDAPython names are called, 87 of them are named in the documentation, 0 are not
 signatures: 254 callables in the model: 27 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 206 not resolvable (158 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 117 module-level functions the model defines, 103 are in the export list, 14 only in the SDK's Python source, 0 nowhere: 
-citations: 1056 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 762 name a symbol their module exports, 119 are the comment for the parameter the sentence names, 175 point into code (behaviour, not a name); 81 quoted phrases, 81 of them in the cited file; 0 worth a look
+citations: 1059 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 765 name a symbol their module exports, 119 are the comment for the parameter the sentence names, 175 point into code (behaviour, not a name); 81 quoted phrases, 81 of them in the cited file; 0 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -2410,7 +2410,7 @@ them was a wrong *explanation* rather than a wrong call.
     | 4 | vftables only a symbol names (a PDB, no RTTI) | ``pdbsyms`` | ``test_symbols`` | 3.1-3.2, 5.1-5.8 |
     | 5 | the hierarchy the database's types know | a PDB that brings types | ``test_inheritance`` | 4.1-4.4 |
     | 6 | the result list (columns, rows, double-click jump, right-click menu) | the run opens ``[PyClassInformer] N vftables`` | ``test_ui.TestChooser`` and the list tests | 6.1, 6.5, 9.31 |
-    | 7 | the Output dump, the summary, the verbose dump | ``rtti``, ``summary``, ``verbose`` | ``test_report`` (105) | 8.1-8.6, 8.10-8.11 |
+    | 7 | the Output dump, the summary, the verbose dump | ``rtti``, ``summary``, ``verbose`` | ``test_report`` (109) | 8.1-8.6, 8.10-8.11 |
     | 8 | comments on the vftables, the ctors/dtors and the structures | ``annotate`` | ``test_annotation`` (73) | 2.3, 8.13, 9.9-9.10, 9.35 |
     | 9 | renaming the virtual methods and the possible ctors/dtors | ``rnvm``, ``rncd`` | ``test_ui.TestMethodClassifier`` | 6.8, 9.4, 9.26-9.28 |
     | 10 | the class folders of *Functions*/*Names*, and the tree window | ``exana``, ``mvvm``, ``mvcd`` | ``test_ui`` (the folder and tree classes) | 6.2-6.3, 6.6-6.7 |
@@ -2649,9 +2649,9 @@ them was a wrong *explanation* rather than a wrong call.
 
     On this tree, verbatim::
 
-        sentences: 115 in 14 files: 78 quoted whole, 20 partly, 17 with no twelve letters in a test (10 of them skeletons)
+        sentences: 118 in 14 files: 80 quoted whole, 21 partly, 17 with no twelve letters in a test (10 of them skeletons)
 
-    The 20 *partly* sentences are printed one per line with the window that is
+    The 21 *partly* sentences are printed one per line with the window that is
     in a test (``'ParsingtheRT'``, ``'thiscannotbe'``, ...), so a reader can see
     what was matched and judge it.  The 17 that no twelve letters of are in a
     test are the ones this round had to explain, and they split cleanly:
@@ -2752,6 +2752,56 @@ them was a wrong *explanation* rather than a wrong call.
       file (round 96): it is written by ``json.dump()`` here, and a hand-edited
       file with a mark is refused with the warning.  A mark-tolerant reader is
       a change to make if a real user ever reports it.
+
+71. **The folder of the last export (round 125).**  The export dialog takes a
+    *file name* -- ``ask_file()`` is asked with ``<input>_pci.json`` and no
+    folder -- so every export opened wherever IDA had last been and a second
+    export had to be navigated to the same folder again.  The folder is now
+    remembered, in a file of its own:
+
+    * ``pci_export.json``, beside ``pyclassinformer/pci_config.py``
+      (``pci_config.EXPORT_PATH``), holding ``{"format":
+      "pyclassinformer-export", "format_version": 1, "last_dir": "..."}`` --
+      the same marker-and-version shape as the options file;
+    * a file of its own on purpose.  It is written after **every** export that
+      succeeded, while the options file is written only when the user ticked
+      *Remember these answers*; one file with two lifetimes is one file that
+      loses one of them;
+    * read by ``pci_report.export()`` when it builds the default name, and the
+      folder is joined to the name, so the dialog opens there.  The name itself
+      is unchanged (``<input>_pci.<fmt>``, ``_default_name()``);
+    * written by ``pci_config.remember_export(`` ``path)`` after the file is on
+      disk -- a record that cannot be written says so once and does **not** make
+      the export look failed, because it is not;
+    * a missing record is silent (no export behind it), a record that cannot be
+      read -- broken JSON, another ``format``, a ``last_dir`` that is not a
+      string -- says so once and the dialog behaves as before, and a folder that
+      no longer exists is silent: the record is right and the disk changed.
+      "Once" is per session *and per file*: a run that exports six reports into
+      a read-only plugin folder prints the same line once, and a second file
+      that is broken gets its own line, because it is another thing that is
+      wrong (``_said_once()``);
+
+    What it does **not** claim:
+
+    * it remembers *one* folder, not one per format: a CSV export and a JSON
+      export go to the same place, which is what a run that exports both wants;
+    * it records the folder only after a write that succeeded.  A cancelled
+      dialog moves nothing, which is right -- nothing was exported;
+    * it is not per database, like the options: one plugin folder, one folder;
+    * the folder is remembered for a *script* as well (``export(result, path)``
+      records it too), so the next dialog also starts where a script wrote;
+    * the folder in ``defval`` is documented behaviour, not a guess:
+      "This function displays a window with file names present in the directory
+      pointed to by 'defval'" and "``defval`` default value. will be displayed
+      initially in the input line. may be nullptr may be or a wildcard file
+      name" (kernwin.hpp:8636-8637, :8649-8650; the function is
+      kernwin.hpp:8654).  What a real IDA shows *in the input line* -- the full
+      path or only the name -- is the model's blind spot: it records the
+      argument and answers, and the tests assert the argument;
+    * nothing here is a real-IDA measurement: a real dialog on a network share,
+      and a full path in a dialog that a user then edits, are the two cases the
+      model cannot show.
 
 ## 5. The message channel (`print`)
 
