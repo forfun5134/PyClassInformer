@@ -1184,13 +1184,27 @@ def write_document(result, path, document=None):
 
 
 def _result_for(result=None):
-    """The result to use: the argument, this database's last run, or a parse."""
+    """The result to use: the argument, this database's last run, or a parse.
+
+    The sentence says *why* a parse is needed, because the three reasons are
+    not the same: nothing has run in this session, the run was in another
+    database, or the run here found no RTTI (round 142).
+    """
     if result:
         return result
     result = pci_report.last_result()
     if result:
         return result
-    print("[PyClassInformer] Parsing the RTTI of this database first (no earlier run).")
+    why = pci_report.no_result_reason()
+    if why == "other_database":
+        print("[PyClassInformer] Parsing the RTTI of this database first "
+              "(the last run was in another database).")
+    elif why == "empty":
+        print("[PyClassInformer] Parsing the RTTI of this database first "
+              "(the last run found no RTTI here).")
+    else:
+        print("[PyClassInformer] Parsing the RTTI of this database first "
+              "(no earlier run).")
     return msvc_rtti.rtti_parser.run(alldata=False)
 
 

@@ -698,6 +698,25 @@ def last_result():
     return result
 
 
+def no_result_reason():
+    """Why :func:`last_result` answered ``None``: ``never``, ``other_database``
+    or ``empty``.
+
+    The three are different things to say to an analyst, and only the middle
+    one is new: a session that never ran the parser, one whose run was in
+    another database (round 139), and one whose run here found no RTTI at all
+    -- ``run_pci()`` remembers that as ``None``, so that the export actions do
+    not hand out an older run, and a sentence that called it "no earlier run"
+    would be wrong.  ``LAST_RESULT["time"]`` is what tells a run from no run
+    (round 142).
+    """
+    if LAST_RESULT.get("time") is None:
+        return "never"
+    if LAST_RESULT.get("database") != ida_compat.database_key():
+        return "other_database"
+    return "empty"
+
+
 def export_last(path=None, fmt=None):
     """Export the report of the last run of this database."""
     result = last_result()

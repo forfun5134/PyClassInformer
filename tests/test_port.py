@@ -4310,7 +4310,7 @@ class TestARunBelongsToOneDatabase(unittest.TestCase):
     def setUp(self):
         harness.reset_modules()
 
-    def setUp_result(self):
+    def _remember_a_run(self):
         import pyclassinformer.pci_report as pci_report
         img, _expected = harness.build(harness.SI_CLASSES, x64=True)
         result = harness.quiet(harness.parse, img)
@@ -4320,7 +4320,7 @@ class TestARunBelongsToOneDatabase(unittest.TestCase):
     def test_a_result_of_another_database_is_not_reused(self):
         import ida_loader
         import pyclassinformer.pci_port as pci_port
-        pci_report, result = self.setUp_result()
+        pci_report, result = self._remember_a_run()
         self.assertIs(pci_report.last_result(), result)
         saved = ida_loader.IDB_PATH
         ida_loader.IDB_PATH = "/tmp/another-database.i64"
@@ -4331,10 +4331,30 @@ class TestARunBelongsToOneDatabase(unittest.TestCase):
             ida_loader.IDB_PATH = saved
         # a fresh parse of the database that is open, not the other one's result
         self.assertIn("Parsing the RTTI of this database first", out)
+        # and the reason is the other database, not "no earlier run" (round 142)
+        self.assertIn("(the last run was in another database)", out)
+
+    def test_a_run_that_found_nothing_says_so(self):
+        """``run_pci()`` remembers ``None`` when nothing was found.
+
+        The export actions then have nothing, and a parse here is needed -- but
+        "no earlier run" would be wrong: there *was* a run, in this database,
+        and it found no RTTI (round 142).
+        """
+        import pyclassinformer.pci_port as pci_port
+        pci_report, _result = self._remember_a_run()
+        pci_report.remember(None)
+        _, out = harness.capture_stdout(pci_port._result_for)
+        self.assertIn("(the last run found no RTTI here)", out)
+
+    def test_no_run_at_all_says_no_earlier_run(self):
+        import pyclassinformer.pci_port as pci_port
+        _, out = harness.capture_stdout(pci_port._result_for)
+        self.assertIn("(no earlier run)", out)
 
     def test_the_same_database_reuses_its_own_result(self):
         import pyclassinformer.pci_port as pci_port
-        pci_report, result = self.setUp_result()
+        pci_report, result = self._remember_a_run()
         _, out = harness.capture_stdout(pci_port._result_for)
         self.assertIs(pci_port._result_for(), result)
         self.assertEqual(out, "")
