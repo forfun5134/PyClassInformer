@@ -56,7 +56,7 @@ with the numbers the table quotes:
 | `signatures` | every callable the mock defines (255) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (117) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 27 compared directly and **18 through their `idc` name** (§4.37), 207 not resolvable (159 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 117 module-level functions exists** (103 in the export list, 14 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (61, in 37 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (87) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1082 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **779 name a symbol their module exports**, 120 are the comment for the parameter the sentence names, 183 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **84 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1098 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **795 name a symbol their module exports**, 120 are the comment for the parameter the sentence names, 183 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **90 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
 
 The block below is what the seven checks print on this tree, verbatim; the column
 above is the same numbers in prose.  `counts` compares the block line by line and
@@ -78,7 +78,7 @@ constants: 252 in the model, 244 compared (4 through their OBSOLETE_* original),
 coverage: 87 IDAPython names are called, 87 of them are named in the documentation, 0 are not
 signatures: 255 callables in the model: 27 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 207 not resolvable (159 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 117 module-level functions the model defines, 103 are in the export list, 14 only in the SDK's Python source, 0 nowhere: 
-citations: 1082 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 779 name a symbol their module exports, 120 are the comment for the parameter the sentence names, 183 point into code (behaviour, not a name); 84 quoted phrases, 84 of them in the cited file; 0 worth a look
+citations: 1098 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 795 name a symbol their module exports, 120 are the comment for the parameter the sentence names, 183 point into code (behaviour, not a name); 90 quoted phrases, 90 of them in the cited file; 0 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -3136,7 +3136,9 @@ them was a wrong *explanation* rather than a wrong call.
       did not;
     * a function that is already library is not counted twice, and two slots that
       point into one function are one mark -- round 84's rule, unchanged, and
-      `_library_flag()` is still the only place the flag is written.
+      `_library_flag()` is still the only place the flag is written.  (A *dry
+      run* did count it twice: it cannot see the flag it did not set.  Round 133
+      gave it the memory to count once, item 79.)
 
     What it does **not** claim:
 
@@ -3158,10 +3160,12 @@ them was a wrong *explanation* rather than a wrong call.
     the database changed, and the line the user read said *Would port the names*.
 
     * the preview makes nothing.  The address is counted as the function a run
-      would make -- `add_func(ea)` makes one that starts at `ea` -- and the name
-      the plan would write there is counted with it, so the preview's numbers are
-      the apply's numbers (`test_a_dry_run_makes_no_function` runs both and
-      compares their counters);
+      would make ("Add a new function", "start address", funcs.hpp:1782-1789:
+      `add_func(ea_t ea1, ea_t ea2=BADADDR)`, with the bounds that
+      `find_func_bounds(..., FIND_FUNC_DEFINE)` finds), and the name the plan
+      would write there is counted with it, so, when IDA makes the function, the
+      preview's numbers are the apply's numbers
+      (`test_a_dry_run_makes_no_function` runs both and compares their counters);
     * a run that *does* make a function says so: a counter word (`added`,
       "function added"/"functions added") is printed where a rename used to be
       printed alone -- ``4 renamed, 1 function added`` -- in the same order in the
@@ -3178,14 +3182,20 @@ them was a wrong *explanation* rather than a wrong call.
       option nothing would be marked there, and the same preview says
       ``1 not in a function`` instead.  Round 131's pass is told which addresses
       the run would make, and counts those alone;
-    * a preview is a promise IDA can refuse.  A run may be told ``False`` by
-      `add_func()` -- an address inside another function is the case a real IDA
-      refuses -- and then the slot stays as it was and the line says
-      `not in a function`, not `function added`
-      (`test_a_function_ida_refuses_to_make_is_not_counted`).  The preview cannot
-      know that answer without writing, and writing is what it may not do; it is
-      the same shape as a rename the preview counts and `set_name()` then
-      refuses.
+    * a preview is a promise IDA can refuse, and *which* refusal is the
+      header's business, not this round's guess.  `add_func()` says "success"
+      (funcs.hpp:1782-1789) and nothing about when it answers ``False``.  The
+      bounds it asks for come from `find_func_bounds()`, which answers
+      "function exists already" (funcs.hpp:505-506) for an address that already
+      belongs to a function, and `FIND_FUNC_IGNOREFN` is the flag that ignores
+      those bounds (:492-494).  So the branch this tool takes -- *no* function at
+      the address -- is the one case the header does not describe a refusal for.
+      The mock answers ``False`` once so that what the tool does with that answer
+      is pinned (`test_a_function_ida_refuses_to_make_is_not_counted`): the slot
+      stays as it was and the line says `not in a function`, not `function added`.
+      A preview cannot know either answer without writing, and writing is
+      what it may not do; it is the same shape as a rename the preview
+      counts and `set_name()` then refuses.
 
     What it does **not** claim:
 
@@ -3196,8 +3206,12 @@ them was a wrong *explanation* rather than a wrong call.
       What this round makes true is the narrower promise of `apply_plan()`: the
       plan itself is carried out nowhere;
     * what a real 9.5 does with a function made at a slot -- its size, its flags,
-      whether `add_func()` finds a function IDA had already made -- is a real-IDA
-      measurement this round does not take;
+      and what `add_func()` answers for an address that already belongs to a
+      function.  The header says the *bounds* of that function are found
+      (``FIND_FUNC_EXIST``, funcs.hpp:505-506) and stops there: nothing says
+      whether `add_func()` answers ``True``, whether it changes the function, or
+      whether it returns ``False`` because there is nothing to add.  Row 9.80 is
+      where that is written down;
     * nothing here is a real-IDA measurement.
 
 79. **A preview counts what the run would do, not one write per slot (round
@@ -3209,10 +3223,19 @@ them was a wrong *explanation* rather than a wrong call.
     * the question is the run's question (`_rename_verdict()`): the file's name
       is already at the address (``same``), the name there is IDA's own or the
       run is forced (``renamed``), or it is somebody else's and stays
-      (``other_signature``/``kept``).  A function deleted and made again keeps
-      its name -- `del_func()` does not remove it -- and an analyst may have
-      named an address that holds no function yet, which is the name the made
-      function gets.  The preview said ``renamed`` for both
+      (``other_signature``/``kept``).  Two situations make that question
+      necessary, and the header says something about both.  A name is set and
+      deleted at an *address*, not on a function -- `set_name()`:
+      "Set or delete name of an item at the specified address" (name.hpp:33) --
+      while `del_func()` is "Delete a function" (funcs.hpp:426-430) and says
+      nothing about the name: so a function deleted and made again is asked the
+      name of the same address, and whether a real 9.5 leaves the name there is
+      row 9.80's question, not this round's claim.  And a name can sit at an
+      address that holds **no** function, which is the name the made function
+      gets: `get_func_name()` is "Get function name" (funcs.hpp:512-516) -- of
+      "any address in the function" -- so such a name is not a function name at
+      all, and the fallback to the item's name (`get_short_name()`, name.hpp:463)
+      is what reads it.  The preview said ``renamed`` for both
       (`test_a_dry_run_does_not_promise_a_rename_of_a_name_that_stays`,
       `test_a_dry_run_does_not_promise_to_replace_an_analysts_name`,
       `test_a_preview_says_a_signature_kept_the_name_of_a_made_function`);
