@@ -329,10 +329,11 @@ def repair_menu():
         return
     print("[PyClassInformer] %s" % _identity_line())
     missing = entry.missing_entries()
-    if not missing:
+    not_drawn, state = entry.entries_not_drawn()
+    if not missing and not not_drawn:
         print("[PyClassInformer] all %d entries are in the %s menu; nothing to "
               "repair." % (ENTRY_COUNT, ida_compat.MENU_LABEL))
-    else:
+    elif missing:
         entry.put_the_entries_back()
         still = entry.missing_entries()
         print("[PyClassInformer] %d of the %d entries were not in the %s menu; %d "
@@ -348,12 +349,21 @@ def repair_menu():
                   "recorded")
     # Nothing above can see an item IDA stopped *drawing*: the name is still
     # taken, the record still says attached, and the entry is not in the menu
-    # (round 115).  So the menu is written again in every case, and a refused
-    # attach is named with its answer.
-    print("[PyClassInformer] whether an item is drawn cannot be asked of the "
-          "action API (only whether its name is taken), so each of the seven is "
-          "detached from the menu and attached again now:")
-    entry.say_the_entries_were_attached_again(entry.attach_the_entries_again())
+    # (round 115).  Round 128 reads the menus instead of writing them blind, so
+    # the entries that are drawn where they belong are left alone; only a
+    # session without Qt still writes all seven.
+    if state == "no qt":
+        print("[PyClassInformer] whether an item is drawn cannot be asked of the "
+              "action API (only whether its name is taken), and there is no Qt "
+              "here to read the menu, so each of the seven is detached from the "
+              "menu and attached again now:")
+        entry.say_the_entries_were_attached_again(entry.attach_the_entries_again())
+    else:
+        # asked again: a repair above may have put an entry back, and the
+        # question of this pass is what IDA is *not* drawing now
+        not_drawn, state = entry.entries_not_drawn()
+        entry.say_the_entries_were_attached_again(
+            entry.attach_the_entries_again(not_drawn), state)
     # ... and the menu itself is read afterwards: it is the only place the
     # question "is the item there" has an answer at all (round 116)
     say_what_the_menu_holds()
@@ -562,6 +572,37 @@ class pci_plugin_t(ida_idaapi.plugin_t):
         return [name for where, _label, name in _menu_entries()
                 if not ida_compat.entry_is_there(name, where)]
 
+    def entries_not_drawn(self):
+        """``(names, state)``: the entries whose label no menu of this IDA draws.
+
+        The third question, and the only one that is about what the user sees.
+        ``menu_action_state()`` answers the record (round 103) and
+        ``action_label_in_ida()`` answers whether the *name* is taken; neither
+        says whether an item is drawn.  ``qtutils.menus_holding()`` reads the
+        menus themselves, which is where a label either is or is not (round 116).
+
+        ``state`` is what was asked and could not be answered, so that the
+        caller never reads "nothing is missing" out of "nothing was read":
+
+        * ``"read"`` -- a menu of this IDA holds a label of this plugin, and its
+          items are known.  A label that is not among them is not drawn;
+        * ``"no menu"`` -- this IDA has no menu holding any label of this plugin:
+          the menu itself is gone (a teardown that ran, a repair after an
+          unload), and ``make_the_menu()`` is what puts it back.  Every entry
+          is reported, because none of them is drawn;
+        * ``"no qt"`` -- idalib, text mode: nothing is known, and ``names`` is
+          empty.  The caller keeps the round-115 behaviour of writing the menu
+          again instead of pretending to know.
+        """
+        entries = _menu_entries()
+        menus = qtutils.menus_holding(ida_compat.MENU_LABEL)
+        if menus is None:
+            return set(), "no qt"
+        if not menus:
+            return {name for _where, _label, name in entries}, "no menu"
+        texts = [text for _title, items in menus for text in items]
+        return {name for _where, label, name in entries if label not in texts}, "read"
+
     def put_the_entries_back(self, attempts=3):
         """Put back what is not in the menu by now; how many were out.
 
@@ -657,8 +698,14 @@ class pci_plugin_t(ida_idaapi.plugin_t):
                            ", ".join("%s (%s)" % (name, _entry_reason(name))
                                      for _where, name in missing), os.linesep))
 
-    def attach_the_entries_again(self):
-        """Take each of the seven out of the menu and put it back (round 115).
+    def attach_the_entries_again(self, only=None):
+        """Take each entry out of the menu and put it back (round 115).
+
+        ``only`` is the set of names to write again (round 128): the entries
+        ``entries_not_drawn()`` found, so that an entry that is drawn where it
+        belongs is not moved in a menu the user may be looking at.  ``None`` is
+        every entry, which is what a session without Qt still needs -- nothing
+        there can say which one is missing.
 
         ``[(name, detached, attached, note)]``: each answer is ``True``,
         ``False``, or ``None`` for a call that raised, and ``note`` says why an
@@ -684,6 +731,8 @@ class pci_plugin_t(ida_idaapi.plugin_t):
         pci_plugin_t.make_the_menu()
         answers = []
         for where, _label, name in _menu_entries():
+            if only is not None and name not in only:
+                continue
             if ida_compat.action_label_in_ida(name) is None:
                 answers.append((name, None, None, "no action by that name"))
                 continue
@@ -692,30 +741,60 @@ class pci_plugin_t(ida_idaapi.plugin_t):
             answers.append((name, detached, attached, ""))
         return answers
 
-    def say_the_entries_were_attached_again(self, answers):
-        """One line for the seven answers, and silence when all of them are True.
+    def say_the_entries_were_attached_again(self, answers, state="no qt"):
+        """Say what the answers were, in the words of the state that asked.
 
-        A load that put every entry back has nothing to report: the banner below
-        says all seven are there.  A refused attach is named with both answers,
-        because which of the two calls a real IDA refuses is the thing nobody has
-        measured yet (``docs/real-ida-checks.md`` row 9.75).
+        Four success sentences, one for each answer the menus gave, and one
+        refusal sentence shared by all of them: a refused attach is named with
+        both answers, because which of the two calls a real IDA refuses is the
+        thing nobody has measured yet (``docs/real-ida-checks.md`` row 9.75).
+
+        * ``state == "read"`` and nothing to write: the menus were read and
+          every label is drawn -- nothing was moved (round 128);
+        * ``state == "read"`` with answers: those labels were not drawn, and
+          each was written again;
+        * ``state == "no menu"``: no menu of this IDA held an entry of this
+          plugin, the menu was made again, and the seven were attached into it;
+        * ``state == "no qt"``: the round-115 pass over all seven, blind, because
+          a session without Qt cannot read a menu.
         """
         refused = [answer for answer in answers if not answer[2]]
-        if not refused:
+        if refused:
             ida_kernwin.msg(
-                "[PyClassInformer] the %d entries were detached from the menu and "
-                "attached again: IDA answered True for every one.%s"
-                % (len(answers), os.linesep))
+                "[PyClassInformer] the attach answered False for %d of the %d "
+                "entries: %s.%s"
+                % (len(refused), len(answers),
+                   ", ".join("%s (%s)" % (name, note or "detach %s, attach %s"
+                                          % (_answer_word(detached),
+                                             _answer_word(attached)))
+                             for name, detached, attached, note in refused),
+                   os.linesep))
+            return
+        if state == "read" and not answers:
+            ida_kernwin.msg(
+                "[PyClassInformer] all %d labels are in the menu IDA draws: no "
+                "entry was taken out or put back.%s"
+                % (ENTRY_COUNT, os.linesep))
+            return
+        if state == "no menu":
+            ida_kernwin.msg(
+                "[PyClassInformer] no menu of this IDA held an entry of this "
+                "plugin, so the menu was made again and the %d entries were "
+                "detached from it and attached: IDA answered True for every "
+                "one.%s" % (len(answers), os.linesep))
+            return
+        if state == "read":
+            ida_kernwin.msg(
+                "[PyClassInformer] %d of the %d labels were not in the menu IDA "
+                "draws (%s); each was detached from the menu and attached again: "
+                "IDA answered True for every one.%s"
+                % (len(answers), ENTRY_COUNT,
+                   ", ".join(answer[0] for answer in answers), os.linesep))
             return
         ida_kernwin.msg(
-            "[PyClassInformer] the attach answered False for %d of the %d entries: "
-            "%s.%s"
-            % (len(refused), len(answers),
-               ", ".join("%s (%s)" % (name, note or "detach %s, attach %s"
-                                      % (_answer_word(detached),
-                                         _answer_word(attached)))
-                         for name, detached, attached, note in refused),
-               os.linesep))
+            "[PyClassInformer] the %d entries were detached from the menu and "
+            "attached again: IDA answered True for every one.%s"
+            % (len(answers), os.linesep))
 
     @staticmethod
     def make_the_menu():
@@ -875,7 +954,14 @@ class pci_plugin_t(ida_idaapi.plugin_t):
         # cannot be asked, so the menu is written again -- detach, attach -- and
         # the answers are said when one of them is refused.  It runs before the
         # banner, so the banner counts what IDA has *after* this.
-        self.say_the_entries_were_attached_again(self.attach_the_entries_again())
+        # ... and with the menus read (round 128), only the entries IDA is not
+        # drawing are written again: a load that finds all seven drawn touches
+        # the menu not at all, and a load in a session without Qt keeps the
+        # round-115 pass over all of them, because nothing there can say which.
+        not_drawn, state = self.entries_not_drawn()
+        self.say_the_entries_were_attached_again(
+            self.attach_the_entries_again(None if state == "no qt" else not_drawn),
+            state)
         # ... and what the menus actually hold, read from Qt: the one thing the
         # answers above cannot say (round 117)
         say_what_the_menu_holds()
