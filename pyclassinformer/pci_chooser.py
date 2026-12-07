@@ -136,7 +136,11 @@ class export_action_t(ida_kernwin.action_handler_t):
             except Exception:
                 result = None
         if result is None:
-            result = pci_report.LAST_RESULT.get("result")
+            # no chooser and no run of this database: ``export_last()`` is the
+            # sentence for that, and it tells "never ran" from "ran in another
+            # database" (round 139)
+            pci_report.export_last(fmt=self.fmt)
+            return 1
         pci_report.export(result, fmt=self.fmt)
         return 1
 

@@ -70,8 +70,10 @@ FORMAT_VERSION = 13
 #: version of the plugin, reported in the JSON export
 PLUGIN_VERSION = "1.1"
 
-#: the result of the last run, used by the export actions
-LAST_RESULT = {"result": None, "time": None}
+#: the result of the last run, used by the export actions, with the database it
+#: belongs to: ``database_key()`` of the session at the time of the run
+#: (round 139)
+LAST_RESULT = {"result": None, "time": None, "database": None}
 
 #: the JSON file this plugin wrote or read last, and when.  The import entry
 #: offers its name in the file dialog, so the report that was just exported is
@@ -665,15 +667,46 @@ def export(result, path=None, fmt=None):
 
 
 def remember(result):
-    """Store the result of the latest run so the export actions can use it."""
+    """Store the result of the latest run so the export actions can use it.
+
+    The database it was read from goes with it: a run in another database is not
+    this database's RTTI, and the export actions must not hand out that file's
+    addresses and classes as if they were this one's (round 139).
+    """
     LAST_RESULT["result"] = result
     LAST_RESULT["time"] = time.time()
+    LAST_RESULT["database"] = ida_compat.database_key()
+
+
+def last_result():
+    """The result of the last run *of this database*, or ``None``.
+
+    ``LAST_RESULT`` is the session's, and a session can hold several databases:
+    opening another one and choosing an export used to hand out the previous
+    database's report, and *Save the RTTI names* wrote that file's classes into
+    a port file for this one.  The key is ``ida_compat.database_key()`` --
+    ``get_path(PATH_TYPE_IDB)``, the "full path of IDB file"
+    (loader.hpp:1069-1072, :1064) -- and a result whose key is not the current
+    one is not this database's (round 139).  A session where the key cannot be
+    asked at all keeps the old behaviour, because every key is ``""``.
+    """
+    result = LAST_RESULT.get("result")
+    if not result:
+        return None
+    if LAST_RESULT.get("database") != ida_compat.database_key():
+        return None
+    return result
 
 
 def export_last(path=None, fmt=None):
-    """Export the report of the last run."""
-    result = LAST_RESULT.get("result")
+    """Export the report of the last run of this database."""
+    result = last_result()
     if not result:
-        print("[PyClassInformer] Nothing to export: run PyClassInformer first.")
+        if LAST_RESULT.get("result"):
+            print("[PyClassInformer] Nothing to export: the last run was in "
+                  "another database, so this one has no report yet. Run "
+                  "PyClassInformer here first.")
+        else:
+            print("[PyClassInformer] Nothing to export: run PyClassInformer first.")
         return None
     return export(result, path=path, fmt=fmt)

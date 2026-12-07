@@ -379,9 +379,9 @@ def can_be_a_class(name):
 
 
 #: `is_ident()` is asked once per name, and the answer is the same for all of
-#: them: an IDA that cannot answer at all is worth one line per session, not one
-#: per slot (round 99)
-_IDENT_SAID = []
+#: them: an IDA that cannot answer at all is worth one line per database and not
+#: one per slot (rounds 99 and 139)
+_IDENT_SAID = ida_compat.SaidOnce()
 
 
 def name_ida_can_keep(name):
@@ -405,8 +405,8 @@ def name_ida_can_keep(name):
         # the check itself failed: the name is written as it is, without
         # `SN_NOCHECK`, so the database still refuses a name it will not keep
         # -- and the refusal is counted by `_write_name()` (round 99)
-        if not _IDENT_SAID:
-            _IDENT_SAID.append(True)
+        if "said" not in _IDENT_SAID:
+            _IDENT_SAID.add("said")
             print("[PyClassInformer] Warning: IDA could not answer whether the "
                   "characters of a name are allowed ({}: {}), so every name is "
                   "written and IDA refuses the ones it will not keep."
@@ -1184,10 +1184,10 @@ def write_document(result, path, document=None):
 
 
 def _result_for(result=None):
-    """The parse result to use: the argument, the last run's, or a fresh parse."""
+    """The result to use: the argument, this database's last run, or a parse."""
     if result:
         return result
-    result = pci_report.LAST_RESULT.get("result")
+    result = pci_report.last_result()
     if result:
         return result
     print("[PyClassInformer] Parsing the RTTI of this database first (no earlier run).")

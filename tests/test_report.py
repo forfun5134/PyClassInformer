@@ -447,6 +447,42 @@ class TestReport(unittest.TestCase):
         path = os.path.join(self.tmpdir, "last.json")
         self.assertEqual(self.report.export_last(path=path), path)
 
+    def test_the_report_of_another_database_is_not_exported(self):
+        """``LAST_RESULT`` is the session's, the report is one database's.
+
+        The key is ``get_path(PATH_TYPE_IDB)`` -- the "full path of IDB file"
+        (loader.hpp:1064) -- recorded when the run is remembered (round 139).
+        """
+        import ida_loader
+        self.report.remember(self.result)
+        self.assertIs(self.report.last_result(), self.result)
+        path = os.path.join(self.tmpdir, "other.json")
+        saved = ida_loader.IDB_PATH
+        ida_loader.IDB_PATH = "/tmp/another-database.i64"
+        try:
+            self.assertIsNone(self.report.last_result())
+            _, out = harness.capture_stdout(self.report.export_last, path=path)
+        finally:
+            ida_loader.IDB_PATH = saved
+        self.assertIn("the last run was in another database, so this one has no "
+                      "report yet", out)
+        self.assertFalse(os.path.exists(path))
+        # and the same database still exports its own report after that
+        self.assertIs(self.report.last_result(), self.result)
+        self.assertEqual(self.report.export_last(path=path), path)
+
+    def test_nothing_to_export_says_so(self):
+        """A session that never ran the plugin says the old sentence."""
+        import ida_loader
+        saved = ida_loader.IDB_PATH
+        self.report.LAST_RESULT["result"] = None
+        try:
+            _, out = harness.capture_stdout(
+                self.report.export_last, path=os.path.join(self.tmpdir, "x.json"))
+        finally:
+            ida_loader.IDB_PATH = saved
+        self.assertIn("Nothing to export: run PyClassInformer first.", out)
+
     def test_sorted_vftables_is_deterministic(self):
         order1 = self.report.sorted_vftables(self.result)
         order2 = self.report.sorted_vftables(dict(reversed(list(self.result.items()))))

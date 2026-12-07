@@ -2323,13 +2323,13 @@ class TestApplying(unittest.TestCase):
         def boom(name):
             raise RuntimeError("no ida.cfg")
         saved = ida_name.is_ident
-        pci_port._IDENT_SAID[:] = []
+        pci_port._IDENT_SAID.clear()
         ida_name.is_ident = boom
         try:
             img, result, counters, out = self.run_port()
         finally:
             ida_name.is_ident = saved
-            pci_port._IDENT_SAID[:] = []
+            pci_port._IDENT_SAID.clear()
         self.assertEqual(counters["renamed"], 4)
         self.assertIn("[PyClassInformer] Warning: IDA could not answer whether "
                       "the characters of a name are allowed (RuntimeError: no "
@@ -3155,7 +3155,7 @@ class TestNoCallOfTheSdkEndsTheEntry(unittest.TestCase):
     def tearDownClass(cls):
         # the "one line per session" of the name check is per *process*: leave
         # it as this test found it, so no later test loses its line
-        cls.port._IDENT_SAID[:] = []
+        cls.port._IDENT_SAID.clear()
         shutil.rmtree(cls.dir, ignore_errors=True)
 
     def entries(self):
@@ -3925,7 +3925,7 @@ class TestTheMenu(unittest.TestCase):
         img, result = target_of(harness.SI_CLASSES)
         # building a database resets the mock, the menu attachments with it
         self.port.register_port_actions(register=True)
-        pci_report.LAST_RESULT["result"] = result
+        pci_report.remember(result)
         saved = ida_kernwin.FILE_ANSWER["value"]
         ida_kernwin.FILE_ANSWER["value"] = path
         try:
@@ -4112,7 +4112,7 @@ class TestTheMenu(unittest.TestCase):
             handle.write(json.dumps(self.document))
         img, result = target_of(harness.SI_CLASSES)
         from pyclassinformer import pci_report
-        pci_report.LAST_RESULT["result"] = result
+        pci_report.remember(result)
         try:
             ida_kernwin.ask_file = lambda *args: path
             action = [a for a in ida_kernwin.ACTIONS.values()
@@ -4177,7 +4177,7 @@ class TestTheMenu(unittest.TestCase):
             handle.write(json.dumps(self.document))
         img, result = target_of(harness.SI_CLASSES)
         from pyclassinformer import pci_report
-        pci_report.LAST_RESULT["result"] = result
+        pci_report.remember(result)
         ida_kernwin.ASK_YN_ANSWER["value"] = 0
         try:
             counters, out = harness.capture_stdout(self.port.import_port, path)
@@ -4297,6 +4297,47 @@ class TestTheMenu(unittest.TestCase):
         for name in names:
             self.assertNotIn(name, ida_kernwin.ACTIONS)
             self.assertNotIn(("PyClassInformer/", name), ida_kernwin.MENU_ATTACHMENTS)
+
+
+class TestARunBelongsToOneDatabase(unittest.TestCase):
+    """The result of a run is the RTTI of *one* database (round 139).
+
+    A session can open several databases, and the result the port keeps for its
+    export actions used to be the session's: *Save the RTTI names* in a second
+    database wrote the first one's classes into a port file for the second.
+    """
+
+    def setUp(self):
+        harness.reset_modules()
+
+    def setUp_result(self):
+        import pyclassinformer.pci_report as pci_report
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        result = harness.quiet(harness.parse, img)
+        pci_report.remember(result)
+        return pci_report, result
+
+    def test_a_result_of_another_database_is_not_reused(self):
+        import ida_loader
+        import pyclassinformer.pci_port as pci_port
+        pci_report, result = self.setUp_result()
+        self.assertIs(pci_report.last_result(), result)
+        saved = ida_loader.IDB_PATH
+        ida_loader.IDB_PATH = "/tmp/another-database.i64"
+        try:
+            self.assertIsNone(pci_report.last_result())
+            _, out = harness.capture_stdout(pci_port._result_for)
+        finally:
+            ida_loader.IDB_PATH = saved
+        # a fresh parse of the database that is open, not the other one's result
+        self.assertIn("Parsing the RTTI of this database first", out)
+
+    def test_the_same_database_reuses_its_own_result(self):
+        import pyclassinformer.pci_port as pci_port
+        pci_report, result = self.setUp_result()
+        _, out = harness.capture_stdout(pci_port._result_for)
+        self.assertIs(pci_port._result_for(), result)
+        self.assertEqual(out, "")
 
 
 if __name__ == "__main__":

@@ -715,6 +715,27 @@ class TestExportActions(unittest.TestCase):
         _, output = harness.capture_stdout(action.activate, None)
         self.assertIn("Nothing to export", output)
 
+    def test_the_report_of_another_database_is_not_exported_from_the_chooser(self):
+        """The export action's fallback is ``last_result()``, not the session's.
+
+        "No chooser and no run here" is not the same as "never ran" when the
+        plugin *was* run -- in another database (round 139).
+        """
+        import ida_loader
+        import pyclassinformer.pci_report as pci_report
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        result = harness.quiet(harness.parse, img)
+        pci_report.remember(result)
+        self.chooser.CURRENT["chooser"] = None
+        action = self.chooser.export_action_t("json")
+        saved = ida_loader.IDB_PATH
+        ida_loader.IDB_PATH = "/tmp/another-database.i64"
+        try:
+            _, out = harness.capture_stdout(action.activate, None)
+        finally:
+            ida_loader.IDB_PATH = saved
+        self.assertIn("the last run was in another database", out)
+
     def test_a_second_load_of_the_plugin_says_nothing(self):
         """A False for an action this session registered is "already there".
 
