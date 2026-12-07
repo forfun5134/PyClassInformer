@@ -182,6 +182,53 @@ class TestTheNumbersInTheDocs(unittest.TestCase):
     def test_the_readme_claims_no_test_count(self):
         self.assertNotRegex(read(README), r"\b\d+ tests\b")
 
+    def test_every_test_the_documentation_names_exists(self):
+        """A document that cites ``test_something`` keeps it alive.
+
+        Round 122: item 68 cites seven tests by name, and a rename -- or a test
+        that was never written -- would leave the document claiming evidence
+        that is not there.  A name is either a module of ``tests/`` or a ``def``
+        inside one of them.
+        """
+        sources = ""
+        for name in sorted(os.listdir(HERE)):
+            if name.endswith(".py"):
+                sources += read(os.path.join(HERE, name))
+        # only the two documents: the README names a *binary* ``test_x64.exe``,
+        # which is not a test, and the walk would read it as one
+        for path in sorted(os.listdir(os.path.join(ROOT, "docs"))):
+            if not path.endswith(".md"):
+                continue
+            doc = read(os.path.join(ROOT, "docs", path))
+            for name in set(re.findall(r"\b(test_[a-z_0-9]+)\b", doc)):
+                module = os.path.join(HERE, name + ".py")
+                self.assertTrue(
+                    os.path.exists(module) or ("def " + name) in sources,
+                    "{} names {}, which no test defines".format(path, name))
+
+    def test_the_feature_table_counts_its_tests(self):
+        """Every ``module (N)`` in item 66 is the count of that module.
+
+        The table said ``test_port`` (227) while the module had 233, and then
+        238: a number in prose is the kind that goes stale silently (round 122).
+        """
+        import unittest as unittest_module
+        doc = read(os.path.join(ROOT, "docs", "ida-9.5-api-check.md"))
+        pairs = re.findall(r"``(test_[a-z_0-9]+(?:\.[A-Za-z_0-9]+)?)``\s*\((\d+)\)",
+                           doc)
+        self.assertTrue(pairs, "the table no longer states a count")
+        loader = unittest_module.defaultTestLoader
+        for name, claimed in pairs:
+            if "." in name:
+                module_name, class_name = name.split(".")
+                module = __import__(module_name)
+                suite = loader.loadTestsFromTestCase(getattr(module, class_name))
+            else:
+                suite = loader.discover(HERE, pattern=name + ".py")
+            self.assertEqual(int(claimed), suite.countTestCases(),
+                             "{} says {} tests, the module has {}".format(
+                                 name, claimed, suite.countTestCases()))
+
     def test_the_api_check_counts_its_own_tests(self):
         doc = read(os.path.join(ROOT, "docs", "ida-9.5-api-check.md"))
         claimed = re.search(r"test_ida_9_5_api\.py` \((\d+) tests\)", doc)

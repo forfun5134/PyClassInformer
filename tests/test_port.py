@@ -601,6 +601,91 @@ class TestAReportAsTheSource(unittest.TestCase):
         self.assertEqual(why_not, "")
         return document
 
+    def test_a_converted_file_carries_the_signature(self):
+        """The signature is read off the name, so a report has it too (round 122).
+
+        Until this round only the save path wrote it: the same names converted
+        from a JSON report carried none, so importing a report could not tell a
+        moved overload from the method a slot holds -- two ways of making a
+        document and only one of them able to answer the question.
+        """
+        _result, report = self.report_of()
+        row = [r for r in report["vftables"] if r["class"] == "Dog"][0]
+        row["methods"][0]["name"] = "?speak@Dog@@UEAAXXZ"
+        document, why_not = self.port.document_from_report(report)
+        self.assertEqual(why_not, "")
+        dog = [entry for entry in document["vftables"]
+               if entry["class"] == "Dog"][0]
+        self.assertEqual(dog["methods"][0]["signature"], "@UEAAXXZ")
+        self.assertEqual(dog["methods"][0]["method"], "speak")
+        # the other slot was not mangled, and an empty signature says so
+        self.assertEqual(dog["methods"][1]["signature"], "")
+
+    def test_a_converted_file_says_a_slot_holds_another_method(self):
+        """The two ways of making a document now give the same answer."""
+        import ida_name
+        _result, report = self.report_of()
+        row = [r for r in report["vftables"] if r["class"] == "Dog"][0]
+        row["methods"][0]["name"] = "?speak@Dog@@UEAAXXZ"
+        document, why_not = self.port.document_from_report(report)
+        self.assertEqual(why_not, "")
+        img, result = target_of(harness.SI_CLASSES)
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        ida_name.set_name(dog.vfeas[0], "?speak@Dog@@UEAAXH@Z",
+                          ida_name.SN_FORCE | ida_name.SN_NOCHECK)
+        answer = self.port.plan(document, result)
+        self.assertEqual(1, answer["other_signature"])
+        counters, out = harness.capture_stdout(
+            self.port.apply_document, document, result)
+        self.assertEqual(counters["other_signature"], 1)
+        self.assertIn("holds a method with the signature @UEAAXH@Z here and "
+                      "@UEAAXXZ in the port file", out)
+
+    def test_plan_is_not_fooled_by_a_damaged_file(self):
+        """``plan()`` alone: a signature that is not text is "cannot tell".
+
+        ``apply_document()`` puts ``document_problem()`` in front of this, but
+        the preview may be called by a tool that does not -- and a comparison
+        with a number would say "another method" about a damaged file.
+        """
+        import ida_name
+        document = self.document_of()
+        dog_row = [row for row in document["vftables"] if row["class"] == "Dog"][0]
+        dog_row["methods"][0]["name"] = "?speak@Dog@@UEAAXXZ"
+        dog_row["methods"][0]["signature"] = 5
+        img, result = target_of(harness.SI_CLASSES)
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        ida_name.set_name(dog.vfeas[0], "?speak@Dog@@UEAAXH@Z",
+                          ida_name.SN_FORCE | ida_name.SN_NOCHECK)
+        answer = self.port.plan(document, result)
+        self.assertEqual(0, answer["other_signature"])
+
+    def test_a_signature_that_is_not_text_is_refused(self):
+        """A damaged file is refused by name, like every other field."""
+        document = self.document_of()
+        document["vftables"][0]["methods"][0]["signature"] = 5
+        self.assertIn("has a slot whose signature is not text",
+                      self.port.document_problem(document))
+
+    def test_a_key_from_a_later_version_is_ignored(self):
+        """The format is open in both directions (round 122).
+
+        A key this version does not know is not damage: a file written after
+        this round -- with another field in it -- still imports, and a file
+        written *by* this round is read by the version before it, because that
+        one ignores ``signature``.  Refusing unknown keys would make every
+        addition a new ``format_version``.
+        """
+        document = self.document_of()
+        document["future_key"] = 1
+        document["vftables"][0]["future_key"] = {"a": 1}
+        document["vftables"][0]["methods"][0]["signature_from_the_future"] = "@UEAAXXZ"
+        self.assertEqual("", self.port.document_problem(document))
+        img, result = target_of(harness.SI_CLASSES)
+        counters, _out = harness.capture_stdout(
+            self.port.apply_document, document, result)
+        self.assertGreaterEqual(counters["renamed"], 1)
+
     def test_an_older_report_has_only_its_own_paths(self):
         """A report of a version before ``all_hierarchy_paths`` still converts.
 
@@ -3082,6 +3167,40 @@ class TestTheNamesOfAPdb(unittest.TestCase):
         # ... and the plan still says what can take names
         self.assertIn("can take names", text)
 
+    def test_an_access_change_is_a_different_signature(self):
+        """The whole tail is compared, the access specifier included.
+
+        ``U`` and ``M`` are the same method with another access, ``S`` a static
+        one; a build that changed either keeps the same code at the same slot
+        and gets another tail.  The plugin reports it, because it cannot tell
+        "another method" from "the same method, other access" -- the analyst
+        reads the two signatures and ``force`` writes (item 68 of
+        ``docs/ida-9.5-api-check.md``).
+        """
+        import pyclassinformer.pci_port as pci_port
+        self.assertNotEqual(pci_port.slot_signature("?speak@Dog@@UEAAXXZ"),
+                            pci_port.slot_signature("?speak@Dog@@MEAAXXZ"))
+        self.assertEqual("@SAXXZ", pci_port.slot_signature("?foo@Dog@@SAXXZ"))
+
+    def test_the_plan_counts_what_the_apply_counts(self):
+        """One number said twice: the preview cannot promise another (round 122)."""
+        import ida_name
+        import pyclassinformer.pci_port as pci_port
+        _result, document = self.mangled_source()
+        img, result = target_of(harness.SI_CLASSES)
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        for ea in dog.vfeas:
+            ida_name.set_name(ea, "?speak@Dog@@UEAAXH@Z",
+                              ida_name.SN_FORCE | ida_name.SN_NOCHECK)
+        answer = pci_port.plan(document, result)
+        self.assertEqual(2, answer["other_signature"])
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, document, result)
+        self.assertEqual(2, counters["other_signature"])
+        self.assertIn("2 slots hold another method here than in the port file, "
+                      "so their names stay", pci_port.format_plan(answer))
+        self.assertEqual(1, out.count("holds a method with the signature"))
+
     def test_a_forced_write_still_writes(self):
         """The signature is a reason to say, not a veto: ``force`` is the user's."""
         import ida_name
@@ -3119,6 +3238,11 @@ class TestTheNamesOfAPdb(unittest.TestCase):
         # an operator, a template, an auto name, a demangled name: no signature
         for name in ("??4Dog@@QEAAAEAV0@AEBV0@@Z", "?$foo@VBar@@QAEXXZ",
                      "sub_140001000", "Dog::speak", "", "?speak@Dog@@Z"):
+            self.assertEqual("", pci_port.slot_signature(name), name)
+        # a static data member is not a function: its tail starts with a digit
+        # ("2" public, "1" protected, "0" private), and a vftable slot never
+        # holds one -- saying "another method" there would be a wrong sentence
+        for name in ("?value@Dog@@2HA", "?count@Dog@@0HA", "?flag@Dog@@1_NA"):
             self.assertEqual("", pci_port.slot_signature(name), name)
 
     def test_the_mangled_names_are_in_the_file(self):
