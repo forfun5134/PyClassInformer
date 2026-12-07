@@ -2383,6 +2383,15 @@ them was a wrong *explanation* rather than a wrong call.
     rewritten.  What changed is that 24 of them are now read by a test, and the
     23 above have a reason written next to them.
 
+    **Round 123 made this a script** (item 69, ``tools/sentences.py``): the walk
+    above was run by hand, and its three numbers cannot be reproduced from the
+    rule it wrote down -- the rule reads as 75 or as 95 of the same 112.  The
+    script states one reading, prints the sentences it cannot see (20 *partly*,
+    17 with no twelve letters in a test, each explained), and refuses to let one
+    go unexplained.  Its numbers are the ones that count; the 112, 89 and 23
+    above are kept as what round 119 reported, not as a measurement anybody can
+    repeat.
+
 66. **The features, one row each, and what proves them (round 120).**  The
     rounds above say what the *calls* do; this is the other direction -- every
     feature a person can use, where it is entered, and what stands behind it.
@@ -2409,7 +2418,7 @@ them was a wrong *explanation* rather than a wrong call.
     | 12 | the exports: JSON, CSV, text | three menu entries and three in the list's right-click menu | ``test_report`` | 7.1-7.4 |
     | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (240) | 9.1-9.51, 9.52-9.74 open |
     | 14 | the seven menu entries, the hotkey and the toolbar | the menu bar menu, ``Alt+Shift+L``, the toolbar | ``test_ui``, ``test_qtutils`` | 9.70-9.78 |
-    | 15 | every sentence the plugin says | the Output window | ``test_the_sentences`` (25), item 65 | 8.1-8.13 |
+    | 15 | every sentence the plugin says | the Output window | ``test_the_sentences`` (25), ``test_sentences_tool`` (15), items 65 and 69 | 8.1-8.13 |
     | 16 | the IDA 9.5 layer itself: the 9.5 calls, the older ones, ARM/ARM64 | all of the above | ``test_ida_9_5_api``, ``test_ida_compat``, ``test_apidocs``, ``test_sdk_check`` | every row of §1-§9 |
 
     What the table made clear, and what did not need a change:
@@ -2607,6 +2616,88 @@ them was a wrong *explanation* rather than a wrong call.
       still need two builds of the same binary; the mock proves the *logic* of
       the comparison, not that a real PDB's names are shaped the way the tests
       assume.
+
+69. **The sentences, as a script, and what a hand count could not do (round
+    123).**  Item 65 walked every sentence by hand and wrote three numbers down:
+    112 sentences, 89 named by a test, 23 explained in prose.  A hand count
+    cannot be re-run, and when this round wrote its rule down it turned out not
+    to name one number at all -- "a prefix of one of its value-free runs, letters
+    only and at least twelve of them" reads as *the whole run* (75 of the 112 on
+    this tree) or as *any twelve letters of it* (95), and 89 was neither.  So the
+    walk is a script now, ``tools/sentences.py``, and its rule is the whole of
+    what it does:
+
+    * a **sentence** is the constant text of a ``print()``/``msg()`` call in
+      ``pyclassinformer_plugin.py`` or under ``pyclassinformer/`` -- directly,
+      through ``%``, through ``.format()`` or as an f-string.  A text assembled
+      elsewhere (``print(PREFIX + text)``) is not one: the words are the other
+      function's, and that is why ``refusal_sentence()``'s three sentences are
+      quoted by a test of their own (``tests/test_the_sentences.py``);
+    * the plugin's prefix (``[PyClassInformer]``, ``PyClassInformer:``) and its
+      own name are **not words** of a sentence: a test asserts the words after
+      the prefix, and the name is in hundreds of assertions that have nothing to
+      do with the sentence being read;
+    * the rest is split at the values it fills in, each run is reduced to its
+      letters, and the tests are read **as the parser sees them** -- every string
+      constant of ``tests/``, with implicit concatenation already joined, so a
+      wrapped sentence is still one string and two unrelated strings are still
+      two.  A digit in a test is a *boundary*, not glue: ``"at 3 was"`` must not
+      read as the word ``atwas``;
+    * then, per sentence: **whole** when a run of at least twelve letters is
+      inside one test string; **partly** when only a window of twelve letters is,
+      and the window is printed; **not at all** when neither.
+
+    On this tree, verbatim::
+
+        sentences: 112 in 14 files: 75 quoted whole, 20 partly, 17 with no twelve letters in a test (10 of them skeletons)
+
+    The 20 *partly* sentences are printed one per line with the window that is
+    in a test (``'ParsingtheRT'``, ``'thiscannotbe'``, ...), so a reader can see
+    what was matched and judge it.  The 17 that no twelve letters of are in a
+    test are the ones this round had to explain, and they split cleanly:
+
+    * **ten are skeletons** -- ``"  %s: %s"``, ``"  %-14s %-62s %s"``,
+      ``"############### %s (%s) ###############%s"``, ``"%s%s"``,
+      ``"[PyClassInformer] %s"``, ``"[PyClassInformer] %s%s"``,
+      ``"[PyClassInformer] Warning: {}"``, the two indented lines
+      (``"          {}: {}"``, ``"          at {}"``): nothing but values and
+      punctuation, so there is nothing to quote;
+    * **seven are short**: ``"[PyClassInformer] Starting"``, two
+      ``"[PyClassInformer] Done"``, two ``"[PyClassInformer] Canceled"``,
+      ``"[PyClassInformer]%s, loaded from %s"`` (the only words are "loaded
+      from", eleven letters) and ``"[PyClassInformer] Names of {} saved to {}
+      (from {})."`` (the words are "Names of" and "saved to", seven and eight
+      letters).  Every one of these *is* asserted by a test -- ``test_ui.py``
+      quotes the banner and the three one-word lines, ``test_port.py`` quotes
+      "Names of 2 vftables saved to" -- the window the walk needs is simply
+      coarser than the words a human writes.
+
+    So the audit's own invariant is unchanged and now enforced: **every sentence
+    is either quoted by a test or has a written reason**, and
+    ``python3 tools/sentences.py --check`` fails when a sentence becomes
+    unquoted without one, or when a reason outlives the sentence it was written
+    for (a reworded line must be re-read).  ``tests/test_sentences_tool.py`` runs
+    both refusals against a stand-in repository -- a new unquoted sentence is
+    caught, a dead reason is caught -- pins the readers (``%``, ``.format()``,
+    f-strings, a text assembled elsewhere, the prefix and the name, the digit
+    boundary, a wrapped test), and asserts that this document quotes the
+    script's header line **verbatim**, so the numbers above cannot drift from
+    the code.
+
+    What the script does **not** claim:
+
+    * *partly* is a pointer, not proof.  Twelve letters is a weak test on
+      purpose (a longer window would call "Names of 2 vftables saved to"
+      unquoted); it proves a test contains those twelve letters, and the window
+      is printed so the reader can see whether that is the sentence or a
+      coincidence.  ``'isnotreporte'`` of the 8192-byte warning is the one worth
+      a second look;
+    * it reads *string constants*: a test that assembles the expected sentence at
+      run time out of pieces is invisible to it, and so is a sentence that never
+      reaches a ``print()`` -- such as the three ``refusal_sentence()`` builds;
+    * the two hand numbers of round 119 are superseded, not corrected: 89/23
+      cannot be reproduced, and that is the defect this round removes.  The
+      numbers that count from here are the script's.
 
 ## 5. The message channel (`print`)
 

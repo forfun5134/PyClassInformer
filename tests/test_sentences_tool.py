@@ -1,0 +1,185 @@
+"""The sentence walk as a script (``tools/sentences.py``, round 123).
+
+Round 119 walked this by hand: 112 sentences, 89 of them named by a test, 23
+explained in prose.  A hand count cannot be re-run, and when this round wrote the
+rule down it turned out that "a prefix of a value-free run, letters only, at
+least twelve" reads three ways -- 75, 95 and 108 of the 112 sentences on this
+tree.  The script states one reading, prints the sentences it cannot see, and
+refuses to let one of them go unexplained; these tests pin the readers, the
+refusal, and the numbers the documentation quotes.
+
+The walk reads the repository it is pointed at, so the fixtures here are small
+stand-ins: a package with one module that prints, and a ``tests/`` directory with
+the strings a test would assert.
+"""
+
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+
+import sentences                                          # noqa: E402
+
+
+class TestOneText(unittest.TestCase):
+    """What counts as a sentence's text, and what is left of it."""
+
+    def test_a_constant(self):
+        import ast
+        node = ast.parse('print("a line")').body[0].value.args[0]
+        self.assertEqual("a line", sentences.constant_text(node))
+
+    def test_through_percent(self):
+        import ast
+        node = ast.parse('print("the value is %s" % value)').body[0].value.args[0]
+        self.assertEqual("the value is %s", sentences.constant_text(node))
+
+    def test_through_format(self):
+        import ast
+        node = ast.parse('print("the value is {}".format(value))').body[0].value.args[0]
+        self.assertEqual("the value is {}", sentences.constant_text(node))
+
+    def test_an_f_string(self):
+        import ast
+        node = ast.parse('print(f"the value is {value}")').body[0].value.args[0]
+        self.assertEqual("the value is {}", sentences.constant_text(node))
+
+    def test_a_text_assembled_elsewhere_is_not_a_sentence(self):
+        """``print(PREFIX + text)``: the words are another function's."""
+        import ast
+        node = ast.parse('print(PREFIX + text)').body[0].value.args[0]
+        self.assertIsNone(sentences.constant_text(node))
+        node = ast.parse('print(text)').body[0].value.args[0]
+        self.assertIsNone(sentences.constant_text(node))
+
+    def test_the_prefix_and_the_plugin_name_are_not_words(self):
+        self.assertEqual("", sentences.body("[PyClassInformer] "))
+        self.assertEqual("Names of {}", sentences.body("[PyClassInformer] Names of {}"))
+        self.assertEqual(["Namesof", "savedto", ""],
+                         sentences.runs_of("[PyClassInformer] Names of {} saved to {}"))
+        # the plugin's own name inside a sentence is not evidence either
+        self.assertEqual(["thestringat", "isbyteslong"],
+                         sentences.runs_of(
+                             "[PyClassInformer] the string at {:#x} is PyClassInformer "
+                             "bytes long"))
+
+
+class TestAStandInRepository(unittest.TestCase):
+    """A package that prints, and a tests/ directory that may or may not."""
+
+    def build(self, printed, asserted):
+        root = tempfile.mkdtemp(prefix="pci_walk_")
+        os.makedirs(os.path.join(root, "pyclassinformer"))
+        os.makedirs(os.path.join(root, "tests"))
+        with open(os.path.join(root, "pyclassinformer_plugin.py"), "w") as handle:
+            handle.write("def run():\n")
+            for line in printed:
+                handle.write("    print(%r)\n" % (line,))
+        with open(os.path.join(root, "tests", "test_one.py"), "w") as handle:
+            handle.write("import unittest\n\n\nclass T(unittest.TestCase):\n")
+            if not asserted:
+                handle.write("    def test_it(self):\n        self.assertTrue(True)\n")
+            for line in asserted:
+                handle.write("    def test_it(self):\n"
+                             "        self.assertIn(%r, out)\n\n" % (line,))
+        self.addCleanup(shutil.rmtree, root, True)
+        return root
+
+    def test_a_sentence_a_test_quotes_whole(self):
+        root = self.build(["[PyClassInformer] the alpha value was refused"],
+                          ["the alpha value was refused"])
+        buckets = {row[2]: row[3] for row in sentences.walk(root)}
+        self.assertEqual("whole",
+                         buckets["[PyClassInformer] the alpha value was refused"])
+
+    def test_a_sentence_a_test_quotes_in_part(self):
+        """The test asserts a fragment: the window says which one."""
+        root = self.build(["[PyClassInformer] the alpha value was refused outright"],
+                          ["the alpha value was refused"])
+        buckets = {row[2]: row[3] for row in sentences.walk(root)}
+        self.assertEqual("partly",
+                         buckets["[PyClassInformer] the alpha value was refused "
+                                 "outright"])
+
+    def test_a_value_in_a_test_is_a_boundary(self):
+        """A digit is a boundary: a test's "at 3 was" is not the word "atwas"."""
+        root = self.build(["[PyClassInformer] the alpha was refused"], [])
+        with open(os.path.join(root, "tests", "test_one.py"), "a") as handle:
+            handle.write("OTHER = 'the alpha was at 3 refused'\n")
+        values = [value for _name, value in sentences.test_strings(root)]
+        self.assertTrue(any("\x00" in value for value in values), values)
+        self.assertFalse(any("atwas" in value for value in values), values)
+
+    def test_a_wrapped_test_still_holds_the_sentence(self):
+        """The parser joins implicit concatenation: a wrap is not a gap."""
+        root = tempfile.mkdtemp(prefix="pci_walk_")
+        self.addCleanup(shutil.rmtree, root, True)
+        os.makedirs(os.path.join(root, "pyclassinformer"))
+        os.makedirs(os.path.join(root, "tests"))
+        with open(os.path.join(root, "pyclassinformer_plugin.py"), "w") as handle:
+            handle.write("print('[PyClassInformer] the beta value was refused')\n")
+        with open(os.path.join(root, "tests", "test_one.py"), "w") as handle:
+            handle.write("EXPECTED = ('the beta value was '\n"
+                         "            'refused')\n")
+        buckets = {row[2]: row[3] for row in sentences.walk(root)}
+        self.assertEqual("whole",
+                         buckets["[PyClassInformer] the beta value was refused"])
+
+    def test_a_sentence_nothing_quotes_is_a_gap(self):
+        root = self.build(["[PyClassInformer] the gamma value was refused"], [])
+        self.assertEqual("not at all",
+                         {row[2]: row[3] for row in sentences.walk(root)}
+                         ["[PyClassInformer] the gamma value was refused"])
+        before = sentences.NOT_SENTENCES
+        sentences.NOT_SENTENCES = ()
+        try:
+            self.assertEqual(1, sentences.check(root))
+        finally:
+            sentences.NOT_SENTENCES = before
+
+    def test_a_reason_that_outlives_its_sentence_fails(self):
+        root = self.build(["[PyClassInformer] the delta value was refused"], [])
+        before = sentences.NOT_SENTENCES
+        sentences.NOT_SENTENCES = (
+            ("[PyClassInformer] the delta value was refused", "short", "quoted"),
+            ("[PyClassInformer] a sentence that is gone", "short", "quoted"),
+        )
+        try:
+            self.assertEqual(1, sentences.check(root))
+        finally:
+            sentences.NOT_SENTENCES = before
+
+
+class TestThisRepository(unittest.TestCase):
+    """The walk on the real tree, and the numbers the documentation quotes."""
+
+    def test_every_sentence_is_accounted_for(self):
+        self.assertEqual(0, sentences.check(ROOT))
+
+    def test_the_documentation_quotes_the_walk(self):
+        """The header line is in the document verbatim, so it cannot drift."""
+        lines, _numbers = sentences.report(ROOT)
+        header = lines[0]
+        with open(os.path.join(ROOT, "docs", "ida-9.5-api-check.md"),
+                  encoding="utf-8") as handle:
+            doc = handle.read()
+        self.assertIn(header, doc)
+
+    def test_every_partly_quoted_sentence_names_a_window_that_exists(self):
+        """``partly`` is printed with its evidence: the window, in a test."""
+        strings = sentences.test_strings(ROOT)
+        for _path, _line, text, bucket, window in sentences.walk(ROOT):
+            if bucket == "partly":
+                self.assertTrue(window, text)
+                self.assertTrue(any(window in value for _name, value in strings),
+                                "{}: the window {!r} is in no test".format(text,
+                                                                          window))
+
+
+if __name__ == "__main__":
+    unittest.main()
