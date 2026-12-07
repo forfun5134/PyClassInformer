@@ -50,7 +50,7 @@ with the numbers the table quotes:
 
 | Check | What it compares | Result on this tree |
 | --- | --- | --- |
-| `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` *and* in `pyclassinformer_plugin.py`, the file IDA loads (330 call sites; round 112 widened the sweep to it) against the Python signature in `apidoc/`, `pywraps/` and `python/` (877 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name against the export list, the module's header *and* its Python source (§4.36), and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**; **94 of the 330 call sites are compared** with a documented signature and **131 with the C++ prototype** in the module's header, a leading return buffer taken off the parameters first (§4.76); 77 call this repository's own module (not IDAPython), 28 construct an SDK type, and **0** have neither (§4.35); the cross-check of the one rule the comparison needs is printed with it, and it is blunt: the prototype and the Python layer agree on the shape of **31 of the 75** names both describe (§4.76); **0 of the 88 called names unknown** (83 in the export list, 5 only in the module's Python source, which the export list does not list at all, §4.36), **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
+| `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` *and* in `pyclassinformer_plugin.py`, the file IDA loads (331 call sites; round 112 widened the sweep to it) against the Python signature in `apidoc/`, `pywraps/` and `python/` (877 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name against the export list, the module's header *and* its Python source (§4.36), and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**; **94 of the 331 call sites are compared** with a documented signature and **131 with the C++ prototype** in the module's header, a leading return buffer taken off the parameters first (§4.76); 78 call this repository's own module (not IDAPython), 28 construct an SDK type, and **0** have neither (§4.35); the cross-check of the one rule the comparison needs is printed with it, and it is blunt: the prototype and the Python layer agree on the shape of **31 of the 75** names both describe (§4.76); **0 of the 88 called names unknown** (83 in the export list, 5 only in the module's Python source, which the export list does not list at all, §4.36), **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
 | `surface` | every name the mock exposes (598) against the headers, the Python layer and the export list | **80 not in the SDK**, all visibly model-only (§4.17; the newest is `ida_loader.IDB_PATH`, the path the tests move the session to of round 137 (§82), then `ida_kernwin.Choose.REFRESHED`, the refresh record of round 127 (§73), then `ida_kernwin.Form.DISABLED`, the greying-out record of round 126 (§72), then `ida_kernwin.MENUS`, the menu registry of round 116 (§62), then `ida_kernwin.TIMERS` and `ida_kernwin.HEADLESS`, the timer registry of round 112 (§58), `idc.REFUSED_MEMBERS` (§50), the jump lists `ida_kernwin.JUMPED`, `JUMP_CALLS` and `REFUSED_JUMPS` (§49), then `image.name_kind` (§4.42), `image.owner_of_name`, `image.delete_name` and `ida_name._free_variation`, §4.39) |
 | `constants` | every integer constant of the mock (266) against every `#define`, `enum` and `const` of the headers and the `pywraps/` layer | **258 compared** (4 of them through their `OBSOLETE_*` original), **0 disagree**, 8 have no integer form in the SDK |
 | `signatures` | every callable the mock defines (257) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (119) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 27 compared directly and **18 through their `idc` name** (§4.37), 209 not resolvable (161 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 119 module-level functions exists** (105 in the export list, 14 only in the Python source, §4.36) |
@@ -69,7 +69,7 @@ citations to 827 without the rows following).  Neither can go stale now without 
 <!-- sdk_check:begin -- written by `sdk_check.py ... counts --update`, checked by `sdk_check.py ...` -->
 ```text
 arguments: 61 parameters of the model are never read, 61 of them are on the §4.30 list, 0 are not
-calls: 330 call sites: 94 compared with a documented signature, 131 compared with the header declaration, 0 problems; 77 call this repository's own module (not IDAPython), 28 construct an SDK type, 0 have neither (0 names)
+calls: 331 call sites: 94 compared with a documented signature, 131 compared with the header declaration, 0 problems; 78 call this repository's own module (not IDAPython), 28 construct an SDK type, 0 have neither (0 names)
 calls: the prototype and the Python layer give the same shape for 31 of the 75 names both describe; the rest are the binding doing more than dropping a return buffer (varargs, output parameters, an overload)
 calls: 88 called names: 83 in the export list, 5 only in the module's Python source, 0 unknown: 
 calls: 8 of the 88 called functions carry a deprecation note (8 only in fallbacks for older IDAs, 0 reached on this SDK):
@@ -2418,7 +2418,7 @@ them was a wrong *explanation* rather than a wrong call.
     | 10 | the class folders of *Functions*/*Names*, and the tree window | ``exana``, ``mvvm``, ``mvcd`` | ``test_ui`` (the folder and tree classes) | 6.2-6.3, 6.6-6.7 |
     | 11 | library classes: the ``FUNC_LIB`` flag and the colours | automatic | ``test_utils``, ``test_colors``, ``lib_classes.json``'s own rules test | 5.7-5.8, 9.14, 9.34, 9.37 |
     | 12 | the exports: JSON, CSV, text | three menu entries and three in the list's right-click menu | ``test_report`` | 7.1-7.4 |
-    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (257) | 9.1-9.51, 9.52-9.74 open |
+    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (259) | 9.1-9.51, 9.52-9.74 open |
     | 14 | the seven menu entries, the hotkey and the toolbar | the menu bar menu, ``Alt+Shift+L``, the toolbar | ``test_ui``, ``test_qtutils`` | 9.70-9.78 |
     | 15 | every sentence the plugin says | the Output window | ``test_the_sentences`` (26), ``test_sentences_tool`` (17), items 65 and 69 | 8.1-8.13 |
     | 16 | the IDA 9.5 layer itself: the 9.5 calls, the older ones, ARM/ARM64 | all of the above | ``test_ida_9_5_api``, ``test_ida_compat``, ``test_apidocs``, ``test_sdk_check`` | every row of §1-§9 |
@@ -2652,7 +2652,7 @@ them was a wrong *explanation* rather than a wrong call.
 
     On this tree, verbatim::
 
-        sentences: 131 in 15 files: 90 quoted whole, 24 partly, 17 with no twelve letters in a test (10 of them skeletons)
+        sentences: 133 in 15 files: 90 quoted whole, 26 partly, 17 with no twelve letters in a test (10 of them skeletons)
 
     The 23 *partly* sentences are printed one per line with the window that is
     in a test (``'ParsingtheRT'``, ``'thiscannotbe'``, ...), so a reader can see
@@ -3685,6 +3685,49 @@ them was a wrong *explanation* rather than a wrong call.
       random orders are module orders, and unittest keeps the tests of a class
       in alphabetical order.  What the round fixed is the two leaks the reverse
       order found, and the reset now models a real IDA for the decoy.
+
+87. **The sentence that says why a parse is needed (round 142).**
+    `pci_port._result_for()` is what the three *Save/Preview/Import the RTTI
+    names...* actions call, and when there is no result for this database it
+    parses first and says so: "Parsing the RTTI of this database first (no
+    earlier run)."  That parenthetical was true while the plugin kept one result
+    for the session.  Since round 139 it covers three situations, and in two of
+    them it is false:
+
+    * nothing has run in this session -- "no earlier run" is right;
+    * the run was in **another database** -- there *was* an earlier run, and
+      the analyst just made it (item 84);
+    * the run was **here and found no RTTI** -- `run_pci()` remembers ``None``
+      then, on purpose, so that the export actions do not hand out an older
+      run's data (pyclassinformer.py:88-90), and a run that found nothing is
+      still a run.
+
+    `pci_report.no_result_reason()` answers which of the three it is -- ``never``
+    when ``LAST_RESULT["time"]`` is unset (no run has been remembered),
+    ``other_database`` when the key of item 84 is not this database's, and
+    ``empty`` otherwise -- and `_result_for()` prints the matching
+    parenthetical: "(no earlier run)", "(the last run was in another
+    database)", "(the last run found no RTTI here)".  The three are tested in
+    `tests/test_port.py::TestARunBelongsToOneDatabase`, one each.
+
+    The round also learned something about its own evidence.  One of the
+    mutations below swaps ``!=`` for ``==``, which changes no byte of the file's
+    length, and the check copies the original back within the same second: a
+    ``.pyc`` records a source file's size and timestamp, so Python went on
+    running the *mutated* bytecode and a probe read "empty" where the source
+    said "other_database".  The mutation script now touches the restored file
+    and drops every ``__pycache__``; every result below was re-read after that.
+    A "caught" that comes from stale bytecode is not evidence.
+
+    What it does **not** claim:
+
+    * that a run which *raised* is told apart from one that found nothing:
+      `run_pci()` catches the exception, says "RTTI parsing failed." with it, and
+      remembers ``None``; the parse that follows is the same either way, and the
+      analyst has already been told why;
+    * that the sentence is worth a different wording for the third case in a
+      real database: it is the honest one, and row 9.84's *Save the RTTI names*
+      step now expects it (the row said "no earlier run" until this round).
 
 ## 5. The message channel (`print`)
 
