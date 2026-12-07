@@ -86,8 +86,17 @@ class TestTheRequireHelper(ApiCase):
         import ida_idaapi
         import pyclassinformer.pci_report as pci_report
         pci_report.LAST_RESULT["result"] = "a value a reload forgets"
-        ida_idaapi.require("pyclassinformer.pci_report")
-        self.assertIsNone(pci_report.LAST_RESULT["result"])
+        try:
+            ida_idaapi.require("pyclassinformer.pci_report")
+            self.assertIsNone(pci_report.LAST_RESULT["result"])
+        finally:
+            # ``pci_report`` requires ``msvc_rtti``, so the reload above made new
+            # function objects there; ``pci_annotate`` holds one of them
+            # (``_plural``) and would still point at the old one.  A real plugin
+            # reload requires every module in order and ends consistent
+            # (pyclassinformer.py:9-17); a lone require is this test's doing, so
+            # it loads the module that holds the alias again (round 141).
+            ida_idaapi.require("pyclassinformer.pci_annotate")
 
     def test_the_module_is_bound_in_the_callers_globals(self):
         """ "The importing module ... will have the loaded module bound to its

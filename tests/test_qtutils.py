@@ -38,8 +38,16 @@ class QtTestCase(unittest.TestCase):
 
     def setUp(self):
         self.saved_modules = dict((name, sys.modules.get(name)) for name in _QT_MODULES)
+        import ida_idaapi
         import ida_pro
         self.saved_sdk = ida_pro.IDA_SDK_VERSION
+        #: ``ida_idaapi`` never has the macro in a real IDA (it is exported by
+        #: ``ida_pro``, pro.h:36), so a test that writes one there has to take it
+        #: away again: the value is kept with whether it was there at all, or the
+        #: next test module finds an attribute the export list does not have
+        #: (round 141 -- two tests here used to leave ``0`` and ``940`` behind)
+        self.saved_api = (hasattr(ida_idaapi, "IDA_SDK_VERSION"),
+                          getattr(ida_idaapi, "IDA_SDK_VERSION", None))
 
     def tearDown(self):
         for name, module in self.saved_modules.items():
@@ -47,12 +55,27 @@ class QtTestCase(unittest.TestCase):
                 sys.modules.pop(name, None)
             else:
                 sys.modules[name] = module
+        import ida_idaapi
         import ida_pro
         ida_pro.IDA_SDK_VERSION = self.saved_sdk
+        was_there, value = self.saved_api
+        if was_there:
+            ida_idaapi.IDA_SDK_VERSION = value
+        elif hasattr(ida_idaapi, "IDA_SDK_VERSION"):
+            del ida_idaapi.IDA_SDK_VERSION
 
     def use_sdk(self, version):
         import ida_pro
         ida_pro.IDA_SDK_VERSION = version
+
+    def use_api_sdk_version(self, value):
+        """Write ``ida_idaapi.IDA_SDK_VERSION`` -- an attribute a real IDA lacks.
+
+        ``tearDown`` takes it away again (round 141), so a test can set the
+        decoy the Qt code must not believe without having to restore it.
+        """
+        import ida_idaapi
+        ida_idaapi.IDA_SDK_VERSION = value
 
     def install(self, pyside6=True, pyqt5=True, version="6.12.0"):
         """Make exactly the requested bindings importable.
@@ -151,37 +174,74 @@ class TestTheBindingChoice(QtTestCase):
         Reading only ``ida_idaapi`` (as the last resort used to) answers 0 in
         every real IDA, so the Qt binding was never chosen by version.
         """
-        import ida_idaapi
         import ida_pro
         import pyclassinformer.ida_compat as ida_compat
         import pyclassinformer.qtutils as qtutils
-        saved_pro, saved_api = ida_pro.IDA_SDK_VERSION, ida_idaapi.IDA_SDK_VERSION
+        self.use_sdk(950)
+        self.use_api_sdk_version(0)
         saved = ida_compat.get_sdk_version
-        ida_pro.IDA_SDK_VERSION = 950
-        ida_idaapi.IDA_SDK_VERSION = 0
         ida_compat.get_sdk_version = lambda: (_ for _ in ()).throw(ImportError("no"))
         try:
             self.assertEqual(qtutils.ida_sdk_version(), 950)
         finally:
-            ida_pro.IDA_SDK_VERSION, ida_idaapi.IDA_SDK_VERSION = saved_pro, saved_api
             ida_compat.get_sdk_version = saved
 
     def test_the_last_resort_answers_zero_when_nothing_is_a_number(self):
         """A broken embedding must give 0, not raise."""
-        import ida_idaapi
-        import ida_pro
         import pyclassinformer.ida_compat as ida_compat
         import pyclassinformer.qtutils as qtutils
-        saved_pro, saved_api = ida_pro.IDA_SDK_VERSION, ida_idaapi.IDA_SDK_VERSION
-        saved = ida_compat.get_sdk_version
+        import ida_pro
         ida_pro.IDA_SDK_VERSION = "not a version"
-        ida_idaapi.IDA_SDK_VERSION = object()
+        self.use_api_sdk_version(object())
+        saved = ida_compat.get_sdk_version
         ida_compat.get_sdk_version = lambda: (_ for _ in ()).throw(ImportError("no"))
         try:
             self.assertEqual(qtutils.ida_sdk_version(), 0)
         finally:
-            ida_pro.IDA_SDK_VERSION, ida_idaapi.IDA_SDK_VERSION = saved_pro, saved_api
             ida_compat.get_sdk_version = saved
+
+
+class TestTheDecoyIsTakenAway(QtTestCase):
+    """What a Qt test writes into ``ida_idaapi`` does not outlive it.
+
+    A real ``ida_idaapi`` has no ``IDA_SDK_VERSION`` (pro.h:36 exports the macro
+    from ``ida_pro``), so an attribute a test writes there is a decoy -- and a
+    decoy that stays behind is what made ``test_ida_version`` pass or fail
+    depending on which module ran before it (round 141).
+    """
+
+    def test_the_decoy_is_there_inside_a_test(self):
+        import ida_idaapi
+        self.use_api_sdk_version(0)
+        self.assertTrue(hasattr(ida_idaapi, "IDA_SDK_VERSION"))
+
+    def test_a_reset_takes_the_decoy_away(self):
+        """``harness.reset_modules()`` models what a real IDA has: no decoy.
+
+        The teardown above is the fix for the two tests that wrote one; this is
+        the net under a test that forgets (round 141).
+        """
+        import harness
+        import ida_idaapi
+        self.use_api_sdk_version(0)
+        harness.reset_modules()
+        self.assertFalse(hasattr(ida_idaapi, "IDA_SDK_VERSION"))
+
+    def test_tear_down_takes_the_decoy_away(self):
+        import ida_idaapi
+
+        class Case(QtTestCase):
+            def runTest(self):
+                self.use_api_sdk_version(0)
+
+        case = Case()
+        case.setUp()
+        try:
+            case.runTest()
+            self.assertTrue(hasattr(ida_idaapi, "IDA_SDK_VERSION"))
+        finally:
+            case.tearDown()
+        self.assertFalse(hasattr(ida_idaapi, "IDA_SDK_VERSION"))
 
 
 class TestWithoutQt(QtTestCase):
