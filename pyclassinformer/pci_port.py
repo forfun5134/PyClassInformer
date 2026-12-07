@@ -1783,7 +1783,7 @@ def _library_flag(start, ea, counters, dry_run=False):
                 "library function; it is still user code.".format(ea))
 
 
-def _library_flags(entry, counters, dry_run=False):
+def _library_flags(entry, counters, dry_run=False, would_make=()):
     """Mark every function of a library class, named or not.
 
     The flag says the *function* comes from a library, and a class is library
@@ -1795,12 +1795,18 @@ def _library_flags(entry, counters, dry_run=False):
     class.
 
     A slot with no function at all is not marked, and says nothing here: the
-    pass that carries a name has already said what happened to that address.
+    pass that carries a name has already said what happened to that address --
+    except in a dry run that would *make* the function (``would_make``), where
+    the run would mark it right after making it, and the preview says so.
     """
     for action in entry.get("actions") or []:
         ea = action.get("ea")
         start, why_not = _function_start(ea)
-        if why_not or start == ida_idaapi.BADADDR:
+        if why_not:
+            continue
+        if start == ida_idaapi.BADADDR:
+            if dry_run and ea in would_make:
+                _count(counters, "library")
             continue
         _library_flag(start, ea, counters, dry_run=dry_run)
 
@@ -1858,6 +1864,7 @@ def apply_plan(answer, options=None, dry_run=False):
                       .format(entry["class"],
                               _bases_text(difference["port"], entry["class"]),
                               _bases_text(difference["here"], entry["class"])))
+        would_make = set()
         for action in entry["actions"]:
             if not action["name"]:
                 if action.get("refused"):
@@ -1884,6 +1891,15 @@ def apply_plan(answer, options=None, dry_run=False):
                         "its slot keeps its own name.".format(ea, why_not))
                 continue
             if start == ida_idaapi.BADADDR and options.add_funcs:
+                if dry_run:
+                    # making the function is a write (round 132): the address is
+                    # counted as the function a run would make -- add_func(ea)
+                    # makes one that starts at ea -- and the plan already knows
+                    # the name it would write there
+                    _count(counters, "added")
+                    _count(counters, "renamed")
+                    would_make.add(ea)
+                    continue
                 try:
                     ida_funcs.add_func(ea)
                 except Exception as e:
@@ -1899,6 +1915,10 @@ def apply_plan(answer, options=None, dry_run=False):
                             "about ({}), so its slot keeps its own name."
                             .format(ea, why_not))
                     continue
+                if start != ida_idaapi.BADADDR:
+                    # add_func() answers a bool; the function that can be read
+                    # back is the fact, and the line says it was added
+                    _count(counters, "added")
             if start == ida_idaapi.BADADDR:
                 _count(counters, "no_function")
                 continue
@@ -1938,7 +1958,8 @@ def apply_plan(answer, options=None, dry_run=False):
             # the class: a slot with no name is still a function of it, and the
             # names were written first so that a slot `add_funcs` made has one
             # (round 131)
-            _library_flags(entry, counters, dry_run=dry_run)
+            _library_flags(entry, counters, dry_run=dry_run,
+                           would_make=would_make)
         if options.comments:
             if _has_text(entry.get("comment")):
                 if dry_run:
@@ -1988,6 +2009,7 @@ COUNTER_WORDS = (
     ("too_long", "too long for IDA"),
     ("failed", "refused by IDA"),
     ("raised", "raised an exception"),
+    ("added", "function added", "functions added"),
     ("library", "marked library"),
     ("hierarchy", "hierarchy comment", "hierarchy comments"),
 )

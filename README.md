@@ -1310,6 +1310,14 @@ class (`rename_func()` writes the flag before it looks at the name). The flag is
 pass of its own now, and a dry run counts it too: its summary says
 `4 renamed, 2 marked library` where it used to stop at `4 renamed`.
 
+Round 132 found the last write that a preview made. `apply_plan()` says a dry run
+"counts what it *would* do and writes nothing", and four of its five writes kept
+that: a rename, a comment, a hierarchy comment and the library flag. The fifth,
+`add_func()` for a slot that holds no function, ran before `dry_run` was looked
+at -- so a preview with that option on created the function, and printed "Would
+port the names ...". It makes nothing now, counts the function it would make
+(`4 renamed, 1 function added`), and a run that makes one says so too.
+
 When one of the fourteen answers is `False`, the line names the entry with both
 answers (`pyclassinformer:port_save (detach True, attach False)`), because which
 of the two calls a real IDA refuses is the one thing nobody has measured yet. The load itself now says which copy it is
@@ -1839,7 +1847,7 @@ rounds, the widgets and the exports.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 77 things that comparison fixed. Round 112 also turned the
+each one — and the 78 things that comparison fixed. Round 112 also turned the
 sweep on `pyclassinformer_plugin.py` itself: the file IDA loads was outside it,
 so its calls and citations were the only ones nobody had compared, and the two
 names it had never mentioned (`detach_action_from_toolbar`, `unregister_timer`)
