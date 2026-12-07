@@ -1070,6 +1070,30 @@ class TestWhatIsSaidOnce(unittest.TestCase):
             dirtree_utils.ensure_dir(tree, "/c/")
         self.assertEqual(out.getvalue().count("could not be made"), 2)
 
+    def test_a_name_check_that_cannot_be_asked_is_said_in_the_next_database(self):
+        import contextlib
+        import io
+        import ida_name
+        import pyclassinformer.pci_port as pci_port
+        saved = ida_name.is_ident
+
+        def refuse(_name):
+            raise RuntimeError("no ida.cfg")
+
+        ida_name.is_ident = refuse
+        pci_port._IDENT_SAID.clear()
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                pci_port.name_ida_can_keep("Dog::speak")
+                pci_port.name_ida_can_keep("Dog::bark")
+                self.loader.IDB_PATH = "/tmp/two.i64"
+                pci_port.name_ida_can_keep("Dog::run")
+        finally:
+            ida_name.is_ident = saved
+            pci_port._IDENT_SAID.clear()
+        self.assertEqual(out.getvalue().count("could not answer whether the"), 2)
+
     def test_a_jump_that_cannot_move_is_said_in_the_next_database(self):
         import contextlib
         import io
