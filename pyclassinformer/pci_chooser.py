@@ -41,6 +41,76 @@ def _jump(ea):
     return False
 
 
+#: The entries of the *window* rather than of the menu bar -- the same
+#: ``(name, label, what)`` shape as ``PORT_ACTIONS`` and ``EXPORT_ACTIONS``, so a
+#: reader can count them, and so a test can tell the plugin's menu entries and
+#: its view entries apart.  ``hide_library`` hides the library classes from the
+#: list; it is offered in the context menu of the list only, because there is
+#: nothing to hide when no list is open (round 127).
+VIEW_ACTIONS = (("pyclassinformer:hide_library",
+                 "PyClassInformer: Hide the library classes",
+                 "hide_library"),)
+
+#: the one view entry, for the code that registers and attaches it
+FILTER_ACTION = VIEW_ACTIONS[0][:2]
+
+#: Whether the library classes are hidden.  A *session* view, not a database
+#: setting: a new list (a new run) shows what the last one showed, and closing
+#: IDA forgets it.  The report, the export and the Method Classifier tree keep
+#: every row -- the filter is about the window, not the data.
+HIDE_LIBRARY = {"on": False}
+
+#: the filter action whose registration failed, so a second attempt says it once
+_FILTER_FAILED = {"said": False}
+
+
+class filter_action_t(ida_kernwin.action_handler_t):
+    """The context-menu entry: hide the library classes, or show them again."""
+
+    def activate(self, ctx):
+        chooser = CURRENT.get("chooser")
+        if chooser is None:
+            print("[PyClassInformer] Note: the list is not open, so there is "
+                  "nothing to filter.")
+            return 1
+        chooser.toggle_library_filter()
+        return 1
+
+    def update(self, ctx):
+        return ida_kernwin.AST_ENABLE_ALWAYS
+
+
+def register_filter_action(register=True):
+    """Register (or unregister) the view entry; ``(ok, why)``.
+
+    The name may be held by a copy of this plugin that a reload left behind, so
+    it is taken back once and registered again -- the same two-round-trip the
+    menu actions of :func:`register_export_actions` do (rounds 104 and 105).
+    The handler reaches the *module's* ``CURRENT``, so the entry of an older copy
+    still toggles the list that is open now.
+    """
+    name, label = FILTER_ACTION
+    if not register:
+        try:
+            ida_kernwin.unregister_action(name)
+        except Exception:
+            pass                    # it was not there: nothing the user can see
+        _FILTER_FAILED["said"] = False
+        return True, ""
+    desc = ida_kernwin.action_desc_t(name, label, filter_action_t(), None, label, -1)
+    try:
+        if ida_kernwin.register_action(desc):
+            _FILTER_FAILED["said"] = False
+            return True, ""
+        ida_kernwin.unregister_action(name)
+        if ida_kernwin.register_action(desc):
+            _FILTER_FAILED["said"] = False
+            return True, ""
+    except Exception as e:
+        return False, "{}: {}".format(type(e).__name__, e)
+    return False, "the name is still taken"
+
+
 EXPORT_ACTIONS = (
     ("pyclassinformer:export_json", "PyClassInformer: Export RTTI report as JSON...", "json"),
     ("pyclassinformer:export_csv", "PyClassInformer: Export RTTI report as CSV...", "csv"),
@@ -129,6 +199,17 @@ def register_export_actions(register=True, only=None):
               "registered ({}). It is not in the {} menu."
               .format(label, why, ida_compat.MENU_LABEL))
 
+    # the view entry lives and dies with these: it is registered when all of
+    # them are, and taken down whenever they are.  It is registered last so the
+    # first warning of a failed load is a menu entry -- the one a user misses
+    if only is None:
+        ok, why = register_filter_action(register=register)
+        if not ok and not _FILTER_FAILED["said"]:
+            _FILTER_FAILED["said"] = True
+            print("[PyClassInformer] Warning: the \"{}\" entry could not be "
+                  "registered ({}). It is not in the context menu of the "
+                  "list.".format(FILTER_ACTION[1], why))
+
 
 register_export_actions(register=True)
 
@@ -162,6 +243,9 @@ def popup_entries():
     except Exception:
         pass
     entries.extend((name, label) for name, label, _fmt in EXPORT_ACTIONS)
+    # the view entry comes last: the three port and three export entries keep
+    # the order of round 103, where a user went looking for the JSON door
+    entries.extend((name, label) for name, label, _what in VIEW_ACTIONS)
     return entries
 
 
@@ -190,11 +274,15 @@ class pci_chooser_t(ida_kernwin.Choose):
         )
         self.data = data
         self.u = pci_utils.utils.get()
-        self.items = []
+        #: every row, in the order the report sorts them; ``items`` is what the
+        #: window shows, which may be a subset (round 127)
+        self.rows = []
         for vftable_ea in pci_report.sorted_vftables(data):
             col = data[vftable_ea]
             values = pci_report.row_values(col, data, self.u, vftable=vftable_ea)
-            self.items.append(values + [col.libflag, vftable_ea])
+            self.rows.append(values + [col.libflag, vftable_ea])
+        self.items = list(self.rows)
+        self.hide_library = HIDE_LIBRARY["on"]
 
         self.libcolor = libcolor
         self.defcolor = defcolor
@@ -202,7 +290,40 @@ class pci_chooser_t(ida_kernwin.Choose):
         #: the same for every COL, so it is read from the class, not from an entry
         #: (a list built without parsing, e.g. an empty one, still works)
         self.libflag = msvc_rtti.RTTICompleteObjectLocator.LIBLIB
+        self.apply_filter()
         CURRENT["chooser"] = self
+
+    # ------------------------------------------------------------------
+    # the view: every row, or the ones a person asked for
+    # ------------------------------------------------------------------
+    def apply_filter(self):
+        """``items`` becomes the rows the filter leaves, in the same order."""
+        if self.hide_library:
+            self.items = [row for row in self.rows if row[-2] != self.libflag]
+        else:
+            self.items = list(self.rows)
+
+    def toggle_library_filter(self):
+        """Hide the library classes or show them again, and say what happened.
+
+        ``Refresh()`` is what makes the window read the new rows: the chooser
+        has a standard Refresh action (``py_kernwin_choose.py:232``) which
+        triggers the same callback, so the way the plugin refreshes is the way
+        the user does.
+        """
+        self.hide_library = not self.hide_library
+        HIDE_LIBRARY["on"] = self.hide_library
+        self.apply_filter()
+        self.Refresh()
+        if self.hide_library:
+            print("[PyClassInformer] Hiding {} of {}: the report, the export "
+                  "and the tree keep every row.".format(
+                      msvc_rtti.plural(len(self.rows) - len(self.items),
+                                       "library class", "library classes"),
+                      msvc_rtti.plural(len(self.rows), "row")))
+        else:
+            print("[PyClassInformer] Showing all {} again, the library "
+                  "classes included.".format(msvc_rtti.plural(len(self.rows), "row")))
 
     # ------------------------------------------------------------------
     # hierarchy helpers (kept for backwards compatibility)
