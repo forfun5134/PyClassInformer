@@ -239,5 +239,138 @@ class TestTheNumbersInTheDocs(unittest.TestCase):
         self.assertEqual(int(claimed.group(1)), suite.countTestCases())
 
 
+class TestTheFunctionsTheDocsName(unittest.TestCase):
+    """A document that writes ``module.function(`` names one that exists.
+
+    Two renames had left their old names in the document (round 144): the
+    description of the ``set_dock_pos()`` fix said ``pyclassinformer.run()`` --
+    the run is `run_pci()` -- and the description of the folder fix still said
+    ``mkdir_answer_name()``, which round 138 replaced with `dterr_name()`.
+    Neither can be grepped: a reader who trusts the document goes looking for a
+    function that is not there, and the fix it describes reads as if it were in
+    another file.
+
+    A name is looked up where the document puts it.  The module list is the
+    folder ``pyclassinformer/``, so a module added tomorrow is covered the day it
+    is added, and the name is either an attribute of that module or a method of
+    a class it defines -- the document writes ``pci_chooser.OnPopup()`` for a
+    method, because that is where a reader will find it.
+    """
+
+    #: the names a document keeps although the code no longer has them, and the
+    #: number of places that may name one.  A name in this list is not free --
+    #: one more place is a document that went back to the old name, which is
+    #: exactly the failure the walk exists for (line 1610 of the API check did go
+    #: back, once, and the item that records it quotes the failure).
+    KEPT = {"dirtree_utils.mkdir_answer_name": 1,   # renamed in round 138
+            "pyclassinformer.run": 2}               # fixed in round 144, quoted
+
+    #: what replaced each of them, which the documents must name as well, so an
+    #: exception cannot outlive the sentence that explains it
+    REPLACED = {"dirtree_utils.mkdir_answer_name": "`dterr_name()`",
+                "pyclassinformer.run": "`run_pci()`"}
+
+    #: names that no module of the package has at all, with the number of places
+    #: that may write them -- counted *wherever* they appear, because the walk
+    #: above only sees a name with its module in front of it, and a sentence that
+    #: describes a fix writes one alone.  The round found this hole by mutating
+    #: the document: putting ``mkdir_answer_name()`` back in the sentence about
+    #: the folder fix (line 3299) left the prefixed count at 1.  The three places
+    #: are the sentence that records the rename (line 3518) and the two in the
+    #: item that explains why it is an exception.
+    GONE = {"mkdir_answer_name": 3}
+
+    def documents(self):
+        """Every document that talks about the code: the README and ``docs/``."""
+        paths = [README]
+        directory = os.path.join(ROOT, "docs")
+        paths += [os.path.join(directory, name)
+                  for name in sorted(os.listdir(directory)) if name.endswith(".md")]
+        return [(path, read(path)) for path in paths]
+
+    def test_a_document_names_functions_that_exist(self):
+        import harness
+        harness.reset_modules()          # the plugin package, with IDA mocked
+        import importlib
+        modules = sorted(name[:-3] for name in os.listdir(PLUGIN_DIR)
+                         if name.endswith(".py"))
+        pattern = re.compile(r"\b(" + "|".join(re.escape(name) for name in modules)
+                             + r")\.([A-Za-z_]\w*)\(")
+        found = 0
+        kept = {}
+        for path, text in self.documents():
+            for index, line in enumerate(text.splitlines(), 1):
+                for module_name, name in pattern.findall(line):
+                    where = "{}.{}".format(module_name, name)
+                    if where in self.KEPT:
+                        kept[where] = kept.get(where, 0) + 1
+                        continue
+                    found += 1
+                    module = importlib.import_module("pyclassinformer." + module_name)
+                    known = hasattr(module, name) or any(
+                        isinstance(value, type) and hasattr(value, name)
+                        for value in vars(module).values())
+                    self.assertTrue(
+                        known,
+                        "{}:{} names {}(), which pyclassinformer/{}.py does not "
+                        "have".format(os.path.basename(path), index, where,
+                                      module_name))
+        self.assertGreater(found, 30, "the walk stopped finding the names")
+        for where, allowed in self.KEPT.items():
+            self.assertEqual(
+                allowed, kept.get(where, 0),
+                "{} is named {} times, {} is the number of places that may name "
+                "an old one".format(where, kept.get(where, 0), allowed))
+
+    def test_a_name_no_module_has_is_counted_wherever_it_is_written(self):
+        """A name written without its module is invisible to the walk above."""
+        text = "".join(text for _path, text in self.documents())
+        for name, allowed in self.GONE.items():
+            found = len(re.findall(r"\b{}\(".format(re.escape(name)), text))
+            self.assertEqual(
+                allowed, found,
+                "{} is written {} times, {} is the number of sentences that "
+                "mean an old name".format(name, found, allowed))
+
+    def test_the_old_name_the_document_keeps_is_still_explained(self):
+        """The exception is a sentence, not a hole in the walk."""
+        text = "".join(text for _path, text in self.documents())
+        for old, new in self.REPLACED.items():
+            self.assertIn(old + "()", text)
+            self.assertIn(new, text)
+
+    def test_the_numbers_of_the_walk_are_the_ones_the_document_states(self):
+        """Item 89 counts itself, and a count in prose goes stale silently.
+
+        The sentence says how many names the walk reads and where they are; the
+        walk is run again here over the same documents, module list and pattern.
+        """
+        import harness
+        harness.reset_modules()
+        modules = sorted(name[:-3] for name in os.listdir(PLUGIN_DIR)
+                         if name.endswith(".py"))
+        pattern = re.compile(r"\b(" + "|".join(re.escape(name) for name in modules)
+                             + r")\.([A-Za-z_]\w*)\(")
+        counts = {}
+        for path, text in self.documents():
+            counts[os.path.basename(path)] = len(pattern.findall(text))
+        # the sentence is wrapped over two lines in the document, so it is read
+        # with its whitespace flattened: a re-wrap must not fail the count
+        doc = " ".join(read(os.path.join(ROOT, "docs",
+                                         "ida-9.5-api-check.md")).split())
+        claimed = re.search(
+            r"It is (\d+) names over (\d+) modules today \((\d+) in the README, "
+            r"(\d+) in this document, (\d+) in `docs/real-ida-checks\.md`\)",
+            doc)
+        self.assertIsNotNone(claimed, "item 89 no longer states the numbers")
+        claimed = [int(number) for number in claimed.groups()]
+        self.assertEqual(claimed, [sum(counts.values()), len(modules),
+                                   counts["README.md"],
+                                   counts["ida-9.5-api-check.md"],
+                                   counts["real-ida-checks.md"]],
+                         "item 89 says {}, the walk counts {}".format(
+                             claimed, counts))
+
+
 if __name__ == "__main__":
     unittest.main()

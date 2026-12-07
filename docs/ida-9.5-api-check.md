@@ -1607,7 +1607,7 @@ them was a wrong *explanation* rather than a wrong call.
     reason, and both are named.
 
     `set_dock_pos()` is "``\\return`` success" (kernwin.hpp:5493; the
-    declaration is :5495) and `pyclassinformer.run()` ignored it twice: the
+    declaration is :5495) and `pyclassinformer.run_pci()` ignored it twice: the
     floating step and the dock-into-the-Functions-window step.  A refused float
     leaves a widget that is not floating, a refused dock leaves it somewhere the
     user did not ask for, and in both cases the tree opened and the run went on
@@ -3296,7 +3296,7 @@ them was a wrong *explanation* rather than a wrong call.
 
     The fix is small and is in the answer, not in the call:
 
-    * `mkdir_answer_name()` turns an answer into its `DTE_*` name for a
+    * `dterr_name()` turns an answer into its `DTE_*` name for a
       sentence, from the module the running IDA has and with the documented
       values as the fallback (`DTE_OK` 0, `DTE_ALREADY_EXISTS` 1), which is what
       the offline harness gets;
@@ -3772,6 +3772,86 @@ them was a wrong *explanation* rather than a wrong call.
       documents it, and a table written from memory is not evidence).  Row 9.86
       asks a real IDA what such a name looks like, which is the measurement
       that would make the letters readable.
+
+89. **The functions a document names (round 144).**
+    This document explains a fix by naming the function that was fixed.  Two of
+    those names were no longer in the code:
+
+    * ``pyclassinformer.run()``, in the paragraph about the two
+      ``set_dock_pos()`` answers that were ignored (line 1610 above).  The
+      function that makes the tree, floats it and docks it is `run_pci()`, and
+      the two calls are in it, at lines 153-168 of that module; the paragraph
+      was written before the plugin was given its own module and kept the name
+      the function had then;
+    * ``mkdir_answer_name()``, in the description of the folder fix (line 3299
+      above).  Round 138 replaced it with `dterr_name()`, and the note at line
+      3518 says so -- but the sentence that *describes* the fix kept the old
+      name, so a reader who greps the document found a function that is not in
+      ``pyclassinformer/dirtree_utils.py`` at all.
+
+    Neither is a behaviour bug, and neither can be found by reading the code;
+    what finds them is a rule.  `tests/test_docs.py::TestTheFunctionsTheDocsName`
+    has four tests:
+
+    * `test_a_document_names_functions_that_exist` reads the README and every
+      file of ``docs/`` for a call written ``module.name(``, takes ``module`` to
+      be a file of ``pyclassinformer/`` (the folder *is* the list, so a module
+      added later is covered the day it is added), and asks for the name where
+      the document put it: an attribute of that module, or a method of a class
+      the module defines -- the document writes ``pci_chooser.OnPopup()`` for a
+      method, which is where a reader would look for it.  It is 76 names over 16
+      modules today (17 in the README, 56 in this document, 3 in
+      `docs/real-ida-checks.md`), and the failure names the line:
+      "ida-9.5-api-check.md:1610 names pyclassinformer.run(), which
+      pyclassinformer/pyclassinformer.py does not have".  Those five numbers are
+      a test of their own,
+      `test_the_numbers_of_the_walk_are_the_ones_the_document_states`: it runs
+      the same walk over the same documents and compares, because a count in
+      prose goes stale silently (round 122) -- and this one had to be corrected
+      twice while the item was written;
+    * `test_a_name_no_module_has_is_counted_wherever_it_is_written` counts the
+      one name that no module has at all, wherever it appears, because the walk
+      above cannot see a name written without its module;
+    * `test_the_old_name_the_document_keeps_is_still_explained` asks for the
+      *replacement* of each kept old name, so an exception cannot outlive the
+      sentence that explains it.
+
+    Two names are kept although the code no longer has them: the old name in the
+    sentence that records a rename (``mkdir_answer_name()`` became
+    ``dterr_name()``, line 3518), and the name this item is about, which has to
+    be written down somewhere in order to be fixed.  The exception is a *count*,
+    not a hole -- one for the first (the note at line 3518) and two for the
+    second (the bullet above and the failure it quotes).  One occurrence more
+    fails, so line 1610 cannot quietly go back to the old name.
+
+    That second count exists because a mutation of this round found a hole in
+    the first: the walk sees a name that has its module in front of it, and not
+    the same name written alone, so writing the old name back into the sentence
+    about the folder fix -- the bug of this round, put back -- left the prefixed
+    count at 1 and passed.  That is why the bare name is counted by a test of its
+    own, and why the count of the walk is written down in a sentence that a test
+    re-counts.
+
+    The rule has edges, and they are written down here rather than discovered by
+    the next reader:
+
+    * it reads a call, i.e. a name with ``(`` after it.  A function mentioned
+      without its parentheses (``pci_port.class_path_kind``) is not checked, and
+      neither is a *parameter* name;
+    * a name written without its module (``dterr_name()``) is invisible to the
+      walk -- the walk cannot count them all, because a bare name is also how
+      this document writes the SDK's own (``set_name()``);
+    * it does not check that the name is the right one for the paragraph: a
+      sentence that describes `plan()` and writes `apply_document()` passes,
+      because both exist.  Only a *missing* name is caught -- which is the
+      failure a rename leaves, and the one that sends a reader to a function
+      that is not there;
+    * a name written on a module that is not in ``pyclassinformer/`` (the
+      IDAPython modules, the mock's ``ida_name.set_name()``) is out of scope:
+      those are the SDK's names, and their check is `tools/sdk_check.py` (§4).
+
+    This round has no question for a real IDA: a name in a document is answered
+    by the code, and the test reads the code.
 
 ## 5. The message channel (`print`)
 
