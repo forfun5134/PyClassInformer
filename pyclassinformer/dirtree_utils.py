@@ -14,6 +14,39 @@ Example::
 
 import ida_dirtree
 
+#: ``dterr_t``: the two answers that mean the folder is there (dirtree.hpp:214-215,
+#: the enum is :212-225).  They are read from the module when the running IDA has
+#: them and fall back to the documented values (the offline harness has no
+#: ``dterr_t`` of its own).
+DTE_OK = getattr(ida_dirtree, "DTE_OK", 0)
+DTE_ALREADY_EXISTS = getattr(ida_dirtree, "DTE_ALREADY_EXISTS", 1)
+
+#: one sentence per answer for the whole session: a tree that cannot hold one
+#: folder cannot hold the next one either, and the caller walks hundreds of them
+_MKDIR_SAID = set()
+
+
+def mkdir_answer_name(answer):
+    """The ``DTE_*`` name of a ``dterr_t`` answer, for a sentence (dirtree.hpp:214-224)."""
+    for name in sorted(dir(ida_dirtree)):
+        if name.startswith("DTE_"):
+            if getattr(ida_dirtree, name, None) == answer:
+                return name
+    return str(answer)
+
+
+def _mkdir_failed(path, why):
+    """Say a folder that is not there, once per answer, and go on with the rest.
+
+    ``mkdir()`` is one call per level of one path; a tree that answers the same
+    way for every class would otherwise print a line per class (round 135).
+    """
+    if why in _MKDIR_SAID:
+        return
+    _MKDIR_SAID.add(why)
+    print("[PyClassInformer] Warning: the folder {} could not be made ({}), so the "
+          "entries that belong in it are not in the tree.".format(path, why))
+
 
 def get_full_paths(dirtree, recurse=False, search_path=""):
     """Yield ``(absolute path, direntry, cursor)`` for the entries of a tree.
@@ -43,11 +76,20 @@ def ensure_dir(dirtree, path, created=None):
     """Create ``path`` and every parent folder, and return the dir path.
 
     ``dirtree_t.mkdir()`` creates a folder only when the path ends with a
-    separator, and it does not tell a folder that already exists from a failure,
-    so this helper asks for every level (``/classes``, ``/classes/Foo``,
-    ``/classes/Foo/virtual methods``) and ignores the result: a folder that is
-    already there simply stays.  ``created`` is an optional set of paths already
-    asked for, so that a caller walking many classes does not repeat a call.
+    separator, and it answers a ``dterr_t`` (dirtree.hpp:494, the enum is
+    :212-225).  ``DTE_OK`` and ``DTE_ALREADY_EXISTS`` both mean the folder is
+    there -- IDA's own Python example compares the answer with exactly those two
+    before it does anything else
+    (``plugins/idapython/api-examples/func/classify_ntdll_func.py:36``) -- and
+    every other answer is a tree the caller cannot fill.  This helper used to
+    ignore the answer and say that ``mkdir()`` "does not tell a folder that
+    already exists from a failure", which is the opposite of what the header
+    says (round 135): a folder that is already there is fine, and a failure is
+    said once per answer instead of once per class.  A ``mkdir()`` that raises is
+    a failure too, not a traceback out of the menu entry.
+
+    ``created`` is an optional set of paths already asked for, so that a caller
+    walking many classes does not repeat a call.
     """
     path = str(path or "")
     parts = [part for part in path.split("/") if part]
@@ -61,7 +103,14 @@ def ensure_dir(dirtree, path, created=None):
             if target in created:
                 continue
             created.add(target)
-        dirtree.mkdir(target)
+        try:
+            answer = dirtree.mkdir(target)
+        except Exception as e:
+            _mkdir_failed(target, "IDA raised {}: {}".format(type(e).__name__, e))
+            continue
+        if answer in (DTE_OK, DTE_ALREADY_EXISTS):
+            continue
+        _mkdir_failed(target, mkdir_answer_name(answer))
     return "/" + "/".join(parts) + "/"
 
 

@@ -51,12 +51,12 @@ with the numbers the table quotes:
 | Check | What it compares | Result on this tree |
 | --- | --- | --- |
 | `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` *and* in `pyclassinformer_plugin.py`, the file IDA loads (317 call sites; round 112 widened the sweep to it) against the Python signature in `apidoc/`, `pywraps/` and `python/` (877 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name against the export list, the module's header *and* its Python source (§4.36), and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**; **93 of the 317 call sites are compared** with a documented signature and **130 with the C++ prototype** in the module's header, a leading return buffer taken off the parameters first (§4.76); 66 call this repository's own module (not IDAPython), 28 construct an SDK type, and **0** have neither (§4.35); the cross-check of the one rule the comparison needs is printed with it, and it is blunt: the prototype and the Python layer agree on the shape of **31 of the 75** names both describe (§4.76); **0 of the 87 called names unknown** (82 in the export list, 5 only in the module's Python source, which the export list does not list at all, §4.36), **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
-| `surface` | every name the mock exposes (581) against the headers, the Python layer and the export list | **79 not in the SDK**, all visibly model-only (§4.17; the newest is `ida_kernwin.Choose.REFRESHED`, the refresh record of round 127 (§73), then `ida_kernwin.Form.DISABLED`, the greying-out record of round 126 (§72), then `ida_kernwin.MENUS`, the menu registry of round 116 (§62), then `ida_kernwin.TIMERS` and `ida_kernwin.HEADLESS`, the timer registry of round 112 (§58), `idc.REFUSED_MEMBERS` (§50), the jump lists `ida_kernwin.JUMPED`, `JUMP_CALLS` and `REFUSED_JUMPS` (§49), then `image.name_kind` (§4.42), `image.owner_of_name`, `image.delete_name` and `ida_name._free_variation`, §4.39) |
-| `constants` | every integer constant of the mock (252) against every `#define`, `enum` and `const` of the headers and the `pywraps/` layer | **244 compared** (4 of them through their `OBSOLETE_*` original), **0 disagree**, 8 have no integer form in the SDK |
+| `surface` | every name the mock exposes (592) against the headers, the Python layer and the export list | **79 not in the SDK**, all visibly model-only (§4.17; the newest is `ida_kernwin.Choose.REFRESHED`, the refresh record of round 127 (§73), then `ida_kernwin.Form.DISABLED`, the greying-out record of round 126 (§72), then `ida_kernwin.MENUS`, the menu registry of round 116 (§62), then `ida_kernwin.TIMERS` and `ida_kernwin.HEADLESS`, the timer registry of round 112 (§58), `idc.REFUSED_MEMBERS` (§50), the jump lists `ida_kernwin.JUMPED`, `JUMP_CALLS` and `REFUSED_JUMPS` (§49), then `image.name_kind` (§4.42), `image.owner_of_name`, `image.delete_name` and `ida_name._free_variation`, §4.39) |
+| `constants` | every integer constant of the mock (263) against every `#define`, `enum` and `const` of the headers and the `pywraps/` layer | **255 compared** (4 of them through their `OBSOLETE_*` original), **0 disagree**, 8 have no integer form in the SDK |
 | `signatures` | every callable the mock defines (255) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (117) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 27 compared directly and **18 through their `idc` name** (§4.37), 207 not resolvable (159 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 117 module-level functions exists** (103 in the export list, 14 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (61, in 37 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (87) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1098 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **795 name a symbol their module exports**, 120 are the comment for the parameter the sentence names, 183 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **90 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1121 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **813 name a symbol their module exports**, 120 are the comment for the parameter the sentence names, 188 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **90 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
 
 The block below is what the seven checks print on this tree, verbatim; the column
 above is the same numbers in prose.  `counts` compares the block line by line and
@@ -73,12 +73,12 @@ calls: 317 call sites: 93 compared with a documented signature, 130 compared wit
 calls: the prototype and the Python layer give the same shape for 31 of the 75 names both describe; the rest are the binding doing more than dropping a return buffer (varargs, output parameters, an overload)
 calls: 87 called names: 82 in the export list, 5 only in the module's Python source, 0 unknown: 
 calls: 8 of the 87 called functions carry a deprecation note (8 only in fallbacks for older IDAs, 0 reached on this SDK):
-surface: 581 names the model exposes, 79 of them not in the SDK:
-constants: 252 in the model, 244 compared (4 through their OBSOLETE_* original), 244 agree, 0 disagree, 8 not found in a header
+surface: 592 names the model exposes, 79 of them not in the SDK:
+constants: 263 in the model, 255 compared (4 through their OBSOLETE_* original), 255 agree, 0 disagree, 8 not found in a header
 coverage: 87 IDAPython names are called, 87 of them are named in the documentation, 0 are not
 signatures: 255 callables in the model: 27 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 207 not resolvable (159 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 117 module-level functions the model defines, 103 are in the export list, 14 only in the SDK's Python source, 0 nowhere: 
-citations: 1098 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 795 name a symbol their module exports, 120 are the comment for the parameter the sentence names, 183 point into code (behaviour, not a name); 90 quoted phrases, 90 of them in the cited file; 0 worth a look
+citations: 1121 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 813 name a symbol their module exports, 120 are the comment for the parameter the sentence names, 188 point into code (behaviour, not a name); 90 quoted phrases, 90 of them in the cited file; 0 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -2444,11 +2444,11 @@ them was a wrong *explanation* rather than a wrong call.
 
     What is *not* proven, and is not going to be pretended otherwise: the real
     IDA column is a list of sections, and a section is a list of rows a person
-    has to paste an answer for.  Of the 127 rows, the ones rounds 114-118
-    answered are 9.70-9.78; 9.79 is round 121's own question and 9.80 is round
-    133's; rows 9.52-9.74 need a second build of the same binary, and most of
-    1.x-8.x need a binary this repository does not ship.  Each row says what it needs and what to
-    write down.
+    has to paste an answer for.  Of the 128 rows, the ones rounds 114-118
+    answered are 9.70-9.78; 9.79 is round 121's own question, 9.80 is round
+    133's and 9.81 is round 135's; rows 9.52-9.74 need a second build of the
+    same binary, and most of 1.x-8.x need a binary this repository does not
+    ship.  Each row says what it needs and what to write down.
 
 67. **The signature of a slot, and the slot that holds another name (round
     121).**  A vftable slot is a *position*.  The port file has always carried
@@ -2650,9 +2650,9 @@ them was a wrong *explanation* rather than a wrong call.
 
     On this tree, verbatim::
 
-        sentences: 127 in 14 files: 87 quoted whole, 23 partly, 17 with no twelve letters in a test (10 of them skeletons)
+        sentences: 128 in 15 files: 88 quoted whole, 23 partly, 17 with no twelve letters in a test (10 of them skeletons)
 
-    The 21 *partly* sentences are printed one per line with the window that is
+    The 23 *partly* sentences are printed one per line with the window that is
     in a test (``'ParsingtheRT'``, ``'thiscannotbe'``, ...), so a reader can see
     what was matched and judge it.  The 17 that no twelve letters of are in a
     test are the ones this round had to explain, and they split cleanly:
@@ -3275,6 +3275,82 @@ them was a wrong *explanation* rather than a wrong call.
       assumes one of its own, which a run replaces.  Until a real 9.5 says
       otherwise that is an assumption about ``sub_<ea>``, not a measurement;
     * nothing here is a real-IDA measurement.
+
+80. **A folder that could not be made says so, once (round 135).**  The RTTI
+    tree is built folder by folder: `/classes/`, `/classes/Foo/`,
+    `/classes/Foo/vftable/`, `/classes/Foo/RTTI/`, ... for every class of the
+    list.  `dirtree_utils.ensure_dir()` asked `dirtree.mkdir()` for each level
+    and threw the answer away, and its docstring justified that: "it does not
+    tell a folder that already exists from a failure".  The header says the
+    opposite.  `mkdir()` answers a `dterr_t` (dirtree.hpp:494), and the enum it
+    answers from has one value per situation, `DTE_OK` (:214) and
+    `DTE_ALREADY_EXISTS` (:215) among ten (:212-225).  IDA's own Python example
+    reads the answer before it moves a single function and treats exactly those
+    two as success: `if result != ida_dirtree.DTE_OK and result !=
+    ida_dirtree.DTE_ALREADY_EXISTS:` (plugins/idapython/api-examples/func/
+    classify_ntdll_func.py:36), printing every other answer in hex on the line
+    below (:37).  So "there" and "failed" are two answers, and the plugin was
+    reading neither.
+
+    The fix is small and is in the answer, not in the call:
+
+    * `mkdir_answer_name()` turns an answer into its `DTE_*` name for a
+      sentence, from the module the running IDA has and with the documented
+      values as the fallback (`DTE_OK` 0, `DTE_ALREADY_EXISTS` 1), which is what
+      the offline harness gets;
+    * `ensure_dir()` treats `DTE_OK` and `DTE_ALREADY_EXISTS` as the folder
+      being there -- the second is the answer for a folder the tree already
+      holds, which `created` normally keeps from being asked for at all -- and
+      every other answer as a tree the caller cannot fill: "the folder {}
+      could not be made ({}), so the entries that belong in it are not in the
+      tree."
+      (`test_a_folder_that_cannot_be_made_says_so`,
+      `test_a_folder_that_is_there_is_not_a_failure`,
+      `test_the_answer_is_named`);
+    * **once per answer**, not once per class: a full tree (`DTE_MAX_DIR`,
+      dirtree.hpp:222) answers the same way for the next five hundred folders,
+      and a line per folder would bury the first one.  The folder named is the
+      first one that got the answer
+      (`test_a_folder_that_cannot_be_made_says_so` counts one line for two
+      folders);
+    * a `mkdir()` that **raises** is the same sentence with the exception in
+      place of the answer, because an exception is an answer the header does not
+      describe (§5, round 98): `IDA raised OSError: disk full`
+      (`test_a_mkdir_that_raises_is_a_sentence`).  Before this round a raise
+      left the menu entry, because nothing around that call caught it;
+    * the path is still returned and the walk still goes on: one folder that
+      failed is one folder missing from the tree, not a stopped run.
+
+    The mock had the same blind spot as the plugin, which is why the tests
+    never saw it: `tests/mock_ida/ida_dirtree.py` answered `0` from every
+    `mkdir()`.  It now answers the `dterr_t` of the header -- `DTE_OK` for a
+    folder it made, `DTE_ALREADY_EXISTS` for one that was there, `DTE_BAD_PATH`
+    for a path with no name in it -- so the two success answers are exercised by
+    every test that builds a tree, and the failure answers have tests that pin
+    the sentence.
+
+    What it does **not** claim:
+
+    * that the folders are the only answer nobody read: `add_item()` in
+      `mc_tree.py` calls `chdir()` -- `dterr_t chdir(const char *path)`
+      (dirtree.hpp:336) -- and `link()` -- `dterr_t link(inode_t inode)` (:514)
+      -- and every caller of `add_item()` throws away the `(inode, r)` it
+      returns.  That is the next gap of this family, not this round's;
+    * that the sentence comes back in the next database of the same session:
+      `_MKDIR_SAID` is a module-level set, like the plugin's other said-once
+      flags, so a second database that fails the same way says nothing.  That is
+      the per-database reset the plugin still owes (`pci_port._IDENT_SAID` has
+      the same shape), not a claim of this round;
+    * which answer a real 9.5 gives for a folder that is there, and whether the
+      `DTE_*` names reach Python at all: the header and IDA's own example are
+      the evidence, row 9.81 is the measurement, and the plugin is right either
+      way -- a module without the names falls back to 0 and 1;
+    * that the failure answers are reached in a real run: the mock's tree and
+      the plugin's are both built per chooser
+      (`dirtree_t(my_dirspec_t(self))` in `mc_tree.py`) and the `created` set
+      asks for each folder once, so a normal run may well answer `DTE_OK` every
+      time.  What is fixed here is what the run does with an answer it did not
+      read before -- the failures are the ones nobody could see.
 
 ## 5. The message channel (`print`)
 
