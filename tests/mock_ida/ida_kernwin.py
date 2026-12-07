@@ -559,6 +559,8 @@ class Form(object):
     MOCK_EXECUTE_RESULT = 0
     EXECUTED = []
     FREED = []
+    #: the controls ``EnableField(ctrl, False)`` has disabled and not given back
+    DISABLED = []
 
     class FormChangeCb(object):
         def __init__(self, func):
@@ -600,6 +602,18 @@ class Form(object):
         return True
 
     def EnableField(self, *args, **kwargs):
+        """``EnableField(ctrl, enable)``: a disabled control cannot be clicked.
+
+        The answer used to be thrown away, so "the dialog greys out the options
+        it has turned off" was a claim no test could see (round 126).
+        """
+        if len(args) >= 2:
+            control, enable = args[0], args[1]
+            if enable:
+                if control in Form.DISABLED:
+                    Form.DISABLED.remove(control)
+            elif control not in Form.DISABLED:
+                Form.DISABLED.append(control)
         return True
 
     def SetControlValue(self, control, value):

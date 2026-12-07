@@ -1570,6 +1570,155 @@ class TestTheExportedFolder(unittest.TestCase):
         self.assertNotEqual(self.config.PATH, self.config.EXPORT_PATH)
 
 
+class TestReportOnly(unittest.TestCase):
+    """"Do not change the database", as one option (round 126).
+
+    The five options that write -- a name, a comment, a folder -- are tedious to
+    untick one by one and easy to miss; ``report_only`` is the whole of them
+    turned off, and the dialog shows the same plan (the boxes are unticked and
+    greyed out) so the user can see it before the run.
+    """
+
+    def setUp(self):
+        harness.reset_modules()
+        import pyclassinformer.pci_config as pci_config
+        import pyclassinformer.pci_config_form as pci_config_form
+        self.config = pci_config
+        self.form_mod = pci_config_form
+
+    def test_the_five_are_the_writing_options(self):
+        self.assertEqual(("annotate", "rnvm", "rncd", "mvvm", "mvcd"),
+                         self.config.WRITES)
+        for name in self.config.WRITES:
+            self.assertIn(name, self.config.OPTIONS)
+        # every option that writes is on the list: the others must not be there
+        self.assertFalse({"alldata", "rtti", "summary", "verbose", "exana",
+                          "pdbsyms", "report_only", "export_report",
+                          "remember"} & set(self.config.WRITES))
+
+    def test_report_only_turns_the_five_off(self):
+        config = self.config.pci_config(report_only=True)
+        for name in self.config.WRITES:
+            self.assertFalse(getattr(config, name), name)
+        # ... and leaves everything else alone
+        self.assertFalse(config.alldata)
+        self.assertTrue(config.rtti)
+        self.assertTrue(config.summary)
+        self.assertTrue(config.exana)          # a tree, not a change to the .idb
+        self.assertTrue(config.pdbsyms)
+
+    def test_report_only_wins_over_an_explicit_option(self):
+        """``annotate=True`` and ``report_only=True`` is one plan, not two."""
+        config = self.config.pci_config(report_only=True, annotate=True,
+                                        rnvm=True)
+        self.assertFalse(config.annotate)
+        self.assertFalse(config.rnvm)
+
+    def test_a_positional_call_still_means_what_it_did(self):
+        """The new option is the last parameter: ``pci_config(True, False)`` is
+        still "all data, no RTTI dump" and not "all data, report only"."""
+        config = self.config.pci_config(True, False)
+        self.assertTrue(config.alldata)
+        self.assertFalse(config.rtti)
+        self.assertFalse(config.report_only)
+
+    def test_report_only_is_off_by_default(self):
+        config = self.config.pci_config()
+        self.assertFalse(config.report_only)
+        self.assertTrue(config.annotate)
+
+    def form_with(self, **kwargs):
+        config = self.config.pci_config(**kwargs)
+        form = self.form_mod.pci_form_t(dirtree=True, defaults=config)
+        form.OnFormChange(0)
+        return form
+
+    def test_ticking_it_greys_the_five_out(self):
+        import ida_kernwin
+        form = self.form_with()
+        form.SetControlValue(form.report_only, True)
+        form.OnFormChange(0)
+        for name in self.config.WRITES:
+            self.assertFalse(getattr(form, name).checked, name)
+            self.assertIn(getattr(form, name), ida_kernwin.Form.DISABLED, name)
+
+    def test_unticking_it_gives_the_five_back(self):
+        import ida_kernwin
+        form = self.form_with()
+        form.SetControlValue(form.report_only, True)
+        form.OnFormChange(0)
+        form.SetControlValue(form.report_only, False)
+        form.OnFormChange(0)
+        for name in self.config.WRITES:
+            self.assertTrue(getattr(form, name).checked, name)
+            self.assertNotIn(getattr(form, name), ida_kernwin.Form.DISABLED, name)
+
+    def test_without_a_dirtree_the_three_stay_off(self):
+        """The dirtree note owns exana/mvvm/mvcd: unticking report_only must not
+        give them back on an IDA that has no ida_dirtree."""
+        import ida_kernwin
+        form = self.form_mod.pci_form_t(dirtree=False)
+        form.OnFormChange(0)
+        for name in ("exana", "mvvm", "mvcd"):
+            self.assertIn(getattr(form, name), ida_kernwin.Form.DISABLED, name)
+        form.SetControlValue(form.report_only, True)
+        form.OnFormChange(0)
+        form.SetControlValue(form.report_only, False)
+        form.OnFormChange(0)
+        for name in ("exana", "mvvm", "mvcd"):
+            self.assertIn(getattr(form, name), ida_kernwin.Form.DISABLED, name)
+            self.assertFalse(getattr(form, name).checked, name)
+        # ... and the other two come back, because they were never the note's
+        for name in ("annotate", "rnvm", "rncd"):
+            self.assertNotIn(getattr(form, name), ida_kernwin.Form.DISABLED, name)
+            self.assertTrue(getattr(form, name).checked, name)
+
+    def test_a_dialog_that_opens_read_only_shows_it(self):
+        import ida_kernwin
+        form = self.form_with(report_only=True)
+        self.assertTrue(form.report_only.checked)
+        for name in self.config.WRITES:
+            self.assertFalse(getattr(form, name).checked, name)
+            self.assertIn(getattr(form, name), ida_kernwin.Form.DISABLED, name)
+
+    def test_the_dialog_returns_report_only(self):
+        import ida_kernwin
+        original = ida_kernwin.Form.MOCK_EXECUTE_RESULT
+        ida_kernwin.Form.MOCK_EXECUTE_RESULT = 1
+        form_cls = self.form_mod.pci_form_t
+
+        def fake_form(dirtree=True, defaults=None):
+            form = form_cls(dirtree=dirtree, defaults=defaults)
+            form.OnFormChange(0)
+            form.SetControlValue(form.report_only, True)
+            form.OnFormChange(0)
+            return form
+
+        self.form_mod.pci_form_t = fake_form
+        try:
+            config = form_cls.show(saved_path=os.path.join(
+                tempfile.mkdtemp(prefix="pci_ro_"), "none.json"))
+        finally:
+            self.form_mod.pci_form_t = form_cls
+            ida_kernwin.Form.MOCK_EXECUTE_RESULT = original
+        self.assertTrue(config.report_only)
+        for name in self.config.WRITES:
+            self.assertFalse(getattr(config, name), name)
+
+    def test_a_saved_read_only_answer_is_greyed_again(self):
+        """The remembered answers include this one: the file says the plan."""
+        tmpdir = tempfile.mkdtemp(prefix="pci_ro_")
+        self.addCleanup(shutil.rmtree, tmpdir, True)
+        path = os.path.join(tmpdir, "pci_options.json")
+        self.config.save(self.config.pci_config(report_only=True), path)
+        saved = self.config.saved(path)
+        self.assertTrue(saved.report_only)
+        form = self.form_mod.pci_form_t(dirtree=True, defaults=saved)
+        form.OnFormChange(0)
+        for name in self.config.WRITES:
+            self.assertFalse(getattr(form, name).checked, name)
+
+
 class TestTheSavedOptions(unittest.TestCase):
     """:mod:`pyclassinformer.pci_config` remembers the answers (round 124).
 

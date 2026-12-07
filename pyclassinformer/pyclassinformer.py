@@ -190,6 +190,11 @@ def run_pci(config=None, icon=-1, export=None):
         except Exception as e:
             _warn("exporting the report failed.", e)
 
+    if getattr(config, "report_only", False):
+        # the options that write are off, and a user must be able to tell from
+        # the Output window that the database was left as it was (round 126)
+        print("[PyClassInformer] Report only: no name, comment or folder was "
+              "written to the database.")
     print("[PyClassInformer] Done")
     return tree
 

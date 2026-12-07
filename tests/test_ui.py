@@ -247,6 +247,55 @@ class TestRunPCI(unittest.TestCase):
         return pci.run_pci()
 
 
+class TestReportOnlyRun(unittest.TestCase):
+    """"Report only", end to end: the sentence, and a database left as it was.
+
+    The option is a plan -- the five writing options off -- and the plan is said
+    in the Output window.  A test of the plan alone would not catch a step that
+    writes although its option is off, so this one looks at the name and the
+    comment of a real (synthetic) run (round 126).
+    """
+
+    def _run(self, **kwargs):
+        img, expected = harness.build(harness.SI_CLASSES, x64=True,
+                                      name_functions=False)
+        import ida_bytes
+        import ida_name
+        import pyclassinformer.pyclassinformer as pci
+        import pyclassinformer.pci_config as pci_config
+        ea = list(expected["vftables"])[0]
+        method = expected["vftables"][ea]["methods"][0]
+        before = ida_name.get_name(method)
+        out = harness.capture_stdout(pci.run_pci,
+                                     config=pci_config.pci_config(**kwargs))[1]
+        return before, ida_name.get_name(method), ida_bytes.get_cmt(ea, False), out
+
+    def test_it_says_so_and_writes_nothing(self):
+        before, after, comment, out = self._run(report_only=True)
+        self.assertEqual(before, after)          # no name
+        self.assertEqual("", comment)            # no comment
+        self.assertIn("[PyClassInformer] Report only: no name, comment or folder "
+                      "was written to the database.", out)
+
+    def test_a_run_that_found_nothing_does_not_say_it(self):
+        """The line describes a plan that was carried out; with no result there
+        was no plan to carry out, and "Nothing found" already says why."""
+        harness.build([], x64=True)
+        import pyclassinformer.pyclassinformer as pci
+        import pyclassinformer.pci_config as pci_config
+        out = harness.capture_stdout(
+            pci.run_pci, config=pci_config.pci_config(report_only=True))[1]
+        self.assertIn("Nothing found", out)
+        self.assertNotIn("Report only", out)
+
+    def test_the_line_is_only_there_when_it_is_true(self):
+        """The control: without the option the same run writes both."""
+        before, after, comment, out = self._run()
+        self.assertNotIn("Report only", out)
+        self.assertNotEqual(before, after)
+        self.assertNotEqual("", comment)
+
+
 class TestEmptyList(unittest.TestCase):
     """A list without a single vftable must still be constructible."""
 
