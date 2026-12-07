@@ -1011,6 +1011,11 @@ class pci_plugmod_t(g_obj):
                   "Nothing was done.".format(e))
             return
         if config is not None:
+            if getattr(config, "remember", True):
+                # the answers of this dialog are the defaults of the next one;
+                # a file that cannot be written says so and the run goes on
+                import pyclassinformer.pci_config as pci_config
+                pci_config.save(config)
             pci_core.run_pci(config=config, icon=icon)
         else:
             print("[PyClassInformer] Canceled")

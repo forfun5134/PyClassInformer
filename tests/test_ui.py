@@ -2062,10 +2062,20 @@ class TestOptionsEntry(unittest.TestCase):
         self.calls = []
         self.original_core = pci_core.run_pci
         self.original_show = pci_config_form.pci_form_t.show
+        # the entry writes the answers of the dialog to a file; a test must
+        # never write the one of the machine it runs on (round 124)
+        import pyclassinformer.pci_config as pci_config
+        self.config_mod = pci_config
+        self.tmpdir = tempfile.mkdtemp(prefix="pci_entry_")
+        self.options = os.path.join(self.tmpdir, "pci_options.json")
+        self.original_path = pci_config.PATH
+        pci_config.PATH = self.options
 
     def tearDown(self):
         self.core.run_pci = self.original_core
         self.form_mod.pci_form_t.show = self.original_show
+        self.config_mod.PATH = self.original_path
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def _run(self, show):
         self.form_mod.pci_form_t.show = staticmethod(show)
@@ -2093,6 +2103,42 @@ class TestOptionsEntry(unittest.TestCase):
         self._run(lambda: None)
         self.assertEqual(self.calls, [])
         self.assertEqual(self.output.strip(), "[PyClassInformer] Canceled")
+
+    def test_the_answers_of_the_dialog_are_the_next_dialog(self):
+        """Round 124: twelve boxes, re-ticked on every run, are eleven too many.
+
+        The answers are written next to the module and the next dialog starts
+        with them, so a second run is a look at the dialog and Enter.
+        """
+        import pyclassinformer.pci_config as pci_config
+        config = pci_config.pci_config(alldata=True, verbose=True, annotate=False)
+        self._run(lambda: config)
+        self.assertEqual(self.calls, [config])
+        self.assertTrue(os.path.isfile(self.options))
+        saved = pci_config.saved(self.options)
+        self.assertTrue(saved.alldata)
+        self.assertTrue(saved.verbose)
+        self.assertFalse(saved.annotate)
+
+    def test_an_unticks_the_box_and_the_file_is_not_written(self):
+        import pyclassinformer.pci_config as pci_config
+        self._run(lambda: pci_config.pci_config(remember=False))
+        self.assertEqual(len(self.calls), 1)          # the run still happened
+        self.assertFalse(os.path.exists(self.options))
+
+    def test_a_file_that_cannot_be_written_says_so_and_the_run_goes_on(self):
+        import pyclassinformer.pci_config as pci_config
+        pci_config.PATH = self.tmpdir             # a directory, not a file
+        self._run(lambda: pci_config.pci_config(verbose=True))
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(self.output.count("Warning:"), 1)
+        self.assertIn("the options could not be saved to {}".format(self.tmpdir),
+                      self.output)
+
+    def test_a_cancelled_dialog_writes_nothing(self):
+        self._run(lambda: None)
+        self.assertEqual(self.calls, [])
+        self.assertFalse(os.path.exists(self.options))
 
     def test_a_dialog_that_cannot_open_is_a_warning_not_a_crash(self):
         def boom():

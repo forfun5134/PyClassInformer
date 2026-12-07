@@ -1,6 +1,9 @@
 """Tests of the helper modules (ida_compat, pci_utils, qtutils, lib classes)."""
 
+import json
 import os
+import shutil
+import tempfile
 import types
 import unittest
 
@@ -525,6 +528,11 @@ class TestOptions(unittest.TestCase):
         import pyclassinformer.pci_config_form as pci_config_form
         self.config = pci_config
         self.form_mod = pci_config_form
+        # the dialog reads the answers of the last run from a file; a test must
+        # never read the one of the machine it runs on
+        self.tmpdir = tempfile.mkdtemp(prefix="pci_options_")
+        self.missing = os.path.join(self.tmpdir, "none.json")
+        self.addCleanup(shutil.rmtree, self.tmpdir, True)
 
     @staticmethod
     def _option_names():
@@ -579,8 +587,8 @@ class TestOptions(unittest.TestCase):
             form_cls = self.form_mod.pci_form_t
             options = {}
 
-            def fake_form(dirtree=True):
-                form = form_cls(dirtree=dirtree)
+            def fake_form(dirtree=True, defaults=None):
+                form = form_cls(dirtree=dirtree, defaults=defaults)
                 form.OnFormChange(0)
                 form.SetControlValue(form.alldata, True)     # search all data
                 form.SetControlValue(form.verbose, True)     # verbose output
@@ -591,7 +599,7 @@ class TestOptions(unittest.TestCase):
 
             self.form_mod.pci_form_t = fake_form      # show() builds the dialog
             try:
-                config = form_cls.show()               # ... through this name
+                config = form_cls.show(saved_path=self.missing)
             finally:
                 self.form_mod.pci_form_t = form_cls
         finally:
@@ -614,15 +622,15 @@ class TestOptions(unittest.TestCase):
         try:
             form_cls = self.form_mod.pci_form_t
 
-            def broken_form(dirtree=True):
-                form = form_cls(dirtree=dirtree)
+            def broken_form(dirtree=True, defaults=None):
+                form = form_cls(dirtree=dirtree, defaults=defaults)
                 del form.annotate            # a control the dialog does not have
                 return form
 
             self.form_mod.pci_form_t = broken_form
             try:
                 with self.assertRaises(AttributeError):
-                    form_cls.show()
+                    form_cls.show(saved_path=self.missing)
             finally:
                 self.form_mod.pci_form_t = form_cls
         finally:
@@ -646,8 +654,8 @@ class TestOptions(unittest.TestCase):
             wanted[name] = not getattr(self.config.pci_config, name)
         form_cls = self.form_mod.pci_form_t
 
-        def filled(dirtree=True):
-            form = form_cls(dirtree=dirtree)
+        def filled(dirtree=True, defaults=None):
+            form = form_cls(dirtree=dirtree, defaults=defaults)
             form.OnFormChange(0)
             form.SetControlValue(form.alldata, True)
             for name in options:
@@ -656,7 +664,7 @@ class TestOptions(unittest.TestCase):
 
         self.form_mod.pci_form_t = filled
         try:
-            config = form_cls.show()
+            config = form_cls.show(saved_path=self.missing)
         finally:
             self.form_mod.pci_form_t = form_cls
             ida_kernwin.Form.MOCK_EXECUTE_RESULT = original
@@ -1417,6 +1425,182 @@ class TestAMethodSlotThatIsNotCode(unittest.TestCase):
         _, first = harness.capture_stdout(harness.parse, img)
         _, second = harness.capture_stdout(harness.parse, img)
         self.assertEqual(first.count("[PyClassInformer]"), second.count("[PyClassInformer]"))
+
+
+
+class TestTheSavedOptions(unittest.TestCase):
+    """:mod:`pyclassinformer.pci_config` remembers the answers (round 124).
+
+    The dialog used to start from the defaults every time: twelve boxes, and an
+    analyst who wanted the same three of them re-ticked them on every run.  The
+    answers are written to a small JSON next to the module -- no registry, no
+    database -- and read back by the next dialog.
+    """
+
+    def setUp(self):
+        harness.reset_modules()
+        import pyclassinformer.pci_config as pci_config
+        import pyclassinformer.pci_config_form as pci_config_form
+        self.config = pci_config
+        self.form_mod = pci_config_form
+        self.tmpdir = tempfile.mkdtemp(prefix="pci_saved_")
+        self.path = os.path.join(self.tmpdir, "pci_options.json")
+        self.addCleanup(shutil.rmtree, self.tmpdir, True)
+
+    def write(self, text):
+        with open(self.path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+    def test_a_run_writes_and_the_next_one_reads(self):
+        config = self.config.pci_config(verbose=True, annotate=False, alldata=True,
+                                        export_report=True, remember=False)
+        self.assertEqual(self.path, self.config.save(config, self.path))
+        back = self.config.saved(self.path)
+        self.assertIsNotNone(back)
+        for name in self.config.OPTIONS:
+            self.assertEqual(getattr(back, name), getattr(config, name), name)
+
+    def test_the_file_says_what_it_is(self):
+        """A marker and a version, like every file this plugin writes."""
+        self.config.save(self.config.pci_config(), self.path)
+        with open(self.path, encoding="utf-8") as handle:
+            document = json.load(handle)
+        self.assertEqual("pyclassinformer-options", document["format"])
+        self.assertEqual(1, document["format_version"])
+        self.assertEqual(sorted(self.config.OPTIONS), sorted(document["options"]))
+
+    def test_the_file_ends_with_a_newline(self):
+        self.config.save(self.config.pci_config(), self.path)
+        with open(self.path, "rb") as handle:
+            self.assertTrue(handle.read().endswith(b"\n"))
+
+    def test_a_key_of_a_later_version_is_ignored(self):
+        self.write('{"format": "pyclassinformer-options", "format_version": 1, '
+                   '"options": {"verbose": true, "from_the_future": true}}')
+        config = self.config.saved(self.path)
+        self.assertTrue(config.verbose)
+        self.assertFalse(hasattr(config, "from_the_future"))
+
+    def test_a_value_of_the_wrong_type_is_ignored(self):
+        self.write('{"format": "pyclassinformer-options", "format_version": 1, '
+                   '"options": {"verbose": "yes", "summary": false}}')
+        config = self.config.saved(self.path)
+        self.assertFalse(config.verbose)          # not "yes"
+        self.assertFalse(config.summary)          # a real answer
+
+    def test_no_file_is_silent(self):
+        """The first run of this version has nothing to read and nothing to say."""
+        value, out = harness.capture_stdout(self.config.saved, self.path)
+        self.assertIsNone(value)
+        self.assertEqual("", out)
+
+    def test_a_damaged_file_says_so_once(self):
+        self.write("{not json")
+        value, out = harness.capture_stdout(self.config.saved, self.path)
+        self.assertIsNone(value)
+        self.assertIn("the saved options in {} could not be used (".format(self.path),
+                      out)
+        self.assertIn("so the defaults are used.", out)
+        self.assertEqual(1, out.count("Warning:"))
+
+    def test_a_file_of_another_kind_says_so(self):
+        self.write('{"format": "pyclassinformer-port", "options": {}}')
+        value, out = harness.capture_stdout(self.config.saved, self.path)
+        self.assertIsNone(value)
+        self.assertIn("(it is not a file of saved options)", out)
+
+    def test_a_file_that_is_not_an_object_says_so(self):
+        """The document itself may be a list: the reason names the file, not a
+        traceback from ``.get()``."""
+        self.write('[1, 2, 3]')
+        value, out = harness.capture_stdout(self.config.saved, self.path)
+        self.assertIsNone(value)
+        self.assertIn("(it is not a file of saved options)", out)
+
+    def test_a_path_that_cannot_be_read_says_so(self):
+        """A directory where the file should be is an OSError, not a crash."""
+        value, out = harness.capture_stdout(self.config.saved, self.tmpdir)
+        self.assertIsNone(value)
+        self.assertEqual(1, out.count("Warning:"))
+        self.assertIn("the saved options in {} could not be used (".format(self.tmpdir),
+                      out)
+
+    def test_a_file_without_options_says_so(self):
+        self.write('{"format": "pyclassinformer-options"}')
+        value, out = harness.capture_stdout(self.config.saved, self.path)
+        self.assertIsNone(value)
+        self.assertIn("(it holds no options)", out)
+
+    def test_a_file_that_cannot_be_written_says_so(self):
+        """A read-only plugin folder must not look like a saved setting."""
+        path = os.path.join(self.tmpdir, "no", "such", "directory", "options.json")
+        value, out = harness.capture_stdout(self.config.save,
+                                            self.config.pci_config(), path)
+        self.assertEqual("", value)
+        self.assertIn("the options could not be saved to {}".format(path), out)
+        self.assertIn("so the next run starts with the defaults.", out)
+
+    def test_the_dialog_starts_with_the_saved_answers(self):
+        import ida_kernwin
+        self.config.save(self.config.pci_config(verbose=True, export_report=True),
+                         self.path)
+        form_cls = self.form_mod.pci_form_t
+        seen = {}
+
+        def fake_form(dirtree=True, defaults=None):
+            seen["defaults"] = defaults
+            form = form_cls(dirtree=dirtree, defaults=defaults)
+            seen["form"] = form
+            return form
+
+        self.form_mod.pci_form_t = fake_form
+        try:
+            value = form_cls.show(saved_path=self.path)     # Execute() = 0: cancel
+        finally:
+            self.form_mod.pci_form_t = form_cls
+        self.assertIsNone(value)
+        self.assertTrue(seen["defaults"].verbose)
+        form = seen["form"]
+        form.OnFormChange(0)
+        self.assertTrue(form.verbose.checked)
+        self.assertTrue(form.export_report.checked)
+
+    def test_the_search_area_is_the_saved_one(self):
+        """The radio group is an option too: "all data" must survive a run."""
+        config = self.config.pci_config(alldata=True)
+        form = self.form_mod.pci_form_t(dirtree=False, defaults=config)
+        form.OnFormChange(0)
+        self.assertTrue(form.alldata.selected)
+        self.assertFalse(form.rdata.selected)
+        self.assertFalse(form.mvvm.checked)       # no dirtree: the note still wins
+
+    def test_a_saved_answer_survives_the_dirtree_note(self):
+        """The three folder options keep the saved answer, not "on"."""
+        config = self.config.pci_config(exana=False, mvvm=False, mvcd=False)
+        form = self.form_mod.pci_form_t(dirtree=True, defaults=config)
+        form.OnFormChange(0)
+        for name in ("exana", "mvvm", "mvcd"):
+            self.assertFalse(getattr(form, name).checked, name)
+
+    def test_the_dialog_returns_remember(self):
+        import ida_kernwin
+        original = ida_kernwin.Form.MOCK_EXECUTE_RESULT
+        ida_kernwin.Form.MOCK_EXECUTE_RESULT = 1
+        form_cls = self.form_mod.pci_form_t
+
+        def fake_form(dirtree=True, defaults=None):
+            form = form_cls(dirtree=dirtree, defaults=defaults)
+            form.OnFormChange(0)
+            form.SetControlValue(form.remember, False)
+            return form
+
+        self.form_mod.pci_form_t = fake_form
+        try:
+            config = form_cls.show(saved_path=os.path.join(self.tmpdir, "none.json"))
+        finally:
+            self.form_mod.pci_form_t = form_cls
+            ida_kernwin.Form.MOCK_EXECUTE_RESULT = original
+        self.assertFalse(config.remember)
 
 
 if __name__ == "__main__":

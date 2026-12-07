@@ -30,10 +30,40 @@ test keeps the two in step.
 | Rename possible constructors and destructors | `rncd` | on | names the functions that load a vftable |
 | Add comments to the vftable, the ctors/dtors (visible in the pseudocode) and the RTTI structures | `annotate` | on | the annotations described under "Comments and pseudocode annotations" |
 | Also add vftables that only a symbol names (a PDB, RTTI disabled) | `pdbsyms` | on | reports the vftables no RTTI describes, with the class name from the vftable symbol (see "When the binary has no RTTI") |
+| Remember these answers for the next run | `remember` | on | writes them to `pci_options.json` next to `pci_config.py`, so the next dialog starts with them (see "The answers are remembered" below) |
 | Export a JSON report after parsing | `export_report` | off | writes a `.json` report next to the input file |
 
 The three folder options need the `ida_dirtree` API of IDA 7.7 or later; on an
 older IDA they are disabled and the plugin prints a note instead of failing.
+
+### The answers are remembered
+
+The dialog used to start from the defaults on every run: an analyst who always
+wanted the same three boxes ticked them again and again.  The answers are now
+written to `pci_options.json`, next to `pyclassinformer/pci_config.py`, and the
+next dialog starts with them.  No registry, no database, no Qt setting: the file
+travels with the plugin folder, and one plugin folder is one set of answers (the
+answers are not per database).
+
+* the file is written **only** when you press OK *and* the *Remember these
+  answers for the next run* box is ticked; Cancel writes nothing, and unticking
+  the box keeps the run but leaves the file alone;
+* it holds a marker and a version -- `{"format": "pyclassinformer-options", "format_version": 1, "options": {…}}`
+  -- so a reader can tell one of the plugin's files from another, and a key
+  written by a later version is ignored by an older one instead of refusing the
+  whole file;
+* a file that cannot be used -- broken JSON, another `format`, no `options`
+  object, a file that cannot be read -- is one warning naming the path and the
+  reason, and the dialog starts from the defaults.  A missing file says nothing:
+  the first run has nothing to read.  A folder that cannot be written is one
+  warning too, and the run goes on;
+* the write is not atomic: a crash in the middle of it leaves a truncated file,
+  which the reader refuses with the warning above -- the worst case is the
+  behaviour before this round.
+* from the Python console the same file is `pyclassinformer.pci_config`: `save(config)`
+  writes it and `saved()` reads it, so a run started from a script can keep its
+  answers as well as one started from the menu. Both take a `path` for a file of
+  your own, which is also how the tests keep away from yours.
 
 ## Installation
 Put "pyclassinformer_plugin.py" and "pyclassinformer" folder including the files under it into the "plugins" folder of IDA's user directory ($IDAUSR).  
@@ -540,7 +570,7 @@ that test with a category that says why silence is right there:
 | `cleanup` | teardown: unhooking, unregistering | `qtutils.enable_toolbar_t.__del__` |
 
 A new silent handler fails the test until it is either given a message or put on
-the list, and the list fails the test when it goes stale. 87 handlers in 64
+the list, and the list fails the test when it goes stale. 88 handlers in 65
 functions are on the list today; the test checks those two numbers against the
 scan, so this sentence cannot drift away from the code.
 
@@ -1662,7 +1692,7 @@ rounds, the widgets and the exports.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 69 things that comparison fixed. Round 112 also turned the
+each one — and the 70 things that comparison fixed. Round 112 also turned the
 sweep on `pyclassinformer_plugin.py` itself: the file IDA loads was outside it,
 so its calls and citations were the only ones nobody had compared, and the two
 names it had never mentioned (`detach_action_from_toolbar`, `unregister_timer`)
