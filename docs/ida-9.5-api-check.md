@@ -56,7 +56,7 @@ with the numbers the table quotes:
 | `signatures` | every callable the mock defines (257) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (119) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 27 compared directly and **18 through their `idc` name** (§4.37), 209 not resolvable (161 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 119 module-level functions exists** (105 in the export list, 14 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (61, in 37 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (88) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1177 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **868 name a symbol their module exports**, 120 are the comment for the parameter the sentence names, 189 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **96 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1180 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **871 name a symbol their module exports**, 120 are the comment for the parameter the sentence names, 189 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **96 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
 
 The block below is what the seven checks print on this tree, verbatim; the column
 above is the same numbers in prose.  `counts` compares the block line by line and
@@ -78,7 +78,7 @@ constants: 266 in the model, 258 compared (4 through their OBSOLETE_* original),
 coverage: 88 IDAPython names are called, 88 of them are named in the documentation, 0 are not
 signatures: 257 callables in the model: 27 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 209 not resolvable (161 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 119 module-level functions the model defines, 105 are in the export list, 14 only in the SDK's Python source, 0 nowhere: 
-citations: 1177 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 868 name a symbol their module exports, 120 are the comment for the parameter the sentence names, 189 point into code (behaviour, not a name); 96 quoted phrases, 96 of them in the cited file; 0 worth a look
+citations: 1180 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 871 name a symbol their module exports, 120 are the comment for the parameter the sentence names, 189 point into code (behaviour, not a name); 96 quoted phrases, 96 of them in the cited file; 0 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -2418,7 +2418,7 @@ them was a wrong *explanation* rather than a wrong call.
     | 10 | the class folders of *Functions*/*Names*, and the tree window | ``exana``, ``mvvm``, ``mvcd`` | ``test_ui`` (the folder and tree classes) | 6.2-6.3, 6.6-6.7 |
     | 11 | library classes: the ``FUNC_LIB`` flag and the colours | automatic | ``test_utils``, ``test_colors``, ``lib_classes.json``'s own rules test | 5.7-5.8, 9.14, 9.34, 9.37 |
     | 12 | the exports: JSON, CSV, text | three menu entries and three in the list's right-click menu | ``test_report`` | 7.1-7.4 |
-    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (267) | 9.1-9.51, 9.52-9.74 open |
+    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (272) | 9.1-9.51, 9.52-9.74 open |
     | 14 | the seven menu entries, the hotkey and the toolbar | the menu bar menu, ``Alt+Shift+L``, the toolbar | ``test_ui``, ``test_qtutils`` | 9.70-9.78 |
     | 15 | every sentence the plugin says | the Output window | ``test_the_sentences`` (26), ``test_sentences_tool`` (17), items 65 and 69 | 8.1-8.13 |
     | 16 | the IDA 9.5 layer itself: the 9.5 calls, the older ones, ARM/ARM64 | all of the above | ``test_ida_9_5_api``, ``test_ida_compat``, ``test_apidocs``, ``test_sdk_check`` | every row of §1-§9 |
@@ -2445,10 +2445,10 @@ them was a wrong *explanation* rather than a wrong call.
 
     What is *not* proven, and is not going to be pretended otherwise: the real
     IDA column is a list of sections, and a section is a list of rows a person
-    has to paste an answer for.  Of the 134 rows, the ones rounds 114-118
+    has to paste an answer for.  Of the 135 rows, the ones rounds 114-118
     answered are 9.70-9.78; 9.79 is round 121's own question, 9.80 is round
-    133's, 9.81 is round 135's, 9.82 is round 136's, 9.83 is round 137's and
-    9.87 is round 145's;
+    133's, 9.81 is round 135's, 9.82 is round 136's, 9.83 is round 137's, 9.87
+    is round 145's and 9.88 is round 146's;
     rows 9.52-9.74 need a second build of the same binary, and most of 1.x-8.x
     need a binary this repository does not ship.  Each row says what it needs
     and what to write down.
@@ -3800,8 +3800,8 @@ them was a wrong *explanation* rather than a wrong call.
       added later is covered the day it is added), and asks for the name where
       the document put it: an attribute of that module, or a method of a class
       the module defines -- the document writes ``pci_chooser.OnPopup()`` for a
-      method, which is where a reader would look for it.  It is 77 names over 16
-      modules today (17 in the README, 57 in this document, 3 in
+      method, which is where a reader would look for it.  It is 78 names over 16
+      modules today (17 in the README, 58 in this document, 3 in
       `docs/real-ida-checks.md`), and the failure names the line:
       "ida-9.5-api-check.md:1610 names pyclassinformer.run(), which
       pyclassinformer/pyclassinformer.py does not have".  Those five numbers are
@@ -3911,6 +3911,63 @@ them was a wrong *explanation* rather than a wrong call.
     these.  The round is about the file being text.  Row 9.87 asks a real IDA the
     one question the model cannot answer for itself: what `is_ident()` says about
     a control character, and what `set_name()` would store.
+
+91. **A row of a port file is about one subobject (round 146).**
+    A class with two base classes has two vftables, and the port file carries one
+    row for each -- the same class name at two offsets.  The plan matched the
+    *class*: `_class_candidates()` answers every row of that class with this
+    vftable's slot count, and `_choose()` (`pci_port.py`, line 1342) compared the
+    offsets only when there were two or more of them.  One row was therefore
+    taken for every vftable of the class:
+
+    * a port file with two rows ("2 vftables") produced a plan that said **3
+      vftables can take names**, and the preview counted a vftable the file says
+      nothing about;
+    * the names of the primary subobject were planned onto the secondary one, so
+      the run ended with *two* lines of `Warning: IDA refused the name ...` for
+      slots that were never the methods the file named.  Nothing wrong was
+      written -- the database's own duplicate check stopped the second write --
+      but the sentence blamed the file, and a database that accepts a duplicate
+      name would have taken it.  The plan is supposed to be the promise the
+      apply keeps (round 122); here the promise was one vftable short of the
+      file, and it named methods that these functions do not hold.
+
+    The offset of a row is what says which subobject it is about, and a plan can
+    only use it when this database has more than one vftable of the class --
+    which is exactly when nothing else can tell two vftables apart (same class
+    name, same slot count, same mangled type name).  `pci_port._subobjects()`
+    (line 1329) counts them by name; when the count is more than one,
+    `_choose()` asks for the row at this vftable's offset and refuses the
+    vftable with a sentence when the file has none:
+
+    * "the port file has 1 vftable of Derived (offset 0x0) and this class has 2
+      vftables in this database, so those names belong to another subobject;
+      this one is at offset 0x8" -- one line per such vftable, under the plan
+      line, where every other "cannot" is said;
+    * the count is **not** asked for a match through a base class (line 1568):
+      there the two offsets belong to two different classes, and comparing them
+      would compare nothing.  A sub-class only the newer build has is still
+      matched through its base and still takes the base's method names -- that
+      is what a sub-class that changed nothing adds to its parent.
+
+    What it does not claim:
+
+    * that an offset identifies a subobject across builds.  Two builds can lay
+      out their bases differently; the offsets then agree while the subobjects
+      do not, and no list in the file can tell the tool.  What the round fixes
+      is the case the tool *can* tell: the file has no row for this subobject at
+      all;
+    * that duplicate names are harmless.  The duplicate check of the database is
+      what stopped the old plan from writing a false name here; a database that
+      answers `True` to a name it already holds (a local name, `SN_LOCAL`) would
+      have taken it.  The round's point is that the tool no longer plans it.
+
+    Five tests hold it: `test_a_row_is_about_one_subobject_of_a_class`,
+    `test_two_rows_of_one_class_go_to_their_own_subobjects`,
+    `test_a_match_through_a_base_does_not_ask_the_offset`,
+    `test_a_differently_spelled_class_counts_its_subobjects_too` and
+    `test_a_second_subobject_is_not_named_after_the_first` -- the last one reads
+    the run: 4 renamed, 1 unmatched, no `refused by IDA` line at all.
 
 ## 5. The message channel (`print`)
 

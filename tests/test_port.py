@@ -1580,6 +1580,59 @@ class TestThePlan(unittest.TestCase):
         self.assertEqual([action["name"] for action in by_class["Dog"]["actions"]],
                          ["Dog::speak", "Dog::fetch"])
 
+    def test_a_row_is_about_one_subobject_of_a_class(self):
+        """A class with two vftables has two subobjects, and a row is one of them.
+
+        The port file of a class with one vftable carries one row at offset 0.
+        When *this* database has two vftables of the same class -- two base
+        classes, a primary and a secondary subobject -- the offset says which
+        subobject the row is about, and until round 146 the single fitting row
+        was planned onto both: "3 vftables can take names" for a file with two
+        rows, and two names refused by the database for functions that were
+        never the methods the file named.
+        """
+        classes = [
+            {"name": "Animal", "bases": [], "vftables": [
+                {"offset": 0, "methods": ["Animal::speak", "Animal::eat"]}]},
+            {"name": "Dog", "bases": ["Animal"], "vftables": [
+                {"offset": 0, "methods": ["Dog::speak", "Dog::fetch"]},
+                {"offset": 8, "methods": ["Dog::run", "Dog::jump"]}]},
+        ]
+        result, answer = self.plan_for(classes)
+        self.assertEqual([entry["class"] for entry in answer["matched"]],
+                         ["Animal", "Dog"])
+        # the class, not the offset: a dog is named "Dog" in both databases
+        self.assertEqual(answer["matched"][1]["source"]["offset"], 0)
+        self.assertEqual([entry["class"] for entry in answer["unmatched"]], ["Dog"])
+        reason = answer["unmatched"][0]["reason"]
+        self.assertIn("the port file has 1 vftable of Dog (offset 0x0)", reason)
+        self.assertIn("this class has 2 vftables in this database", reason)
+        self.assertIn("this one is at offset 0x8", reason)
+
+    def test_two_rows_of_one_class_go_to_their_own_subobjects(self):
+        """Both subobjects in both databases: each row names its own vftable."""
+        classes = [
+            {"name": "Animal", "bases": [], "vftables": [
+                {"offset": 0, "methods": ["Animal::speak", "Animal::eat"]}]},
+            {"name": "Dog", "bases": ["Animal"], "vftables": [
+                {"offset": 0, "methods": ["Dog::speak", "Dog::fetch"]},
+                {"offset": 8, "methods": ["Dog::run", "Dog::jump"]}]},
+        ]
+        import pyclassinformer.pci_port as pci_port
+        img, _expected = harness.build(classes, x64=True)
+        source = harness.quiet(harness.parse, img)
+        document = pci_port.collect(source)
+        self.assertEqual(len(document["vftables"]), 3)
+        img, target = target_of(classes)
+        answer = pci_port.plan(document, target)
+        self.assertEqual(answer["unmatched"], [])
+        named = {}
+        for entry in answer["matched"]:
+            named[(entry["class"], entry["source"]["offset"])] = [
+                action["name"] for action in entry["actions"]]
+        self.assertEqual(named[("Dog", 0)], ["Dog::speak", "Dog::fetch"])
+        self.assertEqual(named[("Dog", 8)], ["Dog::run", "Dog::jump"])
+
     def test_a_subclass_is_matched_through_its_base(self):
         """A class only the newer build has, derived from a class both know."""
         classes = harness.SI_CLASSES + [
@@ -1592,6 +1645,32 @@ class TestThePlan(unittest.TestCase):
         self.assertEqual(puppy[0]["source"]["class"], "Dog")
         self.assertEqual([action["name"] for action in puppy[0]["actions"]],
                          ["Puppy::speak", "Puppy::fetch"])
+
+    def test_a_match_through_a_base_does_not_ask_the_offset(self):
+        """The two offsets would name two different classes, so neither is asked.
+
+        ``Puppy`` here is a class only this database has, derived from ``Dog``;
+        its two subobjects are matched through ``Dog``'s one row, and that is
+        the rule of a base match -- the names are the base's methods, which is
+        what a sub-class that did not change adds to its parent.
+        """
+        classes = [
+            {"name": "Animal", "bases": [], "vftables": [
+                {"offset": 0, "methods": ["Animal::speak", "Animal::eat"]}]},
+            {"name": "Dog", "bases": ["Animal"], "vftables": [
+                {"offset": 0, "methods": ["Dog::speak", "Dog::fetch"]}]},
+            {"name": "Puppy", "bases": ["Dog", "Animal"], "vftables": [
+                {"offset": 0, "methods": ["Puppy::speak", "Puppy::fetch"]},
+                {"offset": 8, "methods": ["Puppy::run", "Puppy::jump"]}]},
+        ]
+        result, answer = self.plan_for(classes)
+        puppy = [entry for entry in answer["matched"] if entry["class"] == "Puppy"]
+        self.assertEqual(len(puppy), 2)
+        self.assertEqual({entry["tier"] for entry in puppy}, {"base"})
+        # one of the two is matched through Dog, the other through Animal: the
+        # nearest ancestor whose slot count fits is the one the row comes from
+        self.assertEqual({entry["source"]["class"] for entry in puppy},
+                         {"Dog", "Animal"})
 
     def test_a_subclass_with_another_slot_count_is_not_matched(self):
         classes = harness.SI_CLASSES + [
@@ -1633,6 +1712,37 @@ class TestThePlan(unittest.TestCase):
         self.assertEqual([action["name"] for action in dog["actions"]],
                          ["Dog::speak", "Dog::fetch"])
         self.assertIn("1 by the mangled type name", pci_port.format_plan(answer))
+
+    def test_a_differently_spelled_class_counts_its_subobjects_too(self):
+        """Two demanglings of one class are still two vftables of one class.
+
+        ``class Dog`` in the port file and ``Dog`` here are the same class
+        (the mangled name says so), so the subobjects are counted the same way:
+        the row is about the subobject at its own offset, and this database's
+        other vftable of the class has no row in the file.
+        """
+        document = json.loads(json.dumps(self.document))
+        for row in document["vftables"]:
+            if row["class"] == "Dog":
+                row["class"] = "class Dog"
+        classes = [
+            {"name": "Animal", "bases": [], "vftables": [
+                {"offset": 0, "methods": ["Animal::speak", "Animal::eat"]}]},
+            {"name": "Dog", "bases": ["Animal"], "vftables": [
+                {"offset": 0, "methods": ["Dog::speak", "Dog::fetch"]},
+                {"offset": 8, "methods": ["Dog::run", "Dog::jump"]}]},
+        ]
+        import pyclassinformer.pci_port as pci_port
+        img, result = target_of(classes)
+        answer = pci_port.plan(document, result)
+        dog = [entry for entry in answer["matched"] if entry["class"] == "Dog"]
+        self.assertEqual(len(dog), 1)
+        self.assertEqual(dog[0]["tier"], "mangled")
+        self.assertEqual(dog[0]["source"]["offset"], 0)
+        unmatched = [entry for entry in answer["unmatched"]
+                     if entry["class"] == "Dog"]
+        self.assertEqual(len(unmatched), 1)
+        self.assertIn("this one is at offset 0x8", unmatched[0]["reason"])
 
     def test_a_mangled_name_that_only_one_side_has_is_no_match(self):
         """Both names have to name the class: one spelling, and it is not here."""
@@ -1829,6 +1939,40 @@ class TestApplying(unittest.TestCase):
         self.assertNotIn("Dog derives from Dog", out)
         self.assertEqual(counters["hierarchy_differs"], 1)
         self.assertIn("1 with another hierarchy.", out)
+
+    def test_a_second_subobject_is_not_named_after_the_first(self):
+        """Nothing of the port file reaches a subobject it has no row for.
+
+        The plan counts what the apply counts (round 122), and here the apply
+        has nothing for the second subobject -- so the plan must not promise it,
+        and the run must not end with names the database refuses for a slot that
+        was never the method the file named (round 146).
+        """
+        classes = [
+            {"name": "Animal", "bases": [], "vftables": [
+                {"offset": 0, "methods": ["Animal::speak", "Animal::eat"]}]},
+            {"name": "Dog", "bases": ["Animal"], "vftables": [
+                {"offset": 0, "methods": ["Dog::speak", "Dog::fetch"]},
+                {"offset": 8, "methods": ["Dog::run", "Dog::jump"]}]},
+        ]
+        img, result = target_of(classes)
+        import pyclassinformer.pci_port as pci_port
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, self.document, result)
+        self.assertEqual(counters["renamed"], 4)
+        self.assertEqual(counters["unmatched"], 1)
+        self.assertNotIn("failed", counters)
+        self.assertNotIn("IDA refused the name", out)
+        self.assertIn("Port plan: 2 vftables can take names (2 by class name); "
+                      "1 cannot.", out)
+        import ida_funcs
+        import pyclassinformer.pci_port as pci_port
+        second = [col for col in result.values()
+                  if col.name == "Dog" and col.offset == 8][0]
+        # the two functions of the subobject the file has no row for keep the
+        # names IDA made (not the names of the primary subobject's methods)
+        self.assertEqual([pci_port.is_auto_name(ida_funcs.get_func_name(ea))
+                          for ea in second.vfeas], [True, True])
 
     def test_a_name_in_a_sentence_keeps_the_sentence_on_one_line(self):
         """A port file is text a person can edit, and a name can hold a newline.
