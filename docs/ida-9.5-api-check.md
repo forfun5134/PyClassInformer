@@ -3606,12 +3606,12 @@ them was a wrong *explanation* rather than a wrong call.
 
     `pci_chooser_t` now keeps the key of the database its rows were read from
     (`ida_compat.database_key()`, `get_path(PATH_TYPE_IDB)` --
-    loader.hpp:1069-1072, :1064 -- the key of items 82, 83 and 84), and
-    `activate()` treats a list of another database as *no list at all*: the
-    export then goes the way
-    it goes with no list open, `export_last()`, so it says which of the two
-    cases it is -- "the last run was in another database, so this one has no
-    report yet. Run PyClassInformer here first." or the never-ran sentence
+    loader.hpp:1069-1072, :1064 -- the key of item 82's said-once flags and of
+    item 84's report), and `activate()` treats a list of another database as
+    *no list at all*: the export then goes the way it goes with no list open,
+    `export_last()`, so it says which of the two cases it is -- "the last run
+    was in another database, so this one has no report yet. Run PyClassInformer
+    here first." or the never-ran sentence
     (`test_a_list_of_another_database_is_not_exported`).  A list of *this*
     database still exports exactly what it shows
     (`test_the_data_keeps_every_row`, the hidden-library class).
