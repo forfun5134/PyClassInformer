@@ -1404,9 +1404,11 @@ them by accident either.
      "mangled": ".?AVDog@@",
      "bases": ["Dog", "Animal"],
      "comment": "the callback table",
-     "methods": [{"name": "Dog::speak", "method": "speak", "pure": false,
+     "methods": [{"name": "Dog::speak", "method": "speak",
+                  "signature": "", "pure": false,
                   "comment": "loads the config", "repeatable": ""},
-                 {"name": "Dog::fetch", "method": "fetch", "pure": false,
+                 {"name": "Dog::fetch", "method": "fetch",
+                  "signature": "", "pure": false,
                   "comment": "", "repeatable": ""}]}
   ]
 }
@@ -1420,7 +1422,12 @@ the type descriptor itself: the second one is the identity of the class across
 databases, the first one is the name a reader shows. `comment` is the item
 comment of the analyst's on the vftable, and the `comment`/`repeatable` pair of
 a method the two function comments of the analyst's (the empty string when
-there is nothing to carry, and never a comment of this plugin's). The `format` marker is the
+there is nothing to carry, and never a comment of this plugin's). `signature` is
+the part of a mangled name that makes it *that* method (`?speak@Dog@@UEAAXXZ` has
+`@UEAAXXZ`), empty when the name is not mangled: a vftable slot is a position,
+and two builds of one class can hold different methods at the same position, so
+the tool compares the two signatures before it counts a slot as "the name stayed
+because yours is better" (round 121). The `format` marker is the
 point of the first two keys: a report of this plugin (`format_version` 13) or
 another tool's JSON is refused with a sentence that says what is wrong, because
 applying names out of the wrong file is worse than doing nothing. A file from a
@@ -1603,7 +1610,8 @@ Which feature is proven by what is written down in one table: the sixteen
 features, the entry point of each, the tests behind it and the section of
 `docs/real-ida-checks.md` that would prove it on a real IDA are item **66** of
 `docs/ida-9.5-api-check.md`. Its last column is a list of questions, not of
-answers: of the 125 rows there, the ones rounds 114-118 answered are 9.70-9.78.
+answers: of the 126 rows there, the ones rounds 114-118 answered are
+9.70-9.78, and row 9.79 is the one round 121 added.
 
 It is standard library only and compares, in both directions: every IDAPython
 call in the plugin against the Python signature in the SDK's `apidoc/`,
@@ -1648,7 +1656,7 @@ rounds, the widgets and the exports.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 66 things that comparison fixed. Round 112 also turned the
+each one — and the 67 things that comparison fixed. Round 112 also turned the
 sweep on `pyclassinformer_plugin.py` itself: the file IDA loads was outside it,
 so its calls and citations were the only ones nobody had compared, and the two
 names it had never mentioned (`detach_action_from_toolbar`, `unregister_timer`)

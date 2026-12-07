@@ -414,6 +414,37 @@ def rewrite_mangled(name, source_class, target_class):
     return "?" + "@".join([method] + list(reversed(target_parts))) + "@" + signature
 
 
+def slot_signature(name):
+    """The signature of a mangled member name, or ``""`` when it has none.
+
+    ``?speak@Animal@@UEAAXXZ`` is ``method @ class @ @ signature``: the part
+    after the ``@@`` is the whole of what makes the name that method and not
+    another method of the same class.  A vftable slot carries the *position* of
+    a method and nothing else, so two builds whose class kept its slot count can
+    still put another method in a slot -- an overload replaced by its sibling, a
+    method moved to a base class.  Carrying the signature is what lets the apply
+    side ask whether the slot it is about to name is the method the file means
+    (round 121).
+
+    Only the plain member form answers: an operator (``??4Dog@@``), a template
+    (``?$...``), a data or a vftable symbol, and a name IDA itself generated are
+    all ``""`` -- this function says what the name *contains*, not what the slot
+    is.
+    """
+    if not name or not name.startswith("?") or name.startswith(("??", "?$")):
+        return ""
+    pieces = name[1:].split("@")
+    if "" not in pieces:
+        return ""
+    end = pieces.index("")                 # the empty piece is the "@@" itself
+    if end == 0 or not pieces[end:]:
+        return ""
+    signature = "@".join(pieces[end:])
+    # "@Z" is the terminator of the name and nothing else: a signature that
+    # short says nothing, and an empty one has to mean "cannot tell"
+    return signature if len(signature) > 3 else ""
+
+
 def destination_name(source_class, target_class, slot_name, pure=False):
     """``(the name to write, why there is none)`` for one slot.
 
@@ -576,6 +607,9 @@ def vftable_record(col, vtable, u=None, counters=None):
         name = msvc_rtti.func_name(vfea) or ""
         methods.append({"name": name,
                         "method": split_name(name)[1],
+                        # what makes this name this method: the same class, two
+                        # builds, and a slot that holds another overload (round 121)
+                        "signature": slot_signature(name),
                         "pure": bool(msvc_rtti.is_pure_virtual(vfea)),
                         # the function comments of the analyst's: the item
                         # comment of a slot is this plugin's one-liner
@@ -1367,6 +1401,19 @@ def plan(document, result, u=None):
                                             slot.get("name", ""),
                                             bool(slot.get("pure")))
             refused = ""
+            # the slot is a position, and a position can hold another method in
+            # another build.  When both sides carry a mangled name, the
+            # signatures say whether it is the same method; a difference means
+            # the name of the file belongs to another function, and writing it
+            # would give this database a name that is not wrong but *false*
+            here = slot_signature(msvc_rtti.func_name(vfea) or "")
+            there = slot.get("signature") or ""
+            # a difference is *said*, not refused: a forced write is the
+            # analyst's decision, and without force a slot that already has a
+            # name keeps it anyway.  What the mark buys is the reason -- "your
+            # name stays" and "this slot is another method in this build" are
+            # two different facts about the same silence
+            other_signature = bool(here and there and here != there)
             if name and len(name) > MAX_NAME_LENGTH:
                 # no database can store this one: a name is at most MAXNAMELEN
                 # characters with its trailing zero (name.hpp:26), and the file
@@ -1381,6 +1428,11 @@ def plan(document, result, u=None):
                 refused, name, reason = name, "", "not_a_name"
             actions.append({"index": i, "ea": vfea, "name": name, "reason": reason,
                             "refused": refused,
+                            # the two signatures of a slot that holds another
+                            # method here than in the file (round 121)
+                            "signature_here": here,
+                            "signature_there": there,
+                            "other_signature": other_signature,
                             # the function comments of the analyst's, carried with
                             # the slot because the slot is what identifies the
                             # function in the other build
@@ -1420,7 +1472,10 @@ def plan(document, result, u=None):
             entry["hierarchy_differs"] = {"here": list(target_bases),
                                           "port": list(record["bases"])}
         matched.append(entry)
-    return {"matched": matched, "unmatched": unmatched}
+    other = sum(1 for entry in matched
+                for action in entry["actions"] if action.get("other_signature"))
+    return {"matched": matched, "unmatched": unmatched,
+            "other_signature": other}
 
 
 def format_plan(answer):
@@ -1440,6 +1495,15 @@ def format_plan(answer):
             how.append("{} through a base class".format(by_base))
         parts.append("{} can take names ({})".format(
             msvc_rtti.plural(len(matched), "vftable"), ", ".join(how)))
+    other = answer.get("other_signature") or 0
+    if other:
+        parts.append("{} hold{} another method here than in the port file, so "
+                     "{}name{} stay{}".format(
+                         msvc_rtti.plural(other, "slot"),
+                         "s" if other == 1 else "",
+                         "its " if other == 1 else "their ",
+                         "" if other == 1 else "s",
+                         "s" if other == 1 else ""))
     unmatched = answer.get("unmatched") or []
     if unmatched:
         parts.append("{} cannot".format(len(unmatched)))
@@ -1695,7 +1759,7 @@ def _library_flag(start, ea, counters):
                 "library function; it is still user code.".format(ea))
 
 
-def refusal_sentence(reason, name, ea):
+def refusal_sentence(reason, name, ea, signatures=None):
     """Why the function at ``ea`` keeps its own name, in one sentence.
 
     Two reasons a name in the port file cannot be written here, and they are not
@@ -1710,6 +1774,11 @@ def refusal_sentence(reason, name, ea):
         return ("the name of the function at {:#x} is {} characters and IDA "
                 "keeps at most {}, so it keeps its own."
                 .format(ea, len(name), MAX_NAME_LENGTH))
+    if reason == "other_signature":
+        here, there = signatures or ("", "")
+        return ("the slot at {:#x} holds a method with the signature {} here and "
+                "{} in the port file, so the name {} belongs to another function "
+                "and the slot keeps its own.".format(ea, here, there, name))
     return ("the name {} would be stored with '_' in it here (ida.cfg decides "
             "which characters a name may have), so the function at {:#x} keeps "
             "its own.".format(name, ea))
@@ -1751,7 +1820,9 @@ def apply_plan(answer, options=None, dry_run=False):
                     if reason not in said:
                         said.add(reason)
                         print("[PyClassInformer] Warning: " + refusal_sentence(
-                            reason, action["refused"], action["ea"]))
+                            reason, action["refused"], action["ea"],
+                            (action.get("signature_here"),
+                             action.get("signature_there"))))
                 else:
                     _count(counters, action.get("reason") or "no_name")
                 continue
@@ -1796,8 +1867,16 @@ def apply_plan(answer, options=None, dry_run=False):
                         # says which this run had
                         _failed(counters, "raised" if raised else "failed", why_not)
             else:
-                # the name of the analyst or of a symbol: it stays
-                _count(counters, "kept")
+                # the name of the analyst or of a symbol: it stays.  When the
+                # signature of the slot and that of the file disagree, the name
+                # stayed for a *reason*, and the counter says which (round 121)
+                if action.get("other_signature"):
+                    _failed(counters, "other_signature",
+                            refusal_sentence("other_signature", action["name"],
+                                             ea, (action.get("signature_here"),
+                                                  action.get("signature_there"))))
+                else:
+                    _count(counters, "kept")
             if entry.get("library") and not dry_run:
                 # funcs.hpp:884/917 -- the address form is the documented one;
                 # func_t.flags + update_func() is what 9.5 deprecates

@@ -3037,6 +3037,90 @@ class TestTheNamesOfAPdb(unittest.TestCase):
             ida_name.set_name(ea, name, ida_name.SN_FORCE | ida_name.SN_NOCHECK)
         return result, pci_port.collect(result)
 
+    def test_the_signature_of_a_slot_is_in_the_file(self):
+        """The part of a mangled name that makes it *that* method (round 121).
+
+        A vftable slot is a position: the same class in two builds can hold
+        another overload at the same position, and the slot count does not say
+        so.  The signature does -- when there is one.
+        """
+        _result, document = self.mangled_source()
+        dog = [entry for entry in document["vftables"]
+               if entry["class"] == "Dog"][0]
+        self.assertEqual([slot["signature"] for slot in dog["methods"]],
+                         ["@UEAAXXZ", "@UEAAXXZ"])
+
+    def test_a_file_from_before_this_round_still_imports(self):
+        """The key is an addition: an older file has no ``signature`` at all."""
+        import pyclassinformer.pci_port as pci_port
+        _result, document = self.mangled_source()
+        for entry in document["vftables"]:
+            for slot in entry["methods"]:
+                del slot["signature"]
+        self.assertEqual("", pci_port.document_problem(document))
+        img, result = target_of(harness.SI_CLASSES)
+        counters, _out = harness.capture_stdout(
+            pci_port.apply_document, document, result)
+        self.assertEqual(counters["renamed"], 4)
+        self.assertEqual([], [name for name in counters
+                              if name == "other_signature"])
+
+    def test_the_plan_says_how_many_slots_hold_another_method(self):
+        """Said *before* the write, because it is a fact about the two builds."""
+        import ida_name
+        import pyclassinformer.pci_port as pci_port
+        _result, document = self.mangled_source()
+        img, result = target_of(harness.SI_CLASSES)
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        ida_name.set_name(dog.vfeas[0], "?speak@Dog@@UEAAXH@Z",
+                          ida_name.SN_FORCE | ida_name.SN_NOCHECK)
+        answer = pci_port.plan(document, result)
+        self.assertEqual(1, answer["other_signature"])
+        text = pci_port.format_plan(answer)
+        self.assertIn("1 slot holds another method here than in the port file, "
+                      "so its name stays", text)
+        # ... and the plan still says what can take names
+        self.assertIn("can take names", text)
+
+    def test_a_forced_write_still_writes(self):
+        """The signature is a reason to say, not a veto: ``force`` is the user's."""
+        import ida_name
+        import ida_funcs
+        import pyclassinformer.pci_port as pci_port
+        _result, document = self.mangled_source()
+        img, result = target_of(harness.SI_CLASSES)
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        ida_name.set_name(dog.vfeas[0], "?speak@Dog@@UEAAXH@Z",
+                          ida_name.SN_FORCE | ida_name.SN_NOCHECK)
+        options = pci_port.port_options()
+        options.force = True
+        counters, _out = harness.capture_stdout(
+            pci_port.apply_document, document, result, options=options)
+        self.assertEqual(ida_funcs.get_func_name(dog.vfeas[0]),
+                         "?speak@Dog@@UEAAXXZ")
+        self.assertEqual(counters["renamed"], 4)
+
+    def test_a_name_that_is_not_mangled_has_no_signature(self):
+        import pyclassinformer.pci_port as pci_port
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        result = harness.quiet(harness.parse, img)
+        document = pci_port.collect(result)
+        for entry in document["vftables"]:
+            for slot in entry["methods"]:
+                self.assertEqual("", slot["signature"], slot)
+
+    def test_slot_signature_takes_apart_what_it_can(self):
+        import pyclassinformer.pci_port as pci_port
+        self.assertEqual("@UEAAXXZ",
+                         pci_port.slot_signature("?speak@Dog@@UEAAXXZ"))
+        # a nested class: the "@@" is what ends the class path
+        self.assertEqual("@UEAAXXZ",
+                         pci_port.slot_signature("?speak@Dog@Outer@@UEAAXXZ"))
+        # an operator, a template, an auto name, a demangled name: no signature
+        for name in ("??4Dog@@QEAAAEAV0@AEBV0@@Z", "?$foo@VBar@@QAEXXZ",
+                     "sub_140001000", "Dog::speak", "", "?speak@Dog@@Z"):
+            self.assertEqual("", pci_port.slot_signature(name), name)
+
     def test_the_mangled_names_are_in_the_file(self):
         _result, document = self.mangled_source()
         rows = {row["class"]: row for row in document["vftables"]}
@@ -3205,7 +3289,13 @@ class TestTheNamesOfAPdb(unittest.TestCase):
                          ["?speak@Puppy@@UEAAXXZ", "?fetch@Puppy@@UEAAXXZ"])
 
     def test_a_pdb_name_of_this_database_is_not_replaced(self):
-        """The receiving database's own PDB names are for its own build."""
+        """The receiving database's own PDB names are for its own build.
+
+        And the counter says *why* the name stayed (round 121): the slot holds a
+        method with the signature of this build -- ``@UEAAXH@Z`` -- while the
+        port file has ``@UEAAXXZ`` there, so the name of the file belongs to
+        another function and is not counted as "your name was better".
+        """
         import ida_name
         import ida_funcs
         import pyclassinformer.pci_port as pci_port
@@ -3217,8 +3307,13 @@ class TestTheNamesOfAPdb(unittest.TestCase):
         counters, out = harness.capture_stdout(
             pci_port.apply_document, document, result)
         self.assertEqual(ida_funcs.get_func_name(dog.vfeas[0]), "?speak@Dog@@UEAAXH@Z")
-        self.assertEqual(counters["kept"], 1)
+        self.assertEqual(counters["other_signature"], 1)
+        self.assertNotIn("kept", counters)
         self.assertEqual(counters["renamed"], 3)
+        self.assertIn("the slot at {:#x} holds a method with the signature "
+                      "@UEAAXH@Z here and @UEAAXXZ in the port file, so the "
+                      "name ?speak@Dog@@UEAAXXZ belongs to another function and "
+                      "the slot keeps its own.".format(dog.vfeas[0]), out)
 
     def test_a_pdb_that_names_a_vftable_whose_walk_stops_is_still_short(self):
         """The count is the count of the slots, whatever named the class."""

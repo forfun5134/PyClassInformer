@@ -56,7 +56,7 @@ with the numbers the table quotes:
 | `signatures` | every callable the mock defines (254) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (117) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 27 compared directly and **18 through their `idc` name** (§4.37), 206 not resolvable (158 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 117 module-level functions exists** (103 in the export list, 14 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (61, in 37 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (87) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1056 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **762 name a symbol their module exports**, 119 are the comment for the parameter the sentence names, 175 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **81 quoted phrases, all of them in the file they cite** (§4.34), with **1 worth a look** (the `\\param menupath` line of `create_menu()`, which names a parameter and not a symbol) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1056 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **762 name a symbol their module exports**, 119 are the comment for the parameter the sentence names, 175 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **81 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
 
 The block below is what the seven checks print on this tree, verbatim; the column
 above is the same numbers in prose.  `counts` compares the block line by line and
@@ -2397,7 +2397,7 @@ them was a wrong *explanation* rather than a wrong call.
     | 10 | the class folders of *Functions*/*Names*, and the tree window | ``exana``, ``mvvm``, ``mvcd`` | ``test_ui`` (the folder and tree classes) | 6.2-6.3, 6.6-6.7 |
     | 11 | library classes: the ``FUNC_LIB`` flag and the colours | automatic | ``test_utils``, ``test_colors``, ``lib_classes.json``'s own rules test | 5.7-5.8, 9.14, 9.34, 9.37 |
     | 12 | the exports: JSON, CSV, text | three menu entries and three in the list's right-click menu | ``test_report`` | 7.1-7.4 |
-    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (227) | 9.1-9.51, 9.52-9.74 open |
+    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (233) | 9.1-9.51, 9.52-9.74 open |
     | 14 | the seven menu entries, the hotkey and the toolbar | the menu bar menu, ``Alt+Shift+L``, the toolbar | ``test_ui``, ``test_qtutils`` | 9.70-9.78 |
     | 15 | every sentence the plugin says | the Output window | ``test_the_sentences`` (21), item 65 | 8.1-8.13 |
     | 16 | the IDA 9.5 layer itself: the 9.5 calls, the older ones, ARM/ARM64 | all of the above | ``test_ida_9_5_api``, ``test_ida_compat``, ``test_apidocs``, ``test_sdk_check`` | every row of §1-§9 |
@@ -2424,10 +2424,83 @@ them was a wrong *explanation* rather than a wrong call.
 
     What is *not* proven, and is not going to be pretended otherwise: the real
     IDA column is a list of sections, and a section is a list of rows a person
-    has to paste an answer for.  Of the 125 rows, the ones rounds 114-118
-    answered are 9.70-9.78; rows 9.52-9.74 need a second build of the same
-    binary, and most of 1.x-8.x need a binary this repository does not ship.
-    Each row says what it needs and what to write down.
+    has to paste an answer for.  Of the 126 rows, the ones rounds 114-118
+    answered are 9.70-9.78; 9.79 is this round's own question; rows 9.52-9.74
+    need a second build of the same binary, and most of 1.x-8.x need a binary
+    this repository does not ship.  Each row says what it needs and what to
+    write down.
+
+67. **The signature of a slot, and the slot that holds another name (round
+    121).**  A vftable slot is a *position*.  The port file has always carried
+    the class, the slot index and the mangled name of the method, and the file
+    is imported into a *different build* of the same program -- where the same
+    position can hold another overload (a virtual added or removed, an inline
+    definition that changed, another compiler setting).  Nothing in the file
+    said so, so the import wrote the name of one function onto another one and
+    counted it as a success.  This round carries the part of the name that
+    makes it *that* method and compares it at the other end:
+
+    * ``pci_port.slot_signature(name)`` returns what follows the ``@@`` of a
+      plain decorated member name -- ``?speak@Dog@@UEAAXXZ`` gives
+      ``@UEAAXXZ``, and a nested class ``?speak@Dog@Outer@@UEAAXXZ`` gives the
+      same, because the ``@@`` is what ends the class path.  It answers ``""``
+      for everything it cannot take apart with certainty: an operator
+      (``??4Dog@@QEAAAEAV0@AEBV0@@Z``), a template (``?$…``, which may contain
+      ``@@`` inside its own arguments), a demangled name (``Dog::speak``), an
+      IDA-generated one (``sub_140001000``), and a name whose tail is only the
+      terminator (``?speak@Dog@@Z``).  ``""`` always means *cannot tell* and is
+      never compared with anything;
+    * ``vftable_record()`` writes it next to the name (``"signature": ""`` and
+      ``"signature": "@UEAAXXZ"`` both appear in the README's example), so a
+      file written by this round and a file written before it both still load:
+      an older file has no ``signature`` key, and ``plan()`` reads it with
+      ``slot.get("signature") or ""``, which compares as *cannot tell* (a test
+      imports a file with the key deleted, and every name is written as before);
+    * ``plan()`` asks the receiving database for the name of the same slot and
+      puts ``signature_here``, ``signature_there`` and the boolean
+      ``other_signature`` into the action; the answer gained the count, and
+      ``format_plan()`` says ``N slots hold another method here than in the port
+      file, so their names stay`` **before** the write;
+    * the apply counts those slots under ``other_signature`` and prints
+      ``refusal_sentence("other_signature", …)``, which names *both* signatures
+      and the address -- once, for the first slot of that kind (``_failed()``
+      says the first of its kind and counts the rest, so a class with thirty
+      moved slots is one line and one number).  It does **not** refuse the file and it does **not** veto
+      the write: ``force`` still writes every slot
+      (``test_a_forced_write_still_writes``).  The first draft refused them,
+      and that broke a contract of the port: a name that is already in the
+      receiving database is never replaced (it is the database's own name, from
+      its own build), and a *refusal* would have said instead that the file was
+      wrong.  Both facts are kept -- the name stays, and the count says why the
+      name it would have written belongs to another function.
+
+    What is *not* proven, and is why the line is a reason to look rather than a
+    verdict:
+
+    * that a differing signature means a different function.  It usually does,
+      but a compiler can also change the signature of the *same* function
+      between two builds (``__cdecl`` against ``__fastcall``, a reference
+      against a pointer, a ``const`` this), and then the slot holds the method
+      the file means and the plugin still says its name stays.  The analyst
+      reads the two signatures and decides, and ``force`` is the way to act;
+    * that the split at ``@@`` is in the SDK.  It is not: the decorated-name
+      grammar is Microsoft's (``name.hpp`` says nothing about it -- the plugin
+      only ever asks ``ida_name.demangle_name()`` and ``is_ident()``), so the
+      five shapes above are pinned by tests against the names a PDB hands in,
+      not against a header;
+    * that a *receiver* whose slot has no name at all is not reported: an empty
+      name here gives ``""`` and is not ``other_signature``, which is the
+      intended reading (nothing is being replaced) but is one of the two
+      branches a real PDB run would settle -- row 9.79 of
+      ``docs/real-ida-checks.md``.
+
+    Six tests in ``tests/test_port.py`` cover it (the signature in the file, a
+    plain database whose names carry none, the six shapes ``slot_signature()``
+    takes apart and leaves alone, the plan's sentence, the forced write, the
+    file from before this round), and
+    ``test_a_pdb_name_of_this_database_is_not_replaced`` now asserts the new
+    counter and the sentence instead of only ``kept`` -- the name still stays,
+    which was and is the contract; only the reason it stayed is said.
 
 ## 5. The message channel (`print`)
 
