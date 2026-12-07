@@ -595,7 +595,7 @@ that test with a category that says why silence is right there:
 | `cleanup` | teardown: unhooking, unregistering | `qtutils.enable_toolbar_t.__del__` |
 
 A new silent handler fails the test until it is either given a message or put on
-the list, and the list fails the test when it goes stale. 89 handlers in 66
+the list, and the list fails the test when it goes stale. 91 handlers in 67
 functions are on the list today; the test checks those two numbers against the
 scan, so this sentence cannot drift away from the code.
 
@@ -1027,6 +1027,34 @@ symbol IDA has for it (`Symbol`, the same string as the JSON's `symbol`), so a
 row can be found in the disassembly by name as well as by address. The text export is the labelled RTTI dump of the Output window plus
 the summary.
 
+**Hiding the library classes from the list.** On a Microsoft binary most of the
+vftables are library code -- `std::`, MFC, the C++ runtime -- and the class a
+person is looking for is somewhere between them. A library class was already
+painted in the list (the `LIBLIB` bit of its type descriptor is what
+`OnGetLineAttr()` colours), but a colour cannot be sorted, searched or counted.
+The right-click menu of the list ends with **PyClassInformer: Hide the library
+classes** (round 127): it hides every library row from the window.
+
+- the report file, the JSON/CSV/text export and the Method Classifier tree keep
+  every row. The filter is the window's, not the data's -- the chooser keeps
+  the rows it was given (`rows`) and derives the rows it shows (`items`), and
+  only the second one is filtered;
+- the choice belongs to the session: the next list opens with what the last one
+  showed, and closing IDA forgets it. There is no `pci_*.json` for it, unlike
+  the options (round 124) and the folder of the last export (round 125): those
+  are answers about the database, this is a view of a window;
+- both directions say what happened, in the Output window:
+  `[PyClassInformer] Hiding 12 library classes of 60 rows: the report, the export and the tree keep every row.` and
+  `[PyClassInformer] Showing all 60 rows again, the library classes included.`
+  A run that found no library class says `Hiding 0 library classes of 40 rows`
+  rather than pretending the filter did something;
+- with no list open there is nothing to hide. The entry is in the context menu
+  of the list only, and a script that calls the handler anyway gets
+  `[PyClassInformer] Note: the list is not open, so there is nothing to filter.`;
+- the same path from a script: `pci_chooser.filter_action_t().activate(None)`
+  toggles the list that is open (that is exactly what the entry does), and
+  `pci_chooser.HIDE_LIBRARY["on"]` is the remembered choice.
+
 ### Porting the names to another database
 
 Two databases of the same program -- a debug build and a release build, a
@@ -1095,7 +1123,10 @@ File  Edit  Jump  Search  [PyClassInformer]  View  Debugger  Extensions  Options
 `Alt+Shift+L` -- that is the plugin, not the seven. The JSON import is also in
 the **right-click menu of the result list** (`[PyClassInformer] N vftables`),
 first, above the three export entries -- the window shows the classes, so it is
-where a person looks for the way in. The hotkey `Alt-Shift-L` and the toolbar
+where a person looks for the way in. That menu ends with one more entry, the
+view entry of round 127 (**PyClassInformer: Hide the library classes**): it is
+not a menu-bar entry, because there is nothing to hide when no list is open, so
+the menu bar keeps the seven and the list has seven too. The hotkey `Alt-Shift-L` and the toolbar
 are unchanged. The banner in the Output window says where they are at every load:
 
 ```
@@ -1728,7 +1759,7 @@ rounds, the widgets and the exports.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 72 things that comparison fixed. Round 112 also turned the
+each one — and the 73 things that comparison fixed. Round 112 also turned the
 sweep on `pyclassinformer_plugin.py` itself: the file IDA loads was outside it,
 so its calls and citations were the only ones nobody had compared, and the two
 names it had never mentioned (`detach_action_from_toolbar`, `unregister_timer`)

@@ -68,6 +68,7 @@ def reset_modules():
     pci_report.LAST_RESULT["time"] = None
     pci_chooser.CURRENT["chooser"] = None
     del ida_kernwin.CHOSERS[:]
+    del ida_kernwin.Choose.REFRESHED[:]
     del ida_kernwin.Form.EXECUTED[:]
     del ida_kernwin.Form.FREED[:]
     del ida_kernwin.Form.DISABLED[:]

@@ -75,6 +75,9 @@ SILENT = {
     ("pci_annotate.py", "subobject_name"): (1, COSMETIC),
     ("pci_chooser.py", "export_action_t.activate"): (1, FALLBACK),
     ("pci_chooser.py", "popup_entries"): (1, FALLBACK),
+    # the view entry (round 127): the take-down is a name that was not there
+    # (cleanup) and a refusal is returned to the caller, which prints it
+    ("pci_chooser.py", "register_filter_action"): (2, FALLBACK),
     ("pci_chooser.py", "register_export_actions"): (1, CLEANUP),
     # the first run of this version: there is no file of saved answers yet, and
     # the defaults are the right answer, so the caller has nothing to add

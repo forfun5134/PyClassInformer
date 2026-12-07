@@ -296,6 +296,182 @@ class TestReportOnlyRun(unittest.TestCase):
         self.assertNotEqual("", comment)
 
 
+def classes_with_two_libraries():
+    """Two library classes and one of the program's own."""
+    return [
+        {"name": "Dog", "bases": [], "vftables": [
+            {"offset": 0, "methods": ["Dog::a", "Dog::b"]}]},
+        {"name": "std::vector", "bases": [], "vftables": [
+            {"offset": 0, "methods": ["vector::c"]}]},
+        {"name": "std::string", "bases": [], "vftables": [
+            {"offset": 0, "methods": ["string::d"]}]},
+    ]
+
+
+class TestTheLibraryFilter(unittest.TestCase):
+    """Hide the library classes from the list (round 127).
+
+    On a Microsoft binary most vftables are library code -- ``std::``, MFC --
+    and the class a person is looking for is buried in them.  The entry hides
+    them from the *window*; the report, the export and the Method Classifier
+    tree keep every row, because they are the data and the list is a view.
+    """
+
+    def setUp(self):
+        harness.reset_modules()
+        import pyclassinformer.pci_chooser as pci_chooser
+        self.chooser_mod = pci_chooser
+        self.assertFalse(pci_chooser.HIDE_LIBRARY["on"],
+                         "a session that never asked starts with every row")
+        img, _expected = harness.build(classes_with_two_libraries(), x64=True)
+        self.result = harness.quiet(harness.parse, img)
+        import pyclassinformer.lib_classes_checker as libchk
+        libchk.set_libflag(self.result)
+        self.chooser = self.chooser_mod.show_pci_chooser_t(self.result)
+
+    def tearDown(self):
+        # the view belongs to the session and a test is not one: what this class
+        # changed is put back by hand, so the next test starts where a fresh
+        # import starts (which is what setUp above checks)
+        self.chooser_mod.HIDE_LIBRARY["on"] = False
+
+    def library_rows(self):
+        flag = self.chooser.libflag
+        return [row for row in self.chooser.rows if row[-2] == flag]
+
+    def test_the_filter_hides_the_library_classes(self):
+        import ida_kernwin
+        self.assertEqual(len(self.library_rows()), 2)     # the fixture: 2 of 3
+        total = len(self.chooser.rows)
+        del ida_kernwin.Choose.REFRESHED[:]
+        _value, out = harness.capture_stdout(self.chooser.toggle_library_filter)
+        self.assertEqual(len(self.chooser.items), total - len(self.library_rows()))
+        for row in self.chooser.items:
+            self.assertNotEqual(row[-2], self.chooser.libflag)
+        self.assertEqual(ida_kernwin.Choose.REFRESHED, [self.chooser])
+        # two of the three rows of the fixture are library classes
+        self.assertIn("[PyClassInformer] Hiding 2 library classes of 3 rows: the "
+                      "report, the export and the tree keep every row.", out)
+        self.assertEqual(self.chooser.OnGetSize(), len(self.chooser.items))
+
+    def test_showing_them_again(self):
+        total = len(self.chooser.rows)
+        harness.quiet(self.chooser.toggle_library_filter)
+        _value, out = harness.capture_stdout(self.chooser.toggle_library_filter)
+        self.assertEqual(len(self.chooser.items), total)
+        self.assertIn("[PyClassInformer] Showing all {} rows again, the library "
+                      "classes included.".format(total), out)
+
+    def test_the_data_keeps_every_row(self):
+        """The filter is a view: what the export writes must not change.
+
+        The three export entries write ``chooser.data`` and not the rows on
+        screen, so the file is compared with the one an unfiltered list writes,
+        byte for byte -- a claim about the *export*, not about ``data``.
+        """
+        import os
+        import tempfile
+        import ida_kernwin
+        before = self.chooser_mod.pci_report.build_json(self.chooser.data)
+        folder = tempfile.mkdtemp()
+        paths = [os.path.join(folder, name) for name in ("all.csv", "hidden.csv")]
+        written = []
+        try:
+            for n, path in enumerate(paths):
+                if n:
+                    harness.quiet(self.chooser.toggle_library_filter)
+                ida_kernwin.FILE_ANSWER["value"] = path
+                harness.quiet(self.chooser_mod.export_action_t("csv").activate, None)
+                written.append(open(path).read())
+        finally:
+            ida_kernwin.FILE_ANSWER["value"] = None
+        self.assertTrue(written[0].strip())
+        self.assertEqual(written[1], written[0])
+        self.assertEqual(len(written[0].splitlines()) - 1, len(self.chooser.data))
+        self.assertEqual(before,
+                         self.chooser_mod.pci_report.build_json(self.chooser.data))
+        self.assertEqual(len(self.chooser.data), len(self.chooser.rows))
+        self.assertIs(self.chooser.data, self.result)
+
+    def test_a_hidden_row_is_not_a_hidden_index(self):
+        """Every index the window asks for still names its own vftable."""
+        eAs = [self.chooser.OnGetEA(n) for n in range(self.chooser.OnGetSize())]
+        harness.quiet(self.chooser.toggle_library_filter)
+        after = [self.chooser.OnGetEA(n) for n in range(self.chooser.OnGetSize())]
+        self.assertEqual(after, [ea for ea in eAs if ea in after])
+        for n in range(self.chooser.OnGetSize()):
+            self.assertEqual(self.chooser.OnGetLine(n), self.chooser.items[n][:-2])
+            color, flags = self.chooser.OnGetLineAttr(n)
+            self.assertEqual(flags, 0)
+
+    def test_a_new_list_keeps_the_choice(self):
+        """A view of the session: the next run does not re-show what was hidden."""
+        harness.quiet(self.chooser.toggle_library_filter)
+        self.assertTrue(self.chooser_mod.HIDE_LIBRARY["on"])
+        # a new run builds a new list; the view of the session is what it opens
+        # with (``harness.build`` is a fresh database and resets that view, so
+        # the choice is put back the way a session that is still open has it)
+        img, _expected = harness.build(classes_with_two_libraries(), x64=True)
+        result = harness.quiet(harness.parse, img)
+        import pyclassinformer.lib_classes_checker as libchk
+        libchk.set_libflag(result)
+        self.chooser_mod.HIDE_LIBRARY["on"] = True
+        second = self.chooser_mod.show_pci_chooser_t(result)
+        self.assertTrue(second.hide_library)
+        flag = second.libflag
+        library = [row for row in second.rows if row[-2] == flag]
+        self.assertEqual(len(library), 2)
+        self.assertEqual(len(second.items), len(second.rows) - len(library))
+        self.assertTrue(len(second.items) < len(second.rows))
+
+    def test_the_entry_without_a_list_says_so(self):
+        import pyclassinformer.pci_chooser as pci_chooser
+        saved = dict(pci_chooser.CURRENT)
+        pci_chooser.CURRENT["chooser"] = None
+        try:
+            _value, out = harness.capture_stdout(
+                pci_chooser.filter_action_t().activate, None)
+        finally:
+            pci_chooser.CURRENT.update(saved)
+        self.assertIn("[PyClassInformer] Note: the list is not open, so there is "
+                      "nothing to filter.", out)
+        self.assertEqual(_value, 1)
+
+    def test_the_entry_is_enabled_whether_or_not_a_list_is_open(self):
+        """Greyed out it could not be found; the entry says what is wrong."""
+        import ida_kernwin
+        self.assertEqual(self.chooser_mod.filter_action_t().update(None),
+                         ida_kernwin.AST_ENABLE_ALWAYS)
+        saved = dict(self.chooser_mod.CURRENT)
+        self.chooser_mod.CURRENT["chooser"] = None
+        try:
+            self.assertEqual(self.chooser_mod.filter_action_t().update(None),
+                             ida_kernwin.AST_ENABLE_ALWAYS)
+        finally:
+            self.chooser_mod.CURRENT.update(saved)
+
+    def test_the_entry_is_registered_and_taken_down(self):
+        import ida_kernwin
+        name = self.chooser_mod.VIEW_ACTIONS[0][0]
+        # a test that unloaded the plugin before this one left the registry empty
+        self.chooser_mod.register_export_actions(register=True)
+        self.assertIn(name, ida_kernwin.ACTIONS)
+        self.chooser_mod.register_export_actions(register=False)
+        try:
+            self.assertNotIn(name, ida_kernwin.ACTIONS)
+        finally:
+            self.chooser_mod.register_export_actions(register=True)
+        self.assertIn(name, ida_kernwin.ACTIONS)
+
+    def test_the_entry_toggles_the_list_that_is_open(self):
+        """``activate()`` is what the context menu calls."""
+        import ida_kernwin
+        del ida_kernwin.Choose.REFRESHED[:]
+        harness.quiet(self.chooser_mod.filter_action_t().activate, None)
+        self.assertTrue(self.chooser.hide_library)
+        self.assertEqual(len(ida_kernwin.Choose.REFRESHED), 1)
+
+
 class TestEmptyList(unittest.TestCase):
     """A list without a single vftable must still be constructible."""
 
@@ -660,8 +836,9 @@ class TestExportActions(unittest.TestCase):
             ida_kernwin.register_action = saved
             self.chooser._REGISTER_FAILED.clear()
         lines = [l for l in out.splitlines() if "could not be registered" in l]
-        # one line per action, and each line names the entry the user misses
-        self.assertEqual(len(lines), len(self.chooser.EXPORT_ACTIONS))
+        # one line per action, and each line names the entry the user misses --
+        # including the view entry of round 127, which is registered here too
+        self.assertEqual(len(lines), len(self.chooser.EXPORT_ACTIONS) + 1)
         for name, label, _ in self.chooser.EXPORT_ACTIONS:
             self.assertTrue(
                 len([l for l in lines if label in l]) == 1,
@@ -823,9 +1000,11 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         import_name = [name for name, _label, what in pci_port.PORT_ACTIONS
                        if what == "apply"][0]
         self.assertEqual(names[0], import_name)
-        # all three port entries, then all three export ones
-        self.assertEqual(names[3:], [name for name, _l, _f in pci_chooser.EXPORT_ACTIONS])
-        self.assertEqual(len(names), 6)
+        # all three port entries, then all three export ones, then the view entry
+        # of round 127 (the list itself: hide the library classes)
+        self.assertEqual(names[3:6], [name for name, _l, _f in pci_chooser.EXPORT_ACTIONS])
+        self.assertEqual(names[6:], [name for name, _l, _w in pci_chooser.VIEW_ACTIONS])
+        self.assertEqual(len(names), 7)
 
     def test_the_popup_attaches_them_all(self):
         import ida_kernwin
@@ -851,7 +1030,8 @@ class TestWhereTheEntriesAre(unittest.TestCase):
                 del sys.modules["pyclassinformer.pci_port"]
             else:
                 sys.modules["pyclassinformer.pci_port"] = saved
-        self.assertEqual(names, [name for name, _l, _f in pci_chooser.EXPORT_ACTIONS])
+        self.assertEqual(names, [name for name, _l, _f in pci_chooser.EXPORT_ACTIONS]
+                         + [name for name, _l, _w in pci_chooser.VIEW_ACTIONS])
 
     def test_the_context_menu_of_a_window_the_old_copy_opened(self):
         """A reload does not close the result list: its menu must still work.
@@ -891,9 +1071,13 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         """``_menu_entries()`` is ``(where, label, name)``; unregister by name."""
         import ida_kernwin
         import pyclassinformer.ida_compat as ida_compat
+        import pyclassinformer.pci_chooser as pci_chooser
         for where, _label, name in self.plugin._menu_entries():
             ida_compat.unregister_menu_action(name, where)
-        self.assertEqual(ida_kernwin.ACTIONS, {})
+        # the view entries are not menu entries: they are still registered here,
+        # and the plugin's term() is what takes them down (round 127)
+        self.assertEqual(sorted(ida_kernwin.ACTIONS),
+                         sorted(name for name, _l, _w in pci_chooser.VIEW_ACTIONS))
         _value, out = harness.capture_stdout(self.plugin.report_menu_entries)
         self.assertIn("not registered -- the Output window says what IDA answered",
                       out)
@@ -902,13 +1086,17 @@ class TestWhereTheEntriesAre(unittest.TestCase):
     def test_a_second_load_keeps_the_entries(self):
         """The old load's teardown must not take the new load's entries away."""
         import ida_kernwin
+        import pyclassinformer.pci_chooser as pci_chooser
         before = sorted(ida_kernwin.ACTIONS)
         self.entry.init()          # the same plugin object loaded again
         self.assertEqual(sorted(ida_kernwin.ACTIONS), before)
-        self.assertEqual(len(ida_kernwin.MENU_ATTACHMENTS), len(before))
+        self.assertEqual(len(ida_kernwin.MENU_ATTACHMENTS),
+                         len(self.plugin._menu_entries()))
         # ... and the *previous* plugmod's __del__ is the real case: it is
-        # collected here, after the new init has registered everything
-        self.assertEqual(len(ida_kernwin.ACTIONS), 7)
+        # collected here, after the new init has registered everything.  The
+        # view entries have no menu attachment, so they are counted apart
+        self.assertEqual(len(ida_kernwin.ACTIONS),
+                         len(self.plugin._menu_entries()) + len(pci_chooser.VIEW_ACTIONS))
 
     def test_a_new_load_owns_the_entries_until_it_is_unloaded(self):
         import ida_kernwin
@@ -1446,11 +1634,14 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         so a rename cannot quietly make the README wrong again.
         """
         import ida_kernwin
+        import pyclassinformer.pci_chooser as pci_chooser
         labels = [desc.label for desc in ida_kernwin.ACTIONS.values()]
-        self.assertEqual(len(labels), 7)
+        # the seven menu entries and the one view entry of round 127
+        self.assertEqual(len(labels),
+                         len(self.plugin._menu_entries()) + len(pci_chooser.VIEW_ACTIONS))
         for label in labels:
             self.assertTrue(label.startswith("PyClassInformer: "), label)
-        self.assertEqual(len(set(labels)), 7)          # and all different
+        self.assertEqual(len(set(labels)), len(labels))   # and all different
 
     def test_a_name_an_older_copy_left_behind_is_taken_back(self):
         """Updating the plugin files leaves the old copy's actions registered.
@@ -1467,10 +1658,13 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         record = ida_compat._registry()
         record["actions"].clear()
         record["attaches"].clear()
+        import pyclassinformer.pci_chooser as pci_chooser
         _value, out = harness.capture_stdout(self.entry.init)
         self.assertNotIn("Warning", out)
-        self.assertEqual(len(ida_kernwin.ACTIONS), 7)
-        self.assertEqual(len(ida_kernwin.MENU_ATTACHMENTS), 7)
+        self.assertEqual(len(ida_kernwin.ACTIONS),
+                         len(self.plugin._menu_entries()) + len(pci_chooser.VIEW_ACTIONS))
+        self.assertEqual(len(ida_kernwin.MENU_ATTACHMENTS),
+                         len(self.plugin._menu_entries()))
         self.assertIs(self.plugin._entry_owner(), self.entry.plugin_mod)
 
     def test_a_name_that_is_somebody_elses_is_reported(self):

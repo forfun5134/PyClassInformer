@@ -50,13 +50,13 @@ with the numbers the table quotes:
 
 | Check | What it compares | Result on this tree |
 | --- | --- | --- |
-| `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` *and* in `pyclassinformer_plugin.py`, the file IDA loads (308 call sites; round 112 widened the sweep to it) against the Python signature in `apidoc/`, `pywraps/` and `python/` (877 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name against the export list, the module's header *and* its Python source (§4.36), and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**; **89 of the 308 call sites are compared** with a documented signature, 66 call this repository's own module (not IDAPython), 27 construct an SDK type, and 126 (61 names) have no documented signature (§4.35); **0 of the 87 called names unknown** (82 in the export list, 5 only in the module's Python source, which the export list does not list at all, §4.36), **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
-| `surface` | every name the mock exposes (579) against the headers, the Python layer and the export list | **78 not in the SDK**, all visibly model-only (§4.17; the newest is `ida_kernwin.Form.DISABLED`, the greying-out record of round 126 (§72), then `ida_kernwin.MENUS`, the menu registry of round 116 (§62), then `ida_kernwin.TIMERS` and `ida_kernwin.HEADLESS`, the timer registry of round 112 (§58), `idc.REFUSED_MEMBERS` (§50), the jump lists `ida_kernwin.JUMPED`, `JUMP_CALLS` and `REFUSED_JUMPS` (§49), then `image.name_kind` (§4.42), `image.owner_of_name`, `image.delete_name` and `ida_name._free_variation`, §4.39) |
+| `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` *and* in `pyclassinformer_plugin.py`, the file IDA loads (313 call sites; round 112 widened the sweep to it) against the Python signature in `apidoc/`, `pywraps/` and `python/` (877 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name against the export list, the module's header *and* its Python source (§4.36), and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**; **89 of the 313 call sites are compared** with a documented signature, 66 call this repository's own module (not IDAPython), 28 construct an SDK type, and 130 (61 names) have no documented signature (§4.35); **0 of the 87 called names unknown** (82 in the export list, 5 only in the module's Python source, which the export list does not list at all, §4.36), **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
+| `surface` | every name the mock exposes (581) against the headers, the Python layer and the export list | **79 not in the SDK**, all visibly model-only (§4.17; the newest is `ida_kernwin.Choose.REFRESHED`, the refresh record of round 127 (§73), then `ida_kernwin.Form.DISABLED`, the greying-out record of round 126 (§72), then `ida_kernwin.MENUS`, the menu registry of round 116 (§62), then `ida_kernwin.TIMERS` and `ida_kernwin.HEADLESS`, the timer registry of round 112 (§58), `idc.REFUSED_MEMBERS` (§50), the jump lists `ida_kernwin.JUMPED`, `JUMP_CALLS` and `REFUSED_JUMPS` (§49), then `image.name_kind` (§4.42), `image.owner_of_name`, `image.delete_name` and `ida_name._free_variation`, §4.39) |
 | `constants` | every integer constant of the mock (252) against every `#define`, `enum` and `const` of the headers and the `pywraps/` layer | **244 compared** (4 of them through their `OBSOLETE_*` original), **0 disagree**, 8 have no integer form in the SDK |
-| `signatures` | every callable the mock defines (254) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (117) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 27 compared directly and **18 through their `idc` name** (§4.37), 206 not resolvable (158 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 117 module-level functions exists** (103 in the export list, 14 only in the Python source, §4.36) |
+| `signatures` | every callable the mock defines (255) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (117) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 27 compared directly and **18 through their `idc` name** (§4.37), 207 not resolvable (159 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 117 module-level functions exists** (103 in the export list, 14 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (61, in 37 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (87) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1059 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **765 name a symbol their module exports**, 119 are the comment for the parameter the sentence names, 175 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **81 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1064 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **765 name a symbol their module exports**, 119 are the comment for the parameter the sentence names, 180 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **83 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
 
 The block below is what the seven checks print on this tree, verbatim; the column
 above is the same numbers in prose.  `counts` compares the block line by line and
@@ -69,15 +69,15 @@ citations to 827 without the rows following).  Neither can go stale now without 
 <!-- sdk_check:begin -- written by `sdk_check.py ... counts --update`, checked by `sdk_check.py ...` -->
 ```text
 arguments: 61 parameters of the model are never read, 61 of them are on the §4.30 list, 0 are not
-calls: 308 call sites: 89 compared with a documented signature, 0 problems; 66 call this repository's own module (not IDAPython), 27 construct an SDK type, 126 have no documented signature (61 names)
+calls: 313 call sites: 89 compared with a documented signature, 0 problems; 66 call this repository's own module (not IDAPython), 28 construct an SDK type, 130 have no documented signature (61 names)
 calls: 87 called names: 82 in the export list, 5 only in the module's Python source, 0 unknown: 
 calls: 8 of the 87 called functions carry a deprecation note (8 only in fallbacks for older IDAs, 0 reached on this SDK):
-surface: 579 names the model exposes, 78 of them not in the SDK:
+surface: 581 names the model exposes, 79 of them not in the SDK:
 constants: 252 in the model, 244 compared (4 through their OBSOLETE_* original), 244 agree, 0 disagree, 8 not found in a header
 coverage: 87 IDAPython names are called, 87 of them are named in the documentation, 0 are not
-signatures: 254 callables in the model: 27 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 206 not resolvable (158 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere)
+signatures: 255 callables in the model: 27 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 207 not resolvable (159 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 117 module-level functions the model defines, 103 are in the export list, 14 only in the SDK's Python source, 0 nowhere: 
-citations: 1059 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 765 name a symbol their module exports, 119 are the comment for the parameter the sentence names, 175 point into code (behaviour, not a name); 81 quoted phrases, 81 of them in the cited file; 0 worth a look
+citations: 1064 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 765 name a symbol their module exports, 119 are the comment for the parameter the sentence names, 180 point into code (behaviour, not a name); 83 quoted phrases, 83 of them in the cited file; 0 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -2649,7 +2649,7 @@ them was a wrong *explanation* rather than a wrong call.
 
     On this tree, verbatim::
 
-        sentences: 119 in 14 files: 81 quoted whole, 21 partly, 17 with no twelve letters in a test (10 of them skeletons)
+        sentences: 123 in 14 files: 84 quoted whole, 22 partly, 17 with no twelve letters in a test (10 of them skeletons)
 
     The 21 *partly* sentences are printed one per line with the window that is
     in a test (``'ParsingtheRT'``, ``'thiscannotbe'``, ...), so a reader can see
@@ -2861,6 +2861,79 @@ them was a wrong *explanation* rather than a wrong call.
       reading of it -- a real dialog is what row 9.81 would record (there is no
       such row yet).
 
+73. **Hiding the library classes from the list (round 127).**  On a Microsoft
+    binary most vftables are library code -- ``std::``, MFC, the C++ runtime --
+    and the class a person is looking for is somewhere between them.  The list
+    already told the two apart by *colour*: ``OnGetLineAttr()`` paints a row
+    whose ``LIBLIB`` bit is set, the same flag the Classifier tree reads.  A
+    colour cannot be sorted, searched or counted, and the right-click menu of
+    the list had room for one more entry.
+
+    * the entry is ``pyclassinformer:hide_library``,
+      ``PyClassInformer: Hide the library classes``, and it is in the **context
+      menu of the list only** -- there is nothing to hide when no list is open,
+      and a menu entry that does nothing is worse than no entry.  It is
+      registered and unregistered with the three export entries, so a load that
+      refuses those refuses this one too and says so:
+      ``[PyClassInformer] Warning: the "PyClassInformer: Hide the library
+      classes" entry could not be registered (...). It is not in the context
+      menu of the list.``  The handler reaches the module's ``CURRENT``, so the
+      entry of an *older* copy of the plugin toggles the list that is open now,
+      the way the menu entries of round 104 do;
+    * the filter is the *window's*, not the data's: the chooser keeps
+      ``self.rows`` (every row the parse found) and ``self.items`` (what it
+      shows), and hiding only re-derives ``items``.  ``data``, the report file,
+      the JSON/CSV/text export and the Method Classifier tree keep every row --
+      a test builds the JSON before and after the toggle and compares it;
+    * every index the window asks for is an index into ``items``
+      (``OnGetSize()``, ``OnGetEA()``, ``OnGetLine()``, ``OnGetLineAttr()``,
+      ``OnSelectLine()``), so hiding rows must not shift the mapping; the test
+      walks every index of both views and compares the addresses;
+    * the window is re-drawn with ``Refresh()``, which the SDK documents as
+      "Causes the refresh callback to trigger" (``py_kernwin_choose.py:232``);
+      the chooser has no ``OnRefresh()``, so what a test can see is that
+      ``items`` changed and that ``Refresh()`` was called (the model records the
+      call in ``Choose.REFRESHED``);
+    * the choice belongs to the session: ``pci_chooser.HIDE_LIBRARY["on"]``, and
+      the next list opens with what the last one showed.  Closing IDA forgets
+      it.  It is deliberately *not* a ``pci_*.json`` record like the options
+      (round 124) and the export folder (round 125): those are answers about the
+      database, this is a view of a window;
+    * both directions say what happened, in the Output window:
+      ``[PyClassInformer] Hiding 12 library classes of 60 rows: the report, the
+      export and the tree keep every row.`` and ``[PyClassInformer] Showing all
+      60 rows again, the library classes included.``  A script that calls the
+      handler with no list open gets ``[PyClassInformer] Note: the list is not
+      open, so there is nothing to filter.`` and nothing else happens;
+    * the same path from a script: ``pci_chooser.filter_action_t().activate(None)``
+      toggles the list that is open (that is exactly what the entry does), and
+      ``pci_chooser.HIDE_LIBRARY["on"]`` is the remembered choice.  There is no
+      ``pci_config`` option for it on purpose: an option is remembered in a file
+      and applied by the run, and this belongs to neither (the round-124 test
+      that demands a README row and a form control for every option is part of
+      why it is a view entry, not a fourteenth option).
+
+    What it does **not** claim:
+
+    * nothing here is a real-IDA measurement: that a real 9.5 draws the entry in
+      the context menu of a chooser, that ``Refresh()`` re-draws the rows a
+      filtering ``OnGetSize()`` describes, and that the call does not fight
+      IDA's own refresh of the same widget, are the SDK's ``Refresh()`` and the
+      model's record.  Row 9.80 is the measurement;
+    * the tree keeps every row, by design: a user who hides the library classes
+      in the list still finds them under ``Method Classifier``.  Hiding them
+      there would mean moving functions, which is an option (``mvvm``/``mvcd``)
+      and a write;
+    * "library" is ``LIBLIB`` on the vftable's type descriptor -- the same flag
+      the colour uses.  A class the parser cannot place (no type descriptor) is
+      not library and stays in the list; a *renamed* library class is still
+      library, because the flag comes from the binary and not from the name;
+    * the count in the sentence is the rows *this* list hid; a parse that found
+      no library class says ``Hiding 0 library classes of 40 rows`` rather than
+      pretending the filter did something.
+      reading of it -- a real dialog is what row 9.81 would record (there is no
+      such row yet).
+
 ## 5. The message channel (`print`)
 
 The plugin writes every warning and note with `print()`. That is a deliberate
@@ -2993,3 +3066,12 @@ header what "a name" is:
   `OBSOLETE_` bit) really shows the class tree -- the Python shim re-exports
   the name, the header calls the bit deprecated, and only an installed IDA
   shows whether the tree appears.
+* that `choose.Refresh()` re-draws a chooser whose `OnGetSize()` now answers a
+  smaller number, and that the call does not fight the widget's own refresh
+  (row 9.80).  The SDK says only "Causes the refresh callback to trigger"
+  (`py_kernwin_choose.py:232`), and this chooser has no `OnRefresh()` -- the
+  list of a chooser's own actions is "Insert, Delete, Edit, Refresh"
+  (`py_kernwin_choose.py:137`), which is where the call comes from.  The
+  round-127 filter hides rows and calls it once per toggle; whether a real
+  window shows the shorter list, keeps the scroll position, or needs a second
+  call, the model cannot say.

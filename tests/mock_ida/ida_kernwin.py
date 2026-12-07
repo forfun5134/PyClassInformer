@@ -517,6 +517,8 @@ class Choose(object):
 
     NOTHING_CHANGED = (0,)
     ALL_CHANGED = (1,)
+    #: the choosers ``Refresh()`` was called on, in order
+    REFRESHED = []
 
     def __init__(self, title, cols, flags=0, icon=-1, popup_names=None):
         self.title = title
@@ -540,6 +542,19 @@ class Choose(object):
     def Show(self, modal=False):
         self.shown = True
         self.OnInit()
+        return True
+
+    def Refresh(self):
+        """``choose_refresh()``: the widget reads OnGetSize()/OnGetLine() again.
+
+        "Causes the refresh callback to trigger" (py_kernwin_choose.py:232), and
+        the chooser's standard Refresh action does the same thing -- a filter
+        that changes the rows has to be able to say so (round 127).
+        """
+        Choose.REFRESHED.append(self)
+        callback = getattr(self, "OnRefresh", None)
+        if callable(callback):
+            return callback(-1)
         return True
 
     def OnInit(self):
