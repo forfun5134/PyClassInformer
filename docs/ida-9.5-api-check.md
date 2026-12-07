@@ -50,13 +50,13 @@ with the numbers the table quotes:
 
 | Check | What it compares | Result on this tree |
 | --- | --- | --- |
-| `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` *and* in `pyclassinformer_plugin.py`, the file IDA loads (322 call sites; round 112 widened the sweep to it) against the Python signature in `apidoc/`, `pywraps/` and `python/` (877 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name against the export list, the module's header *and* its Python source (§4.36), and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**; **93 of the 322 call sites are compared** with a documented signature and **131 with the C++ prototype** in the module's header, a leading return buffer taken off the parameters first (§4.76); 70 call this repository's own module (not IDAPython), 28 construct an SDK type, and **0** have neither (§4.35); the cross-check of the one rule the comparison needs is printed with it, and it is blunt: the prototype and the Python layer agree on the shape of **31 of the 75** names both describe (§4.76); **0 of the 88 called names unknown** (83 in the export list, 5 only in the module's Python source, which the export list does not list at all, §4.36), **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
+| `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` *and* in `pyclassinformer_plugin.py`, the file IDA loads (323 call sites; round 112 widened the sweep to it) against the Python signature in `apidoc/`, `pywraps/` and `python/` (877 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name against the export list, the module's header *and* its Python source (§4.36), and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**; **93 of the 323 call sites are compared** with a documented signature and **131 with the C++ prototype** in the module's header, a leading return buffer taken off the parameters first (§4.76); 71 call this repository's own module (not IDAPython), 28 construct an SDK type, and **0** have neither (§4.35); the cross-check of the one rule the comparison needs is printed with it, and it is blunt: the prototype and the Python layer agree on the shape of **31 of the 75** names both describe (§4.76); **0 of the 88 called names unknown** (83 in the export list, 5 only in the module's Python source, which the export list does not list at all, §4.36), **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
 | `surface` | every name the mock exposes (598) against the headers, the Python layer and the export list | **80 not in the SDK**, all visibly model-only (§4.17; the newest is `ida_loader.IDB_PATH`, the path the tests move the session to of round 137 (§82), then `ida_kernwin.Choose.REFRESHED`, the refresh record of round 127 (§73), then `ida_kernwin.Form.DISABLED`, the greying-out record of round 126 (§72), then `ida_kernwin.MENUS`, the menu registry of round 116 (§62), then `ida_kernwin.TIMERS` and `ida_kernwin.HEADLESS`, the timer registry of round 112 (§58), `idc.REFUSED_MEMBERS` (§50), the jump lists `ida_kernwin.JUMPED`, `JUMP_CALLS` and `REFUSED_JUMPS` (§49), then `image.name_kind` (§4.42), `image.owner_of_name`, `image.delete_name` and `ida_name._free_variation`, §4.39) |
 | `constants` | every integer constant of the mock (266) against every `#define`, `enum` and `const` of the headers and the `pywraps/` layer | **258 compared** (4 of them through their `OBSOLETE_*` original), **0 disagree**, 8 have no integer form in the SDK |
 | `signatures` | every callable the mock defines (257) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (119) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 27 compared directly and **18 through their `idc` name** (§4.37), 209 not resolvable (161 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 119 module-level functions exists** (105 in the export list, 14 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (61, in 37 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (88) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1145 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **837 name a symbol their module exports**, 120 are the comment for the parameter the sentence names, 188 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **96 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1157 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **849 name a symbol their module exports**, 120 are the comment for the parameter the sentence names, 188 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **96 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
 
 The block below is what the seven checks print on this tree, verbatim; the column
 above is the same numbers in prose.  `counts` compares the block line by line and
@@ -69,7 +69,7 @@ citations to 827 without the rows following).  Neither can go stale now without 
 <!-- sdk_check:begin -- written by `sdk_check.py ... counts --update`, checked by `sdk_check.py ...` -->
 ```text
 arguments: 61 parameters of the model are never read, 61 of them are on the §4.30 list, 0 are not
-calls: 322 call sites: 93 compared with a documented signature, 131 compared with the header declaration, 0 problems; 70 call this repository's own module (not IDAPython), 28 construct an SDK type, 0 have neither (0 names)
+calls: 323 call sites: 93 compared with a documented signature, 131 compared with the header declaration, 0 problems; 71 call this repository's own module (not IDAPython), 28 construct an SDK type, 0 have neither (0 names)
 calls: the prototype and the Python layer give the same shape for 31 of the 75 names both describe; the rest are the binding doing more than dropping a return buffer (varargs, output parameters, an overload)
 calls: 88 called names: 83 in the export list, 5 only in the module's Python source, 0 unknown: 
 calls: 8 of the 88 called functions carry a deprecation note (8 only in fallbacks for older IDAs, 0 reached on this SDK):
@@ -78,7 +78,7 @@ constants: 266 in the model, 258 compared (4 through their OBSOLETE_* original),
 coverage: 88 IDAPython names are called, 88 of them are named in the documentation, 0 are not
 signatures: 257 callables in the model: 27 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 209 not resolvable (161 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 119 module-level functions the model defines, 105 are in the export list, 14 only in the SDK's Python source, 0 nowhere: 
-citations: 1145 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 837 name a symbol their module exports, 120 are the comment for the parameter the sentence names, 188 point into code (behaviour, not a name); 96 quoted phrases, 96 of them in the cited file; 0 worth a look
+citations: 1157 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 849 name a symbol their module exports, 120 are the comment for the parameter the sentence names, 188 point into code (behaviour, not a name); 96 quoted phrases, 96 of them in the cited file; 0 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -2652,7 +2652,7 @@ them was a wrong *explanation* rather than a wrong call.
 
     On this tree, verbatim::
 
-        sentences: 128 in 15 files: 88 quoted whole, 23 partly, 17 with no twelve letters in a test (10 of them skeletons)
+        sentences: 130 in 15 files: 90 quoted whole, 23 partly, 17 with no twelve letters in a test (10 of them skeletons)
 
     The 23 *partly* sentences are printed one per line with the window that is
     in a test (``'ParsingtheRT'``, ``'thiscannotbe'``, ...), so a reader can see
@@ -3334,10 +3334,10 @@ them was a wrong *explanation* rather than a wrong call.
     What it does **not** claim:
 
     * that the folders are the only answer nobody read: `add_item()` in
-      `mc_tree.py` calls `chdir()` -- `dterr_t chdir(const char *path)`
+      `mc_tree.py` called `chdir()` -- `dterr_t chdir(const char *path)`
       (dirtree.hpp:336) -- and `link()` -- `dterr_t link(inode_t inode)` (:514)
-      -- and every caller of `add_item()` throws away the `(inode, r)` it
-      returns.  That is the next gap of this family, not this round's;
+      -- and the callers of `add_item()` threw away the `(inode, r)` it
+      returns.  Round 138 closed that one (item 83);
     * that the sentence comes back in the next database of the same session:
       `_MKDIR_SAID` was a module-level set, so a second database that failed the
       same way said nothing.  Round 137 closed that for this flag and the other
@@ -3474,6 +3474,55 @@ them was a wrong *explanation* rather than a wrong call.
     * that `get_path()` cannot raise: it is wrapped, and the exception is the
       ``""`` key (the handler is on the silent list as a probe, with that
       reason).
+
+83. **The tree's own answers are read too: `chdir()` and `link()` (round 138).**
+    Round 135 read the answer of `mkdir()`, which builds the folders.  Every
+    entry in those folders went in through two more calls whose answers were
+    thrown away, in `mc_tree.add_item()`:
+    ``self.dirtree.chdir(dirtree_path)`` and ``r = self.dirtree.link(inode)``.
+    The second is the worse one.  `link()` links into the *current* folder, so a
+    `chdir()` that failed left the entry in whatever folder the cursor was on --
+    a slot of `Dog` could turn up under the class before it -- and the row was
+    in the list, so nothing looked wrong.  A refused `link()` was visible (the
+    entry is missing from the tree) and silent.
+
+    Both answer the same enum `mkdir()` does: ``dterr_t chdir(const char
+    *path)`` (dirtree.hpp:336) and ``dterr_t link(inode_t inode)`` (:514), the
+    C functions behind them (`dirtree_chdir()`, `dirtree_link()`) returning the
+    same type.  The success answers are the pair
+    round 135 established, `DTE_OK` "ok" (:214) and `DTE_ALREADY_EXISTS` "item
+    already exists" (:215) -- an entry that is already linked is in the tree,
+    which is what was asked -- and `dirtree_utils.DTE_FINE` is that pair, in one
+    place, for the three calls.
+
+    What `add_item()` does now:
+
+    * `chdir()` first: an answer outside `DTE_FINE` means the cursor did not
+      move, so `link()` is **not** called (that is the fix -- the entry is not
+      put in the wrong folder) and one line says it: "the folder {} could not be
+      opened ({}), so {} is not in the tree."
+      (`test_a_folder_the_cursor_cannot_enter_says_so`);
+    * then `link()`: an answer outside `DTE_FINE` says "the entry {} could not
+      be put in the folder {} ({})."  (`test_a_refused_link_says_so`);
+    * once per answer and per database (`_TREE_SAID`, a `SaidOnce` of item 82),
+      so a tree IDA refuses wholesale prints one line, not one per row
+      (`test_each_answer_is_said_once_and_a_new_one_is_said`);
+    * the row stays in the list either way: the list is the data, the tree is a
+      way to read it, and a row that is missing from the tree is still a row
+      (`test_a_tree_that_takes_everything_says_nothing` is the silent case).
+
+    `dirtree_utils.mkdir_answer_name()` became `dterr_name()` for the same
+    reason: it names any `dterr_t`, and three calls use it now.
+
+    What it does **not** claim:
+
+    * that a real 9.5 ever refuses either call: the answers are the headers',
+      and row 9.81 now asks the same run to write down whether the plugin
+      printed one of these two lines.  If it never does, the code is a guard and
+      not a fix -- which is the honest state of it;
+    * that `chdir()` cannot answer `DTE_ALREADY_EXISTS` for a folder that is
+      there: it is in `DTE_FINE` for that reason, and no header sentence says
+      which values each call returns.
 
 ## 5. The message channel (`print`)
 

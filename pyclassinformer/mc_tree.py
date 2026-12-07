@@ -20,6 +20,10 @@ import pyclassinformer.pci_utils as pci_utils
 #: its own, round 137)
 _JUMP_WARNED = ida_compat.SaidOnce()
 
+#: the answers of the tree itself -- a folder the cursor could not enter, an
+#: entry it would not take -- said once per answer and per database (round 138)
+_TREE_SAID = ida_compat.SaidOnce()
+
 
 def _jump(ea):
     """Double-click a row: jump to ``ea``, say it once if IDA refuses.
@@ -205,6 +209,17 @@ class mc_tree_t(ida_kernwin.Choose):
     def add_item(self, dirtree_path, ea, name, offset=ida_idaapi.BADADDR,
                  cdoffset=ida_idaapi.BADADDR, flags="", bases=0, pure=0, refs=0,
                  lib=False, library=""):
+        """Put one row in the list and one entry in the folder, and read both answers.
+
+        ``chdir()`` and ``link()`` answer a ``dterr_t`` as ``mkdir()`` does
+        (dirtree.hpp:336, :514, :494), and both answers used to be thrown away:
+        a folder the cursor could not enter left the entry in *whatever folder
+        the cursor was on*, and nothing said so (round 138).  A refused ``link()``
+        left the row in the list and no entry in the tree, which is visible but
+        silent.  Now each says one line per answer and per database -- the row
+        is still in the list, because the list is the data and the tree is the
+        way to read it.
+        """
         r = -1
         inode = self.dirspec.add_entry(dirtree_path, name)
         if inode >= 0:
@@ -220,8 +235,22 @@ class mc_tree_t(ida_kernwin.Choose):
                 "{}".format(refs) if refs else "",
                 library,
                 ea])
-            self.dirtree.chdir(dirtree_path)
+            answer = self.dirtree.chdir(dirtree_path)
+            if answer not in dirtree_utils.DTE_FINE:
+                why = dirtree_utils.dterr_name(answer)
+                if "chdir " + why not in _TREE_SAID:
+                    _TREE_SAID.add("chdir " + why)
+                    print("[PyClassInformer] Warning: the folder {} could not be "
+                          "opened ({}), so {} is not in the tree.".format(
+                              dirtree_path, why, name))
+                return inode, answer
             r = self.dirtree.link(inode)
+            if r not in dirtree_utils.DTE_FINE:
+                why = dirtree_utils.dterr_name(r)
+                if "link " + why not in _TREE_SAID:
+                    _TREE_SAID.add("link " + why)
+                    print("[PyClassInformer] Warning: the entry {} could not be put "
+                          "in the folder {} ({}).".format(name, dirtree_path, why))
         return inode, r
 
     def process_data(self):

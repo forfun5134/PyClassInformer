@@ -988,11 +988,11 @@ class TestEnsureDir(unittest.TestCase):
     def test_the_answer_is_named(self):
         import ida_dirtree
         import pyclassinformer.dirtree_utils as dirtree_utils
-        self.assertEqual(dirtree_utils.mkdir_answer_name(ida_dirtree.DTE_NOT_DIRECTORY),
+        self.assertEqual(dirtree_utils.dterr_name(ida_dirtree.DTE_NOT_DIRECTORY),
                          "DTE_NOT_DIRECTORY")
-        self.assertEqual(dirtree_utils.mkdir_answer_name(ida_dirtree.DTE_ALREADY_EXISTS),
+        self.assertEqual(dirtree_utils.dterr_name(ida_dirtree.DTE_ALREADY_EXISTS),
                          "DTE_ALREADY_EXISTS")
-        self.assertEqual(dirtree_utils.mkdir_answer_name(99), "99")
+        self.assertEqual(dirtree_utils.dterr_name(99), "99")
 
 
 class TestWhatIsSaidOnce(unittest.TestCase):

@@ -104,6 +104,7 @@ def reset_modules():
     pci_chooser._JUMP_WARNED.clear()
     pci_chooser._POPUP_WARNED.clear()
     mc_tree._JUMP_WARNED.clear()
+    mc_tree._TREE_SAID.clear()
     dirtree_utils._MKDIR_SAID.clear()
     ida_loader.IDB_PATH = "/tmp/pyclassinformer-test.i64"
 
