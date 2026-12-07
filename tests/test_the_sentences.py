@@ -450,13 +450,17 @@ class TestTheLoadSentences(unittest.TestCase):
                       "-- is PyClassInformer in Edit > Plugins at all?", out)
 
     def test_the_report_says_which_question_the_api_cannot_answer(self):
-        """The seven are detached and attached again, and the reason is printed."""
+        """The seven are detached and attached again, and the reason is printed.
+
+        A session without Qt is the one that has to write all seven blind
+        (round 128): nothing there can say which entry IDA is missing.
+        """
         harness.quiet(self.entry.init)
         _value, out = harness.capture_stdout(self.plugin.repair_menu)
         self.assertIn("whether an item is drawn cannot be asked of the action "
-                      "API (only whether its name is taken), so each of the "
-                      "seven is detached from the menu and attached again now:",
-                      out)
+                      "API (only whether its name is taken), and there is no Qt "
+                      "here to read the menu, so each of the seven is detached "
+                      "from the menu and attached again now:", out)
 
     def test_an_entry_that_stays_out_is_named_and_the_next_step_is_given(self):
         harness.quiet(self.entry.init)

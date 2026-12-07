@@ -3696,3 +3696,213 @@ class TestOneStepFailing(unittest.TestCase):
         finally:
             pci.run_pci = saved
         self.assertEqual(len(calls.calls), 1)
+
+
+class TestOnlyWhatTheMenuDoesNotDraw(unittest.TestCase):
+    """Round 128: the menus are read, and only what IDA is not drawing is moved.
+
+    Round 115 wrote the whole menu again on every load -- detach, attach, all
+    seven -- because nothing in the action API says whether an item is drawn.
+    The menus *are* readable (`qtutils.menus_holding()`), so the entries that
+    are drawn where they belong are left alone now, and the one state that had
+    no name at all -- an action IDA still has whose menu item is gone -- is
+    repaired instead of living on as "looks present to both questions".
+    """
+
+    def setUp(self):
+        harness.reset_modules()
+        self.plugin = importlib.import_module("pyclassinformer_plugin")
+        self.entry = self.plugin.PLUGIN_ENTRY()
+        self.entry.init()
+        self.labels = [label for _where, label, _name in self.plugin._menu_entries()]
+        self.names = [name for _where, _label, name in self.plugin._menu_entries()]
+        self.written = []
+        self._saved_again = None
+
+    def tearDown(self):
+        self.stop_counting()
+        self.entry.term()
+        harness.reset_modules()
+
+    # -- the menus this session draws --------------------------------------
+    def menu_shows(self, labels, title="PyClassInformer"):
+        """Make ``qtutils.menus_holding()`` answer this list of labels."""
+        shelves = [(title, list(labels))]
+        saved = self.plugin.qtutils.menus_holding
+        self.plugin.qtutils.menus_holding = lambda prefix: shelves
+        self.addCleanup(setattr, self.plugin.qtutils, "menus_holding", saved)
+        return shelves
+
+    def menu_is_unreadable(self):
+        saved = self.plugin.qtutils.menus_holding
+        self.plugin.qtutils.menus_holding = lambda prefix: None
+        self.addCleanup(setattr, self.plugin.qtutils, "menus_holding", saved)
+
+    def menu_is_gone(self):
+        saved = self.plugin.qtutils.menus_holding
+        self.plugin.qtutils.menus_holding = lambda prefix: []
+        self.addCleanup(setattr, self.plugin.qtutils, "menus_holding", saved)
+
+    def start_counting(self):
+        """Record which entries the *attach pass* takes out and puts back.
+
+        The pass is shadowed on the object, not on ``ida_compat``: a load
+        reloads that module (``ida_idaapi.require()`` is a reload, py_idaapi.py:60),
+        which would put the module's own function back before the pass runs.
+        """
+        self.written = []
+        saved = self.entry.attach_the_entries_again
+        self._saved_again = saved
+
+        def counting(only=None):
+            self.written.extend(self.names if only is None else sorted(only))
+            return saved(only)
+
+        self.entry.attach_the_entries_again = counting
+
+    def stop_counting(self):
+        if self._saved_again is not None:
+            del self.entry.attach_the_entries_again
+            self._saved_again = None
+
+    # -- what the question answers ----------------------------------------
+    def test_every_label_drawn_is_nothing_missing(self):
+        self.menu_shows(self.labels)
+        self.assertEqual((set(), "read"), self.entry.entries_not_drawn())
+
+    def test_a_label_that_differs_by_a_word_is_not_drawn(self):
+        """"Text for text", the same rule the report uses: no prefix matching."""
+        # a menu holding the labels *without* their prefix draws nothing of this
+        # plugin: compared by its tail every one of them would look drawn
+        almost = [label.split(": ", 1)[1] for label in self.labels]
+        self.assertNotEqual(almost, self.labels)
+        self.menu_shows(almost)
+        self.assertEqual(set(self.names), self.entry.entries_not_drawn()[0])
+
+    def test_an_empty_menu_of_ours_is_every_entry_not_drawn(self):
+        self.menu_shows([])
+        self.assertEqual(set(self.names), self.entry.entries_not_drawn()[0])
+        self.assertEqual("read", self.entry.entries_not_drawn()[1])
+
+    def test_no_menu_at_all_is_not_a_list_of_missing_entries(self):
+        """The menu itself is gone: ``make_the_menu()`` is the repair."""
+        self.menu_is_gone()
+        names, state = self.entry.entries_not_drawn()
+        self.assertEqual(set(self.names), names)
+        self.assertEqual("no menu", state)
+
+    def test_a_session_without_qt_knows_nothing(self):
+        self.menu_is_unreadable()
+        self.assertEqual((set(), "no qt"), self.entry.entries_not_drawn())
+
+    def test_the_report_and_the_repair_read_the_same_menus(self):
+        """One answer, two readers: the report's count and this one agree."""
+        self.menu_shows(self.labels[:3])
+        not_drawn, _state = self.entry.entries_not_drawn()
+        _value, out = harness.capture_stdout(self.plugin.report_menu_entries)
+        self.assertIn("3 of the 7 labels are in a menu text for text", out)
+        self.assertEqual(7 - 3, len(not_drawn))
+
+    # -- what the load does with the answer -------------------------------
+    def test_a_load_that_finds_every_label_drawn_touches_no_entry(self):
+        self.menu_shows(self.labels)
+        self.start_counting()
+        _value, out = harness.capture_stdout(self.entry.init)
+        self.assertEqual([], self.written)
+        self.assertIn("all 7 labels are in the menu IDA draws: no entry was "
+                      "taken out or put back.", out)
+
+    def test_only_the_labels_ida_does_not_draw_are_written_again(self):
+        self.menu_shows(self.labels[:3])
+        self.start_counting()
+        _value, out = harness.capture_stdout(self.entry.init)
+        self.assertEqual(sorted(self.names[3:]), sorted(self.written))
+        self.assertIn("4 of the 7 labels were not in the menu IDA draws", out)
+        for name in self.names[3:]:
+            self.assertIn(name, out)
+
+    def test_the_entry_that_looks_present_and_is_not_is_repaired(self):
+        """The gap round 58 left open: the name and the record both say there.
+
+        ``missing_entries()`` cannot see it -- IDA has the name and the record
+        says attached -- so before this round nothing would ever put the item
+        back.  Now the menus are asked, the entry is named, and it is written
+        again.
+        """
+        import pyclassinformer.ida_compat as ida_compat
+        gone = "pyclassinformer:export_json"
+        self.assertTrue(ida_compat.entry_is_there(gone, ida_compat.MENU_PATH))
+        self.assertNotIn(gone, self.entry.missing_entries())
+        self.menu_shows([label for label, name in zip(self.labels, self.names)
+                         if name != gone])
+        self.assertIn(gone, self.entry.entries_not_drawn()[0])
+        self.start_counting()
+        _value, out = harness.capture_stdout(self.entry.init)
+        self.assertEqual([gone], self.written)
+        self.assertIn("1 of the 7 labels were not in the menu IDA draws "
+                      "(%s)" % gone, out)
+
+    def test_an_empty_menu_is_filled_again(self):
+        self.menu_shows([])
+        self.start_counting()
+        _value, out = harness.capture_stdout(self.entry.init)
+        self.assertEqual(sorted(self.names), sorted(self.written))
+        self.assertIn("7 of the 7 labels were not in the menu IDA draws", out)
+
+    def test_a_menu_that_is_gone_is_made_again(self):
+        import ida_kernwin
+        self.menu_is_gone()
+        ida_kernwin.MENUS.clear()
+        self.start_counting()
+        _value, out = harness.capture_stdout(self.entry.init)
+        self.assertIn("no menu of this IDA held an entry of this plugin, so the "
+                      "menu was made again", out)
+        self.assertEqual(("PyClassInformer", "View"),
+                         ida_kernwin.MENUS.get("pyclassinformer"))
+        self.assertEqual(sorted(self.names), sorted(self.written))
+
+    def test_a_session_without_qt_still_writes_all_seven(self):
+        self.menu_is_unreadable()
+        self.start_counting()
+        _value, out = harness.capture_stdout(self.entry.init)
+        self.assertEqual(7, len(self.written))
+        self.assertIn("the 7 entries were detached from the menu and attached "
+                      "again: IDA answered True for every one.", out)
+
+    # -- and what the console command says -------------------------------
+    def test_the_console_repair_names_what_ida_is_not_drawing(self):
+        gone = "pyclassinformer:port_apply"
+        self.menu_shows([label for label, name in zip(self.labels, self.names)
+                         if name != gone])
+        self.start_counting()
+        _value, out = harness.capture_stdout(self.plugin.repair_menu)
+        self.assertEqual([gone], self.written)
+        self.assertIn("1 of the 7 labels were not in the menu IDA draws "
+                      "(%s)" % gone, out)
+        # an entry that is not drawn is something to repair, not nothing
+        self.assertNotIn("nothing to repair", out)
+
+    def test_a_refused_attach_in_a_menu_that_was_gone_is_counted(self):
+        """The answer a real IDA gives is named, whichever state asked (row 9.75)."""
+        answers = [("pyclassinformer:execute", True, False, ""),
+                   ("pyclassinformer:port_save", True, True, "")]
+        _value, out = harness.capture_stdout(
+            self.entry.say_the_entries_were_attached_again, answers, "no menu")
+        self.assertIn("the attach answered False for 1 of the 2 entries: "
+                      "pyclassinformer:execute (detach True, attach False).", out)
+
+    def test_a_refused_attach_of_a_label_that_was_not_drawn_is_named(self):
+        answers = [("pyclassinformer:export_json", False, False, "")]
+        _value, out = harness.capture_stdout(
+            self.entry.say_the_entries_were_attached_again, answers, "read")
+        self.assertIn("the attach answered False for 1 of the 1 entries", out)
+        self.assertIn("pyclassinformer:export_json (detach False, attach False)", out)
+
+    def test_the_console_repair_is_silent_when_every_label_is_drawn(self):
+        self.menu_shows(self.labels)
+        self.start_counting()
+        _value, out = harness.capture_stdout(self.plugin.repair_menu)
+        self.assertEqual([], self.written)
+        self.assertIn("nothing to repair", out)
+        self.assertIn("all 7 labels are in the menu IDA draws: no entry was "
+                      "taken out or put back.", out)

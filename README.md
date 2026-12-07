@@ -1230,6 +1230,36 @@ The last three lines are round 117's: the load reads IDA's own menus (Qt) and
 prints what they hold, because no action-API call can say whether an item is
 *drawn* -- and `attach_action_to_menu()` answering `True` is not that.
 
+Round 128 turned that reading from a *report* into the answer the repair acts
+on. The load asks the menus which labels IDA is drawing and writes back only the
+entries that are not among them, so a load that finds all seven drawn has
+nothing to write again:
+
+```
+[PyClassInformer] all 7 labels are in the menu IDA draws: no entry was taken out or put back.
+```
+
+and a load that finds one out of the menu names it and writes it again:
+
+```
+[PyClassInformer] 1 of the 7 labels were not in the menu IDA draws (pyclassinformer:export_json); each was detached from the menu and attached again: IDA answered True for every one.
+```
+
+(The six module entries are still taken back and registered again when a load
+finds their names already taken: that is the round-104/105 take-back, which is
+what makes an update replace the handler of the old copy. It is registration,
+not this pass, and this round does not touch it.)
+
+That is the state that had no name before: an action IDA still has whose menu
+item is gone -- registered, and "attached" to both questions the action API can
+answer, and drawn nowhere. `missing_entries()` could not see it, so nothing
+would ever have put it back; now the menus are asked, and `repair_menu()` says
+the same line. Two states are still written blind, and each says which it is: a
+session without Qt (idalib, text mode) cannot read a menu and keeps the
+round-115 pass over all seven; and an IDA with no menu of this plugin at all
+gets `create_menu()` and the seven attaches, because the menu is what is
+missing there, not the entries.
+
 When one of the fourteen answers is `False`, the line names the entry with both
 answers (`pyclassinformer:port_save (detach True, attach False)`), because which
 of the two calls a real IDA refuses is the one thing nobody has measured yet. The load itself now says which copy it is
@@ -1759,7 +1789,7 @@ rounds, the widgets and the exports.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 73 things that comparison fixed. Round 112 also turned the
+each one — and the 74 things that comparison fixed. Round 112 also turned the
 sweep on `pyclassinformer_plugin.py` itself: the file IDA loads was outside it,
 so its calls and citations were the only ones nobody had compared, and the two
 names it had never mentioned (`detach_action_from_toolbar`, `unregister_timer`)

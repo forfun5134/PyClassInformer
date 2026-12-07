@@ -50,13 +50,13 @@ with the numbers the table quotes:
 
 | Check | What it compares | Result on this tree |
 | --- | --- | --- |
-| `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` *and* in `pyclassinformer_plugin.py`, the file IDA loads (313 call sites; round 112 widened the sweep to it) against the Python signature in `apidoc/`, `pywraps/` and `python/` (877 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name against the export list, the module's header *and* its Python source (§4.36), and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**; **89 of the 313 call sites are compared** with a documented signature, 66 call this repository's own module (not IDAPython), 28 construct an SDK type, and 130 (61 names) have no documented signature (§4.35); **0 of the 87 called names unknown** (82 in the export list, 5 only in the module's Python source, which the export list does not list at all, §4.36), **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
+| `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` *and* in `pyclassinformer_plugin.py`, the file IDA loads (316 call sites; round 112 widened the sweep to it) against the Python signature in `apidoc/`, `pywraps/` and `python/` (877 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name against the export list, the module's header *and* its Python source (§4.36), and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**; **92 of the 316 call sites are compared** with a documented signature, 66 call this repository's own module (not IDAPython), 28 construct an SDK type, and 130 (61 names) have no documented signature (§4.35); **0 of the 87 called names unknown** (82 in the export list, 5 only in the module's Python source, which the export list does not list at all, §4.36), **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
 | `surface` | every name the mock exposes (581) against the headers, the Python layer and the export list | **79 not in the SDK**, all visibly model-only (§4.17; the newest is `ida_kernwin.Choose.REFRESHED`, the refresh record of round 127 (§73), then `ida_kernwin.Form.DISABLED`, the greying-out record of round 126 (§72), then `ida_kernwin.MENUS`, the menu registry of round 116 (§62), then `ida_kernwin.TIMERS` and `ida_kernwin.HEADLESS`, the timer registry of round 112 (§58), `idc.REFUSED_MEMBERS` (§50), the jump lists `ida_kernwin.JUMPED`, `JUMP_CALLS` and `REFUSED_JUMPS` (§49), then `image.name_kind` (§4.42), `image.owner_of_name`, `image.delete_name` and `ida_name._free_variation`, §4.39) |
 | `constants` | every integer constant of the mock (252) against every `#define`, `enum` and `const` of the headers and the `pywraps/` layer | **244 compared** (4 of them through their `OBSOLETE_*` original), **0 disagree**, 8 have no integer form in the SDK |
 | `signatures` | every callable the mock defines (255) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (117) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 27 compared directly and **18 through their `idc` name** (§4.37), 207 not resolvable (159 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 117 module-level functions exists** (103 in the export list, 14 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (61, in 37 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (87) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1064 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **765 name a symbol their module exports**, 119 are the comment for the parameter the sentence names, 180 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **83 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1065 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **765 name a symbol their module exports**, 119 are the comment for the parameter the sentence names, 181 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **83 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
 
 The block below is what the seven checks print on this tree, verbatim; the column
 above is the same numbers in prose.  `counts` compares the block line by line and
@@ -69,7 +69,7 @@ citations to 827 without the rows following).  Neither can go stale now without 
 <!-- sdk_check:begin -- written by `sdk_check.py ... counts --update`, checked by `sdk_check.py ...` -->
 ```text
 arguments: 61 parameters of the model are never read, 61 of them are on the §4.30 list, 0 are not
-calls: 313 call sites: 89 compared with a documented signature, 0 problems; 66 call this repository's own module (not IDAPython), 28 construct an SDK type, 130 have no documented signature (61 names)
+calls: 316 call sites: 92 compared with a documented signature, 0 problems; 66 call this repository's own module (not IDAPython), 28 construct an SDK type, 130 have no documented signature (61 names)
 calls: 87 called names: 82 in the export list, 5 only in the module's Python source, 0 unknown: 
 calls: 8 of the 87 called functions carry a deprecation note (8 only in fallbacks for older IDAs, 0 reached on this SDK):
 surface: 581 names the model exposes, 79 of them not in the SDK:
@@ -77,7 +77,7 @@ constants: 252 in the model, 244 compared (4 through their OBSOLETE_* original),
 coverage: 87 IDAPython names are called, 87 of them are named in the documentation, 0 are not
 signatures: 255 callables in the model: 27 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 207 not resolvable (159 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 117 module-level functions the model defines, 103 are in the export list, 14 only in the SDK's Python source, 0 nowhere: 
-citations: 1064 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 765 name a symbol their module exports, 119 are the comment for the parameter the sentence names, 180 point into code (behaviour, not a name); 83 quoted phrases, 83 of them in the cited file; 0 worth a look
+citations: 1065 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 765 name a symbol their module exports, 119 are the comment for the parameter the sentence names, 181 point into code (behaviour, not a name); 83 quoted phrases, 83 of them in the cited file; 0 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -2649,7 +2649,7 @@ them was a wrong *explanation* rather than a wrong call.
 
     On this tree, verbatim::
 
-        sentences: 123 in 14 files: 84 quoted whole, 22 partly, 17 with no twelve letters in a test (10 of them skeletons)
+        sentences: 126 in 14 files: 86 quoted whole, 23 partly, 17 with no twelve letters in a test (10 of them skeletons)
 
     The 21 *partly* sentences are printed one per line with the window that is
     in a test (``'ParsingtheRT'``, ``'thiscannotbe'``, ...), so a reader can see
@@ -2928,6 +2928,74 @@ them was a wrong *explanation* rather than a wrong call.
       the colour uses.  A class the parser cannot place (no type descriptor) is
       not library and stays in the list; a *renamed* library class is still
       library, because the flag comes from the binary and not from the name;
+    * the count in the sentence is the rows *this* list hid; a parse that found
+      no library class says ``Hiding 0 library classes of 40 rows`` rather than
+      pretending the filter did something.
+
+74. **Only the entry IDA is not drawing is written again (round 128).**  Round
+    115 wrote the whole menu again on every load -- detach, attach, all seven --
+    because no call answers whether an action is *in* a menu.  Round 116/117
+    then read the menus themselves, but only for the *report*: the repair still
+    wrote blind, and one state had no name at all -- an action IDA still has
+    whose menu item is gone, which looks present to both questions
+    ``entry_is_there()`` can ask (the session's record and
+    ``get_action_label()``).
+
+    * the third question is asked of the menus: ``qtutils.menus_holding()``
+      returns the items of every menu that holds a ``PyClassInformer:`` label
+      (the Qt walk of round 116), and ``entries_not_drawn()`` answers which
+      labels are in none of them.  Labels are compared *text for text*, the same
+      rule ``report_menu_entries()`` prints, so a menu holding
+      ``PyClassInformer: Exports RTTI report as JSON...`` draws nothing of this
+      plugin;
+    * three states, and none of them is read as "nothing is missing": ``read``
+      (a menu of this IDA holds a label, and its items are known), ``no menu``
+      (no menu of this IDA holds any label of this plugin -- the menu itself is
+      gone, and ``create_menu()`` is the repair, so every entry is reported) and
+      ``no qt`` (idalib, text mode: nothing is known, and the round-115 pass
+      over all seven is kept);
+    * the load now writes back only what is not drawn -- and a load that finds
+      all seven drawn has nothing to write.  (Registration is a different path:
+      an entry whose name is already taken is taken back and registered again,
+      rounds 104/105, because the handler of an update must replace the old
+      copy's.  That take-back detaches the menu item too, and this round does
+      not change it -- the pass this round narrows is ``attach_the_entries_again``
+      alone.)  The sentences are:
+      ``[PyClassInformer] all 7 labels are in the menu IDA draws: no entry was
+      taken out or put back.`` when the menus were read and everything is there,
+      and ``1 of the 7 labels were not in the menu IDA draws
+      (pyclassinformer:export_json); each was detached from the menu and
+      attached again: IDA answered True for every one.`` when one is missing.
+      The entry that is in the menu where it belongs is not moved, which is what
+      round 115 could not promise in a menu the user is looking at;
+    * ``repair_menu()`` reads the same menus: it names the entries IDA is not
+      drawing, writes only those again, and says ``nothing to repair`` only when
+      both questions are empty -- so the console and the load cannot disagree;
+    * the state that had no repair is repaired: a registered name whose item is
+      gone is in ``entries_not_drawn()``, so the attach pass writes it again.
+      ``missing_entries()`` is unchanged on purpose -- it answers the two
+      questions of the action API, and this is a third one from a different
+      source (Qt), which the sentences keep apart;
+    * the pass is asked *after* ``put_the_entries_back()``, because a repair can
+      register an entry whose item is still not drawn (the case of row 9.75), and
+      the question of this pass is what IDA is not drawing *now*.
+
+    What it does **not** claim:
+
+    * nothing here is a real-IDA measurement: that a real 9.5's menus can be
+      walked the way ``qtutils`` walks them, that a label is the text IDA draws
+      (a translated menu or a themed one may not be), and that a detach-then-
+      attach really puts an item back, are the SDK's ``QMenu.actions()`` and the
+      model.  Rows 9.75-9.78 are where the measurement goes;
+    * the Qt walk is best effort: a menu it cannot read (a wrapper that raises)
+      is skipped, and a skipped menu is "not known", not "empty" -- but a menu
+      that is *not open yet* (a submenu Qt has not built) is invisible to it, so
+      a label IDA would draw when the menu is opened can be reported as not
+      drawn.  The pass it causes is harmless (a detach and an attach of an entry
+      that is there), and it is said rather than done silently;
+    * a session without Qt keeps the old behaviour on purpose: this round takes
+      no measurement away from a text-mode session, and the round-115 line is
+      unchanged there.
     * the count in the sentence is the rows *this* list hid; a parse that found
       no library class says ``Hiding 0 library classes of 40 rows`` rather than
       pretending the filter did something.
