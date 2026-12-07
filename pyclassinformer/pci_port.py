@@ -1741,12 +1741,16 @@ def _function_start(ea):
         return (ida_idaapi.BADADDR, "{}: {}".format(type(e).__name__, e))
 
 
-def _library_flag(start, ea, counters):
+def _library_flag(start, ea, counters, dry_run=False):
     """Mark a function as library code; count what the database answered.
 
     ``get_func_flags()`` is "flags, or 0 if no chunk at ea" (funcs.hpp:884) and
     ``set_func_flags()`` answers ``\\return success`` (funcs.hpp:915): both can
     raise as well as answer, and neither answer may be dropped.
+
+    ``dry_run`` asks the question and writes nothing: the flag a run *would*
+    set is counted, because a dry run that says nothing about it is a run that
+    hides half of what it would do (round 131).
     """
     try:
         flags = ida_funcs.get_func_flags(start)
@@ -1757,6 +1761,9 @@ def _library_flag(start, ea, counters):
                 .format(ea, type(e).__name__, e))
         return
     if flags & ida_funcs.FUNC_LIB:
+        return
+    if dry_run:
+        _count(counters, "library")
         return
     try:
         written = ida_funcs.set_func_flags(start, flags | ida_funcs.FUNC_LIB)
@@ -1774,6 +1781,28 @@ def _library_flag(start, ea, counters):
         _failed(counters, "failed",
                 "IDA refused to mark the function at {:#x} as a "
                 "library function; it is still user code.".format(ea))
+
+
+def _library_flags(entry, counters, dry_run=False):
+    """Mark every function of a library class, named or not.
+
+    The flag says the *function* comes from a library, and a class is library
+    code whatever happened to the names of its slots: a slot the port file has
+    no name for (or a pure one, whose stub belongs to no class) used to be
+    skipped, because the flag was written inside the loop that writes names
+    (round 131).  The classifier marks the flag before it looks at the name
+    (``rename_func()``), so the two paths said different things about the same
+    class.
+
+    A slot with no function at all is not marked, and says nothing here: the
+    pass that carries a name has already said what happened to that address.
+    """
+    for action in entry.get("actions") or []:
+        ea = action.get("ea")
+        start, why_not = _function_start(ea)
+        if why_not or start == ida_idaapi.BADADDR:
+            continue
+        _library_flag(start, ea, counters, dry_run=dry_run)
 
 
 def refusal_sentence(reason, name, ea, signatures=None):
@@ -1898,15 +1927,18 @@ def apply_plan(answer, options=None, dry_run=False):
                                                   action.get("signature_there"))))
                 else:
                     _count(counters, "kept")
-            if entry.get("library") and not dry_run:
-                # funcs.hpp:884/917 -- the address form is the documented one;
-                # func_t.flags + update_func() is what 9.5 deprecates
-                # (funcs.hpp:326/413).  The address is the function's *start*:
-                # get_func_flags() takes "any address in a function chunk"
-                # (:881) but set_func_flags() takes "start address of the
-                # function chunk" (:913), and a vftable slot may point into the
-                # middle of one (round 84)
-                _library_flag(start, ea, counters)
+        if entry.get("library"):
+            # funcs.hpp:884/917 -- the address form is the documented one;
+            # func_t.flags + update_func() is what 9.5 deprecates
+            # (funcs.hpp:326/413).  The address is the function's *start*:
+            # get_func_flags() takes "any address in a function chunk" (:881)
+            # but set_func_flags() takes "start address of the function chunk"
+            # (:913), and a vftable slot may point into the middle of one
+            # (round 84).  It is a pass of its own because the flag belongs to
+            # the class: a slot with no name is still a function of it, and the
+            # names were written first so that a slot `add_funcs` made has one
+            # (round 131)
+            _library_flags(entry, counters, dry_run=dry_run)
         if options.comments:
             if _has_text(entry.get("comment")):
                 if dry_run:
