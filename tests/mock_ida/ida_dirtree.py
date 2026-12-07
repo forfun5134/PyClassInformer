@@ -11,6 +11,22 @@ DIRTREE_END = 8
 # direntry_t::BADIDX is uval_t(-1) (dirtree.hpp:52), which is 64-bit wide.
 BADIDX = 0xFFFFFFFFFFFFFFFF
 
+# dterr_t, in declaration order: dirtree.hpp:212-225.  mkdir() answers one of
+# these (dirtree.hpp:494), and DTE_OK/DTE_ALREADY_EXISTS both mean the folder is
+# there -- that is the pair IDA's own Python example compares
+# (plugins/idapython/api-examples/func/classify_ntdll_func.py:36).
+DTE_OK = 0
+DTE_ALREADY_EXISTS = 1
+DTE_NOT_FOUND = 2
+DTE_NOT_DIRECTORY = 3
+DTE_NOT_EMPTY = 4
+DTE_BAD_PATH = 5
+DTE_CANT_RENAME = 6
+DTE_OWN_CHILD = 7
+DTE_MAX_DIR = 8
+DTE_NOT_ORDERABLE = 9
+DTE_LAST = 10
+
 
 class direntry_t(object):
     BADIDX = BADIDX
@@ -59,14 +75,23 @@ class dirtree_t(object):
         self.entries = {}          # abspath -> inode
 
     def mkdir(self, path):
-        parts = _norm(path).strip("/").split("/")
+        """Make the folder and the levels above it, and answer a ``dterr_t``.
+
+        ``DTE_ALREADY_EXISTS`` is the answer for a folder that was there: the
+        header has an answer for it (dirtree.hpp:215), and the plugin reads it
+        (round 135).  A path with no name in it is ``DTE_BAD_PATH``.
+        """
+        parts = [part for part in _norm(path).strip("/").split("/") if part]
+        if not parts:
+            return DTE_BAD_PATH
+        existed = True
         cur = ""
         for part in parts:
-            if not part:
-                continue
             cur += "/" + part
+            if cur not in self.dirs:
+                existed = False
             self.dirs.add(cur)
-        return 0
+        return DTE_ALREADY_EXISTS if existed else DTE_OK
 
     def chdir(self, path):
         self.cwd = _norm(path)

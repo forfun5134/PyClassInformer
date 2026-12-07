@@ -872,6 +872,12 @@ class TestLibraryClasses(unittest.TestCase):
 class TestEnsureDir(unittest.TestCase):
     """Creating a folder also creates the levels above it."""
 
+    def setUp(self):
+        import pyclassinformer.dirtree_utils as dirtree_utils
+        # a folder that cannot be made is said once per answer for the session,
+        # so a test that reads the sentence has to start from none
+        dirtree_utils._MKDIR_SAID.clear()
+
     def _tree(self):
         import ida_dirtree
         return ida_dirtree.dirtree_t(ida_dirtree.dirspec_t())
@@ -921,11 +927,72 @@ class TestEnsureDir(unittest.TestCase):
                                          "/classes/A/virtual methods/",
                                          "/classes/B/", "/classes/B/vftable/"])
 
-    def test_a_failing_mkdir_does_not_raise(self):
+    def test_a_folder_that_cannot_be_made_says_so(self):
+        """``mkdir()`` answers a ``dterr_t``, and a failure is not silent.
+
+        The two answers that mean "the folder is there" are ``DTE_OK`` and
+        ``DTE_ALREADY_EXISTS`` (dirtree.hpp:214-215); every other one is a tree
+        the caller cannot fill, and the run says it once, not once per class
+        (round 135).
+        """
+        import contextlib
+        import io
+        import ida_dirtree
         import pyclassinformer.dirtree_utils as dirtree_utils
         tree = self._tree()
-        tree.mkdir = lambda path: -1
-        self.assertEqual(dirtree_utils.ensure_dir(tree, "/a/b"), "/a/b/")
+        tree.mkdir = lambda path: ida_dirtree.DTE_MAX_DIR
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            # the path is still answered: the caller links into its own folders,
+            # and one folder that failed does not abort the walk
+            self.assertEqual(dirtree_utils.ensure_dir(tree, "/a/b"), "/a/b/")
+        output = out.getvalue()
+        self.assertIn("could not be made (DTE_MAX_DIR), so the entries that belong "
+                      "in it are not in the tree", output)
+        # "/a/" and "/a/b/" both failed, and the answer was said once
+        self.assertEqual(output.count("could not be made"), 1)
+
+    def test_a_folder_that_is_there_is_not_a_failure(self):
+        import contextlib
+        import io
+        import pyclassinformer.dirtree_utils as dirtree_utils
+        tree = self._tree()
+        dirtree_utils.ensure_dir(tree, "/classes/A")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            # every level answers DTE_ALREADY_EXISTS the second time round, and
+            # that answer is the folder being there, not a failure
+            dirtree_utils.ensure_dir(tree, "/classes/A/vftable")
+        self.assertEqual(out.getvalue(), "")
+        self.assertIn("/classes/A/vftable", tree.dirs)
+
+    def test_a_mkdir_that_raises_is_a_sentence(self):
+        import contextlib
+        import io
+        import pyclassinformer.dirtree_utils as dirtree_utils
+        tree = self._tree()
+
+        def boom(path):
+            raise OSError("disk full")
+
+        tree.mkdir = boom
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(dirtree_utils.ensure_dir(tree, "/a/b"), "/a/b/")
+        output = out.getvalue()
+        self.assertIn("could not be made (IDA raised OSError: disk full), so the "
+                      "entries that belong in it are not in the tree", output)
+        # "/a/" and "/a/b/" both raised the same way, and it was said once
+        self.assertEqual(output.count("IDA raised"), 1)
+
+    def test_the_answer_is_named(self):
+        import ida_dirtree
+        import pyclassinformer.dirtree_utils as dirtree_utils
+        self.assertEqual(dirtree_utils.mkdir_answer_name(ida_dirtree.DTE_NOT_DIRECTORY),
+                         "DTE_NOT_DIRECTORY")
+        self.assertEqual(dirtree_utils.mkdir_answer_name(ida_dirtree.DTE_ALREADY_EXISTS),
+                         "DTE_ALREADY_EXISTS")
+        self.assertEqual(dirtree_utils.mkdir_answer_name(99), "99")
 
 
 class TestDirtreeUtils(unittest.TestCase):
