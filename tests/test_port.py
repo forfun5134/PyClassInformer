@@ -45,6 +45,28 @@ def stop_a_slot(img):
     img._define_offset(slot, img.text.start_ea + 0x800)
 
 
+def share_a_slot(img):
+    """Point the second slot of the first vftable at the first one's function.
+
+    Two slots with one implementation is what a compiler emits (an inline method
+    called twice, two names for one function, ICF in a release build), and a
+    preview that counts it as two functions is a preview that lies (round 133).
+    """
+    vtable = min(img.expected["vftables"])
+    first = img.read_uint(vtable, img.ptr_size)
+    img.img.write_uint(vtable + img.ptr_size, first, img.ptr_size)
+    img._define_offset(vtable + img.ptr_size, first)
+
+
+def share_between_classes(img):
+    """One function in two classes: ``Animal``'s first slot, ``Dog``'s first."""
+    animal = min(img.expected["vftables"])
+    dog = max(img.expected["vftables"])
+    first = img.read_uint(animal, img.ptr_size)
+    img.img.write_uint(dog, first, img.ptr_size)
+    img._define_offset(dog, first)
+
+
 def names_of(result):
     """``{class: [function name, ...]}`` of a parse result."""
     import ida_funcs
@@ -1881,6 +1903,159 @@ class TestApplying(unittest.TestCase):
         self.assertEqual(counters["renamed"], 3)
         self.assertIn("the function just made at ", out)
         self.assertIn("could not be asked about (RuntimeError: gone)", out)
+
+    def test_a_dry_run_does_not_promise_a_rename_of_a_name_that_stays(self):
+        """The file's name is already at the address: the run says ``same``.
+
+        A function deleted and made again keeps its name -- ``del_func()`` does
+        not remove it -- so an import after an import meets its own work.  The
+        preview asked no question about that name and counted a rename (round
+        133); now it asks the question the run would ask, so the two agree.
+        """
+        import ida_funcs
+        import ida_name
+        import pyclassinformer.pci_port as pci_port
+        img, result = target_of(harness.SI_CLASSES)
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        ida_funcs.del_func(dog.vfeas[0])
+        ida_name.set_name(dog.vfeas[0], "Dog::speak", ida_name.SN_NOWARN)
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, self.document, result,
+            options=pci_port.port_options(add_funcs=True), dry_run=True)
+        self.assertEqual(counters["same"], 1)
+        self.assertEqual(counters["renamed"], 3)
+        self.assertEqual(counters["added"], 1)
+        self.assertIn("Would port the names of 2 vftables: 3 renamed, "
+                      "1 already named, 1 function added.", out)
+        written, out = harness.capture_stdout(
+            pci_port.apply_document, self.document, result,
+            options=pci_port.port_options(add_funcs=True))
+        self.assertEqual(counters, written)
+        self.assertIn("3 renamed, 1 already named, 1 function added.", out)
+
+    def test_a_dry_run_does_not_promise_to_replace_an_analysts_name(self):
+        """An analyst's name at the address stays; the preview says ``kept``.
+
+        The rule of round 83 is that a name IDA did not make is never replaced
+        without asking, and a preview that counts a rename over it promises the
+        one write the tool refuses to make.
+        """
+        import ida_funcs
+        import ida_name
+        import pyclassinformer.pci_port as pci_port
+        img, result = target_of(harness.SI_CLASSES)
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        ida_funcs.del_func(dog.vfeas[0])
+        ida_name.set_name(dog.vfeas[0], "my_own_helper", ida_name.SN_NOWARN)
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, self.document, result,
+            options=pci_port.port_options(add_funcs=True), dry_run=True)
+        self.assertEqual(counters["kept"], 1)
+        self.assertEqual(counters["renamed"], 3)
+        self.assertIn("3 renamed, 1 kept their name, 1 function added.", out)
+        written, out = harness.capture_stdout(
+            pci_port.apply_document, self.document, result,
+            options=pci_port.port_options(add_funcs=True))
+        self.assertEqual(counters, written)
+        self.assertEqual("my_own_helper", ida_name.get_short_name(dog.vfeas[0]))
+
+    def test_a_preview_says_a_signature_kept_the_name_of_a_made_function(self):
+        """The third answer a run can give about a name: another method here."""
+        import ida_funcs
+        import ida_name
+        import pyclassinformer.pci_port as pci_port
+        img, result = target_of(harness.SI_CLASSES)
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        ida_funcs.del_func(dog.vfeas[0])
+        ida_name.set_name(dog.vfeas[0], "my_own_helper", ida_name.SN_NOWARN)
+        answer = pci_port.plan(self.document, result)
+        marked = 0
+        for entry in answer["matched"]:
+            for action in entry["actions"]:
+                if action["ea"] == dog.vfeas[0]:
+                    action["other_signature"] = True
+                    action["signature_here"] = "@UEAAXH@Z"
+                    action["signature_there"] = "@UEAAXXZ"
+                    marked += 1
+        self.assertEqual(marked, 1)
+        counters, out = harness.capture_stdout(
+            pci_port.apply_plan, answer,
+            pci_port.port_options(add_funcs=True), dry_run=True)
+        self.assertEqual(counters["other_signature"], 1)
+        self.assertNotIn("kept", counters)
+        self.assertIn("the slot at {:#x} holds a method with the signature "
+                      "@UEAAXH@Z here and @UEAAXXZ in the port file".format(
+                          dog.vfeas[0]), out)
+        written, _out = harness.capture_stdout(
+            pci_port.apply_plan, answer, pci_port.port_options(add_funcs=True))
+        self.assertEqual(counters, written)
+
+    def test_a_preview_counts_one_function_for_two_slots(self):
+        """Two slots with one implementation: one function, and one name each."""
+        import ida_funcs
+        import pyclassinformer.pci_port as pci_port
+        document = self.document
+        img, expected = harness.build(harness.SI_CLASSES, x64=True,
+                                      name_functions=False,
+                                      extra_setup=share_a_slot)
+        result = harness.quiet(harness.parse, img)
+        animal = [col for col in result.values() if col.name == "Animal"][0]
+        self.assertEqual([animal.vfeas[0]] * 2, list(animal.vfeas))
+        ida_funcs.del_func(animal.vfeas[0])
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, document, result,
+            options=pci_port.port_options(add_funcs=True), dry_run=True)
+        self.assertEqual(counters["added"], 1)
+        self.assertEqual(counters["renamed"], 3)
+        self.assertEqual(counters["kept"], 1)
+        self.assertIn("3 renamed, 1 kept their name, 1 function added.", out)
+        written, out = harness.capture_stdout(
+            pci_port.apply_document, document, result,
+            options=pci_port.port_options(add_funcs=True))
+        self.assertEqual(counters, written)
+
+    def test_a_preview_counts_one_flag_for_one_function(self):
+        """The library flag belongs to the function: two slots, one flag."""
+        import pyclassinformer.pci_port as pci_port
+        document = json.loads(json.dumps(self.document))
+        for row in document["vftables"]:
+            row["library"] = True
+        img, expected = harness.build(harness.SI_CLASSES, x64=True,
+                                      name_functions=False,
+                                      extra_setup=share_a_slot)
+        result = harness.quiet(harness.parse, img)
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, document, result,
+            options=pci_port.port_options(add_funcs=True), dry_run=True)
+        # Animal's two slots are one function; Dog's two are two more, and
+        # every class is library code here: three functions, three flags
+        self.assertEqual(counters["library"], 3)
+        self.assertIn("3 marked library", out)
+        written, _out = harness.capture_stdout(
+            pci_port.apply_document, document, result,
+            options=pci_port.port_options(add_funcs=True))
+        self.assertEqual(counters, written)
+
+    def test_a_preview_does_not_promise_a_rename_of_a_shared_function(self):
+        """One function in two classes: the second name is kept, not written.
+
+        The run writes ``Animal::speak`` for the first slot and then finds its
+        own name at the second slot of another class, so ``Dog::speak`` stays
+        where it is -- and the preview said two renames (round 133).
+        """
+        import pyclassinformer.pci_port as pci_port
+        img, expected = harness.build(harness.SI_CLASSES, x64=True,
+                                      name_functions=False,
+                                      extra_setup=share_between_classes)
+        result = harness.quiet(harness.parse, img)
+        counters, out = harness.capture_stdout(
+            pci_port.apply_document, self.document, result, dry_run=True)
+        self.assertEqual(counters["renamed"], 3)
+        self.assertEqual(counters["kept"], 1)
+        self.assertIn("3 renamed, 1 kept their name.", out)
+        written, _out = harness.capture_stdout(
+            pci_port.apply_document, self.document, result)
+        self.assertEqual(counters, written)
 
     def test_a_dry_run_makes_no_function(self):
         """``add_func()`` is a write, and "writes nothing" is the whole promise.

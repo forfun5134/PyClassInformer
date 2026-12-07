@@ -595,7 +595,7 @@ that test with a category that says why silence is right there:
 | `cleanup` | teardown: unhooking, unregistering | `qtutils.enable_toolbar_t.__del__` |
 
 A new silent handler fails the test until it is either given a message or put on
-the list, and the list fails the test when it goes stale. 91 handlers in 67
+the list, and the list fails the test when it goes stale. 92 handlers in 68
 functions are on the list today; the test checks those two numbers against the
 scan, so this sentence cannot drift away from the code.
 
@@ -1310,6 +1310,15 @@ class (`rename_func()` writes the flag before it looks at the name). The flag is
 pass of its own now, and a dry run counts it too: its summary says
 `4 renamed, 2 marked library` where it used to stop at `4 renamed`.
 
+Round 133 asked the question that count skipped: *which* name the run would
+leave, and *how many* functions there are. A function deleted and made again keeps
+its name, an analyst may have named an address before its function existed, and
+two slots can hold one function (ICF, two names for one method) -- so the run
+counts `same`, `kept` and one `function added` where the preview counted renames.
+The preview now carries the run's own memory of what it would have written, and
+one function is one flag. The same over-count was there for plain renames since
+the preview entry, and is fixed with it.
+
 Round 132 found the last write that a preview made. `apply_plan()` says a dry run
 "counts what it *would* do and writes nothing", and four of its five writes kept
 that: a rename, a comment, a hierarchy comment and the library flag. The fifth,
@@ -1801,8 +1810,9 @@ Which feature is proven by what is written down in one table: the sixteen
 features, the entry point of each, the tests behind it and the section of
 `docs/real-ida-checks.md` that would prove it on a real IDA are item **66** of
 `docs/ida-9.5-api-check.md`. Its last column is a list of questions, not of
-answers: of the 126 rows there, the ones rounds 114-118 answered are
-9.70-9.78, and row 9.79 is the one round 121 added.
+answers: of the 127 rows there, the ones rounds 114-118 answered are
+9.70-9.78, row 9.79 is the one round 121 added, and 9.80 asks what a real IDA
+names a function it makes at an empty slot (round 133).
 
 It is standard library only and compares, in both directions: every IDAPython
 call in the plugin against the Python signature in the SDK's `apidoc/`,
@@ -1847,7 +1857,7 @@ rounds, the widgets and the exports.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 78 things that comparison fixed. Round 112 also turned the
+each one — and the 79 things that comparison fixed. Round 112 also turned the
 sweep on `pyclassinformer_plugin.py` itself: the file IDA loads was outside it,
 so its calls and citations were the only ones nobody had compared, and the two
 names it had never mentioned (`detach_action_from_toolbar`, `unregister_timer`)
