@@ -1326,14 +1326,50 @@ def _index(document):
     return index
 
 
-def _choose(candidates, col):
-    """``(the record, why not)`` when several vftables of the port file fit."""
-    if len(candidates) == 1:
-        return (candidates[0], "")
+def _subobjects(result, name):
+    """How many vftables of this database are of the class ``name``.
+
+    A class with two base classes has two vftables, and they are two vftables of
+    *one* class name -- both subobjects get their name from the same type
+    descriptor, so the name alone counts them.  A row of a port file describes
+    one of them (the one at its ``offset``), so this number is what makes the
+    offset worth asking (round 146).
+    """
+    return len([other for other in result.values()
+                if (getattr(other, "name", "") or "") == name])
+
+
+def _choose(candidates, col, subobjects=1):
+    """``(the record, why not)`` for this vftable, out of the rows that fit.
+
+    ``subobjects`` is how many vftables this database has of the class -- 1 when
+    the match went through a *base* class, because then the two offsets name two
+    different classes and comparing them would be comparing nothing.  When it is
+    more than one, the offset of the row decides which subobject the row is
+    about: a row at another offset describes another vftable of the class, and
+    its names are the names of *its* methods, not of these.  Until round 146 a
+    single fitting row was taken whatever its offset was, so the names of the
+    primary subobject were planned onto the secondary one -- on the same class
+    name and the same slot count, which is exactly when nothing else can tell
+    the two apart.
+    """
     offset = getattr(col, "offset", 0) or 0
     same_offset = [row for row in candidates if (row.get("offset") or 0) == offset]
+    if subobjects > 1 and not same_offset:
+        offsets = ", ".join("offset {:#x}".format(row.get("offset") or 0)
+                            for row in candidates)
+        return (None, "the port file has {} of {} ({}) and this class has {} "
+                      "vftables in this database, so those names belong to "
+                      "another subobject; this one is at offset {:#x}".format(
+                          msvc_rtti.plural(len(candidates), "vftable"),
+                          getattr(col, "name", "") or "", offsets, subobjects,
+                          offset))
     if len(same_offset) == 1:
+        # the row this subobject is about (several rows can fit one vftable when
+        # the class has more than one vftable of the same slot count)
         return (same_offset[0], "")
+    if len(candidates) == 1:
+        return (candidates[0], "")
     # the same class with the same slots twice in the port file is only
     # ambiguous when the two of them know different names
     first = candidates[0]
@@ -1526,7 +1562,12 @@ def plan(document, result, u=None):
             unmatched.append({"vftable": vtable, "class": tname, "slots": slots,
                               "reason": why or "no vftable of the port file fits"})
             continue
-        record, why = _choose(candidates, col)
+        # the offset of a row says which subobject it is about, and it can only
+        # be asked when this database has more than one vftable of the class: a
+        # match through a base class compares the offsets of two classes
+        subobjects = (_subobjects(result, tname)
+                      if tier in ("class", "mangled") else 1)
+        record, why = _choose(candidates, col, subobjects)
         if record is None:
             unmatched.append({"vftable": vtable, "class": tname, "slots": slots,
                               "reason": why})
