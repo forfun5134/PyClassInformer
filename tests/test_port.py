@@ -1744,6 +1744,47 @@ class TestThePlan(unittest.TestCase):
         self.assertEqual(len(unmatched), 1)
         self.assertIn("this one is at offset 0x8", unmatched[0]["reason"])
 
+    def test_a_document_whose_rows_cannot_be_read_is_refused(self):
+        """``plan()`` says the sentence instead of raising an exception.
+
+        ``apply_document()`` puts ``document_problem()`` in front of the plan,
+        but a preview can be called by a tool that does not, and a row that is
+        a number where an object belongs has no field to degrade (round 149).
+        """
+        import pyclassinformer.pci_port as pci_port
+        img, result = target_of(harness.SI_CLASSES)
+        for document in ({"format": pci_port.KIND, "format_version": 1,
+                          "vftables": [42]},
+                         [],
+                         "a port file",
+                         {"vftables": "two"}):
+            answer = pci_port.plan(document, result)
+            self.assertTrue(answer["problem"], document)
+            self.assertEqual([], answer["matched"])
+            self.assertEqual([], answer["unmatched"])
+            self.assertIn("nothing can take names",
+                          pci_port.format_plan(answer))
+
+    def test_the_sentence_of_an_unreadable_document_is_the_readers(self):
+        """One wording for one fact: the reader's sentence, and the apply's.
+
+        A plan that carries a problem is refused by ``apply_plan()`` as well:
+        the function that writes is the one that has to say why it did not.
+        """
+        import pyclassinformer.pci_port as pci_port
+        img, result = target_of(harness.SI_CLASSES)
+        document = {"format": pci_port.KIND, "format_version": 1,
+                    "vftables": [42]}
+        answer = pci_port.plan(document, result)
+        self.assertEqual("vftable entry 0 is not an object", answer["problem"])
+        self.assertEqual(
+            "Port plan: nothing can take names: vftable entry 0 is not an "
+            "object.", pci_port.format_plan(answer))
+        counters, out = harness.capture_stdout(pci_port.apply_plan, answer)
+        self.assertIsNone(counters)
+        self.assertIn("[PyClassInformer] Warning: this cannot be applied: "
+                      "vftable entry 0 is not an object.", out)
+
     def test_a_mangled_name_that_only_one_side_has_is_no_match(self):
         """Both names have to name the class: one spelling, and it is not here."""
         document = json.loads(json.dumps(self.document))

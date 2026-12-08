@@ -2418,7 +2418,7 @@ them was a wrong *explanation* rather than a wrong call.
     | 10 | the class folders of *Functions*/*Names*, and the tree window | ``exana``, ``mvvm``, ``mvcd`` | ``test_ui`` (the folder and tree classes) | 6.2-6.3, 6.6-6.7 |
     | 11 | library classes: the ``FUNC_LIB`` flag and the colours | automatic | ``test_utils``, ``test_colors``, ``lib_classes.json``'s own rules test | 5.7-5.8, 9.14, 9.34, 9.37 |
     | 12 | the exports: JSON, CSV, text | three menu entries and three in the list's right-click menu | ``test_report`` | 7.1-7.4 |
-    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (272) | 9.1-9.51, 9.52-9.74 open |
+    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (274) | 9.1-9.51, 9.52-9.74 open |
     | 14 | the seven menu entries, the hotkey and the toolbar | the menu bar menu, ``Alt+Shift+L``, the toolbar | ``test_ui``, ``test_qtutils`` | 9.70-9.78 |
     | 15 | every sentence the plugin says | the Output window | ``test_the_sentences`` (26), ``test_sentences_tool`` (17), items 65 and 69 | 8.1-8.13 |
     | 16 | the IDA 9.5 layer itself: the 9.5 calls, the older ones, ARM/ARM64 | all of the above | ``test_ida_9_5_api``, ``test_ida_compat``, ``test_apidocs``, ``test_sdk_check`` | every row of §1-§9 |
@@ -2653,7 +2653,7 @@ them was a wrong *explanation* rather than a wrong call.
 
     On this tree, verbatim::
 
-        sentences: 133 in 15 files: 90 quoted whole, 26 partly, 17 with no twelve letters in a test (10 of them skeletons)
+        sentences: 134 in 15 files: 92 quoted whole, 25 partly, 17 with no twelve letters in a test (10 of them skeletons)
 
     The 23 *partly* sentences are printed one per line with the window that is
     in a test (``'ParsingtheRT'``, ``'thiscannotbe'``, ...), so a reader can see
@@ -3800,8 +3800,8 @@ them was a wrong *explanation* rather than a wrong call.
       added later is covered the day it is added), and asks for the name where
       the document put it: an attribute of that module, or a method of a class
       the module defines -- the document writes ``pci_chooser.OnPopup()`` for a
-      method, which is where a reader would look for it.  It is 81 names over 16
-      modules today (17 in the README, 61 in this document, 3 in
+      method, which is where a reader would look for it.  It is 82 names over 16
+      modules today (17 in the README, 62 in this document, 3 in
       `docs/real-ida-checks.md`), and the failure names the line:
       "ida-9.5-api-check.md:1610 names pyclassinformer.run(), which
       pyclassinformer/pyclassinformer.py does not have".  Those five numbers are
@@ -4075,6 +4075,51 @@ them was a wrong *explanation* rather than a wrong call.
     `test_two_names_that_differ_only_in_a_separator_keep_two_folders` (the tree
     itself: two folders, and each class's method in its own), and the three that
     were already there for a short name, an empty name and two long names.
+
+94. **A plan refuses a document whose rows it cannot read (round 149).**
+    `pci_port.plan()` is the preview: it matches this database's vftables
+    against the rows of a port file and answers what it would write.
+    `apply_document()` puts `document_problem()` in front of it, but a script can
+    call `plan()` on a document of its own -- and the project's position, stated
+    by `test_plan_is_not_fooled_by_a_damaged_file`, is that such a caller gets an
+    answer, not an exception: a signature that is not text is "cannot tell"
+    rather than a comparison with a number.
+
+    That worked for a damaged *field* and not for a damaged *document*.  A row
+    that is a number where an object belongs raised ``AttributeError: 'int'
+    object has no attribute 'get'`` out of `plan()`, a document that is a list or
+    a string raised the same about ``'list'``/``'str'``, and a ``vftables`` that
+    is not a list raised it inside the loop -- while `document_problem()` has the
+    sentence for each of them ("vftable entry 0 is not an object", "it has no
+    list of vftables", "the document is not a JSON object").
+
+    The rule is now: a field is degraded where it is read, and a document whose
+    *rows* cannot be read at all is refused with the sentence, because a plan has
+    nowhere to put such a row.  `_unreadable()` asks the question the plan can
+    answer -- is it an object, does it hold a list of vftables, is every row an
+    object -- and `plan()` returns an answer with ``problem`` and nothing else.
+    `format_plan()` prints that sentence instead of a count
+    (``Port plan: nothing can take names: vftable entry 0 is not an object.``),
+    `apply_plan()` refuses a plan that carries a problem with the same wording
+    and returns ``None``, and `apply_document()` returns ``None`` with it.
+
+    What it does not do:
+
+    * it does not make `plan()` a validator.  The marker, the format version and
+      the type of every slot stay `document_problem()`'s, and every path that
+      writes goes through it; a plan with no problem was still not read as a
+      promise that the *file* is a port file of this version;
+    * it does not change what a damaged field does: "cannot tell" stays the
+      answer for a signature that is not text, and the round keeps the test that
+      says so;
+    * a plan with a problem says nothing about the slots it never read, which is
+      why the sentence is about the document and not about a name.
+
+    Two tests hold it in `tests/test_port.py`:
+    `test_a_document_whose_rows_cannot_be_read_is_refused` (four shapes: a row
+    that is a number, a list, a string, and a ``vftables`` that is not a list)
+    and `test_the_sentence_of_an_unreadable_document_is_the_readers` (the plan's
+    line and the apply's refusal word for word).
 
 ## 5. The message channel (`print`)
 
