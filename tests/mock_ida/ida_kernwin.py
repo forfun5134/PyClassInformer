@@ -584,12 +584,18 @@ class Form(object):
             self.func = func
 
     class RadGroupControl(object):
+        #: the item type of a radio group (`R`): kernwin.hpp:8022-8036
+        tag = "R"
+
         def __init__(self, names):
             self.names = names
             for name in names:
                 setattr(self, name, type("Radio", (), {"selected": False})())
 
     class ChkGroupControl(object):
+        #: the item type of a checkbox group (`C`): kernwin.hpp:8022-8036
+        tag = "C"
+
         def __init__(self, names):
             self.names = names
             for name in names:
@@ -638,6 +644,8 @@ class Form(object):
             if members is not None:
                 Form._MOCK_check_group(text, name, members)
 
+        Form.MOCK_check_compiled(Form.MOCK_compile(text, controls))
+
     @staticmethod
     def _MOCK_check_group(text, name, members):
         """``<label:type>ID>``: one id after the last item, title first."""
@@ -668,6 +676,89 @@ class Form(object):
                     "the group box title '%s' is on item '%s', not on the"
                     " first item of group '%s' (kernwin.hpp:8042)"
                     % (title, member, name))
+
+    @staticmethod
+    def MOCK_ids(controls):
+        """The field id of every control, in the order ``Add()`` numbers them.
+
+        ``AddControls()`` walks ``sorted(controls)``; ``Add()`` numbers the
+        control and then each item of a group in ``sorted()`` order
+        (py_kernwin_askform.py:945-1019, 1022-1032).  Those numbers are what
+        ``CompileEx()`` writes into the text -- which is why the items of a
+        group carry ids that look shuffled.
+        """
+        ids, kinds = {}, {}
+        next_id = 1
+        for name in sorted(controls):
+            ids[name] = next_id
+            next_id += 1
+            for item in sorted(getattr(controls[name], "names", ())):
+                ids[item] = next_id
+                next_id += 1
+                kinds[item] = getattr(controls[name], "tag", "C")
+        return ids, kinds
+
+    @staticmethod
+    def MOCK_compile(text, controls):
+        """The format string IDA parses, as ``CompileEx()`` writes it.
+
+        ``{FormChangeCb}`` becomes ``%/``, an item becomes its type and field
+        id (``C3``), and a group becomes the id of the whole group, between the
+        brackets that close its last item (py_kernwin_askform.py:1150-1180).
+        """
+        ids, kinds = Form.MOCK_ids(controls)
+        group_of = {}
+        for name, control in controls.items():
+            for item in getattr(control, "names", ()):
+                group_of[item] = name
+
+        def tag(found):
+            name = found.group(1)
+            if isinstance(controls.get(name), Form.FormChangeCb):
+                return "%/"
+            if name in group_of:
+                return "%s%d" % (kinds[name], ids[name])
+            return "%d" % ids[name]
+
+        return re.sub(r"\{([^{}]*)\}", tag, text)
+
+    @staticmethod
+    def _MOCK_spans(text):
+        """``(start, end)`` of every ``<...>`` of a compiled text."""
+        start = text.find("<")
+        while start >= 0:
+            end = text.find(">", start)
+            if end < 0:
+                raise ValueError("the '<' at %d has no '>'" % start)
+            yield start, end
+            start = text.find("<", end)
+
+    @staticmethod
+    def MOCK_check_compiled(compiled):
+        """What IDA needs of the string it is given, not the one Python writes.
+
+        ``%/`` is the only format specifier this dialog has, and it is the
+        change callback (kernwin.hpp:7871-7880); a field is
+        ``<#item hint[#title[#hint]]#label:type:width:swidth:@hlp[]>``, so the
+        first colon of a field starts its type and a label may not hold one
+        (kernwin.hpp:7925-7927).  The dialog has group items only, so their
+        type and id are all the model has to know.
+        """
+        if compiled.count("%") != 1 or compiled.count("%/") != 1:
+            raise ValueError("a '%' that is not the change callback:"
+                             " kernwin.hpp:7916-7920")
+        for start, end in Form._MOCK_spans(compiled):
+            body = compiled[start + 1:end].split("#")[-1]
+            if body.count(":") != 1:
+                raise ValueError(
+                    "the label '%s' holds a colon: a field is"
+                    " <label:type:width:swidth:@hlp[]> (kernwin.hpp:7925-7927)"
+                    % body)
+            label, _, field = body.partition(":")
+            if not re.match(r"^[CcRr]\d+$", field.strip()):
+                raise ValueError("'%s' is not the type and id of a group"
+                                 " item: kernwin.hpp:8022-8036"
+                                 % field.strip())
 
     @staticmethod
     def _MOCK_title(text, position):

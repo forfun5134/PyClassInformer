@@ -51,12 +51,12 @@ with the numbers the table quotes:
 | Check | What it compares | Result on this tree |
 | --- | --- | --- |
 | `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` *and* in `pyclassinformer_plugin.py`, the file IDA loads (331 call sites; round 112 widened the sweep to it) against the Python signature in `apidoc/`, `pywraps/` and `python/` (877 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name against the export list, the module's header *and* its Python source (§4.36), and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**; **94 of the 331 call sites are compared** with a documented signature and **131 with the C++ prototype** in the module's header, a leading return buffer taken off the parameters first (§4.76); 78 call this repository's own module (not IDAPython), 28 construct an SDK type, and **0** have neither (§4.35); the cross-check of the one rule the comparison needs is printed with it, and it is blunt: the prototype and the Python layer agree on the shape of **31 of the 75** names both describe (§4.76); **0 of the 88 called names unknown** (83 in the export list, 5 only in the module's Python source, which the export list does not list at all, §4.36), **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
-| `surface` | every name the mock exposes (601) against the headers, the Python layer and the export list | **83 not in the SDK**, all visibly model-only (§4.17; the newest are `ida_kernwin.Form.MOCK_check_form`, `._MOCK_check_group` and `._MOCK_title`, the form-text rules of round 150 (§95), then `ida_loader.IDB_PATH`, the path the tests move the session to of round 137 (§82), then `ida_kernwin.Choose.REFRESHED`, the refresh record of round 127 (§73), then `ida_kernwin.Form.DISABLED`, the greying-out record of round 126 (§72), then `ida_kernwin.MENUS`, the menu registry of round 116 (§62), then `ida_kernwin.TIMERS` and `ida_kernwin.HEADLESS`, the timer registry of round 112 (§58), `idc.REFUSED_MEMBERS` (§50), the jump lists `ida_kernwin.JUMPED`, `JUMP_CALLS` and `REFUSED_JUMPS` (§49), then `image.name_kind` (§4.42), `image.owner_of_name`, `image.delete_name` and `ida_name._free_variation`, §4.39) |
+| `surface` | every name the mock exposes (605) against the headers, the Python layer and the export list | **87 not in the SDK**, all visibly model-only (§4.17; the newest are `ida_kernwin.Form.MOCK_check_form`, `._MOCK_check_group`, `._MOCK_title`, `.MOCK_compile`, `.MOCK_ids` and `._MOCK_spans`, the form-text rules of rounds 150 and 151 (§95, §96), then `ida_loader.IDB_PATH`, the path the tests move the session to of round 137 (§82), then `ida_kernwin.Choose.REFRESHED`, the refresh record of round 127 (§73), then `ida_kernwin.Form.DISABLED`, the greying-out record of round 126 (§72), then `ida_kernwin.MENUS`, the menu registry of round 116 (§62), then `ida_kernwin.TIMERS` and `ida_kernwin.HEADLESS`, the timer registry of round 112 (§58), `idc.REFUSED_MEMBERS` (§50), the jump lists `ida_kernwin.JUMPED`, `JUMP_CALLS` and `REFUSED_JUMPS` (§49), then `image.name_kind` (§4.42), `image.owner_of_name`, `image.delete_name` and `ida_name._free_variation`, §4.39) |
 | `constants` | every integer constant of the mock (266) against every `#define`, `enum` and `const` of the headers and the `pywraps/` layer | **258 compared** (4 of them through their `OBSOLETE_*` original), **0 disagree**, 8 have no integer form in the SDK |
-| `signatures` | every callable the mock defines (260) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (119) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 27 compared directly and **18 through their `idc` name** (§4.37), 212 not resolvable (164 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 119 module-level functions exists** (105 in the export list, 14 only in the Python source, §4.36) |
+| `signatures` | every callable the mock defines (264) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (119) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 27 compared directly and **18 through their `idc` name** (§4.37), 216 not resolvable (168 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 119 module-level functions exists** (105 in the export list, 14 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (61, in 37 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (88) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1194 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **881 name a symbol their module exports**, 120 are the comment for the parameter the sentence names, 193 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **96 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1210 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **893 name a symbol their module exports**, 120 are the comment for the parameter the sentence names, 197 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **96 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
 
 The block below is what the seven checks print on this tree, verbatim; the column
 above is the same numbers in prose.  `counts` compares the block line by line and
@@ -73,12 +73,12 @@ calls: 331 call sites: 94 compared with a documented signature, 131 compared wit
 calls: the prototype and the Python layer give the same shape for 31 of the 75 names both describe; the rest are the binding doing more than dropping a return buffer (varargs, output parameters, an overload)
 calls: 88 called names: 83 in the export list, 5 only in the module's Python source, 0 unknown: 
 calls: 8 of the 88 called functions carry a deprecation note (8 only in fallbacks for older IDAs, 0 reached on this SDK):
-surface: 601 names the model exposes, 83 of them not in the SDK:
+surface: 605 names the model exposes, 87 of them not in the SDK:
 constants: 266 in the model, 258 compared (4 through their OBSOLETE_* original), 258 agree, 0 disagree, 8 not found in a header
 coverage: 88 IDAPython names are called, 88 of them are named in the documentation, 0 are not
-signatures: 260 callables in the model: 27 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 212 not resolvable (164 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere)
+signatures: 264 callables in the model: 27 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 216 not resolvable (168 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 119 module-level functions the model defines, 105 are in the export list, 14 only in the SDK's Python source, 0 nowhere: 
-citations: 1194 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 881 name a symbol their module exports, 120 are the comment for the parameter the sentence names, 193 point into code (behaviour, not a name); 96 quoted phrases, 96 of them in the cited file; 0 worth a look
+citations: 1210 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 893 name a symbol their module exports, 120 are the comment for the parameter the sentence names, 197 point into code (behaviour, not a name); 96 quoted phrases, 96 of them in the cited file; 0 worth a look
 ```
 <!-- sdk_check:end -->
 
@@ -4139,11 +4139,12 @@ them was a wrong *explanation* rather than a wrong call.
       the ``##Actions##`` title of ``rtti`` stood on a later item of the same
       group.
 
-    A frame is a group: "Report only" is now a `ChkGroupControl` of its own
-    (`only`), the "Actions" box keeps its twelve checkboxes and its title, and
-    each group closes once, after its last item.  The label lost its colon as
-    well ("Report only, do not change the database"): the field syntax splits
-    ``<label:type:width:swidth:@hlp[]>`` at colons.
+    The fix went back to the shape of the text that ran for years: **one**
+    checkbox group, its field id once after ``export_report``, its box title
+    ("Actions") on the first item -- which is now the "Report only" checkbox.
+    The label lost its colon as well ("Report only, do not change the
+    database"), because a field starts its type at its first colon
+    (``<label:type:width:swidth:@hlp[]>``, kernwin.hpp:7925-7927).
 
     The mock read the controls of a form and never its text, so no test could
     see the difference between a text that compiles and one that only
@@ -4152,7 +4153,41 @@ them was a wrong *explanation* rather than a wrong call.
     relies on -- every name is a control, the change callback comes first, the
     id of a group is given once after its last item, the box title only on the
     first item -- and `test_utils.TestTheFormText` holds the dialog's own text
-    plus a refusal for each rule (6).
+    plus a refusal for each rule.
+
+96. **The string IDA parses, not the one Python writes (round 151).**  Round
+    150 fixed the text and believed it; this round compiles the text the way
+    IDAPython does and checks *that*.
+
+    `Form.MOCK_compile()` is a model of ``CompileEx()``: ``{FormChangeCb}``
+    becomes ``%/``, an item becomes its type and its field id (``C3``), and
+    a group becomes the id of the group, written between the brackets that
+    close its last item (py_kernwin_askform.py:1150-1180).  The ids come from
+    ``Add()``'s numbering -- ``sorted(controls)``, then the items of a group in
+    ``sorted()`` order (py_kernwin_askform.py:945-1032) -- which is why the ids
+    of the dialog look shuffled rather than numbered in the order of its text.
+    `Form.MOCK_check_compiled()` then applies what IDA needs of that string:
+    one ``%/`` and no other ``%`` (kernwin.hpp:7916-7920), and for every field
+    one colon, which starts its type (kernwin.hpp:7925-7927).
+
+    Three results:
+
+    * the model is not a guess.  Run against IDAPython 9.5's own
+      ``CompileEx()`` (``pywraps/py_kernwin_askform.py`` of the SDK, imported
+      under the mock ``ida_*`` modules) it produced the same string, character
+      for character, for this dialog and for the round-1 text;
+    * the round-149 text failed the check twice, independently: the field id of
+      ``acts`` three times, and -- with the ids repaired and the label left
+      alone -- the colon of "Report only: do not change ...";
+    * the text that ran for years passes it, and does so in a test
+      (`test_the_text_of_round_one_still_passes`): a check that refuses a text
+      IDA accepts would be worse than no check.
+
+    What the round changed in the dialog: "Report only" is the first checkbox
+    of the "Actions" box instead of a frame of its own.  Two checkbox groups
+    would have framed it, but no example of the SDK has two groups of the same
+    type, and the one-group text is the shape that has opened this dialog for
+    years; a dialog is not the place to find out.
 
 ## 5. The message channel (`print`)
 

@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import tempfile
 import types
@@ -761,15 +762,98 @@ class TestTheFormText(unittest.TestCase):
         """``<label:C>ID>``: the id closes the group's last item, so it is
         given once per group -- three times, IDA refuses the whole form."""
         text = self.form_mod.pci_form_t(dirtree=True).args[0]
-        for name in ("search_area", "only", "acts"):
+        for name in ("search_area", "acts"):
             self.assertEqual(text.count("{%s}" % name), 1, name)
 
-    def test_report_only_has_a_frame_of_its_own(self):
-        """One field id cannot close two blocks: the "Report only" box needed
-        a group of its own for the "Actions" box to keep its title."""
+    def test_the_checkbox_group_is_the_one_that_ran_for_years(self):
+        """One group, one id, one title: the shape of the text that worked.
+
+        A second group would have given "Report only" a frame of its own, but
+        no example of the SDK has two checkbox groups with the same type, and
+        a dialog is not the place to try one (round 151).
+        """
         controls = self.form_mod.pci_form_t(dirtree=True).args[1]
-        self.assertEqual(tuple(controls["only"].names), ("report_only",))
-        self.assertNotIn("report_only", controls["acts"].names)
+        self.assertEqual(sorted(controls), ["FormChangeCb", "acts",
+                                            "search_area"])
+        self.assertEqual(len(controls["acts"].names), 13)
+        self.assertEqual(controls["acts"].names[0], "report_only")
+
+    def test_the_compiled_text_is_what_ida_parses(self):
+        """The string IDA gets, not the one Python writes: one ``%/``, ids that
+        no two fields share, and no colon in a label (round 151)."""
+        import ida_kernwin
+        dialog = self.form_mod.pci_form_t(dirtree=True)
+        compiled = ida_kernwin.Form.MOCK_compile(dialog.args[0],
+                                                 dialog.args[1])
+        self.assertEqual(compiled.count("%"), 1)
+        self.assertIn("%/", compiled)
+        ids = re.findall(r"[CR](\d+)", compiled)
+        self.assertEqual(len(ids), len(set(ids)), "two fields share an id")
+        # and the rest of what IDA needs: no colon in a label, no stray '%'
+        ida_kernwin.Form.MOCK_check_compiled(compiled)
+
+    def test_the_text_of_round_one_still_passes(self):
+        """The calibration: the text that ran in the field, unchanged.
+
+        It is ``git show 9954ecd:pyclassinformer/pci_config_form.py`` without
+        the options added since; if the checks refuse *this*, the checks are
+        wrong and not the text (round 151).
+        """
+        import ida_kernwin
+        controls = {
+            "FormChangeCb": ida_kernwin.Form.FormChangeCb(lambda fid: 1),
+            "search_area": ida_kernwin.Form.RadGroupControl(("rdata",
+                                                             "alldata")),
+            "acts": ida_kernwin.Form.ChkGroupControl((
+                "rtti", "summary", "verbose", "exana", "mvvm", "mvcd", "rnvm",
+                "rncd", "annotate", "export_report")),
+        }
+        text = (
+            "PyClassInformer Options\n\n{FormChangeCb}\n\n"
+            "<##Search area##Only .rdata section:{rdata}>"
+            " <##All data sections:{alldata}>{search_area}>\n\n"
+            "<##Actions##Display RTTI parsed results on the Output"
+            " window:{rtti}>\n"
+            "<##Print a summary of the parsed RTTI data:{summary}>\n"
+            "<##Also list virtual methods and vftable referrers in the Output"
+            " window (verbose):{verbose}>\n"
+            "<##Display extra analysis result (IDA 7.7 or later):{exana}>\n"
+            "<##Create folders for classes and move virtual methods to them in"
+            " Functions and Names subviews (IDA 7.7 or later):{mvvm}>\n"
+            "<##Move functions refer vftables to \"possible ctors or dtors\""
+            " folder under each class folder in Functions and Names subviews"
+            " (IDA 7.7 or later):{mvcd}>\n"
+            "<##Rename virtual methods:{rnvm}>\n"
+            "<##Rename possible constructors and destructors:{rncd}>\n"
+            "<##Add comments to the vftable, the ctors/dtors (visible in the"
+            " pseudocode) and the RTTI structures:{annotate}>\n"
+            "<##Export a JSON report after parsing:{export_report}>{acts}>\n")
+        ida_kernwin.Form(text, controls)                    # must not raise
+        compiled = ida_kernwin.Form.MOCK_compile(text, controls)
+        self.assertEqual(compiled.count("%"), 1)
+        ids = re.findall(r"[CR](\d+)", compiled)
+        self.assertEqual(len(ids), len(set(ids)), "a field id is used twice")
+
+    def test_a_second_change_callback_is_refused(self):
+        """``%/`` is one callback: kernwin.hpp:7918 -- "There can be only one
+        such callback".  The compiled text is checked directly, because no
+        text of this plugin can reach the state any other way."""
+        import ida_kernwin
+        with self.assertRaises(ValueError) as caught:
+            ida_kernwin.Form.MOCK_check_compiled("T\n\n%/\n<A:C3>2>\n%/\n")
+        self.assertIn("not the change callback", str(caught.exception))
+
+    def test_a_label_with_a_colon_is_refused(self):
+        """The second thing round 149's text got wrong: a field starts its type
+        at the first colon, so "Report only: ..." had no type at all."""
+        import ida_kernwin
+        text = ("T\n\n{FormChangeCb}\n"
+                "<##Box##Report only: do not change it:{a}>{g}>\n")
+        controls = {"FormChangeCb": self._callback(),
+                    "g": ida_kernwin.Form.ChkGroupControl(("a",))}
+        with self.assertRaises(ValueError) as caught:
+            self._form(text, controls)
+        self.assertIn("holds a colon", str(caught.exception))
 
     def test_a_group_field_id_given_twice_is_refused(self):
         import ida_kernwin
