@@ -1105,5 +1105,63 @@ class TestTheAuditCoversEveryCall(unittest.TestCase):
         self.assertIn("0 are not", output.getvalue())
 
 
+class TestTheFormVerdict(unittest.TestCase):
+    """The `form` check's judgement, on strings, without the SDK.
+
+    The check compiles the dialog with the SDK's own ``CompileEx()`` and
+    compares it with the mock's model (round 152).  Its rules are the ones
+    round 149's text broke, so they are pinned here on that text's own compiled
+    string -- the one IDA answered ``form: error at %/`` to.
+    """
+
+    #: what ``CompileEx()`` wrote for the text of rounds 126-149: the id of
+    #: ``acts`` closes three separate blocks
+    R149 = ("PyClassInformer Options\n\n%/\n\n"
+            "<##Search area##Only .rdata section:R18>"
+            " <##All data sections:R17>16>\n"
+            "<##Report only##Report only: do not change the database (no name,"
+            " comment or folder):C10>2>\n\n"
+            "<##Actions##Display RTTI parsed results on the Output"
+            " window:C13>\n"
+            "<##Remember these answers for the next run (a small file next to"
+            " the plugin):C9>2>\n"
+            "<##Export a JSON report after parsing:C5>2>\n")
+
+    def test_a_text_that_compiles_has_no_problem(self):
+        text = "T\n\n%/\n<##Box##A:C3>\n<B:C4>2>\n"
+        self.assertEqual(sdk_check.form_verdict(text, text), [])
+
+    def test_the_model_and_the_sdk_have_to_agree(self):
+        text = "T\n\n%/\n<A:C3>2>\n"
+        problems = sdk_check.form_verdict(text, text.replace("C3", "C4"))
+        self.assertIn("the mock's CompileEx() model and the SDK's disagree",
+                      problems)
+
+    def test_a_field_id_given_twice_is_a_problem(self):
+        problems = sdk_check.form_verdict(self.R149, self.R149)
+        self.assertIn("field id(s) used twice: 2", problems)
+
+    def test_a_colon_in_a_label_is_a_problem(self):
+        problems = sdk_check.form_verdict(self.R149, self.R149)
+        self.assertTrue([one for one in problems if "holds a colon" in one],
+                        problems)
+
+    def test_a_second_change_callback_is_a_problem(self):
+        text = "T\n\n%/\n%/\n<A:C3>2>\n"
+        problems = sdk_check.form_verdict(text, text)
+        self.assertIn("a '%' that is not the one change callback", problems)
+
+    def test_a_sdk_without_the_wrapper_is_a_problem(self):
+        """The check has to fail when it cannot run, not pass silently."""
+        root = tempfile.mkdtemp(prefix="sdk_without_the_wrapper_")
+        self.addCleanup(shutil.rmtree, root, True)
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            status = sdk_check.check_form(sdk_check.Sdk(root))
+        self.assertEqual(status, 1)
+        self.assertIn("has no pywraps/py_kernwin_askform.py",
+                      output.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

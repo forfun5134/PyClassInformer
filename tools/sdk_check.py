@@ -11,7 +11,7 @@ of ``github.com/HexRaysSA/ida-sdk`` at the commit the documentation names
     git -C /tmp/ida-sdk checkout 04c0a98
     python3 tools/sdk_check.py --sdk /tmp/ida-sdk/src
 
-Seven checks, each of which the documentation cites, and an eighth (``counts``)
+Eight checks, each of which the documentation cites, and a ninth (``counts``)
 that checks the documentation:
 
 ``arguments``
@@ -52,6 +52,13 @@ that checks the documentation:
     it has to be a line a reader can check -- a header line that names a symbol
     that header's module exports, or the comment for the parameter the citing
     sentence names (§4.32).
+
+``form``
+    The options dialog's format string, compiled by the SDK's own
+    ``pywraps/py_kernwin_askform.py`` -- imported under the mock ``ida_*``
+    modules -- against the string the mock's model of ``CompileEx()`` writes:
+    the two have to agree character for character, and the SDK's string has to
+    give every field its own id, one ``%/`` and no colon in a label (§4.97).
 
 ``counts``
     The numbers the checks print against the block in ``docs/`` that quotes
@@ -1721,11 +1728,179 @@ def check_citations(sdk, verbose=False):
 
 
 # --------------------------------------------------------------------------
+# form: the dialog's text, compiled by the SDK's own IDAPython
+# --------------------------------------------------------------------------
+#: The module of the plugin that holds the format string of the options dialog.
+FORM_MODULE = "pci_config_form"
+
+
+def mock_idakernwin():
+    """The mock ``ida_kernwin``, imported as the offline tests import it."""
+    for path in (os.path.join(REPO, "tests", "mock_ida"),
+                 os.path.join(REPO, "tests"), REPO):
+        if path not in sys.path:
+            sys.path.insert(0, path)
+    import ida_kernwin
+    return ida_kernwin
+
+
+def _no_op_module(name):
+    """A module whose every name is a no-op: what ``CompileEx()`` never calls.
+
+    ``CompileEx()`` reads the form text and the controls; the SWIG functions
+    around it are what this check does without.
+    """
+    import types
+
+    stub = types.ModuleType(name)
+    stub.__getattr__ = lambda attr: (lambda *a, **k: 0)
+    return stub
+
+
+def load_sdk_wrapper(path):
+    """Import the SDK's ``pywraps/py_kernwin_askform.py`` against the mock.
+
+    That file is not a module of its own -- it is pasted into ``ida_kernwin``
+    when IDAPython is built -- so what it expects of its neighbours has to be
+    supplied: the two SWIG modules it calls (stubbed: this check never opens a
+    form) and the ``ida_pro`` names it subclasses at import time.
+    """
+    import importlib.util
+    import types
+
+    import ida_idaapi
+    import ida_pro
+
+    if not hasattr(ida_idaapi, "py_clinked_object_t"):
+        class py_clinked_object_t(object):
+            def __init__(self, *args, **kwargs):
+                self.clink_ptr = 0
+        ida_idaapi.py_clinked_object_t = py_clinked_object_t
+
+    class ProShim(types.ModuleType):
+        """``ida_pro`` with a dummy for every name the fragment subclasses."""
+
+        def __getattr__(self, name):
+            value = type(name, (object,), {
+                "__init__": lambda self, *a, **k: None, "clink_ptr": 0})
+            setattr(self, name, value)
+            return value
+
+    shim = ProShim("ida_pro")
+    for key in dir(ida_pro):
+        if not key.startswith("__"):
+            setattr(shim, key, getattr(ida_pro, key))
+    shim.MAXSTR = 1024
+    shim.MAXNAMELEN = 512
+    saved_modules = {name: sys.modules.get(name)
+                     for name in ("ida_pro", "_ida_kernwin", "_ida_idaapi")}
+    sys.modules["ida_pro"] = shim
+    sys.modules["_ida_kernwin"] = _no_op_module("_ida_kernwin")
+    sys.modules["_ida_idaapi"] = _no_op_module("_ida_idaapi")
+    try:
+        spec = importlib.util.spec_from_file_location("sdk_py_kernwin_askform",
+                                                      path)
+        wrapper = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(wrapper)
+    finally:
+        for name, previous in saved_modules.items():
+            if previous is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = previous
+    wrapper._ida_kernwin = _no_op_module("_ida_kernwin")
+    return wrapper
+
+
+def sdk_compiled(wrapper, text, controls, mock):
+    """The format string the SDK's ``CompileEx()`` writes for this dialog."""
+    form_class = wrapper.Form
+    real = {}
+    for name, control in controls.items():
+        names = getattr(control, "names", None)
+        if names is None:
+            real[name] = form_class.FormChangeCb(lambda fid: 1)
+        elif isinstance(control, mock.Form.RadGroupControl):
+            real[name] = form_class.RadGroupControl(tuple(names))
+        else:
+            real[name] = form_class.ChkGroupControl(tuple(names))
+    form = form_class(text, real)
+    form.AddControls(real)
+    args = form.CompileEx(form.form)
+    return args[0].decode("utf-8")
+
+
+def form_verdict(compiled, model):
+    """What is wrong with the compiled text; ``[]`` when nothing is.
+
+    ``compiled`` is what the SDK writes, ``model`` what ``tests/mock_ida``
+    writes for the same text.  The model is what every test of the dialog
+    trusts, so the two have to agree character for character (round 152), and
+    the *SDK's* string has to satisfy IDA: one ``%/`` and no other ``%``
+    (kernwin.hpp:7916-7920), a field id of its own for every field
+    (kernwin.hpp:8030), and no colon in a label, which starts the type
+    (kernwin.hpp:7925-7927).
+    """
+    problems = []
+    if compiled != model:
+        problems.append("the mock's CompileEx() model and the SDK's disagree")
+    if compiled.count("%") != 1 or compiled.count("%/") != 1:
+        problems.append("a '%' that is not the one change callback")
+    ids = re.findall(r"[CR](\d+)", compiled)
+    # the id of a group is written bare, between the brackets that close its
+    # last item: ``<...:C10>2>`` -- the second number is the group's field id
+    ids += re.findall(r">(\d+)>", compiled)
+    twice = sorted({one for one in ids if ids.count(one) > 1})
+    if twice:
+        problems.append("field id(s) used twice: %s" % ", ".join(twice))
+    for body in re.findall(r"<([^<>]*)>", compiled):
+        body = body.split("#")[-1]
+        if body.count(":") > 1:
+            problems.append("the label '%s' holds a colon" % body)
+    return problems
+
+
+def check_form(sdk, verbose=False):
+    path = sdk.by_name("py_kernwin_askform.py")
+    if path is None:
+        print("form: the SDK has no pywraps/py_kernwin_askform.py")
+        return 1
+    mock = mock_idakernwin()
+    import pyclassinformer.pci_config_form as form_module
+    try:
+        dialog = form_module.pci_form_t(dirtree=True)
+    except Exception as error:                  # the dialog is what is wrong
+        print("form: the dialog's text does not compile under the model of it"
+              " (%s: %s)" % (type(error).__name__, error))
+        return 1
+    text, controls = dialog.args[0], dialog.args[1]
+    try:
+        wrapper = load_sdk_wrapper(path)
+        compiled = sdk_compiled(wrapper, text, controls, mock)
+    except Exception as error:                  # the SDK moved, not the plugin
+        print("form: the SDK's CompileEx() could not be run (%s: %s)"
+              % (type(error).__name__, error))
+        return 1
+    model = mock.Form.MOCK_compile(text, controls)
+    problems = form_verdict(compiled, model)
+    fields = re.findall(r"[CR](\d+)", compiled)
+    print("form: %d fields, %d with an id of their own, %d '%%/', the model %s"
+          % (len(fields), len(set(fields)), compiled.count("%/"),
+             "agrees with the SDK" if compiled == model else "differs"))
+    for problem in problems:
+        print("  ! " + problem)
+    if verbose:
+        print(compiled)
+    return 1 if problems else 0
+
+
+# --------------------------------------------------------------------------
 # counts: the numbers this script prints are the numbers the documentation
 # quotes, and the documentation is edited by hand
 # --------------------------------------------------------------------------
 #: the line each check prints first, and the only one `counts` compares.
-SUMMARY = re.compile(r"^(arguments|calls|surface|constants|coverage|signatures|citations): ")
+SUMMARY = re.compile(r"^(arguments|calls|surface|constants|coverage|"
+                     r"signatures|citations|form): ")
 
 #: the block in the documentation that holds that output verbatim.
 COUNTS_BEGIN = "<!-- sdk_check:begin"
@@ -1744,6 +1919,7 @@ def _runners():
         ("coverage", lambda sdk, v: check_coverage(sdk, v)),
         ("signatures", lambda sdk, v: check_signatures(sdk, v)),
         ("citations", lambda sdk, v: check_citations(sdk, v)),
+        ("form", lambda sdk, v: check_form(sdk, v)),
     )
 
 
@@ -1947,7 +2123,8 @@ def main():
                         help="the src/ directory of an ida-sdk checkout (commit 04c0a98)")
     parser.add_argument("check", nargs="?", default="all",
                         choices=("all", "arguments", "calls", "surface", "constants",
-                                 "coverage", "signatures", "citations", "counts"))
+                                 "coverage", "signatures", "citations", "form",
+                                 "counts"))
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--update", action="store_true",
                         help="with `counts`: rewrite the documentation's block")
