@@ -11,7 +11,7 @@ of ``github.com/HexRaysSA/ida-sdk`` at the commit the documentation names
     git -C /tmp/ida-sdk checkout 04c0a98
     python3 tools/sdk_check.py --sdk /tmp/ida-sdk/src
 
-Eight checks, each of which the documentation cites, and a ninth (``counts``)
+Nine checks, each of which the documentation cites, and a tenth (``counts``)
 that checks the documentation:
 
 ``arguments``
@@ -59,6 +59,14 @@ that checks the documentation:
     modules -- against the string the mock's model of ``CompileEx()`` writes:
     the two have to agree character for character, and the SDK's string has to
     give every field its own id, one ``%/`` and no colon in a label (§4.97).
+
+``controls``
+    The mock's two group controls against the SDK's own classes, six writes
+    deep: a radio item, a checkbox item and the integer a group holds.  A
+    radio item has no "off" -- the SDK's setter ignores its argument and
+    selects the item (``py_kernwin_askform.py:387-393``) -- and the mock kept
+    one flag per item, which is how the dialog came to open on the wrong
+    search area (§4.99).
 
 ``counts``
     The numbers the checks print against the block in ``docs/`` that quotes
@@ -1895,12 +1903,127 @@ def check_form(sdk, verbose=False):
 
 
 # --------------------------------------------------------------------------
+# controls: what the mock's form controls answer, against the SDK's own
+# --------------------------------------------------------------------------
+#: The text both forms are built from: the plugin's two groups.  A group is
+#: written as its items and one id after the last of them
+#: (kernwin.hpp:8022-8036), so a step names an item and means the same thing
+#: on both sides.
+CONTROLS_TEXT = ("T\n"
+                 "{FormChangeCb}\n"
+                 "<Only .rdata:{rdata}> <All data:{alldata}>{search_area}>\n"
+                 "<Report only:{report_only}> <RTTI:{rtti}> "
+                 "<Summary:{summary}>{acts}>")
+
+#: What a dialog is asked to do, in an order a user could do it.  The second
+#: step is the one of round 154: the setter of a radio item ignores the value
+#: and *selects* the item, so "off" is not an answer a radio group has.
+CONTROL_STEPS = (
+    ("fresh", ()),
+    ("alldata.selected = False", (("alldata", "selected", False),)),
+    ("rdata.selected = True", (("rdata", "selected", True),)),
+    ("report_only.checked = True", (("report_only", "checked", True),)),
+    ("summary.checked = False", (("summary", "checked", False),)),
+    ("rtti.checked = True", (("rtti", "checked", True),)),
+)
+
+
+def control_state(form):
+    """What the two groups of a form hold, as one tuple a check can compare."""
+    return (form.search_area.value, form.rdata.selected, form.alldata.selected,
+            form.acts.value, form.report_only.checked, form.rtti.checked,
+            form.summary.checked)
+
+
+def two_groups(form_class):
+    """The controls of the check: a two-item radio group and a three-item
+    checkbox group, built by whichever ``Form`` class is passed."""
+    return {"FormChangeCb": form_class.FormChangeCb(lambda fid: 1),
+            "search_area": form_class.RadGroupControl(("rdata", "alldata")),
+            "acts": form_class.ChkGroupControl(("report_only", "rtti",
+                                                "summary"))}
+
+
+def sdk_form(form_class):
+    """A form of the SDK's class, compiled the way ``Compile()`` compiles it.
+
+    ``CompileEx()`` is where the SDK gives each item its position
+    (py_kernwin_askform.py:1147-1151) -- and it needs no running IDA, which
+    the ``form`` check already relies on.
+    """
+    controls = two_groups(form_class)
+    form = form_class(CONTROLS_TEXT, controls)
+    form.AddControls(controls)                  # what Compile() does first
+    form.CompileEx(form.form)                   # ... and then (:1203-1206)
+    return form
+
+
+def mock_form(form_class):
+    """The same form of the mock's class: it creates and positions its items."""
+    form = form_class(CONTROLS_TEXT, two_groups(form_class))
+    form.Compile()
+    return form
+
+
+def controls_verdict(sdk_side, mock_side):
+    """Where the mock's controls answer differently; ``[]`` when nowhere.
+
+    Both forms are written to in the same order and asked the same question
+    after each write.  The mock is what every test of the dialog trusts, so a
+    disagreement is a test that would pass with the wrong answer (round 154).
+    """
+    problems = []
+    for label, writes in CONTROL_STEPS:
+        for name, attribute, value in writes:
+            setattr(getattr(sdk_side, name), attribute, value)
+            setattr(getattr(mock_side, name), attribute, value)
+        answers = (control_state(sdk_side), control_state(mock_side))
+        if answers[0] != answers[1]:
+            problems.append("%s: the SDK answers %r, the mock answers %r"
+                            % (label, answers[0], answers[1]))
+    return problems
+
+
+def check_controls(sdk, verbose=False):
+    """Do the mock's form controls answer like the SDK's own classes?
+
+    The ``form`` check compiles the dialog's *text* with the SDK's IDAPython;
+    this one asks the controls themselves.  The mock kept one flag per radio
+    item, so ``selected = False`` was an answer it could hold -- the SDK's
+    setter ignores the value and selects the item, and the dialog therefore
+    opened on the wrong search area for every run (round 154).
+    """
+    path = sdk.by_name("py_kernwin_askform.py")
+    if path is None:
+        print("controls: the SDK has no pywraps/py_kernwin_askform.py")
+        return 1
+    mock = mock_idakernwin()
+    try:
+        wrapper = load_sdk_wrapper(path)
+        sdk_side = sdk_form(wrapper.Form)
+        mock_side = mock_form(mock.Form)
+    except Exception as error:                  # the SDK moved, not the plugin
+        print("controls: the two forms could not be built (%s: %s)"
+              % (type(error).__name__, error))
+        return 1
+    problems = controls_verdict(sdk_side, mock_side)
+    print("controls: %d steps, %d the mock and the SDK answer differently"
+          % (len(CONTROL_STEPS), len(problems)))
+    for problem in problems:
+        print("  ! " + problem)
+    if verbose:
+        print("  the SDK's answer after the last step: %r"
+              % (control_state(sdk_side),))
+    return 1 if problems else 0
+
+
+# --------------------------------------------------------------------------
 # counts: the numbers this script prints are the numbers the documentation
 # quotes, and the documentation is edited by hand
 # --------------------------------------------------------------------------
 #: the line each check prints first, and the only one `counts` compares.
 SUMMARY = re.compile(r"^(arguments|calls|surface|constants|coverage|"
-                     r"signatures|citations|form): ")
+                     r"signatures|citations|form|controls): ")
 
 #: the block in the documentation that holds that output verbatim.
 COUNTS_BEGIN = "<!-- sdk_check:begin"
@@ -1920,6 +2043,7 @@ def _runners():
         ("signatures", lambda sdk, v: check_signatures(sdk, v)),
         ("citations", lambda sdk, v: check_citations(sdk, v)),
         ("form", lambda sdk, v: check_form(sdk, v)),
+        ("controls", lambda sdk, v: check_controls(sdk, v)),
     )
 
 
@@ -2124,7 +2248,7 @@ def main():
     parser.add_argument("check", nargs="?", default="all",
                         choices=("all", "arguments", "calls", "surface", "constants",
                                  "coverage", "signatures", "citations", "form",
-                                 "counts"))
+                                 "controls", "counts"))
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--update", action="store_true",
                         help="with `counts`: rewrite the documentation's block")
@@ -2133,7 +2257,7 @@ def main():
         parser.error("%s does not look like the SDK's src/ directory" % args.sdk)
     sdk = Sdk(args.sdk)
     status = 0
-    # `counts` compares the documentation with what the seven checks print, so
+    # `counts` compares the documentation with what the nine checks print, so
     # it has to run them -- which `all` does anyway, hence the shared sink.
     wanted = args.check in ("all", "counts")
     summary = []

@@ -569,6 +569,62 @@ class Choose(object):
 
 
 
+class _MOCK_Group(object):
+    """The integer a group control holds, and the form passes to IDA.
+
+    One bit per checkbox, one position per radio item
+    (py_kernwin_askform.py:336-393), so ``0`` is a real answer here -- the
+    mock kept one flag per item instead, and that flag could say "off" in a
+    place the SDK has no "off" (round 154).
+    """
+
+    def __init__(self, names):
+        self.names = names
+        self.value = 0
+
+
+class _MOCK_Radio(object):
+    """One item of a radio group.
+
+    ``selected`` is not a flag of its own: it says whether the group's value is
+    this item's position, and the setter **ignores its argument**
+    (``py_kernwin_askform.py:387-393``).  Writing ``selected = False`` therefore
+    *selects* the item, which is what the SDK does too (round 154).
+    """
+
+    def __init__(self, group, pos):
+        self.parent = group
+        self.pos = pos
+
+    @property
+    def selected(self):
+        return self.parent.value == self.pos
+
+    @selected.setter
+    def selected(self, value):
+        self.parent.value = self.pos
+
+
+class _MOCK_Check(object):
+    """One item of a checkbox group: one bit of the group's value
+    (``py_kernwin_askform.py:364-376``)."""
+
+    def __init__(self, group, pos):
+        self.parent = group
+        self.pos = pos
+
+    @property
+    def checked(self):
+        return bool(self.parent.value & (1 << self.pos))
+
+    @checked.setter
+    def checked(self, value):
+        if value:
+            self.parent.value |= 1 << self.pos
+        else:
+            self.parent.value &= ~(1 << self.pos)
+
+
 class Form(object):
     #: Execute() answers 1 for OK and 0 for cancel
     #: (py_kernwin_askform.py:1228-1240); IDA has no constant for it, so this
@@ -583,23 +639,23 @@ class Form(object):
         def __init__(self, func):
             self.func = func
 
-    class RadGroupControl(object):
+    class RadGroupControl(_MOCK_Group):
         #: the item type of a radio group (`R`): kernwin.hpp:8022-8036
         tag = "R"
 
         def __init__(self, names):
-            self.names = names
-            for name in names:
-                setattr(self, name, type("Radio", (), {"selected": False})())
+            _MOCK_Group.__init__(self, names)
+            for pos, name in enumerate(names):
+                setattr(self, name, _MOCK_Radio(self, pos))
 
-    class ChkGroupControl(object):
+    class ChkGroupControl(_MOCK_Group):
         #: the item type of a checkbox group (`C`): kernwin.hpp:8022-8036
         tag = "C"
 
         def __init__(self, names):
-            self.names = names
-            for name in names:
-                setattr(self, name, type("Check", (), {"checked": False})())
+            _MOCK_Group.__init__(self, names)
+            for pos, name in enumerate(names):
+                setattr(self, name, _MOCK_Check(self, pos))
 
     @staticmethod
     def MOCK_check_form(text, controls):
@@ -782,10 +838,15 @@ class Form(object):
         controls = args[1] if len(args) > 1 and isinstance(args[1], dict) else {}
         if args and isinstance(args[0], str):
             Form.MOCK_check_form(args[0], controls)
-        for control in controls.values():
-            for name in getattr(control, "names", ()):
-                setattr(self, name, getattr(control, name))
-                self.fields[name] = getattr(control, name)
+        for name, control in controls.items():
+            # every control is an attribute of the form, a group included
+            # (py_kernwin_askform.py:960), and a group's items after it
+            # (:971, :1005-1019)
+            setattr(self, name, control)
+            self.fields[name] = control
+            for item in getattr(control, "names", ()):
+                setattr(self, item, getattr(control, item))
+                self.fields[item] = getattr(control, item)
 
     def Compile(self):
         return True

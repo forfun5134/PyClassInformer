@@ -115,8 +115,14 @@ class pci_form_t(ida_kernwin.Form):
         the mistake this replaces, and ``tests/test_utils.TestOptions`` says so.
         """
         config = defaults or pci_config.pci_config()
-        self.rdata.selected = not config.alldata
-        self.alldata.selected = bool(config.alldata)
+        # a radio item has no "off": its setter writes its own position into
+        # the group and ignores the value (py_kernwin_askform.py:387-393), so
+        # ``alldata.selected = False`` would *select* "all data".  The winner
+        # is set, and only the winner (round 154).
+        if config.alldata:
+            self.alldata.selected = True
+        else:
+            self.rdata.selected = True
         for name in pci_config.OPTIONS:
             control = getattr(self, name, None)
             if control is not None and hasattr(control, "checked"):

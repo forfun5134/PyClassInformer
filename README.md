@@ -15,7 +15,10 @@ Then, select the options. In most cases, the default options should remain uncha
 The options form shows one checkbox per option of `pyclassinformer.pci_config` (the
 attribute name is the one you pass from Python, `pci_config.pci_config(mvvm=False)`
 for example); the form's defaults are exactly the defaults of that class, and a
-test keeps the two in step.
+test keeps the two in step. The search area is the one radio group: it opens on
+the answer the run would use -- the default *Only .rdata section* -- and a test
+and a check of the SDK's own form classes keep it there (item 99 of the API
+check: a radio item has no "off", so the two radios cannot both be written).
 
 | Option (form label) | Configuration | Default | What it does |
 | --- | --- | --- | --- |
@@ -1806,7 +1809,7 @@ There is a second script for the *words* instead of the calls:
 
 ```bash
 git clone https://github.com/HexRaysSA/ida-sdk /tmp/ida-sdk      # commit 04c0a98
-python3 tools/sdk_check.py --sdk /tmp/ida-sdk/src                # all eight checks, and counts
+python3 tools/sdk_check.py --sdk /tmp/ida-sdk/src                # all nine checks, and counts
 python3 tools/sdk_check.py --sdk /tmp/ida-sdk/src citations -v   # the citations into code
 ```
 
@@ -1867,7 +1870,7 @@ rounds, the widgets and the exports.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 98 things that comparison fixed. Round 112 also turned the
+each one — and the 99 things that comparison fixed. Round 112 also turned the
 sweep on `pyclassinformer_plugin.py` itself: the file IDA loads was outside it,
 so its calls and citations were the only ones nobody had compared, and the two
 names it had never mentioned (`detach_action_from_toolbar`, `unregister_timer`)
