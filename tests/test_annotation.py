@@ -693,6 +693,229 @@ class TestTheFunctionCommentAPI(AnnotationBase):
         self.assertFalse(ida_compat.set_func_comment(method, "x", False))
 
 
+class TestACommentThatCouldNotBePlaced(AnnotationBase):
+    """The ways a comment is not written, each with the sentence it says.
+
+    ``_failed`` counts the kind and names the reason once, and
+    ``format_counters`` then says the run tried and did not land (round 87).
+    Every one of these branches was unexecuted when round 157 covered the
+    suite: the counter, the sentence and the ``False`` are what a caller has to
+    go by, so each is asserted here rather than assumed.
+    """
+
+    def address(self):
+        animal = [ea for ea, col in self.result.items() if col.name == "Animal"][0]
+        return self.result[animal].vfeas[0]
+
+    def test_a_function_that_cannot_be_looked_up_says_so(self):
+        """``func_start()`` raises: no comment is written and the counter says it."""
+        import pyclassinformer.ida_compat as ida_compat
+        saved = ida_compat.func_start
+        ida_compat.func_start = lambda ea: (_ for _ in ()).throw(ValueError("no funcs"))
+        counters = {}
+        try:
+            answer, out = harness.capture_stdout(
+                self.ann.set_func_comment, self.address(), "a note", counters)
+        finally:
+            ida_compat.func_start = saved
+        self.assertFalse(answer)
+        self.assertEqual(counters, {"func_comments_failed": 1})
+        self.assertIn("the function could not be looked up, ValueError: no funcs", out)
+        self.assertIn("function comment of {:#x} could not be written"
+                      .format(self.address()), out)
+        self.assertIn("1 comment could not be written",
+                      self.ann.format_counters(counters))
+
+    def test_an_address_that_is_not_in_a_function_says_so(self):
+        """A comment belongs to a function; an address outside one has none."""
+        counters = {}
+        answer, out = harness.capture_stdout(
+            self.ann.set_func_comment, 0x1000, "a note", counters)
+        self.assertFalse(answer)
+        self.assertEqual(counters, {"func_comments_failed": 1})
+        self.assertIn("the address is not in a function", out)
+
+    def test_a_comment_that_cannot_be_read_is_not_written(self):
+        """The analyst's comment cannot be told from ours: leave the place alone."""
+        import pyclassinformer.ida_compat as ida_compat
+        saved_get, saved_set = ida_compat.get_func_comment, ida_compat.set_func_comment
+        written = []
+        ida_compat.get_func_comment = lambda ea, repeatable: (
+            _ for _ in ()).throw(OSError("gone"))
+        ida_compat.set_func_comment = lambda ea, text, repeatable: written.append(ea)
+        counters = {}
+        try:
+            answer, out = harness.capture_stdout(
+                self.ann.set_func_comment, self.address(), "a note", counters)
+        finally:
+            ida_compat.get_func_comment = saved_get
+            ida_compat.set_func_comment = saved_set
+        self.assertFalse(answer)
+        self.assertEqual(written, [])
+        self.assertEqual(counters, {"func_comments_failed": 1})
+        self.assertIn("the existing comment could not be read, OSError: gone", out)
+
+    def test_one_sentence_per_kind(self):
+        """The warning is said once per kind, however many comments fail."""
+        counters = {}
+        first, out = harness.capture_stdout(
+            self.ann.set_func_comment, 0x1000, "a note", counters)
+        second, out_again = harness.capture_stdout(
+            self.ann.set_func_comment, 0x2000, "a note", counters)
+        self.assertFalse(first)
+        self.assertFalse(second)
+        self.assertEqual(counters, {"func_comments_failed": 2})
+        self.assertIn("Warning", out)
+        self.assertNotIn("Warning", out_again)
+
+
+class TestATypeCommentThatCouldNotBeWritten(unittest.TestCase):
+    """``set_type_comment`` has four ways to answer False, and four sentences.
+
+    The type is asked for by name, so a database without the type, a type whose
+    comment cannot be read, a type that refuses the comment and a type that
+    cannot be saved are four different things an analyst may have to fix.
+    """
+
+    def setUp(self):
+        import pyclassinformer.ida_compat as ida_compat
+        import pyclassinformer.pci_annotate as pci_annotate
+        self.compat = ida_compat
+        self.ann = pci_annotate
+        self.saved = ida_compat.get_named_tinfo, ida_compat.save_type
+        self.addCleanup(self.restore)
+
+    def restore(self):
+        self.compat.get_named_tinfo, self.compat.save_type = self.saved
+
+    def with_type(self, tif, saves=True):
+        self.compat.get_named_tinfo = lambda name: tif
+        self.compat.save_type = lambda tinfo, name: saves
+
+    def test_a_type_the_database_does_not_have(self):
+        self.compat.get_named_tinfo = lambda name: None
+        counters = {}
+        answer, out = harness.capture_stdout(
+            self.ann.set_type_comment, "Dog", "a note", counters)
+        self.assertFalse(answer)
+        self.assertEqual(counters, {"type_comments_failed": 1})
+        self.assertIn("the type is not in the database", out)
+
+    def test_a_type_whose_comment_cannot_be_read(self):
+        class Tif(object):
+            def get_type_cmt(self):
+                raise OSError("gone")
+
+            def set_type_cmt(self, text):
+                return 0
+
+        self.with_type(Tif())
+        counters = {}
+        answer, out = harness.capture_stdout(
+            self.ann.set_type_comment, "Dog", "a note", counters)
+        self.assertFalse(answer)
+        self.assertEqual(counters, {"type_comments_failed": 1})
+        self.assertIn("the existing comment could not be read, OSError: gone", out)
+
+    def test_a_type_that_refuses_the_comment(self):
+        """``set_type_cmt()`` answers a ``terr_t``: anything but TERR_OK is no."""
+        class Refused(object):
+            def get_type_cmt(self):
+                return ""
+
+            def set_type_cmt(self, text):
+                return 1
+
+        self.with_type(Refused())
+        counters = {}
+        answer, out = harness.capture_stdout(
+            self.ann.set_type_comment, "Dog", "a note", counters)
+        self.assertFalse(answer)
+        self.assertEqual(counters, {"type_comments_failed": 1})
+        self.assertIn("the type refused it (set_type_cmt)", out)
+
+    def test_a_type_that_cannot_be_saved(self):
+        """``set_type_cmt()`` changes the type in memory; the save may fail."""
+        class Tif(object):
+            def get_type_cmt(self):
+                return ""
+
+            def set_type_cmt(self, text):
+                return 0
+
+        self.with_type(Tif(), saves=False)
+        counters = {}
+        answer, out = harness.capture_stdout(
+            self.ann.set_type_comment, "Dog", "a note", counters)
+        self.assertFalse(answer)
+        self.assertEqual(counters, {"type_comments_failed": 1})
+        self.assertIn("the type could not be saved (save_type)", out)
+
+    def test_the_terr_t_is_read_as_success_zero(self):
+        """The same type with TERR_OK is written and counted."""
+        class Tif(object):
+            def __init__(self):
+                self.cmt = ""
+
+            def get_type_cmt(self):
+                return self.cmt
+
+            def set_type_cmt(self, text):
+                self.cmt = text
+                return 0
+
+        tif = Tif()
+        self.with_type(tif)
+        counters = {}
+        answer = self.ann.set_type_comment("Dog", "a note", counters)
+        self.assertTrue(answer)
+        self.assertEqual(counters, {"type_comments": 1})
+        self.assertTrue(tif.cmt.startswith(self.ann.PREFIX))
+
+
+class TestTheNamesItCouldNotRead(unittest.TestCase):
+    """A damaged descriptor must not cost the class the name it does have.
+
+    ``col.bases`` (the base class array of the hierarchy descriptor) and
+    ``col.get_paths_by_offset()`` both read the file; either can raise, and the
+    fallback is the class's own name -- not an empty string, which would make
+    the annotation say nothing at all (round 157).
+    """
+
+    def test_a_class_whose_base_array_raises_keeps_its_own_name(self):
+        import pyclassinformer.pci_annotate as pci_annotate
+
+        class NoBases(object):
+            name = "Dog"
+
+            @property
+            def bases(self):
+                raise OSError("no array")
+
+        self.assertEqual(pci_annotate.hierarchy_names(NoBases()), ["Dog"])
+
+    def test_a_subobject_whose_paths_raise_is_named_and_offset(self):
+        import pyclassinformer.pci_annotate as pci_annotate
+
+        class NoPaths(object):
+            name = "Base2"
+            offset = 8
+
+            def get_paths_by_offset(self):
+                raise OSError("no paths")
+
+        self.assertEqual(pci_annotate.subobject_name(NoPaths()), "Base2 at +0x8")
+
+    def test_a_vftable_at_offset_zero_is_not_a_subobject(self):
+        import pyclassinformer.pci_annotate as pci_annotate
+
+        class Main(object):
+            name = "Dog"
+            offset = 0
+
+        self.assertEqual(pci_annotate.subobject_name(Main()), "")
+
+
 class TestRoles(AnnotationBase):
 
     def test_one_comment_lists_every_role(self):

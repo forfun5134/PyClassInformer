@@ -15,7 +15,6 @@ test suite from here on.
 
 import os
 import shutil
-import sys
 import tempfile
 import unittest
 

@@ -381,6 +381,47 @@ class TestTheDestinationName(unittest.TestCase):
                          ("", "not_a_name"))
 
 
+class TestTheBaseNamesOfAColumn(unittest.TestCase):
+    """The base classes of a vftable: the array first, the type second.
+
+    ``col.bases`` is the base class array of the hierarchy descriptor; a
+    vftable whose array cannot be read (a symbol named it, the descriptor is
+    damaged) still has a hierarchy when a PDB brought the type in, and
+    ``base_names()`` then answers the type's bases.  Both halves were
+    unexecuted when round 157 walked the suite.
+    """
+
+    def test_the_array_is_read_in_its_own_order_without_repetition(self):
+        import pyclassinformer.pci_port as pci_port
+
+        class Col(object):
+            bases = [type("BCD", (object,), {"name": name})()
+                     for name in ("Derived", "Base1", "Base1", "Base2")]
+
+        self.assertEqual(pci_port.base_names(Col()), ["Derived", "Base1", "Base2"])
+
+    def test_an_array_that_raises_falls_back_to_the_type(self):
+        import pyclassinformer.pci_port as pci_port
+
+        class NoArray(object):
+            name = "Dog"
+            type_bases = ("Animal", "NS::Base")
+
+            @property
+            def bases(self):
+                raise OSError("no array")
+
+        self.assertEqual(pci_port.base_names(NoArray()), ["Animal", "NS::Base"])
+
+    def test_a_column_with_neither_has_no_base_classes(self):
+        import pyclassinformer.pci_port as pci_port
+
+        class Bare(object):
+            name = "Dog"
+
+        self.assertEqual(pci_port.base_names(Bare()), [])
+
+
 class TestThePortFile(unittest.TestCase):
     """What one database writes down about itself."""
 
@@ -2220,7 +2261,6 @@ class TestApplying(unittest.TestCase):
         keeps its own name and the run says why, on the address it made.
         """
         import ida_funcs
-        import ida_idaapi
         import pyclassinformer.ida_compat as ida_compat
         import pyclassinformer.pci_port as pci_port
         img, result = target_of(harness.SI_CLASSES)
