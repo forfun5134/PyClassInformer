@@ -20,7 +20,7 @@ test keeps the two in step.
 | Option (form label) | Configuration | Default | What it does |
 | --- | --- | --- | --- |
 | Search area: *Only .rdata section* / *All data sections* | `alldata` | off (only `.rdata`) | where the parser looks for RTTI |
-| Report only: do not change the database | `report_only` | off | the five options that write -- `annotate`, `rnvm`, `rncd`, `mvvm`, `mvcd` -- are off: the run reports and changes nothing (see "Report only" below) |
+| Report only, do not change the database | `report_only` | off | the five options that write -- `annotate`, `rnvm`, `rncd`, `mvvm`, `mvcd` -- are off: the run reports and changes nothing (see "Report only" below) |
 | Display RTTI parsed results on the Output window | `rtti` | on | prints the labelled RTTI dump (see the report section) |
 | Print a summary of the parsed RTTI data | `summary` | on | prints the counters block above the dump |
 | Also list virtual methods and vftable referrers (verbose) | `verbose` | off | verbose mode of the dump: every method, every referrer and every instruction that loads the vftable |
@@ -43,7 +43,7 @@ Five of the options change the database: `annotate` writes comments, `rnvm` and
 `rncd` write names, `mvvm` and `mvcd` move functions into class folders. An
 analyst who wants the *analysis* without any of that -- a first look at an
 unfamiliar binary, or an `.idb` that must stay as it is -- had to untick five
-boxes and remember to do it again next time. *Report only: do not change the
+boxes and remember to do it again next time. *Report only, do not change the
 database* is those five as one option (`report_only`, item 72 of the API check):
 
 * the dialog **shows** the plan: ticking it unticks the five boxes and greys
@@ -1864,7 +1864,7 @@ rounds, the widgets and the exports.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 94 things that comparison fixed. Round 112 also turned the
+each one — and the 95 things that comparison fixed. Round 112 also turned the
 sweep on `pyclassinformer_plugin.py` itself: the file IDA loads was outside it,
 so its calls and citations were the only ones nobody had compared, and the two
 names it had never mentioned (`detach_action_from_toolbar`, `unregister_timer`)

@@ -732,6 +732,81 @@ class TestOptions(unittest.TestCase):
         return names
 
 
+class TestTheFormText(unittest.TestCase):
+    """The format string IDA compiles, not only the controls of the dialog.
+
+    A form whose text IDA cannot parse does not open: IDA answers with a
+    warning box that says ``form: error at %/`` and shows the format string
+    under it, so the options of the plugin are out of reach (round 150).  The
+    rules are those of ``kernwin.hpp:7802-8055`` and of the wrapper that
+    compiles ``{name}`` into them, ``py_kernwin_askform.py:1005-1130``.
+    """
+
+    def setUp(self):
+        harness.reset_modules()
+        import pyclassinformer.pci_config_form as pci_config_form
+        self.form_mod = pci_config_form
+
+    @staticmethod
+    def _form(text, controls):
+        import ida_kernwin
+        return ida_kernwin.Form(text, controls)
+
+    @staticmethod
+    def _callback():
+        import ida_kernwin
+        return ida_kernwin.Form.FormChangeCb(lambda fid: 1)
+
+    def test_the_options_form_gives_each_group_its_field_id_once(self):
+        """``<label:C>ID>``: the id closes the group's last item, so it is
+        given once per group -- three times, IDA refuses the whole form."""
+        text = self.form_mod.pci_form_t(dirtree=True).args[0]
+        for name in ("search_area", "only", "acts"):
+            self.assertEqual(text.count("{%s}" % name), 1, name)
+
+    def test_report_only_has_a_frame_of_its_own(self):
+        """One field id cannot close two blocks: the "Report only" box needed
+        a group of its own for the "Actions" box to keep its title."""
+        controls = self.form_mod.pci_form_t(dirtree=True).args[1]
+        self.assertEqual(tuple(controls["only"].names), ("report_only",))
+        self.assertNotIn("report_only", controls["acts"].names)
+
+    def test_a_group_field_id_given_twice_is_refused(self):
+        import ida_kernwin
+        text = "T\n\n{FormChangeCb}\n<A:{a}>{g}>\n<B:{b}>{g}>\n"
+        controls = {"FormChangeCb": self._callback(),
+                    "g": ida_kernwin.Form.ChkGroupControl(("a", "b"))}
+        with self.assertRaises(ValueError) as caught:
+            self._form(text, controls)
+        self.assertIn("the field id of group 'g' is given 2 times",
+                      str(caught.exception))
+
+    def test_a_group_box_title_on_a_later_item_is_refused(self):
+        import ida_kernwin
+        text = "T\n\n{FormChangeCb}\n<A:{a}><##Box##B:{b}>{g}>\n"
+        controls = {"FormChangeCb": self._callback(),
+                    "g": ida_kernwin.Form.ChkGroupControl(("a", "b"))}
+        with self.assertRaises(ValueError) as caught:
+            self._form(text, controls)
+        self.assertIn("not on the first item of group 'g'",
+                      str(caught.exception))
+
+    def test_the_change_callback_must_be_the_first_control(self):
+        import ida_kernwin
+        text = "T\n\n<A:{a}>{g}>\n{FormChangeCb}\n"
+        controls = {"FormChangeCb": self._callback(),
+                    "g": ida_kernwin.Form.ChkGroupControl(("a",))}
+        with self.assertRaises(ValueError) as caught:
+            self._form(text, controls)
+        self.assertIn("should be the first control", str(caught.exception))
+
+    def test_a_name_that_is_not_a_control_is_refused(self):
+        text = "T\n\n{FormChangeCb}\n<A:{nope}>\n"
+        with self.assertRaises(ValueError) as caught:
+            self._form(text, {"FormChangeCb": self._callback()})
+        self.assertIn("No matching control 'nope'", str(caught.exception))
+
+
 class TestLibraryClasses(unittest.TestCase):
     """The rules that decide what counts as a library class."""
 

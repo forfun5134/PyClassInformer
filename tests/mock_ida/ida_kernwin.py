@@ -1,4 +1,6 @@
 """Mock of ida_kernwin (UI helpers are recorded, never displayed)."""
+import re
+
 import image
 
 # Docking positions, the `orient` of set_dock_pos(): kernwin.hpp:220-235.
@@ -593,6 +595,93 @@ class Form(object):
             for name in names:
                 setattr(self, name, type("Check", (), {"checked": False})())
 
+    @staticmethod
+    def MOCK_check_form(text, controls):
+        """Refuse the form texts IDA's own ``form()`` refuses.
+
+        The mock recorded the text of a form without reading it, so a format
+        string IDA will not compile was a string no test could see: the dialog
+        opened as a warning box saying ``form: error at %/`` with the format
+        string under it, and the options of the plugin were out of reach
+        (round 150).  Only the grammar this plugin uses is checked, and each
+        rule names the line of the SDK that states it:
+
+        * ``{name}`` must name a control of the form
+          (``py_kernwin_askform.py:1100``);
+        * the change callback must be the first control, whatever the position
+          of ``%/`` in the compiled string (``py_kernwin_askform.py:1119``);
+        * the field id of a group is given once, between the brackets that
+          close the group's last item (``kernwin.hpp:8030``);
+        * a group box title is given in the first item of the box only
+          (``kernwin.hpp:8042``).
+        """
+        # a group control adds its members as controls of their own
+        # (py_kernwin_askform.py:1005-1019), so ``{rdata}`` names one
+        known = dict(controls)
+        for control in controls.values():
+            for member in getattr(control, "names", ()):
+                known[member] = getattr(control, member, control)
+
+        found = re.finditer(r"\{([^{}]*)\}", text)
+        names = [match.group(1) for match in found]
+        for name in names:
+            if name not in known:
+                raise ValueError("No matching control '%s'" % name)
+
+        for position, name in enumerate(names):
+            if isinstance(known[name], Form.FormChangeCb) and position:
+                raise ValueError("Control '%s' should be the first control in"
+                                 " the form" % name)
+
+        for name, control in controls.items():
+            members = getattr(control, "names", None)
+            if members is not None:
+                Form._MOCK_check_group(text, name, members)
+
+    @staticmethod
+    def _MOCK_check_group(text, name, members):
+        """``<label:type>ID>``: one id after the last item, title first."""
+        marker = "{%s}" % name
+        given = text.count(marker)
+        if given != 1:
+            raise ValueError(
+                "the field id of group '%s' is given %d times; it goes once,"
+                " after the group's last item (kernwin.hpp:8030)"
+                % (name, given))
+        spots = []
+        for member in members:
+            if text.count("{%s}" % member) != 1:
+                raise ValueError("item '%s' of group '%s' does not appear"
+                                 " exactly once" % (member, name))
+            spots.append((text.find("{%s}" % member), member))
+        spots.sort()
+        at = text.find(marker)
+        end = text.find(">", spots[-1][0])      # the '>' of the last item
+        if at < spots[-1][0] or text[end + 1:at]:
+            raise ValueError(
+                "the field id of group '%s' does not follow the group's last"
+                " item (kernwin.hpp:8030)" % name)
+        for position, member in spots[1:]:
+            title = Form._MOCK_title(text, position)
+            if title:
+                raise ValueError(
+                    "the group box title '%s' is on item '%s', not on the"
+                    " first item of group '%s' (kernwin.hpp:8042)"
+                    % (title, member, name))
+
+    @staticmethod
+    def _MOCK_title(text, position):
+        """The group box title of the item that holds ``position``, or None."""
+        start = text.rfind("<", 0, position)
+        end = text.find(">", position)
+        if start < 0 or end < 0:
+            return None
+        # <#item hint[#group box title[#group box hint]]#label:type>
+        parts = text[start + 1:end].split("#")
+        if len(parts) > 3 and not parts[0]:
+            return parts[2]
+        return None
+
     def __init__(self, *args, **kwargs):
         self.args = args
         # real IDA exposes every control of the compiled form as an attribute of
@@ -600,6 +689,8 @@ class Form(object):
         # exposed the same way, so a form class can be exercised without a UI
         self.fields = {}
         controls = args[1] if len(args) > 1 and isinstance(args[1], dict) else {}
+        if args and isinstance(args[0], str):
+            Form.MOCK_check_form(args[0], controls)
         for control in controls.values():
             for name in getattr(control, "names", ()):
                 setattr(self, name, getattr(control, name))
