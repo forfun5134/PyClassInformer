@@ -1116,7 +1116,11 @@ class RTTIClassHierarchyDescriptor(RTTIStruc):
             self.attribute = ida_bytes.get_32bit(ea + cls.moff("attribute"))
             self.nb_classes = ida_bytes.get_32bit(ea + cls.moff("numBaseClasses"))
             self.bcaea = ida_bytes.get_32bit(ea + cls.moff("pBaseClassArray")) + u.x64_imagebase()
-        except Exception:
+        except Exception as e:
+            # The bytes are not there: say that, instead of leaving ``problem``
+            # empty and letting the caller report "unknown reason" (round 159).
+            # The pre-set fields above already say "not there" to every check.
+            self.problem = "could not be read ({}: {})".format(type(e).__name__, e)
             return
 
         self.flags = flags_to_short(self.attribute, CHD_FLAGS)
