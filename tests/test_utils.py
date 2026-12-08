@@ -554,6 +554,21 @@ class TestOptions(unittest.TestCase):
         self.assertEqual(form.alldata.selected, config.alldata)
         self.assertEqual(form.rdata.selected, not config.alldata)
 
+    def test_the_search_area_is_the_answer_and_not_the_other_radio(self):
+        """A radio item has no "off" (round 154).
+
+        The SDK's setter writes the item's own position into the group and
+        ignores the value (py_kernwin_askform.py:387-393), so writing both
+        radios selects the one written last: for the default answer the dialog
+        used to open on "All data sections".
+        """
+        for alldata in (False, True):
+            form = self.form_mod.pci_form_t(
+                dirtree=True, defaults=self.config.pci_config(alldata=alldata))
+            self.assertEqual(int(alldata), form.search_area.value, alldata)
+            self.assertEqual(alldata, form.alldata.selected, alldata)
+            self.assertEqual(not alldata, form.rdata.selected, alldata)
+
     def test_the_class_defaults_are_the_initializer_defaults(self):
         """``pci_config.alldata`` used to be True while ``pci_config()`` gave
         False: the class attribute is the documented default."""
@@ -564,8 +579,12 @@ class TestOptions(unittest.TestCase):
     def test_every_option_reaches_the_form(self):
         """A new option that nobody adds to the form would be silent."""
         form = self.form_mod.pci_form_t(dirtree=True)
-        in_the_form = set(form.fields) - {"rdata"}      # the search area radio
-        self.assertEqual(sorted(in_the_form), sorted(self._option_names()))
+        # a group control and the change callback are attributes of the form
+        # too (round 154), and the second radio of the search area is not an
+        # option either
+        not_options = {"FormChangeCb", "rdata", "search_area", "acts"}
+        self.assertEqual(sorted(set(form.fields) - not_options),
+                         sorted(self._option_names()))
 
     def test_without_a_dirtree_the_folder_options_are_off(self):
         form = self.form_mod.pci_form_t(dirtree=False)
@@ -578,6 +597,19 @@ class TestOptions(unittest.TestCase):
         self.form_mod.pci_form_t.show()          # Execute() answers 0 = cancel
         self.assertEqual(len(ida_kernwin.Form.FREED), 1)
         self.assertEqual(len(ida_kernwin.Form.EXECUTED), 1)
+
+    def test_pressing_ok_returns_the_search_area_the_dialog_showed(self):
+        """The dialog of a plain run says "only .rdata", so OK means that
+        (round 154: it used to open -- and return -- "all data")."""
+        import ida_kernwin
+        original = ida_kernwin.Form.MOCK_EXECUTE_RESULT
+        ida_kernwin.Form.MOCK_EXECUTE_RESULT = 1
+        try:
+            config = self.form_mod.pci_form_t.show(saved_path=self.missing)
+        finally:
+            ida_kernwin.Form.MOCK_EXECUTE_RESULT = original
+        self.assertIsNotNone(config)
+        self.assertFalse(config.alldata)
 
     def test_the_dialog_returns_the_options_of_the_user(self):
         import ida_kernwin
@@ -2173,6 +2205,17 @@ class TestTheSavedOptions(unittest.TestCase):
         for name in self.config.WRITES:
             self.assertFalse(getattr(form, name).checked, name)
             self.assertIn(getattr(form, name), ida_kernwin.Form.DISABLED, name)
+
+    def test_the_saved_search_area_is_the_only_radio_selected(self):
+        """The default answer is "only .rdata", and a file that says so has to
+        survive the second radio (round 154)."""
+        self.write('{"format": "pyclassinformer-options", "format_version": 1,'
+                   ' "options": {"alldata": false}}')
+        form = self.form_mod.pci_form_t(dirtree=True,
+                                        defaults=self.config.saved(self.path))
+        self.assertEqual(0, form.search_area.value)
+        self.assertTrue(form.rdata.selected)
+        self.assertFalse(form.alldata.selected)
 
     def test_no_file_is_silent(self):
         """The first run of this version has nothing to read and nothing to say."""

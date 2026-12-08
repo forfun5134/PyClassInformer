@@ -24,6 +24,8 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
+# the model of IDAPython, for the checks that compare it with the SDK's own
+sys.path.insert(0, os.path.join(HERE, "mock_ida"))
 
 import sdk_check                                        # noqa: E402
 
@@ -1161,6 +1163,89 @@ class TestTheFormVerdict(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn("has no pywraps/py_kernwin_askform.py",
                       output.getvalue())
+
+
+class TestTheControlVerdict(unittest.TestCase):
+    """The `controls` check's judgement (round 154).
+
+    ``form`` compiles the dialog's *text* with the SDK's IDAPython; this check
+    writes the same six things to the SDK's controls and to the mock's and
+    compares what the two answer.  What it caught is modelled here: a radio
+    item that keeps a flag of its own, which is what ``tests/mock_ida`` did
+    before this round, so ``alldata.selected = False`` was an answer the model
+    could hold and the SDK could not.
+    """
+
+    def setUp(self):
+        import ida_kernwin
+        self.kernwin = ida_kernwin
+        self.form_module = ida_kernwin.Form
+
+    def test_a_radio_item_has_no_off(self):
+        """The SDK's setter ignores the value: writing the item selects it
+        (py_kernwin_askform.py:387-393)."""
+        form = sdk_check.mock_form(self.form_module)
+        self.assertTrue(form.rdata.selected)        # position 0 to start with
+        self.assertFalse(form.alldata.selected)
+        form.alldata.selected = False               # "off" -- which selects it
+        self.assertEqual(1, form.search_area.value)
+        self.assertTrue(form.alldata.selected)
+        self.assertFalse(form.rdata.selected)
+
+    def test_a_checkbox_keeps_the_answer_off(self):
+        """A checkbox is a bit, so False is an answer it can hold
+        (py_kernwin_askform.py:364-376)."""
+        form = sdk_check.mock_form(self.form_module)
+        form.rtti.checked = True
+        self.assertEqual(2, form.acts.value)
+        form.rtti.checked = False
+        self.assertEqual(0, form.acts.value)
+        self.assertFalse(form.rtti.checked)
+        self.assertFalse(form.report_only.checked)
+
+    def test_the_check_finds_no_difference_between_the_model_and_itself(self):
+        form = sdk_check.mock_form(self.form_module)
+        self.assertEqual([], sdk_check.controls_verdict(form, form))
+
+    def test_a_model_that_can_say_off_for_a_radio_is_a_problem(self):
+        """The mock of round 153: one flag per item, set and read directly."""
+        honest = self.form_module.RadGroupControl
+
+        class LyingRadio(object):
+            def __init__(self, group, pos):
+                self.pos = pos
+                self.selected = False
+
+        class LyingGroup(object):
+            tag = "R"
+
+            def __init__(self, names):
+                self.names = names
+                self.value = 0
+                for pos, name in enumerate(names):
+                    setattr(self, name, LyingRadio(self, pos))
+
+        sdk_side = sdk_check.mock_form(self.form_module)
+        self.form_module.RadGroupControl = LyingGroup
+        self.addCleanup(setattr, self.form_module, "RadGroupControl", honest)
+        mock_side = sdk_check.mock_form(self.form_module)
+        problems = sdk_check.controls_verdict(sdk_side, mock_side)
+        self.assertTrue(problems)
+        # the step of this round is named, and so is what each side answered
+        self.assertTrue([one for one in problems
+                         if one.startswith("alldata.selected = False")],
+                        problems)
+        self.assertIn("the SDK answers", problems[0])
+
+    def test_a_sdk_without_the_wrapper_is_a_problem(self):
+        """The check has to fail when it cannot run, not pass silently."""
+        root = tempfile.mkdtemp(prefix="sdk_without_the_wrapper_")
+        self.addCleanup(shutil.rmtree, root, True)
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            status = sdk_check.check_controls(sdk_check.Sdk(root))
+        self.assertEqual(status, 1)
+        self.assertIn("has no pywraps/py_kernwin_askform.py", output.getvalue())
 
 
 if __name__ == "__main__":
