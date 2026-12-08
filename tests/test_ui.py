@@ -3277,9 +3277,22 @@ class TestFolderNames(unittest.TestCase):
         self.assertEqual(mc_tree.sanitize_name("std::vector<int>"), "std::vector<int>")
 
     def test_a_separator_cannot_start_a_new_folder(self):
+        """The separator is replaced, and the folder says it is not the name.
+
+        ``NS/A::b`` and ``NS_A::b`` would both read ``NS_A::b`` and the tree
+        would list the methods of one class under the other (round 148), so a
+        name that had to be changed carries a digest of the name it has.
+        """
         import pyclassinformer.mc_tree as mc_tree
-        self.assertEqual(mc_tree.sanitize_name("NS/A::b"), "NS_A::b")
-        self.assertEqual(mc_tree.sanitize_name("NS\\A"), "NS_A")
+        one = mc_tree.sanitize_name("NS/A::b")
+        self.assertTrue(one.startswith("NS_A::b+"), one)
+        self.assertTrue(len(one) <= 255, len(one))
+        # the same class always gets the same folder
+        self.assertEqual(one, mc_tree.sanitize_name("NS/A::b"))
+        self.assertNotEqual(one, mc_tree.sanitize_name("NS_A::b"))
+        self.assertTrue(mc_tree.sanitize_name("NS\\A").startswith("NS_A+"))
+        # a NUL would end the name where the dirtree reads it as a C string
+        self.assertTrue(mc_tree.sanitize_name("NS\0A").startswith("NS_A+"))
 
     def test_an_empty_name_gets_a_placeholder(self):
         import pyclassinformer.mc_tree as mc_tree
@@ -3296,6 +3309,36 @@ class TestFolderNames(unittest.TestCase):
         self.assertTrue(one.startswith("std::map<" + "A" * 100), one[:40])
         # the same name always gives the same folder
         self.assertEqual(one, mc_tree.sanitize_name(first))
+
+    def test_a_long_name_with_a_separator_does_not_meet_its_twin(self):
+        """The digest is of the name, not of the name after it was changed."""
+        import pyclassinformer.mc_tree as mc_tree
+        one = mc_tree.sanitize_name("Long/" + "X" * 300)
+        twin = mc_tree.sanitize_name("Long_" + "X" * 300)
+        self.assertTrue(len(one) <= 255 and len(twin) <= 255,
+                        (len(one), len(twin)))
+        self.assertNotEqual(one, twin)
+
+    def test_two_names_that_differ_only_in_a_separator_keep_two_folders(self):
+        """The tree lists one class's methods under that class's folder."""
+        import pyclassinformer.method_classifier as mc
+        classes = [
+            {"name": "A/B", "bases": [], "vftables": [
+                {"offset": 0, "methods": ["A/B::a"]}]},
+            {"name": "A_B", "bases": [], "vftables": [
+                {"offset": 0, "methods": ["A_B::b"]}]},
+        ]
+        img, expected = harness.build(classes, x64=True)
+        result = harness.quiet(harness.parse, img)
+        tree = harness.quiet(mc.method_classifier, result)
+        folders = {path.strip("/").split("/")[0]
+                   for path, name in tree.dirspec.inodes if path.strip("/")}
+        self.assertEqual(len(folders), 2, sorted(folders))
+        where = {name: path.strip("/").split("/")[0]
+                 for path, name in tree.dirspec.inodes
+                 if name in ("A/B::a", "A_B::b")}
+        self.assertEqual(sorted(where), ["A/B::a", "A_B::b"])
+        self.assertNotEqual(where["A/B::a"], where["A_B::b"], where)
 
     def test_two_long_names_do_not_share_a_folder(self):
         import pyclassinformer.method_classifier as mc

@@ -3800,8 +3800,8 @@ them was a wrong *explanation* rather than a wrong call.
       added later is covered the day it is added), and asks for the name where
       the document put it: an attribute of that module, or a method of a class
       the module defines -- the document writes ``pci_chooser.OnPopup()`` for a
-      method, which is where a reader would look for it.  It is 79 names over 16
-      modules today (17 in the README, 59 in this document, 3 in
+      method, which is where a reader would look for it.  It is 81 names over 16
+      modules today (17 in the README, 61 in this document, 3 in
       `docs/real-ida-checks.md`), and the failure names the line:
       "ida-9.5-api-check.md:1610 names pyclassinformer.run(), which
       pyclassinformer/pyclassinformer.py does not have".  Those five numbers are
@@ -4030,6 +4030,51 @@ them was a wrong *explanation* rather than a wrong call.
     name), a base class name stays in its `BCD` line, the mangled name behind
     the class name is shown the same way, and the CSV and JSON cells keep the
     name with its line break.
+
+93. **A class folder keeps its own class (round 148).**
+    The Method Classifier puts each class in a folder whose name is the class
+    name -- unless the class name cannot be one: a ``/`` or a ``\`` would start
+    a new folder (`dirtree_utils.ensure_dir()` splits a path on ``/``), and a
+    name longer than 240 characters is not a folder name at all.  Such a name
+    was folded: the separator became ``_``, the long name was cut.  Nothing said
+    so, and two classes could end up in one folder:
+
+    * `mc_tree.sanitize_name()` (line 87) turned both ``A/B`` and ``A_B`` into
+      ``A_B``, so the two classes of that pair -- a type descriptor can hold any
+      byte, and a vftable symbol can spell one -- were listed in one folder with
+      both classes' methods, constructors, type descriptors, locators and base
+      class descriptors in it (16 entries from two classes in the probe);
+    * the tag a too-long name already had did not save it: the digest was taken
+      *after* the separators were replaced, so a long ``Long/X...`` and a long
+      ``Long_X...`` got the same prefix and the same digest.
+
+    A folder that lists the methods of two classes is worse than a folder whose
+    name is not the class name: the tree is read to learn which method belongs
+    to which class, and it is where ``mvvm`` and ``mvcd`` put them.
+
+    The rule is now one rule: a folder name is the class name when the class
+    name can be one, and a name that had to be changed is tagged with a short
+    hash of the name the class *has*, taken before anything was replaced, so the
+    hash separates names that the replacement made equal.  ``A/B`` becomes
+    ``A_B+<8 hex>``, ``A_B`` keeps ``A_B``, a 300-character name keeps its first
+    240 characters and the tag, and the same class always gets the same folder.
+
+    What it does not do:
+
+    * it does not rename the class, a method or a folder's contents: the tag is
+      in the folder name only, and a name IDA can keep is never changed here;
+    * it does not claim the tag is a checksum a user should verify.  It is there
+      to keep two names apart, and eight hex characters of a SHA-1 do that; a
+      collision would be a wrong folder, which is the state the round fixes;
+    * a name that is only dots (``..``) is left alone: this is IDA's own
+      directory tree, not a filesystem, and ``..`` is an entry name in it like
+      any other.
+
+    Four tests hold it: `test_a_separator_cannot_start_a_new_folder` (the fold,
+    the tag, and the same class twice), `test_a_long_name_with_a_separator_does_not_meet_its_twin`,
+    `test_two_names_that_differ_only_in_a_separator_keep_two_folders` (the tree
+    itself: two folders, and each class's method in its own), and the three that
+    were already there for a short name, an empty name and two long names.
 
 ## 5. The message channel (`print`)
 
