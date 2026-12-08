@@ -47,11 +47,14 @@ something the SDK does not.  All five are fixed; the tests name the SDK line.
 | `mc_tree.mc_tree_t.OnInsertLine/OnDeleteLine/OnEditLine` | `None`, not the documented pair; `OnEditLine` can be reached through `CH_RENAME_IS_EDIT` | `(Choose.ALL_CHANGED, n)` / `(Choose.NOTHING_CHANGED, )` (`choose.py:105-128`) | `(Choose.NOTHING_CHANGED, sel)` |
 | `mc_tree.mc_tree_t.OnSelectionChange()` | unpacked `dirspec.get_name_idx()`, which answers `None` for an inode that is not an entry: a `TypeError` inside a UI callback | `get_name()` "return false if the entry does not exist" (`dirtree.hpp:133-137`) -- the Python side answers `None` | the guard, and a test that a selection with no entry changes nothing |
 
-The mock divergence is the one that matters beyond this round: the `constants`
-check of `tools/sdk_check.py` compares *module-level* integers, and these are
-class attributes of `Choose`, so nothing compared them until the test above.
-The same shape could hide elsewhere; the check is a candidate for a later round
-(class constants, not only module constants).
+The mock divergence is the one that mattered beyond the test: `constants` in
+`tools/sdk_check.py` compared integers and skipped every other uppercase name of
+the model in silence, so a tuple where the SDK has a scalar was compared with
+nothing.  Round 164 closed it -- the check partitions the model's uppercase
+names (269 integers, 39 that are not numbers) and reports a name the SDK gives a
+number to that the model gives something else to, with the line that has it
+(§4.100 of the API doc).  Pointed at the model of this round it prints
+`NOTHING_CHANGED  ida_kernwin.py:526 model is a tuple, header 0x0` and exits 1.
 
 ## 3. Dead code, removed
 
@@ -126,26 +129,34 @@ which of them are still open after round 163.
 
 ## 7. What this did to the numbers
 
-| Figure | Round 162 | Round 163 |
+| Figure | Round 163 | Round 164 |
 | --- | --- | --- |
-| tests | 1551 | 1560 |
-| statements / missed | 5813 / 196 | 5806 / 181 |
-| branches / partial | 2340 / 175 | 2338 / 175 |
+| tests | 1560 | 1565 |
+| statements / missed | 5806 / 181 | 5806 / 181 |
+| branches / partial | 2338 / 175 | 2338 / 175 |
 | coverage | 95% | 95% |
 | `except` handlers never entered (of them silent) | 21 (15) | 21 (15) |
 | silent handlers in the package | 104 | 104 |
-| citations into the SDK, resolved | 1229 | 1254 |
+| citations into the SDK, resolved | 1254 | 1257 |
+| uppercase names of the model accounted for | 269 integers | 308 (269 numbers, 39 not) |
 
-The nine new tests are the two of the hygiene rule, the three of
+Round 163's nine tests are the two of the hygiene rule, the three of
 `MAX_BASE_CLASSES` and the four of the tree's callbacks; the fifteen statements
 that stopped being missed are those callbacks and `sanitize_name()`'s long-name
-branch, which the tests now reach.
+branch, which the tests now reach.  Round 164's five are the five answers of the
+`constants` check, against a two-file stand-in for the SDK: the scalars agree, a
+tuple where the SDK has a number is a disagreement, a model-only name is only
+counted, each kind of value has a name, and the two scans partition the model.
 
 ## 8. What the gate now holds
 
 `tests/test_hygiene.py` has a third rule, next to "no import nobody reads" and
 "the Python the README promises": **no module-level name is defined and read by
-nothing.**  It is a syntax-tree walk over `pyclassinformer/*.py` and
+nothing.**  Round 164 added a rule outside the suite, in the script that talks
+to the SDK: **every uppercase name of the model is accounted for** -- as a
+number that agrees, a number that disagrees, a number 9.5 does not have, or a
+value that is not a number, which is itself a disagreement when the SDK numbers
+the name.  It is a syntax-tree walk over `pyclassinformer/*.py` and
 `pyclassinformer_plugin.py`, it counts a read from another module of the package
 (by name or through the module) and a name an `__all__` lists, and it was red on
 the tree it was written for: `IS_IDA_95_OR_LATER` was the only name it found.

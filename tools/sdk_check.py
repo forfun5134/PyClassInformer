@@ -33,7 +33,9 @@ that checks the documentation:
 
 ``constants``
     Every integer constant the model defines against ``#define``/``const``/
-    ``enum`` in the headers.
+    ``enum`` in the headers -- and every uppercase name it defines that is *not*
+    an integer, because a name that should be a number and is a tuple instead is
+    the class of defect round 163 found by hand (§4.100).
 
 ``signatures``
     Every callable the model (``tests/mock_ida/``) defines against the Python
@@ -1001,6 +1003,51 @@ def _mock_constants():
     return values
 
 
+#: what a value that is not an integer is, for the line the check prints
+VALUE_KINDS = ((ast.Tuple, "a tuple"), (ast.List, "a list"), (ast.Dict, "a dict"),
+               (ast.Set, "a set"), (ast.Call, "a call"), (ast.JoinedStr, "a string"))
+
+
+def _value_kind(node):
+    """What kind of value this is, in a few words a reader of the check knows."""
+    if isinstance(node, ast.Constant):
+        return "a string" if isinstance(node.value, str) else repr(node.value)
+    for cls, kind in VALUE_KINDS:
+        if isinstance(node, cls):
+            return kind
+    if isinstance(node, ast.Name):
+        return "a name"
+    return "an expression"
+
+
+def _mock_other_constants(integers):
+    """{name: (kind, file:line)} of the uppercase names that are not integers.
+
+    The model has two kinds of uppercase name: the numbers it copies from a
+    header, and the records its tests read (``MESSAGES``, ``CHOSERS``,
+    ``NAME_CHARS``).  Only the first kind can be compared with a number, and
+    until round 164 the second kind was skipped in silence -- which is how
+    ``Choose.NOTHING_CHANGED = (0,)`` sat in the model while the SDK says ``0``:
+    a tuple is not an integer, so nothing compared it and nothing said so.  The
+    names here are the ones the check has no number for; when the SDK *does*
+    give a number under one of them, that is a disagreement (round 164).
+    """
+    values = {}
+    for path in mock_sources():
+        tree = ast.parse(open(path, encoding="utf-8", errors="replace").read())
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Assign):
+                continue
+            for target in node.targets:
+                if not (isinstance(target, ast.Name) and target.id.isupper()):
+                    continue
+                if target.id in integers or target.id in values:
+                    continue
+                values[target.id] = (_value_kind(node.value),
+                                     "%s:%d" % (os.path.basename(path), node.lineno))
+    return values
+
+
 def _int_value(node, known):
     if isinstance(node, ast.Constant) and isinstance(node.value, int):
         return node.value
@@ -1098,7 +1145,18 @@ def _header_constants(sdk):
 
 
 def check_constants(sdk):
+    """The model's numbers against the headers', and its non-numbers listed.
+
+    A name that is not a number cannot be compared with one -- but it can be
+    *found*, and a name the SDK gives a number to that the model gives a tuple
+    to is a defect (round 163 fixed one by hand: ``Choose.NOTHING_CHANGED`` was
+    ``(0,)``).  So every uppercase name of the model is accounted for: as a
+    number that agrees, as a number that disagrees, as a number this SDK does
+    not have, or as a value that is not a number -- and if the SDK has a number
+    under that name, the last kind is a disagreement too (§4.100).
+    """
     mock = _mock_constants()
+    other = _mock_other_constants(mock)
     header = _header_constants(sdk)
     agree, aliased, disagree, unknown = 0, 0, [], []
     for name, (value, where) in sorted(mock.items()):
@@ -1115,15 +1173,26 @@ def check_constants(sdk):
             agree += 1
         else:
             disagree.append((name, where, value, header[key]))
-    print("constants: %d in the model, %d compared (%d through their "
-          "OBSOLETE_* original), %d agree, %d disagree, %d not found in a header"
-          % (len(mock), agree + len(disagree), aliased, agree, len(disagree),
-             len(unknown)))
+    # a name the model does not give a number to, but the SDK does
+    typed = []
+    for name, (kind, where) in sorted(other.items()):
+        key = name
+        if key not in header and ("OBSOLETE_" + name) in header:
+            key = "OBSOLETE_" + name
+        if key in header:
+            typed.append((name, where, kind, header[key]))
+    print("constants: %d names in the model, %d integers compared (%d through "
+          "their OBSOLETE_* original), %d agree, %d disagree, %d not found in a "
+          "header; %d are not numbers, %d of them where the SDK has one"
+          % (len(mock) + len(other), len(mock), aliased, agree, len(disagree),
+             len(unknown), len(other), len(typed)))
     if unknown:
         print("  unresolvable: %s" % ", ".join(n for n, _ in unknown))
     for name, where, ours, theirs in disagree:
         print("  %-24s %s model %#x, header %#x" % (name, where, ours, theirs))
-    return 1 if disagree else 0
+    for name, where, kind, theirs in typed:
+        print("  %-24s %s model is %s, header %#x" % (name, where, kind, theirs))
+    return 1 if disagree or typed else 0
 
 
 # --------------------------------------------------------------------------
