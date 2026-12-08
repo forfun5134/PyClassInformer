@@ -59,7 +59,10 @@ database* is those five as one option (`report_only`, item 72 of the API check):
 * the option is remembered like the others, so a read-only run stays read-only
   until the box is unticked. `pci_config.WRITES` is the five, the form disables
   exactly those five, and a test keeps the two the same -- a sixth writing
-  option added later cannot be forgotten here.
+  option added later cannot be forgotten here. The answers of the last dialog
+  go through the constructor when they are read back, so a hand-edited
+  `pci_options.json` that ticks a writing option next to this one is still the
+  read-only run (item 98 of the API check).
 
 ### The answers are remembered
 
@@ -1864,7 +1867,7 @@ rounds, the widgets and the exports.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 97 things that comparison fixed. Round 112 also turned the
+each one — and the 98 things that comparison fixed. Round 112 also turned the
 sweep on `pyclassinformer_plugin.py` itself: the file IDA loads was outside it,
 so its calls and citations were the only ones nobody had compared, and the two
 names it had never mentioned (`detach_action_from_toolbar`, `unregister_timer`)
