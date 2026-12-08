@@ -1668,6 +1668,94 @@ class TestRanges(unittest.TestCase):
         self.assertEqual(msvc_rtti.merge_ranges([(0x10, 0x20)]), [(0x10, 0x20)])
 
 
+class TestANameThatHoldsALineBreak(unittest.TestCase):
+    """A name is data, not a line of the report (round 147).
+
+    The names of a report come from the binary (a type descriptor, a base class
+    descriptor, a symbol) and neither is under the plugin's control: a patched
+    binary can hold any byte in those strings.  A report is read line by line,
+    and a name that writes lines of its own can write something that looks like
+    another structure's line of the same report.
+    """
+
+    FAKE = "\n    CHD 0x140010000: a fake line"
+
+    def _text(self, names):
+        self.img, self.expected = harness.build(names, x64=True)
+        self.result = harness.quiet(harness.parse, self.img)
+        import pyclassinformer.pci_report as pci_report
+        self.report = pci_report
+        return pci_report.build_text(self.result)
+
+    def _classes(self, dog_name):
+        return [
+            {"name": "Animal", "bases": [], "vftables": [
+                {"offset": 0, "methods": ["Animal::speak"]}]},
+            {"name": dog_name, "bases": ["Animal"], "vftables": [
+                {"offset": 0, "methods": ["Dog::speak"]}]},
+        ]
+
+    def test_a_class_name_with_a_line_break_costs_no_line(self):
+        plain = self._text(self._classes("Dog"))
+        torn = self._text(self._classes("Dog" + self.FAKE))
+        # the same run, the same structures, the same number of lines
+        self.assertEqual(len(plain.splitlines()), len(torn.splitlines()))
+        # and the name is on the lines it belongs to, shown the way Python
+        # spells a line break
+        self.assertIn("Dog\\n    CHD 0x140010000: a fake line", torn)
+        # nothing in the report starts a line with the text of the name
+        for line in torn.splitlines():
+            self.assertFalse(line.startswith("    CHD 0x140010000"),
+                             repr(line))
+        # the mangled name of the type descriptor is the same string, so it is
+        # shown the same way (one line, not two)
+        self.assertIn("Dog\\n    CHD 0x140010000: a fake line@@", torn)
+
+    def test_a_base_class_name_with_a_line_break_stays_in_its_BCD_line(self):
+        text = self._text([
+            {"name": "Base" + self.FAKE, "bases": [], "vftables": [
+                {"offset": 0, "methods": ["Base::a"]}]},
+            {"name": "Derived", "bases": ["Base" + self.FAKE], "vftables": [
+                {"offset": 0, "methods": ["Derived::a"]}]},
+        ])
+        self.assertIn("BCD 0x", text)
+        self.assertIn(": Base\\n    CHD 0x140010000: a fake line, mdisp", text)
+        for line in text.splitlines():
+            self.assertFalse(line.startswith("    CHD 0x140010000"),
+                             repr(line))
+
+    def test_a_printable_name_is_shown_as_it_is(self):
+        """The rule hides a character that cannot be printed, nothing else."""
+        text = self._text(self._classes("class Dog (x64)"))
+        self.assertIn("vftable 0x", text)
+        self.assertIn("(Dog (x64))", text)
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        self.assertEqual("class Dog (x64)", msvc_rtti.shown("class Dog (x64)"))
+        self.assertEqual("", msvc_rtti.shown(None))
+
+    def test_the_csv_and_the_json_keep_the_name_the_database_has(self):
+        """The escaping is the text report's, not the data's."""
+        import json
+        text = self._text(self._classes("Dog" + self.FAKE))
+        self.assertIn("Dog\\n    CHD", text)
+        csv_text = self.report.build_csv(self.result)
+        # the cell holds the name with its line break, quoted, as CSV says
+        self.assertIn('"Dog' + self.FAKE, csv_text)
+        rows = list(csv.reader(io.StringIO(csv_text)))
+        header = rows[0]
+        row = [r for r in rows[1:]
+               if r[header.index("Type")] == "Dog" + self.FAKE][0]
+        # the cells a person reads in a spreadsheet hold the name, not the
+        # escaped spelling of the text report
+        self.assertEqual(row[header.index("Hierarchy")],
+                         "Dog" + self.FAKE + ": Animal")
+        self.assertEqual(row[header.index("Hierarchy Order")],
+                         "Dog" + self.FAKE + " (0,-1,0) -> Animal (0,-1,0)")
+        names = [row["class"] for row in
+                 json.loads(self.report.build_json(self.result))["vftables"]]
+        self.assertIn("Dog" + self.FAKE, names)
+
+
 class TestReportWithoutRTTI(unittest.TestCase):
 
     def test_export_returns_none(self):

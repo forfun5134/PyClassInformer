@@ -2023,13 +2023,16 @@ class TestApplying(unittest.TestCase):
 
     def test_the_sentence_that_names_a_refused_name_keeps_to_one_line(self):
         """``refusal_sentence()`` names a name, so it shows one that fits a line."""
+        import pyclassinformer.msvc_rtti as msvc_rtti
         import pyclassinformer.pci_port as pci_port
-        self.assertEqual("Dog::speak\\nsecond", pci_port.shown("Dog::speak\nsecond"))
-        self.assertEqual("Dog::speak", pci_port.shown("Dog::speak"))
+        self.assertEqual("Dog::speak\\nsecond",
+                         msvc_rtti.shown("Dog::speak\nsecond"))
+        self.assertEqual("Dog::speak", msvc_rtti.shown("Dog::speak"))
         # a printable character is shown as it is, whatever it is: a name IDA
         # may refuse is still the name the file has, and hiding its letters
         # would be a lie about the file
-        self.assertEqual("\u540d\u524d::speak", pci_port.shown("\u540d\u524d::speak"))
+        self.assertEqual("\u540d\u524d::speak",
+                         msvc_rtti.shown("\u540d\u524d::speak"))
         for reason, signatures in (("not_a_name", None),
                                    ("other_signature", ("@UEAAXXZ", "@UEAAXH@Z"))):
             text = pci_port.refusal_sentence(reason, "Dog::speak\nsecond",

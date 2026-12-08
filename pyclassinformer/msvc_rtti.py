@@ -171,6 +171,35 @@ def rva(ea):
     return ea - base
 
 
+def shown(name):
+    """``name`` on one line, whatever the database or the file put in it.
+
+    A name is text: the RTTI of a binary holds the bytes a compiler wrote, and a
+    port file holds text a tool or a person wrote.  Neither is under the
+    plugin's control -- a patched binary, an edited file -- and one control
+    character in a name is enough to tear a sentence in two.  The Output window
+    then shows what reads like two messages, only the first one prefixed, and a
+    search for ``[PyClassInformer] Warning:`` finds half a sentence (round 145).
+
+    In a text report the tear is worse than a lost prefix: a name with a line
+    break writes lines of its own, and a name that spells ``CHD 0x...: ...``
+    after that break writes what looks like a structure block of another
+    vftable (round 147).  A name is data; it cannot make a line.
+
+    A character that cannot be printed is shown the way Python spells it
+    (``\\n``, ``\\r``, ``\\x00``), so the sentence stays on one line and the name
+    can still be recognised from it.  Everything printable is left alone: a
+    space or a non-ASCII letter is what the name has, and hiding it would be a
+    lie about the database.
+
+    Only what a person reads is shown this way: the CSV and the JSON carry the
+    name the database or the file holds, character for character.
+    """
+    return "".join(char if char.isprintable()
+                   else char.encode("unicode_escape").decode("ascii")
+                   for char in name or "")
+
+
 def _vftable_label(col, vftables=None):
     """``Derived``, ``Derived +0x8, vftable of Base2`` — whose vftable it is."""
     label = col.name
@@ -2147,13 +2176,14 @@ class rtti_parser(object):
         for vtable in result:
             col = result[vtable]
             add("vftable {:#x} ({}): {}".format(
-                vtable, _vftable_label(col, result), _vftable_facts(col, vtable)))
+                vtable, shown(_vftable_label(col, result)),
+                _vftable_facts(col, vtable)))
 
             # a vftable that only a symbol names has no locator to describe.  Say
             # so: without the line the two missing structure blocks read like a
             # parse that stopped, not like a class the binary has no RTTI for
             if not has_rtti(col):
-                add("    " + no_rtti_text(ida_name.get_name(vtable)))
+                add("    " + no_rtti_text(shown(ida_name.get_name(vtable))))
             else:
                 parts = []
                 for text in (signature_text(col.sig, 1 if u.x64 else 0),
@@ -2168,9 +2198,13 @@ class rtti_parser(object):
                 add("  COL {:#x}: {}".format(col.ea, ", ".join(parts)))
 
             if col.td is not None:
+                # a name is data, not a line of the report (round 147): the
+                # text report is read line by line, and a name that holds a
+                # line break would write lines the report never meant
                 name = col.td.class_name or col.td.demangled
                 add("    TD {:#x}: {}{}".format(
-                    col.td.ea, name, mangled_note(name, col.td.mangled)))
+                    col.td.ea, shown(name),
+                    shown(mangled_note(name, col.td.mangled))))
 
             if col.chd is not None:
                 add("    CHD {:#x}: {}".format(col.chd.ea, _chd_facts(col.chd)))
@@ -2178,7 +2212,8 @@ class rtti_parser(object):
                 # the base class descriptors: one line per entry, indented by depth
                 for bcd in col.bases:
                     add("    {}BCD {:#x}: {}, {}".format(
-                        " " * bcd.depth * 2, bcd.ea, bcd.name, _bcd_facts(bcd, col)))
+                        " " * bcd.depth * 2, bcd.ea, shown(bcd.name),
+                        _bcd_facts(bcd, col)))
 
                 # the entries the array could not use: without this line a
                 # row lists fewer base classes than its descriptor claims and
@@ -2190,13 +2225,13 @@ class rtti_parser(object):
                 # how this vftable sits in the hierarchy (only worth a line
                 # when the path has a base class in it)
                 if any(len(path) > 1 for path in col.get_paths_by_offset()):
-                    add("    hierarchy: " + col.get_hierarchy_order())
+                    add("    hierarchy: " + shown(col.get_hierarchy_order()))
 
             # the base classes the type information knows (a PDB), when the
             # binary has no hierarchy to show
             from_types = hierarchy_from_types(col)
             if from_types:
-                add("    {}: {}".format(FROM_TYPES_LABEL, from_types))
+                add("    {}: {}".format(FROM_TYPES_LABEL, shown(from_types)))
 
             if not verbose:
                 continue
@@ -2206,12 +2241,13 @@ class rtti_parser(object):
                 add("    virtual methods ({}):".format(len(col.vfeas)))
                 for ea in col.vfeas:
                     pure = " [pure]" if is_pure_virtual(ea) else ""
-                    add("      {:#x}  {}{}".format(ea, func_name(ea) or "?", pure))
+                    add("      {:#x}  {}{}".format(
+                        ea, shown(func_name(ea)) or "?", pure))
 
             if col.refeas:
                 add("    functions referring to the vftable ({}):".format(len(col.refeas)))
                 for ea in col.refeas:
-                    add("      {:#x}  {}".format(ea, func_name(ea) or "?"))
+                    add("      {:#x}  {}".format(ea, shown(func_name(ea)) or "?"))
 
             # the exact instructions that load the vftable: the comments are
             # written on these, so a report can point at them
@@ -2219,7 +2255,8 @@ class rtti_parser(object):
             if instructions:
                 add("    instructions loading the vftable ({}):".format(len(instructions)))
                 for ea in instructions:
-                    add("      {:#x}  {}".format(ea, func_name(ea) or "?"))
+                    add("      {:#x}  {}".format(
+                        ea, shown(func_name(ea)) or "?"))
 
         return "\n".join(out) + ("\n" if out else "")
 
