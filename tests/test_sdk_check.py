@@ -104,6 +104,103 @@ class TestHeaderReader(unittest.TestCase):
         self.assertNotIn("BADADDR", sdk_check._header_constants(self.sdk))
 
 
+class TestANameThatIsNotANumber(unittest.TestCase):
+    """Round 164: a name that should be a number and is a tuple is *found*.
+
+    ``constants`` compared integers and skipped everything else in silence, so
+    ``Choose.NOTHING_CHANGED = (0,)`` -- which sat in the model until round 163
+    -- was compared with nothing at all.  The two scans partition the uppercase
+    names of the model now, and a name the SDK gives a number to that the model
+    gives something else to is a disagreement with a line of its own.
+    """
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        include = os.path.join(self.root, "include")
+        os.makedirs(include)
+        with open(os.path.join(include, "kernwin.hpp"), "w") as f:
+            f.write("enum cbres_t\n"
+                    "{\n"
+                    "  NOTHING_CHANGED,\n"
+                    "  ALL_CHANGED,\n"
+                    "};\n")
+        self.sdk = sdk_check.Sdk(self.root)
+        self.mock_root = tempfile.mkdtemp()
+        self.mock = os.path.join(self.mock_root, "ida_kernwin.py")
+        self.saved = sdk_check.mock_sources
+        sdk_check.mock_sources = lambda: [self.mock]
+
+    def tearDown(self):
+        sdk_check.mock_sources = self.saved
+        shutil.rmtree(self.root)
+        shutil.rmtree(self.mock_root)
+
+    def run_check(self, text):
+        with open(self.mock, "w", encoding="utf-8") as f:
+            f.write(text)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            status = sdk_check.check_constants(self.sdk)
+        return status, out.getvalue()
+
+    def test_the_two_scalars_agree(self):
+        status, out = self.run_check("NOTHING_CHANGED = 0\nALL_CHANGED = 1\n")
+        self.assertEqual(0, status)
+        self.assertIn("2 names in the model, 2 integers compared", out)
+        self.assertIn("2 agree, 0 disagree", out)
+        self.assertIn("0 are not numbers, 0 of them where the SDK has one", out)
+
+    def test_a_tuple_where_the_sdk_has_a_number_is_a_disagreement(self):
+        status, out = self.run_check("NOTHING_CHANGED = (0,)\n")
+        self.assertEqual(1, status)
+        self.assertIn("1 are not numbers, 1 of them where the SDK has one", out)
+        self.assertIn("NOTHING_CHANGED", out)
+        self.assertIn("model is a tuple, header 0x0", out)
+
+    def test_a_name_the_sdk_does_not_number_is_only_counted(self):
+        status, out = self.run_check("MESSAGES = []\nCHOSERS = {}\n")
+        self.assertEqual(0, status)
+        self.assertIn("2 are not numbers, 0 of them where the SDK has one", out)
+
+    def test_what_each_kind_of_value_is_called(self):
+        kinds = {}
+        for text in ("X = (0,)", "X = [0]", "X = {}", "X = {0}", "X = {'a': 1}",
+                     "X = 'a'", "X = None", "X = frozenset()", "X = OTHER",
+                     "X = 1 | 2"):
+            tree = ast.parse(text)
+            kinds[text.split("=")[1].strip()] = sdk_check._value_kind(
+                tree.body[0].value)
+        self.assertEqual("a tuple", kinds["(0,)"])
+        self.assertEqual("a list", kinds["[0]"])
+        self.assertEqual("a dict", kinds["{}"])
+        self.assertEqual("a set", kinds["{0}"])
+        self.assertEqual("a dict", kinds["{'a': 1}"])
+        self.assertEqual("a string", kinds["'a'"])
+        self.assertEqual("None", kinds["None"])
+        self.assertEqual("a call", kinds["frozenset()"])
+        self.assertEqual("a name", kinds["OTHER"])
+        self.assertEqual("an expression", kinds["1 | 2"])
+
+
+class TestEveryUppercaseNameIsAccountedFor(unittest.TestCase):
+    def test_the_two_scans_partition_the_models_uppercase_names(self):
+        """Nothing the model defines as an uppercase name is skipped."""
+        integers = sdk_check._mock_constants()
+        others = sdk_check._mock_other_constants(integers)
+        self.assertEqual(set(), set(integers) & set(others))
+        names = set()
+        for path in sdk_check.mock_sources():
+            tree = ast.parse(open(path, encoding="utf-8", errors="replace").read())
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Assign):
+                    continue
+                for target in node.targets:
+                    if isinstance(target, ast.Name) and target.id.isupper():
+                        names.add(target.id)
+        self.assertEqual(names, set(integers) | set(others))
+        self.assertTrue(others, "the model has names that are not numbers")
+
+
 class TestCitationRule(unittest.TestCase):
     def test_a_blank_or_brace_line_is_a_wrong_citation(self):
         for text in ("", "   ", "{", "}", "};", "  };"):
