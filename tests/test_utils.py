@@ -292,6 +292,32 @@ class TestPCIUtils(unittest.TestCase):
         self.assertEqual(len(methods), 2)
         self.assertNotIn("is longer than", output)
 
+    def test_a_member_offset_comes_from_soff_or_from_bits(self):
+        """``udm_t`` keeps the offset in bits; ``soff`` is already bytes.
+
+        ``get_moff_by_name()`` answers a byte offset either way, and -1 for a
+        member the structure does not have -- not 0, which would read the
+        vftable pointer out of the first member of the object (round 157: the
+        two fallbacks were never executed).
+        """
+        class Soff(object):
+            soff = 16
+
+        class Bits(object):
+            offset = 128
+
+        saved = self.pci_utils.get_member_by_name
+        try:
+            for member, expected in ((None, -1), (Soff(), 16), (Bits(), 16)):
+                self.pci_utils.get_member_by_name = (
+                    lambda struc, name, member=member: member)
+                self.assertEqual(
+                    self.pci_utils.utils.get_moff_by_name(object(), "offset"),
+                    expected,
+                    "%r should be %d" % (member, expected))
+        finally:
+            self.pci_utils.get_member_by_name = saved
+
     def test_utils_instance_is_cached_per_database(self):
         self.assertIs(self.pci_utils.utils.get(), self.u)
         other, _ = harness.build(harness.SI_CLASSES, x64=False)

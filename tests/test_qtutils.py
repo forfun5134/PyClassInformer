@@ -174,7 +174,6 @@ class TestTheBindingChoice(QtTestCase):
         Reading only ``ida_idaapi`` (as the last resort used to) answers 0 in
         every real IDA, so the Qt binding was never chosen by version.
         """
-        import ida_pro
         import pyclassinformer.ida_compat as ida_compat
         import pyclassinformer.qtutils as qtutils
         self.use_sdk(950)

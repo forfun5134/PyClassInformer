@@ -2417,13 +2417,13 @@ them was a wrong *explanation* rather than a wrong call.
     | 4 | vftables only a symbol names (a PDB, no RTTI) | ``pdbsyms`` | ``test_symbols`` | 3.1-3.2, 5.1-5.8 |
     | 5 | the hierarchy the database's types know | a PDB that brings types | ``test_inheritance`` | 4.1-4.4 |
     | 6 | the result list (columns, rows, double-click jump, right-click menu) | the run opens ``[PyClassInformer] N vftables`` | ``test_ui.TestChooser`` and the list tests | 6.1, 6.5, 9.31 |
-    | 7 | the Output dump, the summary, the verbose dump | ``rtti``, ``summary``, ``verbose`` | ``test_report`` (115) | 8.1-8.6, 8.10-8.11 |
-    | 8 | comments on the vftables, the ctors/dtors and the structures | ``annotate`` | ``test_annotation`` (73) | 2.3, 8.13, 9.9-9.10, 9.35 |
+    | 7 | the Output dump, the summary, the verbose dump | ``rtti``, ``summary``, ``verbose`` | ``test_report`` (119) | 8.1-8.6, 8.10-8.11 |
+    | 8 | comments on the vftables, the ctors/dtors and the structures | ``annotate`` | ``test_annotation`` (85) | 2.3, 8.13, 9.9-9.10, 9.35 |
     | 9 | renaming the virtual methods and the possible ctors/dtors | ``rnvm``, ``rncd`` | ``test_ui.TestMethodClassifier`` | 6.8, 9.4, 9.26-9.28 |
     | 10 | the class folders of *Functions*/*Names*, and the tree window | ``exana``, ``mvvm``, ``mvcd`` | ``test_ui`` (the folder and tree classes) | 6.2-6.3, 6.6-6.7 |
     | 11 | library classes: the ``FUNC_LIB`` flag and the colours | automatic | ``test_utils``, ``test_colors``, ``lib_classes.json``'s own rules test | 5.7-5.8, 9.14, 9.34, 9.37 |
     | 12 | the exports: JSON, CSV, text | three menu entries and three in the list's right-click menu | ``test_report`` | 7.1-7.4 |
-    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (274) | 9.1-9.51, 9.52-9.74 open |
+    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (277) | 9.1-9.51, 9.52-9.74 open |
     | 14 | the seven menu entries, the hotkey and the toolbar | the menu bar menu, ``Alt+Shift+L``, the toolbar | ``test_ui``, ``test_qtutils`` | 9.70-9.78 |
     | 15 | every sentence the plugin says | the Output window | ``test_the_sentences`` (26), ``test_sentences_tool`` (17), items 65 and 69 | 8.1-8.13 |
     | 16 | the IDA 9.5 layer itself: the 9.5 calls, the older ones, ARM/ARM64 | all of the above | ``test_ida_9_5_api``, ``test_ida_compat``, ``test_apidocs``, ``test_sdk_check`` | every row of §1-§9 |
@@ -4457,3 +4457,50 @@ header what "a name" is:
   the *count* of arguments against the header's numbers and not the binding's,
   and a keyword argument is not checked at all.  A real 9.5 that refuses one of
   those calls would be the measurement; nothing here can stand in for it.
+
+### The lines the offline suite never runs
+
+Measured at round 157 with
+
+    python3 -m coverage run --branch \
+        --source=pyclassinformer,pyclassinformer_plugin \
+        -m unittest discover -s tests
+    python3 -m coverage report
+
+the plugin is 5813 statements and 2340 branches, of which 321 statements and 182
+branches are never taken: 93% of what it is made of, over 1490 tests.  The
+sentences it prints are each on the list of §5 whether they are quoted whole or
+explained, so a sentence is not what the number is missing.  What it is missing
+falls in four groups:
+
+* **what only a database answers.** The struct and type writes need a real
+  kernel: `ida_compat.py:939` fills a string member,
+  `pci_utils.py:594` asks the type system for a named type
+  (`tinfo_t.get_named_type`).  The model answers the calls it has, not the ones
+  it does not, so these lines are the ones a real 9.5 would run first.
+* **what only a window answers.** A chooser's `OnClose()`
+  (`pci_chooser.py:424`), a menu's title
+  (`qtutils.py:161`), and the tree's `OnInsertLine`,
+  `OnDeleteLine` and `OnEditLine` (`mc_tree.py:469`) are called
+  by Qt or by IDA's own tree, not by the suite.
+* **what only a plugin load answers.** `_load_icon()`
+  (`pyclassinformer_plugin.py:107`), the menu attach and the action list are
+  reached by IDA's load of the plugin.  `init()` is tested; the rest of the
+  load is row 9.81.
+* **handlers whose failure the model cannot make.** 72 silent `except` bodies
+  are still never entered (81 before this round).
+  `tests/test_silent_handlers.py` keeps every one of them on a list with a
+  category, so the count is a fact and not an estimate; what closes one is
+  making the mock raise in the single place that handler guards.
+
+Round 157 closed nine of them by making the failure each is for: the three ways
+`set_func_comment()` refuses (`pci_annotate.py:245`, `:252`,
+`:258`), the three of `set_type_comment()` (`:301`, `:315`, `:325`), and the
+name fallbacks -- `hierarchy_summary()` and `hierarchy_order()`
+(`pci_report.py:205`, `:228`), `subobject_name()` and
+`hierarchy_names()` (`pci_annotate.py:149`, `:128`),
+`base_names()` (`pci_port.py:617`) and `get_moff_by_name()`
+(`pci_utils.py:607`).
+
+Re-measuring is the only maintenance this paragraph needs: the numbers above are
+what the run printed, and a later round that closes a line changes them.

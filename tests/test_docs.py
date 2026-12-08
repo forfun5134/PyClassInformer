@@ -372,5 +372,36 @@ class TestTheFunctionsTheDocsName(unittest.TestCase):
                              claimed, counts))
 
 
+
+class TestTheTestReadme(unittest.TestCase):
+    """``tests/README.md`` describes the suite, so it has to know all of it.
+
+    Three modules had no row in its table (round 157: the sentences round 119
+    added, and the tests of the two tools), and its row for
+    ``test_silent_handlers`` said 72 handlers in 53 functions where the walk
+    finds 93 in 69 -- the same numbers ``README.md`` states and that test
+    enforces.  A table nobody checks describes a suite that is no longer there.
+    """
+
+    def modules(self):
+        return sorted(name for name in os.listdir(HERE)
+                      if name.startswith("test_") and name.endswith(".py"))
+
+    def test_every_test_module_has_a_row(self):
+        doc = read(os.path.join(HERE, "README.md"))
+        rows = set(re.findall(r"^\| `(test_[a-z_0-9]+\.py)` \|", doc, re.M))
+        self.assertEqual(sorted(rows), self.modules())
+
+    def test_the_files_that_do_not_import_the_harness_are_the_ones_named(self):
+        """The sentence after the table says which files need no bootstrap."""
+        doc = read(os.path.join(HERE, "README.md"))
+        tail = doc.split("do not import it", 1)[1].split(")", 1)[0]
+        named = sorted(re.findall(r"`(test_[a-z_0-9]+)`", tail))
+        actual = sorted(name[:-3] for name in self.modules()
+                        if "import harness" not in read(os.path.join(HERE, name)))
+        self.assertEqual(named, actual)
+
+
+
 if __name__ == "__main__":
     unittest.main()

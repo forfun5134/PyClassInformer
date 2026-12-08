@@ -120,7 +120,13 @@ See the URL if you don't know about "$IDAUSR".
 
 ## Requirements
 - IDA Pro 7.4 or later (tested on 7.4 SP1 to **9.5**, including every 8.x and 9.x release)
-- Python 3.x (tested on Python 3.8, 3.10, 3.11 and 3.12)
+- Python 3.x (tested on Python 3.8, 3.10, 3.11 and 3.12; ``tests/test_hygiene.py``
+  holds the 3.8 floor from below -- every file must parse with
+  ``ast.parse(..., feature_version=(3, 8))``, no builtin is subscripted as a
+  generic, and none of the standard-library names added after 3.8 is used.  A
+  3.8 interpreter is not part of this suite, so that is a syntax-level floor,
+  not a run: it refuses what 3.8 refuses, and says nothing about what it would
+  print)
 
 You will need at least IDA Pro 7.4 or later because of the APIs that I use. If you want to use full features, use IDA 8.3 or later. Otherwise, some features will be limited to use or skipped.
 

@@ -1756,6 +1756,68 @@ class TestANameThatHoldsALineBreak(unittest.TestCase):
         self.assertIn("Dog" + self.FAKE, names)
 
 
+
+class TestAHierarchyTheFileWillNotGive(unittest.TestCase):
+    """A column that cannot read the base names still names the class.
+
+    ``hierarchy_summary()`` asks the util for the classes that share the
+    vftable and falls back to the locator's own name when the read raises;
+    ``hierarchy_order()`` falls back to an empty cell.  Both fallbacks were
+    unexecuted when round 157 covered the suite, and a fallback that returns
+    the wrong thing (a blank row, a dropped vftable) is worse than a raise the
+    run would report.
+    """
+
+    def setUp(self):
+        self.img, self.expected = harness.build(harness.MI_CLASSES, x64=True)
+        self.result = harness.quiet(harness.parse, self.img)
+        import pyclassinformer.pci_report as pci_report
+        self.report = pci_report
+        self.derived = [col for col in self.result.values()
+                        if col.name == "Derived" and col.offset == 0][0]
+
+    def broken_utils(self):
+        class Utils(object):
+            def get_col_bases(self, col, data):
+                raise OSError("no base names")
+
+        return Utils()
+
+    def test_the_read_names_the_base_classes(self):
+        self.assertEqual(self.report.hierarchy_summary(self.derived, self.result),
+                         "Derived: Base1")
+
+    def test_a_base_array_that_raises_costs_only_the_base_classes(self):
+        self.assertEqual(
+            self.report.hierarchy_summary(self.derived, self.result,
+                                          self.broken_utils()),
+            "Derived")
+
+    def test_the_cell_is_that_same_summary(self):
+        keys = [column["key"] for column in self.report.COLUMNS]
+        row = self.report.row_values(self.derived, self.result,
+                                     u=self.broken_utils())
+        self.assertEqual(row[keys.index("hierarchy")], "Derived")
+        self.assertEqual(row[keys.index("type")], "Derived")
+
+    def test_paths_that_raise_leave_the_order_cell_empty_not_the_row_out(self):
+        """The cell is the description, and a description is optional.
+
+        The dump prints the same description straight off the locator
+        (``msvc_rtti.py`` ``render``), so this only makes the table's own
+        reading unanswerable; the row keeps its type and its other cells.
+        """
+        self.assertIn("->", self.report.hierarchy_order(self.derived))
+        self.derived.get_hierarchy_order = lambda: (
+            _ for _ in ()).throw(OSError("no paths"))
+        self.assertEqual(self.report.hierarchy_order(self.derived), "")
+        keys = [column["key"] for column in self.report.COLUMNS]
+        row = self.report.row_values(self.derived, self.result)
+        self.assertEqual(row[keys.index("hierarchy_order")], "")
+        self.assertEqual(row[keys.index("type")], "Derived")
+        self.assertEqual(row[keys.index("hierarchy")], "Derived: Base1")
+
+
 class TestReportWithoutRTTI(unittest.TestCase):
 
     def test_export_returns_none(self):

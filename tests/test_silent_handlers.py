@@ -221,6 +221,22 @@ class TestTheSilentHandlers(unittest.TestCase):
                         "README says {} functions, the list has {}".format(
                             claim.group(2), functions))
 
+    def test_the_test_readme_states_the_same_totals(self):
+        """``tests/README.md`` described this list as 72 handlers in 53 functions
+        until round 157 -- the numbers ``README.md`` states are checked above,
+        and this one was not."""
+        handlers = sum(count for count, _ in SILENT.values())
+        functions = len(SILENT)
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "README.md")
+        with open(path) as handle:
+            text = handle.read()
+        claim = re.search(r"([0-9]+) of them in ([0-9]+) functions", text)
+        self.assertIsNotNone(claim, "tests/README.md should state the totals")
+        self.assertEqual((handlers, functions),
+                         (int(claim.group(1)), int(claim.group(2))),
+                         "tests/README.md says {} handlers in {} functions".format(
+                             claim.group(1), claim.group(2)))
+
     def test_the_categories_are_all_documented(self):
         with open(README) as handle:
             text = handle.read()
