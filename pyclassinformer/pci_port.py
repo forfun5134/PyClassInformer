@@ -1503,6 +1503,26 @@ def _bases_text(names, class_name):
     return ", ".join(others) if others else "no class"
 
 
+def _unreadable(document):
+    """Why no row of ``document`` can be read (``""`` when they can).
+
+    Not :func:`document_problem`: a damaged *field* of a row is degraded where a
+    plan reads it, and refusing the whole document here would take that answer
+    away from a caller that skipped the gate (round 149).  What cannot be read
+    is the document's own shape -- not an object, no list of vftables, a row
+    that is not an object -- because a plan has nowhere to put such a row.
+    """
+    if not isinstance(document, dict):
+        return "the document is not a JSON object"
+    rows = document.get("vftables")
+    if not isinstance(rows, list):
+        return "it has no list of vftables"
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict):
+            return "vftable entry {} is not an object".format(index)
+    return ""
+
+
 def plan(document, result, u=None):
     """Match every vftable of ``result`` against ``document``.
 
@@ -1510,7 +1530,20 @@ def plan(document, result, u=None):
     that can take names (with the name of every slot and why a slot has none),
     ``unmatched`` one entry per vftable that cannot, with the reason.  Nothing is
     written yet, so the whole answer can be printed, tested and refused.
+
+    A *field* of a damaged row is degraded where it is read -- a signature that
+    is not text is "cannot tell", not a comparison with a number
+    (:func:`_choose` and the loop below say why) -- but a document whose *rows*
+    cannot be read at all is refused with a sentence: a row that is a number
+    where an object belongs raised ``AttributeError`` out of this function, and
+    there is no field of a number to degrade (round 149).  Every path that
+    writes puts :func:`document_problem` in front of the plan, so a document
+    that reaches here is one of those; this is the answer a caller that skipped
+    the gate gets instead of an exception.
     """
+    problem = _unreadable(document)
+    if problem:
+        return {"matched": [], "unmatched": [], "problem": problem}
     if u is None:
         u = pci_utils.utils.get()
     index = _index(document)
@@ -1650,6 +1683,11 @@ def plan(document, result, u=None):
 
 def format_plan(answer):
     """The plan in one line: what can take names, and how many cannot."""
+    problem = answer.get("problem")
+    if problem:
+        # a plan of a document that cannot be applied: the sentence, not a
+        # count of vftables the apply would leave alone
+        return "Port plan: nothing can take names: " + problem + "."
     matched = answer.get("matched") or []
     by_class = len([entry for entry in matched if entry["tier"] == "class"])
     by_mangled = len([entry for entry in matched if entry["tier"] == "mangled"])
@@ -2053,9 +2091,18 @@ def apply_plan(answer, options=None, dry_run=False):
 
     ``dry_run`` counts what it *would* do and writes nothing (the summary says
     "would"), so a caller can show the answer before the database changes.
+
+    A plan that carries a ``problem`` is refused here as well, and with the
+    same sentence: this is the function that writes, so it is the one that has
+    to say why nothing was written (round 149).
     """
     if options is None:
         options = port_options()
+    problem = (answer or {}).get("problem")
+    if problem:
+        print("[PyClassInformer] Warning: this cannot be applied: {}.".format(
+            problem))
+        return None
     counters = {"vftables": len(answer.get("matched") or []),
                 "unmatched": len(answer.get("unmatched") or [])}
     # one line for the names this database cannot keep, whatever else shares the
@@ -2445,6 +2492,9 @@ def apply_document(document, result=None, options=None, dry_run=False):
             print("[PyClassInformer] Canceled")
             return None
     counters = apply_plan(answer, options, dry_run=dry_run)
+    if counters is None:
+        # the plan refused the document; apply_plan() said why
+        return None
     print("[PyClassInformer] " + format_counters(counters, dry_run=dry_run))
     return counters
 
