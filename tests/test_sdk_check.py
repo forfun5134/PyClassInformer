@@ -1237,6 +1237,29 @@ class TestTheControlVerdict(unittest.TestCase):
                         problems)
         self.assertIn("the SDK answers", problems[0])
 
+    def test_a_model_that_cannot_answer_is_a_problem(self):
+        """A model whose form has no controls is a check that cannot run: it
+        says so, instead of raising out of the script (round 154)."""
+        root = tempfile.mkdtemp(prefix="sdk_with_a_stub_wrapper_")
+        self.addCleanup(shutil.rmtree, root, True)
+        os.makedirs(os.path.join(root, "pywraps"))
+        open(os.path.join(root, "pywraps", "py_kernwin_askform.py"), "w").close()
+        saved = (sdk_check.load_sdk_wrapper, sdk_check.sdk_form,
+                 sdk_check.mock_form)
+        sdk_check.load_sdk_wrapper = lambda path: type("Wrapper", (),
+                                                     {"Form": object})
+        sdk_check.sdk_form = lambda form_class: object()      # no controls
+        sdk_check.mock_form = lambda form_class: object()
+        try:
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                status = sdk_check.check_controls(sdk_check.Sdk(root))
+        finally:
+            (sdk_check.load_sdk_wrapper, sdk_check.sdk_form,
+             sdk_check.mock_form) = saved
+        self.assertEqual(status, 1)
+        self.assertIn("cannot answer for its controls", output.getvalue())
+
     def test_a_sdk_without_the_wrapper_is_a_problem(self):
         """The check has to fail when it cannot run, not pass silently."""
         root = tempfile.mkdtemp(prefix="sdk_without_the_wrapper_")

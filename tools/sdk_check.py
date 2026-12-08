@@ -2006,7 +2006,12 @@ def check_controls(sdk, verbose=False):
         print("controls: the two forms could not be built (%s: %s)"
               % (type(error).__name__, error))
         return 1
-    problems = controls_verdict(sdk_side, mock_side)
+    try:
+        problems = controls_verdict(sdk_side, mock_side)
+    except Exception as error:            # a model that cannot answer at all
+        print("controls: a form of the model cannot answer for its controls"
+              " (%s: %s)" % (type(error).__name__, error))
+        return 1
     print("controls: %d steps, %d the mock and the SDK answer differently"
           % (len(CONTROL_STEPS), len(problems)))
     for problem in problems:
