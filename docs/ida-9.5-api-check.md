@@ -3802,8 +3802,8 @@ them was a wrong *explanation* rather than a wrong call.
       added later is covered the day it is added), and asks for the name where
       the document put it: an attribute of that module, or a method of a class
       the module defines -- the document writes ``pci_chooser.OnPopup()`` for a
-      method, which is where a reader would look for it.  It is 82 names over 16
-      modules today (17 in the README, 62 in this document, 3 in
+      method, which is where a reader would look for it.  It is 83 names over 16
+      modules today (17 in the README, 63 in this document, 3 in
       `docs/real-ida-checks.md`), and the failure names the line:
       "ida-9.5-api-check.md:1610 names pyclassinformer.run(), which
       pyclassinformer/pyclassinformer.py does not have".  Those five numbers are
@@ -4215,6 +4215,26 @@ them was a wrong *explanation* rather than a wrong call.
     which is all Python does before ``ask_form()``.  Whether IDA then accepts
     the string is what only a real run says -- the point of the check is to
     leave that as the single unknown.
+
+98. **A remembered answer cannot say what the API refuses (round 153).**
+    ``pci_config.saved()`` filled a blank config attribute by attribute, so a
+    file that said ``report_only`` and ``annotate`` gave a config with both on
+    -- the one state the option is defined to exclude, since
+    ``pci_config(report_only=True, annotate=True)`` turns the five that write
+    off (§72).  A remembered read-only run would then have written to the
+    database, and only the dialog hid it: its change callback unticks the five
+    whatever the defaults say.
+
+    The answers are handed to the constructor now, in one call, so every rule
+    of an option holds for the file too and a rule added later cannot be
+    forgotten here.  Three tests in `test_utils.TestTheSavedOptions` say it:
+    the file's answers are the constructor's answers for all fourteen options,
+    sixty-four files -- the option and the five it turns off, in every
+    combination -- are the same comparison, and the dialog opened from such a
+    file shows the five unticked and greyed out.  A fourth runs the file
+    (`test_ui.TestReportOnlyRun`): on the old code that run renamed a function
+    to ``Animal::sub_140001000`` and then printed that no name had been written
+    to the database.
 
 ## 5. The message channel (`print`)
 

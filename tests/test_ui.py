@@ -3,6 +3,7 @@
 import contextlib
 import importlib
 import io
+import json
 import os
 import shutil
 import tempfile
@@ -257,17 +258,19 @@ class TestReportOnlyRun(unittest.TestCase):
     """
 
     def _run(self, **kwargs):
+        import pyclassinformer.pci_config as pci_config
+        return self._run_with(pci_config.pci_config(**kwargs))
+
+    def _run_with(self, config):
         img, expected = harness.build(harness.SI_CLASSES, x64=True,
                                       name_functions=False)
         import ida_bytes
         import ida_name
         import pyclassinformer.pyclassinformer as pci
-        import pyclassinformer.pci_config as pci_config
         ea = list(expected["vftables"])[0]
         method = expected["vftables"][ea]["methods"][0]
         before = ida_name.get_name(method)
-        out = harness.capture_stdout(pci.run_pci,
-                                     config=pci_config.pci_config(**kwargs))[1]
+        out = harness.capture_stdout(pci.run_pci, config=config)[1]
         return before, ida_name.get_name(method), ida_bytes.get_cmt(ea, False), out
 
     def test_it_says_so_and_writes_nothing(self):
@@ -287,6 +290,32 @@ class TestReportOnlyRun(unittest.TestCase):
             pci.run_pci, config=pci_config.pci_config(report_only=True))[1]
         self.assertIn("Nothing found", out)
         self.assertNotIn("Report only", out)
+
+    def test_a_file_cannot_tick_a_writer_behind_its_own_back(self):
+        """The file this round is about, run (round 153).
+
+        A hand-edited ``pci_options.json`` that says "report only" and ticks a
+        writing option next to it describes *one* plan -- the read-only one --
+        because the answers are handed to the constructor.  Set on a blank
+        config they were two, and this run wrote the comment and then said it
+        had not.
+        """
+        import pyclassinformer.pci_config as pci_config
+        tmpdir = tempfile.mkdtemp(prefix="pci_ro_file_")
+        self.addCleanup(shutil.rmtree, tmpdir, True)
+        path = os.path.join(tmpdir, "pci_options.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({"format": pci_config.KIND,
+                       "format_version": pci_config.FORMAT_VERSION,
+                       "options": {"report_only": True, "annotate": True,
+                                   "rnvm": True}}, handle)
+        config = pci_config.saved(path)
+        self.assertTrue(config.report_only)
+        before, after, comment, out = self._run_with(config)
+        self.assertEqual(before, after)          # no name
+        self.assertEqual("", comment)            # no comment
+        self.assertIn("[PyClassInformer] Report only: no name, comment or folder "
+                      "was written to the database.", out)
 
     def test_the_line_is_only_there_when_it_is_true(self):
         """The control: without the option the same run writes both."""

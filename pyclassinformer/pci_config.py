@@ -130,6 +130,11 @@ def saved(path=None):
     same thirteen boxes.  A file that cannot be used is not fatal -- the defaults
     are the safe answer -- but it is *said*, once, because a dialog that
     silently forgets is worse than one that admits it forgot.
+
+    The answers are handed to the constructor, not set on a blank config, so a
+    file cannot say what the API refuses: a file with ``report_only`` and
+    ``annotate`` on is the read-only run the option means, not a run that
+    writes (round 153).
     """
     path = path or PATH
     try:
@@ -152,13 +157,13 @@ def saved(path=None):
         print("[PyClassInformer] Warning: the saved options in %s could not be "
               "used (%s), so the defaults are used." % (path, reason))
         return None
-    config = pci_config()
+    values = {}
     for name, value in document["options"].items():
         # only what this version knows, and only as the type it has: a key
         # written by a later version is ignored instead of refused
         if name in OPTIONS and isinstance(value, bool):
-            setattr(config, name, value)
-    return config
+            values[name] = value
+    return pci_config(**values)
 
 
 def save(config, path=None):

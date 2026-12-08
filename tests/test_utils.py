@@ -2124,6 +2124,56 @@ class TestTheSavedOptions(unittest.TestCase):
         self.assertFalse(config.verbose)          # not "yes"
         self.assertFalse(config.summary)          # a real answer
 
+    def test_a_file_cannot_say_report_only_and_write_as_well(self):
+        """The answers go through the constructor, so the file's "report only"
+        means what the option means.  Set as attributes, ``report_only`` and
+        ``annotate`` could both be on, and a remembered read-only run would
+        write to the database (round 153)."""
+        self.write('{"format": "pyclassinformer-options", "format_version": 1,'
+                   ' "options": {"report_only": true, "annotate": true,'
+                   ' "rnvm": true}}')
+        config = self.config.saved(self.path)
+        self.assertTrue(config.report_only)
+        for name in self.config.WRITES:
+            self.assertFalse(getattr(config, name), name)
+        built = self.config.pci_config(report_only=True, annotate=True)
+        for name in self.config.OPTIONS:
+            self.assertEqual(getattr(config, name), getattr(built, name), name)
+
+    def test_every_way_a_file_can_say_report_only_is_the_constructor(self):
+        """Sixty-four files: ``report_only`` and the five writing options in
+        every combination (round 153).
+
+        Set on a blank config, most of them disagree with the constructor;
+        handed to it, none can.
+        """
+        names = ("report_only",) + self.config.WRITES
+        for number in range(2 ** len(names)):
+            answers = {name: bool(number & (1 << bit))
+                       for bit, name in enumerate(names)}
+            self.write(json.dumps({"format": self.config.KIND,
+                                   "format_version": self.config.FORMAT_VERSION,
+                                   "options": answers}))
+            config = self.config.saved(self.path)
+            built = self.config.pci_config(**answers)
+            for name in self.config.OPTIONS:
+                self.assertEqual(getattr(config, name), getattr(built, name),
+                                 (answers, name))
+
+    def test_the_dialog_of_such_a_file_stays_read_only(self):
+        """... and the dialog it opens says the same: the five are unticked and
+        greyed out, which is what the user is shown before the run."""
+        import ida_kernwin
+        self.write('{"format": "pyclassinformer-options", "format_version": 1,'
+                   ' "options": {"report_only": true, "annotate": true}}')
+        form = self.form_mod.pci_form_t(
+            dirtree=True, defaults=self.config.saved(self.path))
+        form.OnFormChange(0)
+        self.assertTrue(form.report_only.checked)
+        for name in self.config.WRITES:
+            self.assertFalse(getattr(form, name).checked, name)
+            self.assertIn(getattr(form, name), ida_kernwin.Form.DISABLED, name)
+
     def test_no_file_is_silent(self):
         """The first run of this version has nothing to read and nothing to say."""
         value, out = harness.capture_stdout(self.config.saved, self.path)
@@ -2177,7 +2227,6 @@ class TestTheSavedOptions(unittest.TestCase):
         self.assertIn("so the next run starts with the defaults.", out)
 
     def test_the_dialog_starts_with_the_saved_answers(self):
-        import ida_kernwin
         self.config.save(self.config.pci_config(verbose=True, export_report=True),
                          self.path)
         form_cls = self.form_mod.pci_form_t
