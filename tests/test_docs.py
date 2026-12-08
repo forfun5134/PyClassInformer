@@ -360,14 +360,16 @@ class TestTheFunctionsTheDocsName(unittest.TestCase):
                                          "ida-9.5-api-check.md")).split())
         claimed = re.search(
             r"It is (\d+) names over (\d+) modules today \((\d+) in the README, "
-            r"(\d+) in this document, (\d+) in `docs/real-ida-checks\.md`\)",
+            r"(\d+) in this document, (\d+) in `docs/real-ida-checks\.md`, "
+            r"(\d+) in `docs/inventory\.md`\)",
             doc)
         self.assertIsNotNone(claimed, "item 89 no longer states the numbers")
         claimed = [int(number) for number in claimed.groups()]
         self.assertEqual(claimed, [sum(counts.values()), len(modules),
                                    counts["README.md"],
                                    counts["ida-9.5-api-check.md"],
-                                   counts["real-ida-checks.md"]],
+                                   counts["real-ida-checks.md"],
+                                   counts["inventory.md"]],
                          "item 89 says {}, the walk counts {}".format(
                              claimed, counts))
 

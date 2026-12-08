@@ -160,9 +160,28 @@ class my_dirspec_t(ida_dirtree.dirspec_t):
         return ida_dirtree.dirspec_t.rename_inode(self, inode, newname)
 
     def get_attrs(self, inode):
-        pass
+        """Print nothing after the name of an entry.
+
+        ``dirspec_t::get_attrs()`` answers a ``qstring`` -- "print additional
+        attributes of the entry. for example, is union? is mapped?"
+        (``dirtree.hpp:146``) -- so the answer is an empty string.  It was
+        ``pass`` (``None``) until round 163: a folder and a file of this tree
+        are a class name and a method name, neither of which has an attribute
+        the name does not already say, and ``None`` is not the type the method
+        returns.
+        """
+        return ""
 
     def unlink_inode(self, inode):
+        """Nothing to release when an entry is unlinked.
+
+        ``dirspec_t::unlink_inode()`` is the SDK's own empty body -- "event:
+        unlinked an inode", ``dirtree.hpp:156``, the only method of the class
+        that has a default -- and this dirspec keeps no resource of its own:
+        ``self.inodes`` is the line index (an inode *is* its position) and
+        ``self.name_index`` maps a path to it.  The body is an empty ``pass``
+        on purpose (round 163 says so here).
+        """
         pass
 
 
@@ -467,18 +486,52 @@ class mc_tree_t(ida_kernwin.Choose):
         return (self.colors[n], 0)
 
     def OnInsertLine(self, sel):
-        pass
+        """A row cannot be inserted: the rows are the parsed methods.
+
+        The answer of the editing callbacks is ``(changed, selection)``, the
+        selection being the row -- ``plugins/idapython/examples/ui/tabular_views/``
+        ``custom/choose.py:105-119`` is the SDK's own example of the class --
+        and "the list is as it was" is ``Choose.NOTHING_CHANGED``
+        (``py_kernwin_choose.py:101-104``).  This chooser sets no
+        ``CH_CAN_INS``, so IDA never asks -- and a body that answers ``None``
+        would leave the caller to guess (round 163).
+        """
+        return (ida_kernwin.Choose.NOTHING_CHANGED, sel)
 
     def OnDeleteLine(self, sel):
-        pass
+        """A row cannot be deleted: the next parse decides what is there.
+
+        See ``OnInsertLine()``: the documented answer for an unchanged list is
+        ``(Choose.NOTHING_CHANGED, sel)``, and ``CH_CAN_DEL`` is not set.
+        """
+        return (ida_kernwin.Choose.NOTHING_CHANGED, sel)
 
     def OnEditLine(self, sel):
-        pass
+        """F2 changes nothing here, and the answer says so.
+
+        This is the one editing callback that can be reached: the chooser sets
+        ``CH_RENAME_IS_EDIT``, "triggering a 'edit/rename' (i.e., F2 shortcut)
+        on a cell, should call the edit() callback for the corresponding row"
+        (``kernwin.hpp:3251``).  A name of this tree comes from the binary, so
+        the row keeps it -- the documented answer (``choose.py:113-119`` of
+        that example) for a list that did not change.
+        """
+        return (ida_kernwin.Choose.NOTHING_CHANGED, sel)
 
     def OnSelectionChange(self, sel):
-        # get inode and get the current dir and the cached entry
+        """Keep the cached directory of a selected entry in step with the tree.
+
+        The row's inode is its position (``OnIndexToInode()``), and the cached
+        name of an inode is what the tree showed when the entry was made.  A
+        selection IDA names that has no entry here is skipped: the unpack of
+        the ``None`` that ``get_name_idx()`` returns for it would be a
+        ``TypeError`` raised inside a UI callback (round 163).
+        """
         inode = self.OnIndexToInode(sel)
-        curr_dir, name = self.dirspec.get_name_idx(inode)
+        name_idx = self.dirspec.get_name_idx(inode)
+        if name_idx is None:
+            return
+        curr_dir, name = name_idx
         parent_dir = dirtree_utils.get_parent_dir_by_inode(self.dirtree, inode) + "/"  # add slash at the end
 
         # need to update the directory in the cached inodes if the current dir and the parent dir of the selection are not matched.
@@ -486,6 +539,13 @@ class mc_tree_t(ida_kernwin.Choose):
             self.dirspec.update_parent_dir(inode, parent_dir)
 
     def OnRefresh(self, sel):
+        """``None``, which is "call the standard refresh".
+
+        The SDK's own example answers exactly that: ``return None # call
+        standard refresh`` (``choose.py:121-123`` of the same example).  The
+        rows are built once, in ``__init__()``, and nothing in the plugin asks
+        the chooser to refresh itself (round 163).
+        """
         pass
 
     def OnGetDirTree(self):

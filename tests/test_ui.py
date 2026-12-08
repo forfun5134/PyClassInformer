@@ -3095,6 +3095,54 @@ class TestMethodTree(unittest.TestCase):
             dirpath, name = dirspec.get_name_idx(inode)
             self.assertEqual(self.tree.OnGetLine(n)[1], name)
 
+    def test_the_editing_callbacks_answer_nothing_changed(self):
+        """``(Choose.NOTHING_CHANGED, sel)`` is the documented "as it was".
+
+        ``CH_RENAME_IS_EDIT`` is set, so F2 does reach ``OnEditLine()``
+        (``kernwin.hpp:3251``), and the answer of the editing callbacks is the
+        pair the SDK's own example returns (``choose.py:105-119``).  The three
+        bodies were an empty ``pass`` -- ``None`` -- until round 163.
+        """
+        import ida_kernwin
+        nothing = ida_kernwin.Choose.NOTHING_CHANGED
+        for callback in (self.tree.OnInsertLine, self.tree.OnDeleteLine,
+                         self.tree.OnEditLine):
+            self.assertEqual((nothing, 0), callback(0))
+            self.assertEqual((nothing, [3]), callback([3]))
+        # ``None`` is the SDK's own answer for a refresh ("call standard")
+        self.assertIsNone(self.tree.OnRefresh(0))
+
+    def test_the_change_constants_are_the_sdk_numbers(self):
+        """``py_kernwin_choose.py:101-104``: 0, 1 and 2, not the answer tuples.
+
+        The model defined ``NOTHING_CHANGED``/``ALL_CHANGED`` as the one-tuple
+        the examples *return* until round 163, so the plugin's own
+        ``(Choose.NOTHING_CHANGED, )`` was a tuple inside a tuple and nothing
+        could tell it from the right answer.
+        """
+        import ida_kernwin
+        self.assertEqual(0, ida_kernwin.Choose.NOTHING_CHANGED)
+        self.assertEqual(1, ida_kernwin.Choose.ALL_CHANGED)
+        self.assertEqual(2, ida_kernwin.Choose.SELECTION_CHANGED)
+
+    def test_the_dirspec_prints_no_attribute_and_unlinks_nothing(self):
+        """``get_attrs()`` answers a string; ``unlink_inode()`` has no work.
+
+        ``dirtree.hpp:146`` returns a ``qstring``, so the empty answer is ``""``
+        and not the ``None`` an empty body gave (round 163); ``unlink_inode()``
+        is the SDK's own empty default (``dirtree.hpp:156``).
+        """
+        self.assertEqual("", self.tree.dirspec.get_attrs(0))
+        self.assertIsNone(self.tree.dirspec.unlink_inode(0))
+
+    def test_a_selection_without_an_entry_is_skipped(self):
+        """A row IDA names that has no inode must not raise in the callback."""
+        before = list(self.tree.dirspec.inodes)
+        self.tree.OnSelectionChange(len(before) + 100)
+        self.assertEqual(before, self.tree.dirspec.inodes)
+        # ... and a real row still moves its entry to the folder it is in
+        self.tree.OnSelectionChange(0)
+
     def test_item_can_be_located_by_inode(self):
         """dirtree_utils.get_abs_path_by_inode()/get_parent_dir_by_inode()."""
         import pyclassinformer.dirtree_utils as dirtree_utils

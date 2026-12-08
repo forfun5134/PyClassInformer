@@ -1247,6 +1247,76 @@ class TestAStructureThatCouldNotBeRead(unittest.TestCase):
 
 
 
+class TestTheHierarchyCount(unittest.TestCase):
+    """Both ends of ``msvc_rtti.MAX_BASE_CLASSES``, the one bound with no test.
+
+    A hierarchy descriptor names how many base classes its array holds, and the
+    parser reads exactly that many entries.  A count that is not ``1 ..
+    MAX_BASE_CLASSES`` is refused with the count in the warning, because a
+    corrupt type or a pointer read as a hierarchy would otherwise make the walk
+    read a list whose end nobody knows.  No real binary reaches either end (the
+    count is the length of its own array), so round 163 is the first test of
+    the bound; the constant had no test and no mention in the docs before it.
+    """
+
+    def setUp(self):
+        harness.reset_modules()
+        self.img, self.expected = harness.build(harness.MI_CLASSES, x64=True)
+        self.result = harness.quiet(harness.parse, self.img)
+        self.derived = [c for c in self.result.values()
+                        if c.name == "Derived" and not c.offset][0]
+
+    def parse_with_count(self, count):
+        """Parse a fresh image whose ``Derived`` hierarchy names ``count``."""
+        import ida_bytes
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        offset = msvc_rtti.RTTIClassHierarchyDescriptor.moff("numBaseClasses")
+        where = self.derived.chdea + offset
+        real = ida_bytes.get_32bit
+
+        def get(addr):
+            if addr == where:
+                return count
+            return real(addr)
+
+        ida_bytes.get_32bit = get
+        try:
+            img, _expected = harness.build(harness.MI_CLASSES, x64=True)
+            return harness.capture_stdout(harness.parse, img)
+        finally:
+            ida_bytes.get_32bit = real
+
+    def test_a_hierarchy_with_no_base_class_is_refused(self):
+        """Zero is a count a valid object hierarchy cannot have."""
+        result, out = self.parse_with_count(0)
+        self.assertIn("is ignored (0 entries)", out)
+        # the class itself is still reported, without the bases it cannot name
+        kept = [col for col in result.values()
+                if col.name == "Derived" and not col.offset][0]
+        self.assertEqual([], kept.bases)
+        self.assertEqual(0, kept.chd.nb_classes)
+
+    def test_a_hierarchy_past_the_bound_is_refused(self):
+        """The bound keeps the walk on an array somebody wrote down a size for."""
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        result, out = self.parse_with_count(msvc_rtti.MAX_BASE_CLASSES + 1)
+        self.assertIn("is ignored (16385 entries)", out)
+        kept = [col for col in result.values()
+                if col.name == "Derived" and not col.offset][0]
+        self.assertEqual([], kept.bases)
+
+    def test_the_smallest_count_is_accepted_and_the_bound_is_pinned(self):
+        """One entry is a hierarchy a corrupt descriptor can still claim."""
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        self.assertEqual(0x4000, msvc_rtti.MAX_BASE_CLASSES)
+        result, out = self.parse_with_count(1)
+        self.assertNotIn("is ignored", out)
+        kept = [col for col in result.values()
+                if col.name == "Derived" and not col.offset][0]
+        self.assertEqual("", kept.chd.problem)
+        self.assertEqual(1, len(kept.bases))
+
+
 class TestTheParsersOwnFallbacks(unittest.TestCase):
     """The three places where the parser carries on when the database raises.
 

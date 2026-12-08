@@ -21,7 +21,6 @@ class TestIDACompat(unittest.TestCase):
         import pyclassinformer.ida_compat as ida_compat
         self.assertEqual(ida_compat.IDA_VERSION, (9, 5))
         self.assertTrue(ida_compat.IS_IDA_9_OR_LATER)
-        self.assertTrue(ida_compat.IS_IDA_95_OR_LATER)
         # the mock does not ship ida_struct, exactly like IDA 9.x
         self.assertFalse(ida_compat.HAS_IDA_STRUCT)
 

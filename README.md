@@ -1872,6 +1872,18 @@ item: what to look at in a real IDA, what the plugin should show, and what to
 write down when it does not — for the structures, the RTTI, the three PDB
 rounds, the widgets and the exports.
 
+[`docs/inventory.md`](/docs/inventory.md) is the list a reader of the code
+wants: every place the plugin answers with nothing (and the SDK line that makes
+the empty answer the right one, or the wrong one it fixed), every number that
+decides behaviour with what happens at its bound, every name nothing in the
+package calls, and the open questions only a real IDA can settle.  Round 163
+wrote it and fixed what it found: 13 lines of dead code, three editing callbacks
+that answered `None` where the SDK documents `(changed, selection)`, a dirspec
+whose `get_attrs()` returned `None` instead of an empty string, a selection
+callback that could raise `TypeError` on an inode it did not have, a model
+constant that was the tuple an example *returns* rather than the `0` the SDK
+defines, and `MAX_BASE_CLASSES` -- the one bound no test had ever reached.
+
 [`docs/ida-9.5-api-check.md`](/docs/ida-9.5-api-check.md) is the other half:
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
