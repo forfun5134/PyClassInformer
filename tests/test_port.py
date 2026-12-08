@@ -3744,6 +3744,33 @@ class TestTheComments(unittest.TestCase):
         self.assertEqual(counters["comment_failed"], 2)
         self.assertIn("IDA refused a comment", out)
 
+    def test_a_write_that_raises_is_a_warning_too(self):
+        """``set_cmt()`` raises: the item comment does not travel, the rest does.
+
+        "IDA refused it" and "the call raised" are two answers of two APIs; this
+        is the second one, which no test made before round 158 (the port still
+        writes the function comments, because those go through ``ida_funcs``).
+        """
+        import ida_bytes
+        _result, document, _ea = self.source_with_comments()
+        saved = ida_bytes.set_cmt
+
+        def boom(*args, **kwargs):
+            raise ValueError("no database write")
+
+        ida_bytes.set_cmt = boom
+        try:
+            result, dog_ea, counters, out = self.apply_to_target(document)
+        finally:
+            ida_bytes.set_cmt = saved
+        self.assertEqual(counters["comment_failed"], 1)
+        self.assertEqual(counters["comment"], 2)
+        self.assertIn("a comment could not be written (ValueError: no database write)",
+                      out)
+        self.assertIn("1 (comment refused)", out)
+        # the names are not comments: the run wrote all four
+        self.assertEqual(counters["renamed"], 4)
+
     def test_a_comment_does_not_travel_to_a_subclass(self):
         """The name of a base-tier slot travels; the prose about the base does not.
 

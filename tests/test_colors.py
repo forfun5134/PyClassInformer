@@ -112,6 +112,38 @@ class TestGenLibColors(unittest.TestCase):
             (["main", "00002000", ".text", "64"], user_color),
         ]
 
+    def test_a_chooser_that_raises_falls_back_to_the_defaults(self):
+        """``get_chooser_data()`` raises: the two colours IDA uses are defaults.
+
+        ``AttributeError`` is the documented answer for an IDA without
+        ``get_chooser_rows()`` (8.3 and older); anything else is a database that
+        cannot be asked.  Both leave the plugin with the built-in colours instead
+        of a traceback from the run (round 158: neither handler ever ran).
+        """
+        saved = self.colors.get_chooser_data
+        try:
+            for error in (AttributeError("no get_chooser_rows"), RuntimeError("no rows")):
+                self.colors.get_chooser_data = (
+                    lambda error=error: (_ for _ in ()).throw(error))
+                gen, lib = self.colors.get_gen_lib_func_colors()
+                self.assertEqual(gen, self.colors.DEFAULT_GEN_COLOR)
+                self.assertEqual(lib, self.colors.DEFAULT_LIB_COLOR)
+        finally:
+            self.colors.get_chooser_data = saved
+
+    def test_a_row_that_cannot_be_read_is_minus_one_and_the_default(self):
+        """The rows came back; reading a colour out of them raised."""
+        saved_rows, saved_color = self.colors.get_chooser_data, self.colors.get_func_color
+        self.colors.get_chooser_data = lambda: object()
+        self.colors.get_func_color = lambda cri, name: (
+            _ for _ in ()).throw(RuntimeError("no colour"))
+        try:
+            gen, lib = self.colors.get_gen_lib_func_colors()
+        finally:
+            self.colors.get_chooser_data, self.colors.get_func_color = saved_rows, saved_color
+        self.assertEqual(gen, self.colors.DEFAULT_GEN_COLOR)
+        self.assertEqual(lib, self.colors.DEFAULT_LIB_COLOR)
+
     def test_the_chooser_colors_are_used(self):
         self._chooser_rows(lib_color=0x00a0b0c0, user_color=0x00112233)
         gen, lib = self.colors.get_gen_lib_func_colors()

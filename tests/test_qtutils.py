@@ -779,12 +779,15 @@ class _MenuItem(object):
 class _Menu(object):
     """A stand-in ``QMenu``: a title and the texts of its actions."""
 
-    def __init__(self, title, texts, error=None):
+    def __init__(self, title, texts, error=None, title_error=None):
         self._title = title
         self._texts = texts
         self._error = error
+        self._title_error = title_error
 
     def title(self):
+        if self._title_error is not None:
+            raise self._title_error
         return self._title
 
     def actions(self):
@@ -867,6 +870,19 @@ class TestTheMenuWalk(QtTestCase):
                             _Menu("Plugins", ["PyClassInformer: ..."])])
         self.assertEqual(qtutils.menus_holding("PyClassInformer"),
                          [("Plugins", ["PyClassInformer: ..."])])
+
+    def test_a_menu_whose_title_cannot_be_read_is_still_found_by_its_items(self):
+        """The items are what was asked for; the title only labels the answer.
+
+        A wrapper that raises on ``title()`` and answers ``actions()`` still
+        holds this plugin's entries, so it is returned -- with an empty title,
+        which is what the caller prints (round 158: this handler never ran).
+        """
+        import pyclassinformer.qtutils as qtutils
+        self.install_menus([_Menu("Plugins", ["PyClassInformer: Export RTTI report as text."],
+                                  title_error=RuntimeError("no title"))])
+        self.assertEqual(qtutils.menus_holding("PyClassInformer"),
+                         [("", ["PyClassInformer: Export RTTI report as text."])])
 
     def test_two_wrappers_of_one_menu_are_one_answer(self):
         import pyclassinformer.qtutils as qtutils

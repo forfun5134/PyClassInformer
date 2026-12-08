@@ -56,7 +56,7 @@ with the numbers the table quotes:
 | `signatures` | every callable the mock defines (271) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (119) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 27 compared directly and **18 through their `idc` name** (§4.37), 223 not resolvable (172 names the Python layer never mentions, 39 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 119 module-level functions exists** (105 in the export list, 14 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (62, in 38 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (88) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1228 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **893 name a symbol their module exports**, 120 are the comment for the parameter the sentence names, 215 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **96 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1229 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **894 name a symbol their module exports**, 120 are the comment for the parameter the sentence names, 215 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **96 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
 | `form` | the options dialog's format string, compiled by the SDK's own `pywraps/py_kernwin_askform.py` -- imported under the mock `ida_*` modules -- against the string the mock's model of `CompileEx()` writes for the same text | **the two agree character for character** (§4.97); the SDK's string gives every field its own id (15 of 15), one `%/` and no colon in a label -- the three things round 149's text broke |
 | `controls` | the mock's two group controls (a radio group and a checkbox group) against the SDK's own classes in `pywraps/py_kernwin_askform.py`: six writes, and what each group, each item and the group's integer answer after every one of them | **the two answer the same** (§4.99) -- which they did not: a radio item kept a flag of its own in the mock, so `alldata.selected = False` was an answer the SDK does not have, and the dialog opened on "All data sections" for every run |
 
@@ -80,7 +80,7 @@ constants: 266 in the model, 258 compared (4 through their OBSOLETE_* original),
 coverage: 88 IDAPython names are called, 88 of them are named in the documentation, 0 are not
 signatures: 271 callables in the model: 27 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 223 not resolvable (172 names the Python layer never mentions, 39 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 119 module-level functions the model defines, 105 are in the export list, 14 only in the SDK's Python source, 0 nowhere: 
-citations: 1228 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 893 name a symbol their module exports, 120 are the comment for the parameter the sentence names, 215 point into code (behaviour, not a name); 96 quoted phrases, 96 of them in the cited file; 0 worth a look
+citations: 1229 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 894 name a symbol their module exports, 120 are the comment for the parameter the sentence names, 215 point into code (behaviour, not a name); 96 quoted phrases, 96 of them in the cited file; 0 worth a look
 form: 15 fields, 15 with an id of their own, 1 '%/', the model agrees with the SDK
 controls: 6 steps, 0 the mock and the SDK answer differently
 ```
@@ -2418,12 +2418,12 @@ them was a wrong *explanation* rather than a wrong call.
     | 5 | the hierarchy the database's types know | a PDB that brings types | ``test_inheritance`` | 4.1-4.4 |
     | 6 | the result list (columns, rows, double-click jump, right-click menu) | the run opens ``[PyClassInformer] N vftables`` | ``test_ui.TestChooser`` and the list tests | 6.1, 6.5, 9.31 |
     | 7 | the Output dump, the summary, the verbose dump | ``rtti``, ``summary``, ``verbose`` | ``test_report`` (119) | 8.1-8.6, 8.10-8.11 |
-    | 8 | comments on the vftables, the ctors/dtors and the structures | ``annotate`` | ``test_annotation`` (85) | 2.3, 8.13, 9.9-9.10, 9.35 |
+    | 8 | comments on the vftables, the ctors/dtors and the structures | ``annotate`` | ``test_annotation`` (90) | 2.3, 8.13, 9.9-9.10, 9.35 |
     | 9 | renaming the virtual methods and the possible ctors/dtors | ``rnvm``, ``rncd`` | ``test_ui.TestMethodClassifier`` | 6.8, 9.4, 9.26-9.28 |
     | 10 | the class folders of *Functions*/*Names*, and the tree window | ``exana``, ``mvvm``, ``mvcd`` | ``test_ui`` (the folder and tree classes) | 6.2-6.3, 6.6-6.7 |
     | 11 | library classes: the ``FUNC_LIB`` flag and the colours | automatic | ``test_utils``, ``test_colors``, ``lib_classes.json``'s own rules test | 5.7-5.8, 9.14, 9.34, 9.37 |
     | 12 | the exports: JSON, CSV, text | three menu entries and three in the list's right-click menu | ``test_report`` | 7.1-7.4 |
-    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (277) | 9.1-9.51, 9.52-9.74 open |
+    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (278) | 9.1-9.51, 9.52-9.74 open |
     | 14 | the seven menu entries, the hotkey and the toolbar | the menu bar menu, ``Alt+Shift+L``, the toolbar | ``test_ui``, ``test_qtutils`` | 9.70-9.78 |
     | 15 | every sentence the plugin says | the Output window | ``test_the_sentences`` (26), ``test_sentences_tool`` (17), items 65 and 69 | 8.1-8.13 |
     | 16 | the IDA 9.5 layer itself: the 9.5 calls, the older ones, ARM/ARM64 | all of the above | ``test_ida_9_5_api``, ``test_ida_compat``, ``test_apidocs``, ``test_sdk_check`` | every row of §1-§9 |
@@ -4460,15 +4460,15 @@ header what "a name" is:
 
 ### The lines the offline suite never runs
 
-Measured at round 157 with
+Measured at round 158 with
 
     python3 -m coverage run --branch \
         --source=pyclassinformer,pyclassinformer_plugin \
         -m unittest discover -s tests
     python3 -m coverage report
 
-the plugin is 5813 statements and 2340 branches, of which 321 statements and 182
-branches are never taken: 93% of what it is made of, over 1490 tests.  The
+the plugin is 5813 statements and 2340 branches, of which 250 statements and 175
+branches are never taken: 94% of what it is made of, over 1525 tests.  The
 sentences it prints are each on the list of §5 whether they are quoted whole or
 explained, so a sentence is not what the number is missing.  What it is missing
 falls in four groups:
@@ -4487,20 +4487,39 @@ falls in four groups:
   (`pyclassinformer_plugin.py:107`), the menu attach and the action list are
   reached by IDA's load of the plugin.  `init()` is tested; the rest of the
   load is row 9.81.
-* **handlers whose failure the model cannot make.** 72 silent `except` bodies
-  are still never entered (81 before this round).
+* **handlers whose failure the model cannot make.** 45 silent `except` bodies
+  are still never entered (93 when round 157 began).
   `tests/test_silent_handlers.py` keeps every one of them on a list with a
   category, so the count is a fact and not an estimate; what closes one is
   making the mock raise in the single place that handler guards.
 
-Round 157 closed nine of them by making the failure each is for: the three ways
-`set_func_comment()` refuses (`pci_annotate.py:245`, `:252`,
-`:258`), the three of `set_type_comment()` (`:301`, `:315`, `:325`), and the
-name fallbacks -- `hierarchy_summary()` and `hierarchy_order()`
-(`pci_report.py:205`, `:228`), `subobject_name()` and
-`hierarchy_names()` (`pci_annotate.py:149`, `:128`),
-`base_names()` (`pci_port.py:617`) and `get_moff_by_name()`
-(`pci_utils.py:607`).
+Rounds 157 and 158 closed 48 of them by making the failure each is for.  Round
+157 took nine: the three ways `set_func_comment()` refuses
+(`pci_annotate.py:245`, `:252`, `:258`), the three of
+`set_type_comment()` (`:301`, `:315`, `:325`), and the name fallbacks --
+`hierarchy_summary()` and `hierarchy_order()` (`pci_report.py:205`, `:228`),
+`subobject_name()` and `hierarchy_names()` (`pci_annotate.py:149`, `:128`),
+`base_names()` (`pci_port.py:617`) and `get_moff_by_name()` (`pci_utils.py:607`).
+
+Round 158 took the rest of what a `raise` can reach: the string and byte reads of
+`get_strlit()` (`pci_utils.py:502`, `:528`), the offset fallback of
+`get_col_offs_by_cols()` (`:698`), the grouping of `get_cols_by_col()`
+(`:656`, `:668`), the type system behind `base_names_from_types()`
+(`msvc_rtti.py:410`, `:416`), `rva()`, `demangle_rtti_name()`, `func_name()`,
+`class_name_from_vftable_symbol()`, `symbol_vftables()` and `in_ranges()`
+(`msvc_rtti.py:167`, `:905`, `:952`, `:458`, `:849`, `:871`), the annotation's
+own walks (`pci_annotate.py:420`, `:444`, `:474`), the port's comment write
+(`pci_port.py:1834`), the list's export entry (`pci_chooser.py:136`), the menu
+walk (`qtutils.py:161`), the colours (`get_func_colors.py:148`, `:150`, `:159`,
+`:163`), the per-database context (`pci_utils.py:417`) and the version and module
+probes of the compatibility layer (`ida_compat.py:139`, `:190`).
+
+What is left in that group is mostly not reachable from the model at all: nine
+`ModuleNotFoundError` shims that run at import time on a Python old enough to
+need them, the plugin's own loader (`_load_icon()`, `make_the_menu()`,
+`attach_to_menu_and_toolbar()`, `detatch_from_menu_and_toolbar()`), and the
+struct/type writers of `ida_compat` (`:944`, `:972`, `:1007`, `:1011`, `:1013`,
+`:1041`, `:1059`, `:1066`, `:1295`) that need a kernel to answer.
 
 Re-measuring is the only maintenance this paragraph needs: the numbers above are
 what the run printed, and a later round that closes a line changes them.

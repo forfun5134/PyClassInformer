@@ -1085,5 +1085,76 @@ class TestBaseClassNames(unittest.TestCase):
         self.assertEqual(ida_compat.base_class_names(Tif()), [(2, "Animal")])
 
 
+
+class TestNamesTheDatabaseWillNotGive(unittest.TestCase):
+    """``rva()``, ``demangle_rtti_name()`` and ``func_name()`` when an API raises.
+
+    All three are name or number helpers that a report and an annotation print,
+    and each has a second chance: the image base has none (the CSV cell is then
+    empty), the demangler has the mangled name itself, and the function name has
+    ``get_short_name()``.  None of those second chances was taken by a test
+    before round 158.
+    """
+
+    def setUp(self):
+        harness.reset_modules()
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        self.rtti = msvc_rtti
+
+    def test_an_image_base_that_cannot_be_read_is_no_rva(self):
+        import ida_nalt
+        saved = ida_nalt.get_imagebase
+        ida_nalt.get_imagebase = lambda: (_ for _ in ()).throw(RuntimeError("no image"))
+        try:
+            self.assertIsNone(self.rtti.rva(0x140001000))
+        finally:
+            ida_nalt.get_imagebase = saved
+        # ... and the normal answers still hold
+        ida_nalt.get_imagebase = lambda: 0x140000000
+        try:
+            self.assertEqual(self.rtti.rva(0x140001000), 0x1000)
+            self.assertIsNone(self.rtti.rva(0x1000))
+        finally:
+            ida_nalt.get_imagebase = saved
+
+    def test_a_demangler_that_raises_still_names_the_class(self):
+        """IDA refuses or raises: the type mangling itself names the class."""
+        import ida_name
+        saved = ida_name.demangle_name
+        ida_name.demangle_name = lambda name, options: (
+            _ for _ in ()).throw(RuntimeError("no demangler"))
+        try:
+            self.assertEqual(self.rtti.demangle_rtti_name(".?AVAnimal@@"), ".?AVAnimal@@")
+            self.assertIsNone(self.rtti.demangle_rtti_name("not a mangling"))
+        finally:
+            ida_name.demangle_name = saved
+
+    def test_a_function_name_comes_from_the_second_api_when_the_first_raises(self):
+        import ida_funcs
+        import ida_name
+        saved = ida_funcs.get_func_name, ida_name.get_short_name
+        ida_funcs.get_func_name = lambda ea: (
+            _ for _ in ()).throw(RuntimeError("no functions"))
+        ida_name.get_short_name = lambda ea: "sub_140001000"
+        try:
+            self.assertEqual(self.rtti.func_name(0x140001000), "sub_140001000")
+        finally:
+            ida_funcs.get_func_name, ida_name.get_short_name = saved
+
+    def test_no_name_at_all_is_none(self):
+        import ida_funcs
+        import ida_name
+        saved = ida_funcs.get_func_name, ida_name.get_short_name
+        ida_funcs.get_func_name = lambda ea: (
+            _ for _ in ()).throw(RuntimeError("no functions"))
+        ida_name.get_short_name = lambda ea: (
+            _ for _ in ()).throw(RuntimeError("no names"))
+        try:
+            self.assertIsNone(self.rtti.func_name(0x140001000))
+        finally:
+            ida_funcs.get_func_name, ida_name.get_short_name = saved
+
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -834,6 +834,25 @@ class TestATypeCommentThatCouldNotBeWritten(unittest.TestCase):
         self.assertEqual(counters, {"type_comments_failed": 1})
         self.assertIn("the type refused it (set_type_cmt)", out)
 
+    def test_a_save_that_raises_is_the_same_sentence_with_its_reason(self):
+        """``save_type()`` answers a bool, but it can also raise -- and does."""
+        class Tif(object):
+            def get_type_cmt(self):
+                return ""
+
+            def set_type_cmt(self, text):
+                return 0
+
+        self.compat.get_named_tinfo = lambda name: Tif()
+        self.compat.save_type = lambda tinfo, name: (
+            _ for _ in ()).throw(RuntimeError("no write access"))
+        counters = {}
+        answer, out = harness.capture_stdout(
+            self.ann.set_type_comment, "Dog", "a note", counters)
+        self.assertFalse(answer)
+        self.assertEqual(counters, {"type_comments_failed": 1})
+        self.assertIn("(RuntimeError: no write access)", out)
+
     def test_a_type_that_cannot_be_saved(self):
         """``set_type_cmt()`` changes the type in memory; the save may fail."""
         class Tif(object):
@@ -914,6 +933,76 @@ class TestTheNamesItCouldNotRead(unittest.TestCase):
             offset = 0
 
         self.assertEqual(pci_annotate.subobject_name(Main()), "")
+
+
+class TestACommentWhenTheStructuresWillNotAnswer(unittest.TestCase):
+    """The annotation when an attribute of the locator raises.
+
+    ``col.bases`` is the base class array of the hierarchy descriptor, read
+    through ``chd.bca``; a database whose descriptor is half known makes that a
+    raise rather than a list.  Three places meet it, and all three were
+    unexecuted before round 158: ``in_a_function()`` (a reference that cannot be
+    looked up), ``comment_vftable()`` (the set of addresses a reference comment
+    must not replace) and ``comment_rtti_structures()`` (the entries of the
+    array).  None of them may cost the comments the run *can* write.
+    """
+
+    def setUp(self):
+        self.img, self.expected = harness.build(harness.MI_CLASSES, x64=True)
+        self.result = harness.quiet(harness.parse, self.img)
+        import image
+        self.cmts = image.IMAGE.cmts
+        import pyclassinformer.pci_annotate as pci_annotate
+        self.ann = pci_annotate
+
+    def unreadable(self, col):
+        """Make ``col.bases`` raise, the way a half-read descriptor does."""
+        col.chd.bca = object()
+        with self.assertRaises(Exception):
+            col.bases
+
+    def test_a_reference_that_cannot_be_looked_up_counts_as_code(self):
+        """A raise is not evidence that the analyst's address is data."""
+        import pyclassinformer.ida_compat as ida_compat
+        saved = ida_compat.func_start
+        ida_compat.func_start = lambda ea: (
+            _ for _ in ()).throw(OSError("no functions"))
+        try:
+            self.assertTrue(self.ann.in_a_function(0x1000))
+        finally:
+            ida_compat.func_start = saved
+
+    def test_an_unreadable_array_costs_the_structure_guard_not_the_comment(self):
+        """The reference is still commented: it is not a structure's address."""
+        col = [c for c in self.result.values() if c.name == "Derived" and not c.offset][0]
+        self.unreadable(col)
+        counters = {}
+        self.ann.comment_vftable(col, counters)
+        self.assertEqual(counters, {"comments": 2})
+        texts = [self.cmts[key] for key in sorted(self.cmts)]
+        self.assertIn("[PyClassInformer] vftable of Derived (2 virtual methods)", texts)
+        self.assertIn("[PyClassInformer] vftable of Derived "
+                      "(possible constructor/destructor)", texts)
+
+    def test_the_array_that_cannot_be_read_leaves_the_two_comments_it_can_write(self):
+        """The descriptor and the array are named; the entries are not invented."""
+        col = [c for c in self.result.values() if c.name == "Derived" and not c.offset][0]
+        self.unreadable(col)
+        counters = {}
+        self.ann.comment_rtti_structures(col, counters)
+        self.assertEqual(counters, {"comments": 2})
+        texts = " ".join(self.cmts[key] for key in sorted(self.cmts))
+        self.assertIn("class hierarchy descriptor of Derived", texts)
+        self.assertIn("base class array of Derived", texts)
+        self.assertNotIn("class hierarchy entry of", texts)
+        self.assertNotIn("base class Base1", texts)
+
+    def test_the_array_it_can_read_is_commented_entry_by_entry(self):
+        """... and the same walked run is five comments, so the two differ."""
+        col = [c for c in self.result.values() if c.name == "Derived" and not c.offset][0]
+        counters = {}
+        self.ann.comment_rtti_structures(col, counters)
+        self.assertEqual(counters, {"comments": 5})
 
 
 class TestRoles(AnnotationBase):

@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import sys
 import tempfile
 import types
 import unittest
@@ -23,6 +24,34 @@ class TestIDACompat(unittest.TestCase):
         self.assertTrue(ida_compat.IS_IDA_95_OR_LATER)
         # the mock does not ship ida_struct, exactly like IDA 9.x
         self.assertFalse(ida_compat.HAS_IDA_STRUCT)
+
+    def test_an_ida_without_ida_pro_still_answers_for_itself(self):
+        """``get_sdk_version()`` asks two modules, and either may be missing.
+
+        ``pro.h:36`` exports the macro from ``ida_pro``; a few builds kept it in
+        ``ida_idaapi``.  A module that cannot be imported is skipped, and the
+        answer then comes from the kernel version string instead of a number
+        that is not there (round 158: the ``continue`` never ran).
+        """
+        import pyclassinformer.ida_compat as ida_compat
+        self.assertEqual(ida_compat.get_sdk_version(), 950)
+        saved = sys.modules.get("ida_pro")
+        sys.modules["ida_pro"] = None        # ``import ida_pro`` now raises
+        try:
+            self.assertEqual(ida_compat.get_sdk_version(), 0)
+        finally:
+            if saved is None:
+                del sys.modules["ida_pro"]
+            else:
+                sys.modules["ida_pro"] = saved
+        self.assertEqual(ida_compat.get_sdk_version(), 950)
+
+    def test_has_module_answers_false_for_a_module_that_is_not_there(self):
+        """The plugin asks this before it imports an optional module."""
+        import pyclassinformer.ida_compat as ida_compat
+        self.assertTrue(ida_compat.has_module("ida_bytes"))
+        self.assertFalse(ida_compat.has_module("ida_enum"))       # removed in 9.0
+        self.assertFalse(ida_compat.has_module("ida_not_a_module"))
 
     def test_xref_exact_flag_is_used_when_available(self):
         import pyclassinformer.ida_compat as ida_compat
@@ -292,6 +321,42 @@ class TestPCIUtils(unittest.TestCase):
         self.assertEqual(len(methods), 2)
         self.assertNotIn("is longer than", output)
 
+    def test_a_string_api_that_raises_still_reads_the_name(self):
+        """``get_strlit_contents()`` raises: the byte-wise scan names the class.
+
+        The scan is the fallback for bytes IDA has not typed; an IDA whose
+        string API raises used to cost the whole class name, and the fallback
+        makes the two failures one answer (round 158).
+        """
+        import ida_bytes
+        info = list(self.expected["vftables"].values())[0]
+        td_ea = info["td"] + 16
+        saved = ida_bytes.get_strlit_contents
+        ida_bytes.get_strlit_contents = lambda *args, **kwargs: (
+            _ for _ in ()).throw(OSError("no string API"))
+        try:
+            self.assertEqual(self.u.get_strlit(td_ea), b".?AVAnimal@@")
+        finally:
+            ida_bytes.get_strlit_contents = saved
+
+    def test_a_byte_read_that_raises_is_no_name(self):
+        """The scan measured the length; the bytes themselves raise: nothing.
+
+        - and not a half-read name, which would be a class no binary has.
+        """
+        import ida_bytes
+        info = list(self.expected["vftables"].values())[0]
+        td_ea = info["td"] + 16
+        saved = ida_bytes.get_strlit_contents, ida_bytes.get_bytes
+        ida_bytes.get_strlit_contents = lambda *args, **kwargs: None
+        ida_bytes.get_bytes = lambda *args, **kwargs: (
+            _ for _ in ()).throw(OSError("no bytes"))
+        try:
+            self.assertIsNone(self.u.get_strlit(td_ea))
+            self.assertIsNone(self.u.get_strlen(td_ea))
+        finally:
+            ida_bytes.get_strlit_contents, ida_bytes.get_bytes = saved
+
     def test_a_member_offset_comes_from_soff_or_from_bits(self):
         """``udm_t`` keeps the offset in bits; ``soff`` is already bytes.
 
@@ -414,6 +479,137 @@ class TestPCIUtils(unittest.TestCase):
         self.assertFalse(self.u.valid_ptr(0))
         self.assertFalse(self.u.valid_ptr(0xFFFFFFFFFFFFFFFF))
 
+
+
+class TestTheOffsetOfALocatorWithoutALayout(unittest.TestCase):
+    """``get_col_offs_by_cols()``: three answers, in the order of their warrant.
+
+    The offset of a vftable inside its object is the ``offset`` member of the
+    complete object locator.  The parser knows the member's position from the
+    layout spec, then asks the structure itself, and finally falls back to where
+    the header puts it -- one dword after the signature -- so a database whose
+    type of the locator is unknown still reads the right field.  The last answer
+    was never taken before round 158, and a wrong one would put every base
+    subobject of a multiple-inheritance class at offset 0.
+    """
+
+    def setUp(self):
+        self.img, self.expected = harness.build(harness.MI_CLASSES, x64=True)
+        self.result = harness.quiet(harness.parse, self.img)
+        import pyclassinformer.pci_utils as pci_utils
+        self.u = pci_utils.utils.get(refresh=True)
+
+    def test_the_layout_spec_is_the_first_answer(self):
+        col = [c for c in self.result.values() if c.offset][0]
+        self.assertEqual(col.offsets.get("offset"), 4)
+        self.assertEqual(self.u.get_col_offs_by_cols([col]), [col.offset])
+
+    def test_a_locator_with_no_layout_at_all_is_read_at_the_documented_offset(self):
+        subobjects = [c for c in self.result.values() if c.offset]
+        self.assertTrue(subobjects, "the fixture should build a base subobject")
+        for col in subobjects:
+            class NoLayout(object):
+                ea = col.ea
+                struc = None
+                offsets = None      # ``.get()`` raises, as an absent spec does
+
+            self.assertEqual(self.u.get_col_offs_by_cols([NoLayout()]),
+                             [col.offset],
+                             "the fallback read the wrong dword of {:#x}".format(col.ea))
+
+
+class TestTheUtilsWhenTheDatabaseWillNotAnswer(unittest.TestCase):
+    """The per-database context: three answers that are defaults, not errors.
+
+    ``utils()`` decides the pointer width, the reference type and whether the
+    target is 32-bit ARM when it is built.  A processor IDA cannot name, a
+    vftable object without RTTI descriptors during a grouping, and an xref walk
+    that raises are all "unknown" -- and each has to leave the run with a usable
+    context instead of a traceback (round 158: none of the three handlers had
+    ever run).
+    """
+
+    def setUp(self):
+        self.img, self.expected = harness.build(harness.SI_CLASSES, x64=True)
+        self.result = harness.quiet(harness.parse, self.img)
+        import pyclassinformer.pci_utils as pci_utils
+        self.pci_utils = pci_utils
+        self.u = pci_utils.utils.get(refresh=True)
+
+    def tearDown(self):
+        # the patched processor must not outlive the test: every later test
+        # builds its context from the database that is open
+        self.pci_utils.utils.get(refresh=True)
+
+    def test_a_processor_that_cannot_be_named_is_not_arm(self):
+        """``ida_idp.ph.id`` raises: the target is not known to be ARM."""
+        import ida_idp
+
+        class NoProcessor(object):
+            def __getattr__(self, name):
+                raise RuntimeError("no processor")
+
+        saved = ida_idp.ph
+        ida_idp.ph = NoProcessor()
+        try:
+            u = self.pci_utils.utils.get(refresh=True)
+        finally:
+            ida_idp.ph = saved
+        self.assertFalse(u.is_arm32)
+        self.assertTrue(self.pci_utils.utils.get(refresh=True).x64)
+
+    def test_a_vftable_with_no_descriptor_has_nothing_to_group_by(self):
+        """No type descriptor and no hierarchy descriptor: the class is itself."""
+        import types
+        symbol = types.SimpleNamespace(ea=0x7000, tdea=None, chdea=None,
+                                       offset=0, tid=0, name="Dog")
+        grouped = self.u.get_cols_by_col(symbol, {symbol.ea: symbol})
+        self.assertEqual([col.ea for col in grouped], [symbol.ea])
+
+    def test_an_object_without_descriptors_is_skipped_in_the_grouping(self):
+        """One descriptor known: the others are compared, and an object that has
+        neither is skipped instead of ending the grouping."""
+        import types
+        half = types.SimpleNamespace(ea=0x7000, tdea=0x140003000, chdea=None,
+                                     offset=0, tid=0, name="Dog")
+        same = types.SimpleNamespace(ea=0x7100, tdea=0x140003000, chdea=None,
+                                     offset=0, tid=0, name="Dog")
+        plain = types.SimpleNamespace(ea=0x999)
+        grouped = self.u.get_cols_by_col(
+            half, {half.ea: half, same.ea: same, plain.ea: plain})
+        self.assertEqual(sorted(col.ea for col in grouped), [half.ea, same.ea])
+
+    def test_an_xref_that_both_descriptors_point_at_adds_the_locator(self):
+        """The xref check adds what the descriptors did not find."""
+        import types
+        half = types.SimpleNamespace(ea=0x7000, tdea=0x140003000, chdea=None,
+                                     offset=0, tid=0, name="Dog")
+        elsewhere = types.SimpleNamespace(ea=0x7200, tdea=0x140004000,
+                                          chdea=None, offset=0, tid=0, name="Cat")
+        saved = self.u.get_refs_to
+        # both the type descriptor and the tid are only referenced from 0x7200
+        self.u.get_refs_to = lambda ea, exact=True: [elsewhere.ea]
+        try:
+            grouped = self.u.get_cols_by_col(
+                half, {half.ea: half, elsewhere.ea: elsewhere})
+        finally:
+            self.u.get_refs_to = saved
+        self.assertEqual(sorted(col.ea for col in grouped),
+                         [half.ea, elsewhere.ea])
+
+    def test_an_xref_walk_that_raises_keeps_the_grouping_it_has(self):
+        """The xref check is the last chance; it must not take the answer away."""
+        import types
+        half = types.SimpleNamespace(ea=0x7000, tdea=0x140003000, chdea=None,
+                                     offset=0, tid=0, name="Dog")
+        saved = self.u.get_refs_to
+        self.u.get_refs_to = lambda ea, exact=True: (
+            _ for _ in ()).throw(RuntimeError("no xrefs"))
+        try:
+            grouped = self.u.get_cols_by_col(half, {half.ea: half})
+        finally:
+            self.u.get_refs_to = saved
+        self.assertEqual([col.ea for col in grouped], [half.ea])
 
 class TestBytesTolerance(unittest.TestCase):
     """The plugin must not depend on str vs bytes of the string getters."""
