@@ -85,14 +85,32 @@ MAX_FOLDER_NAME = 240
 
 
 def sanitize_name(name):
-    """Make a class name usable as a directory entry name."""
+    """Make a class name usable as a directory entry name.
+
+    A folder name has to be one entry name (a separator cannot start a new
+    folder) and short, so a name that cannot be one is changed: a separator
+    becomes ``_`` and a name longer than :data:`MAX_FOLDER_NAME` is cut.  A
+    changed name is no longer the class name, and two classes whose names
+    differ only in the part that was changed would share one folder -- the tree
+    would then list the methods of ``NS/A`` under the class ``NS_A`` (round
+    148).  So a name that had to be changed is tagged with a digest of the name
+    the class *has*: a separator-only difference keeps two folders, and the
+    same class always gets the same folder.
+    """
     if not name:
         return "unknown"
+    wanted = name
     for c in ("/", "\\", "\0"):
         name = name.replace(c, "_")
     if len(name) > MAX_FOLDER_NAME:
-        digest = hashlib.sha1(name.encode("utf-8", "replace")).hexdigest()[:8]
-        name = "{}+{}".format(name[:MAX_FOLDER_NAME], digest)
+        name = name[:MAX_FOLDER_NAME]
+    if name != wanted:
+        # the digest of the name before it was changed: the same rule for a
+        # separator and for a length, and two names that were changed cannot
+        # end up the same (a long name's digest used to be taken after the
+        # separators were replaced, so ``A/B`` and ``A_B`` still met)
+        digest = hashlib.sha1(wanted.encode("utf-8", "replace")).hexdigest()[:8]
+        name = "{}+{}".format(name, digest)
     return name
 
 

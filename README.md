@@ -205,9 +205,10 @@ analysis settings (see "IDA 9.5 compatibility notes" below). In short:
   (`Warning: the vftable at 0x... is longer than the method walk reads (max_entries = 8192). The slots after that are not reported.`
   -- the row and the JSON then say the list was *cut*, not that the vftable
   ended), a class name longer
-  than a folder name may be (it is shortened and tagged with a short hash of the
-  full name, so two long names cannot land in the same Method Classifier
-  folder), a vftable symbol outside the searched area (only the searched area is
+  than a folder name may be, or one that holds a path separator (a too-long name
+  is cut and a separator is replaced, and either way the folder name is tagged
+  with a short hash of the class name, so two classes cannot land in the same
+  Method Classifier folder -- round 148), a vftable symbol outside the searched area (only the searched area is
   searched - the note says what it did not look at and how to look at it), and a
   vftable symbol this parser cannot read (a name only a demangler can split is
   not guessed at, but it is named), and a method walk that stopped at a slot
@@ -1863,7 +1864,7 @@ rounds, the widgets and the exports.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 92 things that comparison fixed. Round 112 also turned the
+each one — and the 93 things that comparison fixed. Round 112 also turned the
 sweep on `pyclassinformer_plugin.py` itself: the file IDA loads was outside it,
 so its calls and citations were the only ones nobody had compared, and the two
 names it had never mentioned (`detach_action_from_toolbar`, `unregister_timer`)
