@@ -1191,10 +1191,6 @@ class RTTIBaseClassDescriptor(RTTIStruc):
         ida_compat.apply_struct(ea, cls.size, cls.info)
 
     @property
-    def short_flags(self):
-        return flags_to_short(self.attributes, BCD_FLAGS)
-
-    @property
     def pmd(self):
         return "({},{},{})".format(self.mdisp, self.pdisp, self.vdisp)
 

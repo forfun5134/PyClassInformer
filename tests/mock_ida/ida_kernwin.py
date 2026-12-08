@@ -517,8 +517,15 @@ class Choose(object):
     CHCOL_DRAGHINT = CHCOL_DRAGHINT
     CHCOL_INODENAME = CHCOL_INODENAME
 
-    NOTHING_CHANGED = (0,)
-    ALL_CHANGED = (1,)
+    # the answer of ins()/del()/edit()/enter()/refresh(), one scalar each:
+    # ``NOTHING_CHANGED 0``, ``ALL_CHANGED 1``, ``SELECTION_CHANGED 2``
+    # (py_kernwin_choose.py:101-104).  They were tuples here until round 163,
+    # which is what an example *returns* -- ``(Choose.ALL_CHANGED, n)`` -- and
+    # not what the constant is, so the plugin's ``(Choose.NOTHING_CHANGED, )``
+    # was a tuple inside a tuple and no test could tell.
+    NOTHING_CHANGED = 0
+    ALL_CHANGED = 1
+    SELECTION_CHANGED = 2
     #: the choosers ``Refresh()`` was called on, in order
     REFRESHED = []
 

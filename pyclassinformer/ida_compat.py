@@ -170,8 +170,6 @@ IDA_VERSION = get_ida_version()
 #: IDA 9.0 removed ida_struct / ida_enum and made structures plain types
 #: (the 9.2, 9.4 and 9.5 SDKs have no ida_struct.py / ida_enum.py)
 IS_IDA_9_OR_LATER = IDA_VERSION >= (9, 0)
-#: IDA 9.5 (SDK 950) added ida_xref.XREF_EXACT; 9.2 and 9.4 do not have it
-IS_IDA_95_OR_LATER = IDA_VERSION >= (9, 5)
 
 try:
     import ida_struct

@@ -1,11 +1,13 @@
-"""Two rules about the source itself: no import nobody reads, and the Python
-the README promises.
+"""Three rules about the source itself: no import nobody reads, no module
+constant nobody reads, and the Python the README promises.
 
 The offline suite is the only gate this repository has, so a rule whose tool
 nobody runs is a rule that goes stale: three unused imports sat in ``tests/``
-until round 157, and the README's "tested on Python 3.8" had nothing behind it
-but care.  Both rules below are stdlib-only and read the syntax tree, so an
-import wrapped over three lines is seen as well as a one-line one.
+until round 157, ``ida_compat.IS_IDA_95_OR_LATER`` was defined, documented and
+read by nothing but the test that asserted its value until round 163, and the
+README's "tested on Python 3.8" had nothing behind it but care.  All three rules
+below are stdlib-only and read the syntax tree, so an import wrapped over three
+lines is seen as well as a one-line one.
 """
 
 import ast
@@ -99,6 +101,72 @@ def unused_imports(text):
     return problems
 
 
+def exported(tree):
+    """The names an ``__all__`` of this module lists: meant to be read outside."""
+    found = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Assign):
+            continue
+        if not any(isinstance(target, ast.Name) and target.id == "__all__"
+                   for target in node.targets):
+            continue
+        if not isinstance(node.value, (ast.List, ast.Tuple)):
+            continue
+        for element in node.value.elts:
+            if isinstance(element, ast.Constant) and isinstance(element.value, str):
+                found.add(element.value)
+    return found
+
+
+def unread_constants(sources):
+    """``[(index, name)]`` for every module-level name no source reads.
+
+    ``sources`` is one source text per file of the package, so a constant read
+    from another module of it counts as read -- by name (``from x import C``)
+    or through the module (``x.C``).  A module-level assignment nobody reads is
+    a decision someone wrote down and then did not take; the name alone still
+    looks like an answer (``IS_IDA_95_OR_LATER``), which is why it is worth a
+    red check rather than a comment.
+    """
+    trees = [ast.parse(text) for text in sources]
+    read = set()
+    for tree in trees:
+        read |= exported(tree)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+                read.add(node.id)
+            elif isinstance(node, ast.Attribute):
+                read.add(node.attr)
+            elif isinstance(node, ast.ImportFrom):
+                for alias in node.names:
+                    read.add(alias.asname or alias.name)
+    problems = []
+    for index, tree in enumerate(trees):
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and len(node.targets) == 1:
+                target = node.targets[0]
+            elif isinstance(node, ast.AnnAssign):
+                target = node.target
+            else:
+                continue
+            if not isinstance(target, ast.Name) or target.id in read:
+                continue
+            if target.id.startswith("__") and target.id.endswith("__"):
+                # ``__all__`` is read by the importer, not by this package
+                continue
+            problems.append((index, target.id))
+    return problems
+
+
+def plugin_sources():
+    """``[(path, text)]`` for the files IDA loads: the package and the plugin."""
+    paths = [os.path.join(ROOT, "pyclassinformer_plugin.py")]
+    package = os.path.join(ROOT, "pyclassinformer")
+    paths += [os.path.join(package, name) for name in sorted(os.listdir(package))
+              if name.endswith(".py")]
+    return [(os.path.relpath(path, ROOT), read(path)) for path in paths]
+
+
 class TestTheSourceItself(unittest.TestCase):
     """The two rules, and a check that each rule can still see a problem."""
 
@@ -132,6 +200,37 @@ class TestTheSourceItself(unittest.TestCase):
                 "    import os\n"
                 "    return 1\n")
         self.assertEqual([(2, "os")], unused_imports(text))
+
+    def test_no_module_constant_is_written_in_vain(self):
+        """A constant nothing reads is a stale answer, not a decision.
+
+        ``ida_compat.IS_IDA_95_OR_LATER`` was documented as "9.5 added
+        ``XREF_EXACT``", and the line that uses the flag asks the module for it
+        (``XREF_EXACT = getattr(...)``) instead, so the constant answered a
+        question nothing asked -- while the test of it asserted the value and
+        said the module was right.  Round 163 removed it; the rule is here so
+        the next one is a red check.
+        """
+        sources = plugin_sources()
+        problems = ["%s defines %s and nothing reads it" % (sources[index][0], name)
+                    for index, name in unread_constants([text for _, text in sources])]
+        self.assertEqual([], problems)
+
+    def test_the_rule_still_sees_a_constant_nobody_reads(self):
+        """A scanning rule that cannot fail is a rule that proves nothing."""
+        # ``TIMEOUT`` is read -- by ``OTHER``, which nothing reads
+        self.assertEqual([(0, "OTHER")],
+                         unread_constants(["TIMEOUT = 30\nOTHER = TIMEOUT\n"]))
+        # a read in another module of the package, by name or through it
+        self.assertEqual([], unread_constants(
+            ["TIMEOUT = 30\n", "from a import TIMEOUT\nprint(TIMEOUT)\n"]))
+        self.assertEqual([], unread_constants(
+            ["TIMEOUT = 30\n", "import a\nprint(a.TIMEOUT)\n"]))
+        # a name an ``__all__`` lists is meant for a caller outside the package
+        self.assertEqual([], unread_constants(
+            ['TIMEOUT = 30\n__all__ = ["TIMEOUT"]\n']))
+        # ... and an annotated constant is a constant too
+        self.assertEqual([(0, "TIMEOUT")], unread_constants(["TIMEOUT: int = 30\n"]))
 
     def test_every_file_parses_as_python_38(self):
         """The README says "tested on Python 3.8"; this is the syntax half.

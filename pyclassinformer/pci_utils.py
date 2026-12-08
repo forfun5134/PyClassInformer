@@ -587,13 +587,6 @@ class utils(object):
         for xref in idautils.XrefsTo(ea, flags):
             yield xref.frm
 
-    @classmethod
-    def get_refs_to_by_type_name(cls, name):
-        tif = ida_typeinf.tinfo_t()
-        if tif.get_named_type(None, name, ida_typeinf.BTF_STRUCT):
-            for xref in cls.get_refs_to(tif.get_tid()):
-                yield xref
-
     @staticmethod
     def get_moff_by_name(struc, name):
         """Return the byte offset of a member of a structure."""
