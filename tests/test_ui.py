@@ -744,6 +744,34 @@ class TestExportActions(unittest.TestCase):
         _, output = harness.capture_stdout(action.activate, None)
         self.assertIn("Nothing to export", output)
 
+    def test_a_list_whose_rows_cannot_be_read_exports_nothing(self):
+        """The window outlives the database it was built from, and raises.
+
+        ``CURRENT["chooser"]`` keeps the last list; asking it for its rows after
+        the database is gone raises rather than answering None, and the answer
+        has to be the same one as "no list at all" -- the sentence a person can
+        act on -- instead of a traceback from a menu entry (round 158).
+        """
+        import pyclassinformer.pci_chooser as pci_chooser
+        import pyclassinformer.pci_report as pci_report
+        pci_report.remember(None)
+
+        class Gone(object):
+            database = None
+
+            @property
+            def data(self):
+                raise RuntimeError("the database is gone")
+
+        pci_chooser.CURRENT["chooser"] = Gone()
+        try:
+            action = pci_chooser.export_action_t("json")
+            answer, out = harness.capture_stdout(action.activate, None)
+        finally:
+            pci_chooser.CURRENT["chooser"] = None
+        self.assertEqual(answer, 1)
+        self.assertIn("Nothing to export", out)
+
     def test_a_list_of_another_database_is_not_exported(self):
         """A window can outlive the ``File > Open`` that showed another database.
 

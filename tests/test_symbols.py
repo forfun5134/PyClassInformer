@@ -34,6 +34,52 @@ class _raising(object):
         return False
 
 
+
+class TestASymbolTheDatabaseWillNotRead(unittest.TestCase):
+    """The name of a vftable when an API raises instead of answering.
+
+    ``class_name_from_vftable_symbol()`` asks IDA's demangler, and a database
+    whose demangler refuses or raises still carries the mangled name -- which
+    this parser reads itself.  ``symbol_vftables()`` walks *every* name in the
+    database, so a raise in that walk must cost the walk and not the run.
+    Neither handler was entered before round 158.
+    """
+
+    def setUp(self):
+        harness.reset_modules()
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        self.rtti = msvc_rtti
+
+    def test_a_raising_demangler_still_gives_the_class(self):
+        import ida_name
+        with _raising(ida_name, "demangle_name", RuntimeError("no demangler")):
+            self.assertEqual(self.rtti.class_name_from_vftable_symbol("??_7Dog@@6B@"),
+                             "Dog")
+
+    def test_a_demangler_that_answers_nothing_gives_the_class_too(self):
+        import ida_name
+        saved = ida_name.demangle_name
+        ida_name.demangle_name = lambda name, options: ""
+        try:
+            self.assertEqual(self.rtti.class_name_from_vftable_symbol("??_7Dog@@6B@"),
+                             "Dog")
+        finally:
+            ida_name.demangle_name = saved
+
+    def test_a_walk_over_the_names_that_raises_is_no_vftable_at_all(self):
+        import idautils
+        with _raising(idautils, "Names", RuntimeError("no names")):
+            found, unreadable = self.rtti.symbol_vftables()
+        self.assertEqual((found, unreadable), ([], []))
+
+    def test_ranges_that_cannot_be_read_answer_no(self):
+        """``in_ranges()`` is a filter; a malformed range drops the address."""
+        self.assertTrue(self.rtti.in_ranges(0x1000, None))
+        self.assertTrue(self.rtti.in_ranges(0x1000, [(0x1000, 0x2000)]))
+        self.assertFalse(self.rtti.in_ranges(0x3000, [(0x1000, 0x2000)]))
+        self.assertFalse(self.rtti.in_ranges(0x1000, [(0x1000,)]))
+
+
 class TestVftableSymbols(unittest.TestCase):
     """The symbol of a vftable, in both spellings MSVC and IDA use."""
 

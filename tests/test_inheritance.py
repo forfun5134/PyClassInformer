@@ -213,5 +213,48 @@ class TestHierarchyOrder(unittest.TestCase):
             msvc_rtti.RTTICompleteObjectLocator.get_hierarchy_order(c), "")
 
 
+
+class TestTheBaseNamesFromTheTypes(unittest.TestCase):
+    """``base_names_from_types()``: the hierarchy a PDB can still give.
+
+    The parser reads the hierarchy out of the binary; when that fails (a damaged
+    descriptor, a binary built without RTTI) the type information may still know
+    the class, and ``pci_port``/``pci_report`` then answer with these names.
+    A type system that raises instead of answering has to cost the base classes
+    and not the run -- both handlers were never entered before round 158.
+    """
+
+    def setUp(self):
+        import pyclassinformer.ida_compat as ida_compat
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        self.compat = ida_compat
+        self.rtti = msvc_rtti
+        self.saved = (ida_compat.get_named_tinfo, ida_compat.base_class_names)
+        self.addCleanup(self.restore)
+
+    def restore(self):
+        self.compat.get_named_tinfo, self.compat.base_class_names = self.saved
+
+    def test_the_names_the_type_knows_and_nothing_else(self):
+        self.compat.get_named_tinfo = lambda name: object()
+        self.compat.base_class_names = lambda tif: [(0, "class Animal"),
+                                                    (8, "NS::Base"), (12, "")]
+        self.assertEqual(self.rtti.base_names_from_types("Dog"),
+                         ["Animal", "NS::Base"])
+
+    def test_a_type_system_that_raises_costs_the_names(self):
+        """The lookup raises: no hierarchy, and the caller still has a name."""
+        self.compat.get_named_tinfo = lambda name: (
+            _ for _ in ()).throw(OSError("no type system"))
+        self.assertEqual(self.rtti.base_names_from_types("Dog"), [])
+
+    def test_base_classes_that_cannot_be_read_cost_the_names(self):
+        self.compat.get_named_tinfo = lambda name: object()
+        self.compat.base_class_names = lambda tif: (
+            _ for _ in ()).throw(OSError("no base classes"))
+        self.assertEqual(self.rtti.base_names_from_types("Dog"), [])
+
+
+
 if __name__ == "__main__":
     unittest.main()
