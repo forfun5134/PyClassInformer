@@ -1156,5 +1156,66 @@ class TestNamesTheDatabaseWillNotGive(unittest.TestCase):
 
 
 
+
+class TestAStructureThatCouldNotBeRead(unittest.TestCase):
+    """The two RTTI structures whose bytes are not there at all.
+
+    ``ida_bytes.get_32bit()`` answers a value or raises.  A descriptor whose
+    reads raise keeps the "not there" defaults it was built with (round 159
+    checked that all four of them do), so the parser has to reject it exactly
+    the way it rejects a zeroed pointer: without losing the class, and without
+    telling the user a reason it knows.  Before this round the hierarchy
+    descriptor was reported as "ignored (unknown reason)".
+    """
+
+    def setUp(self):
+        harness.reset_modules()
+        self.img, self.expected = harness.build(harness.MI_CLASSES, x64=True)
+        self.result = harness.quiet(harness.parse, self.img)
+        self.derived = [c for c in self.result.values()
+                        if c.name == "Derived" and not c.offset][0]
+
+    def parse_raising_at(self, ea):
+        """Parse a fresh image whose ``get_32bit()`` raises at one address."""
+        import ida_bytes
+        real = ida_bytes.get_32bit
+
+        def get(addr):
+            if addr == ea:
+                raise OSError("no bytes at {:#x}".format(addr))
+            return real(addr)
+
+        ida_bytes.get_32bit = get
+        try:
+            img, _expected = harness.build(harness.MI_CLASSES, x64=True)
+            return harness.capture_stdout(harness.parse, img)
+        finally:
+            ida_bytes.get_32bit = real
+
+    def test_a_hierarchy_descriptor_that_cannot_be_read_says_why(self):
+        """The reason is known: the sentence must not say "unknown"."""
+        result, out = self.parse_raising_at(self.derived.chdea)
+        self.assertIn("is ignored (could not be read (OSError: no bytes", out)
+        self.assertNotIn("unknown reason", out)
+        # the class is still reported, and the report still renders
+        self.assertEqual(sorted(col.name for col in result.values()),
+                         ["Base1", "Base2", "Derived", "Derived"])
+        import pyclassinformer.pci_report as pci_report
+        self.assertIn("Derived", pci_report.build_text(result, summary=False))
+
+    def test_an_entry_whose_bytes_cannot_be_read_is_counted_not_fatal(self):
+        """One base class entry is lost; the class and the other entry stay."""
+        entry = self.derived.bases[1]
+        result, out = self.parse_raising_at(entry.ea)
+        self.assertIn("1 entry in the RTTIBaseClassArray at {:#x}"
+                      .format(self.derived.chd.bca.ea), out)
+        self.assertIn("is not mapped", out)
+        self.assertNotIn("parsing the class hierarchy", out)
+        kept = [col for col in result.values()
+                if col.name == "Derived" and not col.offset][0]
+        self.assertEqual([bcd.name for bcd in kept.bases], ["Derived", "Base2"])
+
+
+
 if __name__ == "__main__":
     unittest.main()

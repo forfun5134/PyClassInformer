@@ -831,5 +831,187 @@ def _raise(*args, **kwargs):
     raise RuntimeError("this API is not here")
 
 
+
+class TestALookupThatRaises(CompatTestCase):
+    """The questions this layer asks a database that will not answer.
+
+    ``get_named_type_tid()``, ``tinfo_t.get_udt_details()`` and
+    ``get_input_file_path()`` all *answer*; a database that raises instead has
+    to be read as "not there", which is what each of these handlers does -- and
+    none of them had ever run before round 159.
+    """
+
+    def fake_tif(self, **overrides):
+        """A ``tinfo_t`` stand-in: only the four answers the checks ask for."""
+        class Fake(object):
+            def is_struct(self):
+                return True
+
+            def get_size(self):
+                return 12
+
+            def get_udt_details(self, udt):
+                # the mock's udt_type_data_t cannot be filled from outside;
+                # the check that reads it is another test's subject
+                return True
+
+            def get_tid(self):
+                return 0x1000
+
+        fake = Fake()
+        for name, answer in overrides.items():
+            setattr(fake, name, answer)
+        return fake
+
+    def boom(self, message="no answer"):
+        def raise_it(*args, **kwargs):
+            raise RuntimeError(message)
+        return raise_it
+
+    def test_a_type_lookup_that_raises_is_no_type(self):
+        import ida_typeinf
+        saved = ida_typeinf.get_named_type_tid
+        ida_typeinf.get_named_type_tid = self.boom()
+        try:
+            self.assertFalse(self.ida_compat._type_exists("NothingHere"))
+        finally:
+            ida_typeinf.get_named_type_tid = saved
+
+    def test_a_type_whose_members_cannot_be_read_is_kept_not_replaced(self):
+        """``None`` means "I cannot tell": the type is not recreated."""
+        saved = self.ida_compat._tinfo_by_name
+        self.ida_compat._tinfo_by_name = lambda name: self.fake_tif(
+            get_udt_details=self.boom())
+        try:
+            self.assertIsNone(self.ida_compat._existing_struct_matches(
+                "RTTITypeDescriptor", {"signature": 0}, 12))
+        finally:
+            self.ida_compat._tinfo_by_name = saved
+
+    def test_a_type_whose_id_cannot_be_read_is_kept_not_replaced(self):
+        saved = self.ida_compat._tinfo_by_name
+        self.ida_compat._tinfo_by_name = lambda name: self.fake_tif(
+            get_tid=self.boom())
+        try:
+            self.assertIsNone(self.ida_compat._existing_struct_matches(
+                "RTTITypeDescriptor", {}, 12))
+        finally:
+            self.ida_compat._tinfo_by_name = saved
+
+    def test_the_three_questions_of_a_struct_id_all_raise(self):
+        """``get_struct_tid()`` asks three APIs and answers BADADDR if none can."""
+        import ida_idaapi
+        import ida_typeinf
+        import idc
+        saved_tid, saved_id = ida_typeinf.get_named_type_tid, idc.get_struc_id
+        saved_tinfo = self.ida_compat._tinfo_by_name
+        ida_typeinf.get_named_type_tid = self.boom()
+        idc.get_struc_id = self.boom()
+        self.ida_compat._tinfo_by_name = lambda name: self.fake_tif(get_tid=self.boom())
+        try:
+            self.assertEqual(self.ida_compat.get_struct_tid("RTTITypeDescriptor"),
+                             ida_idaapi.BADADDR)
+        finally:
+            ida_typeinf.get_named_type_tid, idc.get_struc_id = saved_tid, saved_id
+            self.ida_compat._tinfo_by_name = saved_tinfo
+
+    def test_a_database_whose_path_cannot_be_named_registers_again(self):
+        """The key of a registration is the database; without one, no caching.
+
+        The second call may answer "conflict" in the mock (its type does not
+        report back the layout it was given), which is another test's subject;
+        this one checks the registration was asked for twice.
+        """
+        import ida_nalt
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        calls = []
+        saved_path = ida_nalt.get_input_file_path
+        saved_create = self.ida_compat.create_struct
+
+        def create(name, members, x64):
+            calls.append(name)
+            return saved_create(name, members, x64)
+
+        ida_nalt.get_input_file_path = self.boom()
+        self.ida_compat.create_struct = create
+        try:
+            harness.capture_stdout(
+                msvc_rtti.RTTITypeDescriptor.ensure_registered, force=True)
+            harness.capture_stdout(msvc_rtti.RTTITypeDescriptor.ensure_registered)
+        finally:
+            ida_nalt.get_input_file_path = saved_path
+            self.ida_compat.create_struct = saved_create
+        # no key, no cache: the registration is asked for twice
+        self.assertEqual(calls, ["RTTITypeDescriptor", "RTTITypeDescriptor"])
+
+
+
+
+class TestABackendThatWillNotAnswer(CompatTestCase):
+    """The legacy backend, when one member or the size of the type is refused.
+
+    ``idc.add_struc_member()`` answers an error code and ``idc.get_struc_size()``
+    answers a size; both can raise instead.  A string member that is refused is
+    cosmetic (the structure is still the right shape), and a size that cannot be
+    read is no reason to throw away a structure that was created -- the offsets
+    come from the spec, not from the database.  Neither handler had ever run
+    before round 159.
+
+    The names are ones no other test uses: a type left in the mock's store by an
+    earlier test would send ``create_struct()`` down another path, and the test
+    would pass without ever entering the handler it is for.
+    """
+
+    def setUp(self):
+        CompatTestCase.setUp(self)
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        self.members = msvc_rtti.RTTITypeDescriptor.get_members()
+
+    def test_a_string_member_ida_will_not_take_is_cosmetic(self):
+        import idc
+        saved = idc.add_struc_member
+
+        def add(sid, name, *args, **kwargs):
+            if name == "name":
+                raise RuntimeError("no string members here")
+            return saved(sid, name, *args, **kwargs)
+
+        idc.add_struc_member = add
+        try:
+            info, out = harness.capture_stdout(
+                self.ida_compat.create_struct, "PciStringMember",
+                self.members, True, prefer_legacy=True)
+        finally:
+            idc.add_struc_member = saved
+        self.assertTrue(info.applied, out)
+        self.assertEqual(info.backend, "legacy")
+        # the refused member was skipped, not counted as a refusal: the type
+        # was kept, with the layout of the spec
+        self.assertEqual(info.offsets, {"pVFTable": 0, "spare": 8, "name": 16})
+        self.assertNotIn("IDA refused", out)
+
+    def test_a_size_that_cannot_be_read_still_creates_the_type(self):
+        """A size of zero means "not known", not "another size"."""
+        import idc
+        saved = idc.get_struc_size
+
+        def size(sid):
+            raise RuntimeError("no size")
+
+        idc.get_struc_size = size
+        try:
+            info, out = harness.capture_stdout(
+                self.ida_compat.create_struct, "PciUnknownSize",
+                self.members, True, prefer_legacy=True)
+        finally:
+            idc.get_struc_size = saved
+        self.assertTrue(info.applied, out)
+        self.assertEqual(info.backend, "legacy")
+        self.assertNotIn("was created with size", out)
+        # the layout still comes from the spec, not from the database
+        self.assertEqual(info.size, self.ida_compat.compute_layout(self.members, True)[1])
+
+
+
 if __name__ == "__main__":
     unittest.main()

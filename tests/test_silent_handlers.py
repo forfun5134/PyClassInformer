@@ -60,7 +60,6 @@ SILENT = {
     ("ida_compat.py", "has_module"): (1, PROBE),
     ("method_classifier.py", "<module>"): (2, PROBE),
     ("msvc_rtti.py", "RTTIBaseClassDescriptor.__init__"): (1, FALLBACK),
-    ("msvc_rtti.py", "RTTIClassHierarchyDescriptor.__init__"): (1, FALLBACK),
     ("msvc_rtti.py", "RTTICompleteObjectLocator.__init__"): (1, FALLBACK),
     ("msvc_rtti.py", "RTTICompleteObjectLocator.name_vftable"): (1, FALLBACK),
     ("msvc_rtti.py", "RTTIStruc.ensure_registered"): (1, FALLBACK),
