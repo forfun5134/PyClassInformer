@@ -1264,5 +1264,103 @@ class TestTheArrayCopy(CompatTestCase):
 
 
 
+
+class TestTheSameParseAtEveryVersion(CompatTestCase):
+    """The report of one binary does not depend on the IDA version.
+
+    What the version changes is *where* the structures are created -- the type
+    system from 9.0 on, the ``idc`` wrappers before that -- and which module
+    reads a segment.  The offsets never come from the database, so the dump, the
+    summary and the warnings of the same binary have to come out the same at
+    7.6, 8.4, 9.0 and 9.5; the JSON is the one place that records the version,
+    and it has to be the only thing that differs.
+
+    The decision itself is one constant (``IS_IDA_9_OR_LATER``), computed at
+    import; this test sets it where ``create_struct()`` reads it, and checks
+    ``get_ida_version()`` against the number it set, so the two cannot drift.
+    """
+
+    STRUCTS = ("RTTITypeDescriptor", "RTTIClassHierarchyDescriptor",
+               "RTTIBaseClassDescriptor", "RTTIBaseClassArray",
+               "RTTICompleteObjectLocator")
+
+    def setUp(self):
+        CompatTestCase.setUp(self)
+        import ida_pro
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        self.rtti = msvc_rtti
+        self.loads = __import__("json").loads
+        self.saved = (ida_pro.IDA_SDK_VERSION, self.ida_compat.IDA_VERSION,
+                      self.ida_compat.IS_IDA_9_OR_LATER)
+        self.addCleanup(self.restore)
+
+    def restore(self):
+        import ida_pro
+        (ida_pro.IDA_SDK_VERSION, self.ida_compat.IDA_VERSION,
+         self.ida_compat.IS_IDA_9_OR_LATER) = self.saved
+        self.ida_compat.PREFER_LEGACY_STRUCT_API = None
+        self.ida_compat.reset_cache()
+        self.forget_the_structures()
+
+    def forget_the_structures(self):
+        for name in self.STRUCTS:
+            struc = getattr(self.rtti, name)
+            struc.info = None
+            struc._registered_key = None
+            struc.tid = self.rtti.ida_idaapi.BADADDR
+
+    def parse_at(self, version):
+        import ida_pro
+        ida_pro.IDA_SDK_VERSION = version
+        harness.reset_modules()          # a fresh database for each version
+        self.ida_compat.IDA_VERSION = (version // 100, (version % 100) // 10)
+        self.ida_compat.IS_IDA_9_OR_LATER = version >= 900
+        self.ida_compat.PREFER_LEGACY_STRUCT_API = None
+        self.ida_compat.reset_cache()
+        self.forget_the_structures()
+        # the number this run sees is the one it was told
+        self.assertEqual(self.ida_compat.get_sdk_version(), version)
+        import pyclassinformer.pci_report as pci_report
+        img, expected = harness.build(harness.MI_CLASSES, x64=True)
+        result, out = harness.capture_stdout(harness.parse, img)
+        return {
+            "text": pci_report.build_text(result, summary=False),
+            "summary": self.rtti.rtti_parser.render_summary(result),
+            "json": self.loads(pci_report.build_json(result)),
+            "out": out,
+            "bases": sorted((col.name, col.offset, tuple(b.name for b in col.bases))
+                            for col in result.values()),
+            "backend": self.rtti.RTTIClassHierarchyDescriptor.info.backend,
+        }
+
+    def test_the_four_versions_give_the_same_report(self):
+        reports = {version: self.parse_at(version)
+                   for version in (950, 900, 840, 760)}
+        reference = reports[950]
+        self.assertEqual(len(reference["bases"]), 4)
+        for version in (900, 840, 760):
+            report = reports[version]
+            self.assertEqual(report["text"], reference["text"], version)
+            self.assertEqual(report["summary"], reference["summary"], version)
+            self.assertEqual(report["out"], reference["out"], version)
+            self.assertEqual(report["bases"], reference["bases"], version)
+            # the JSON says which IDA made it, and says nothing else differently
+            self.assertEqual(report["json"]["ida_version"],
+                             "{}.{}".format(version // 100, (version % 100) // 10))
+            without_version = dict(report["json"])
+            without_version.pop("ida_version")
+            expected = dict(reference["json"])
+            expected.pop("ida_version")
+            self.assertEqual(without_version, expected, version)
+
+    def test_the_version_picks_the_backend(self):
+        """9.x creates the structures with ``tinfo_t``; 8.4 and older with idc."""
+        self.assertEqual(self.parse_at(950)["backend"], "typeinf")
+        self.assertEqual(self.parse_at(900)["backend"], "typeinf")
+        self.assertEqual(self.parse_at(840)["backend"], "legacy")
+        self.assertEqual(self.parse_at(760)["backend"], "legacy")
+
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -15,8 +15,6 @@ ida_idaapi.require("pyclassinformer")
 ida_idaapi.require("pyclassinformer.ida_compat")
 import pyclassinformer.ida_compat as ida_compat
 
-ida_9_or_later = ida_compat.IS_IDA_9_OR_LATER
-
 
 class segment_view(object):
     """The parts of a segment the plugin needs, read through the documented API.
