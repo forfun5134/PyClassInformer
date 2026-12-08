@@ -4275,6 +4275,14 @@ them was a wrong *explanation* rather than a wrong call.
     tree, and the mock of round 153 -- one flag per item -- is caught on two of
     the six steps.
 
+    A check that cannot run has to say so, and the first version of this one did
+    not: pointed at the tree of round 153 it raised ``AttributeError: 'Form'
+    object has no attribute 'search_area'`` out of the script, because a mock
+    without a group control cannot be asked the second question at all. It
+    reports "a form of the model cannot answer for its controls" and exits 1 now
+    (round 155), which is the same rule the `form` check learned when a silent
+    pass was one of its mutations.
+
 ## 5. The message channel (`print`)
 
 The plugin writes every warning and note with `print()`. That is a deliberate
