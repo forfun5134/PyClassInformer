@@ -1013,5 +1013,142 @@ class TestABackendThatWillNotAnswer(CompatTestCase):
 
 
 
+
+class TestTheTypeSystemThatRaises(CompatTestCase):
+    """The type system, when its calls raise instead of answering.
+
+    Each of these is a second chance the layer already had and no test had ever
+    taken (round 160): a ``set_named_type()`` that only takes two arguments
+    (IDA 7.x), a value representation IDA will not build (cosmetic), a member
+    type IDA will not take (cosmetic), and a named-type lookup that can still
+    answer through a type id.
+    """
+
+    def create(self, name, prefer_legacy=False):
+        return harness.capture_stdout(self.ida_compat.create_struct, name,
+                                      self.members, True,
+                                      prefer_legacy=prefer_legacy)
+
+    def test_a_three_argument_set_named_type_is_asked_again_with_two(self):
+        import ida_typeinf
+        saved = ida_typeinf.tinfo_t.set_named_type
+        arities = []
+
+        def set_named_type(self, til, name, *flags):
+            arities.append(len(flags))
+            if flags:
+                raise TypeError("set_named_type() takes 3 arguments (4 given)")
+            return saved(self, til, name)
+
+        ida_typeinf.tinfo_t.set_named_type = set_named_type
+        try:
+            info, out = self.create("PciOldSetNamedType")
+        finally:
+            ida_typeinf.tinfo_t.set_named_type = saved
+        self.assertTrue(info.applied, out)
+        self.assertEqual(info.backend, "typeinf")
+        self.assertIn(0, arities, "the retry without the flags never ran")
+        self.assertIsNotNone(self.ida_compat._tinfo_by_name("PciOldSetNamedType"))
+
+    def test_a_two_argument_retry_that_raises_too_is_no_type_id(self):
+        import ida_typeinf
+        saved = ida_typeinf.tinfo_t.set_named_type
+
+        def set_named_type(self, til, name, *flags):
+            if flags:
+                raise TypeError("set_named_type() takes 3 arguments")
+            raise RuntimeError("no types today")
+
+        ida_typeinf.tinfo_t.set_named_type = set_named_type
+        try:
+            info, out = self.create("PciNoTypeId")
+        finally:
+            ida_typeinf.tinfo_t.set_named_type = saved
+        # the typeinf backend could not name the type; the other one did
+        self.assertTrue(info.applied, out)
+        self.assertEqual(info.backend, "legacy")
+
+    def test_a_set_named_type_that_raises_another_way_is_no_type_id(self):
+        """A raise that is not a TypeError is not retried; no id is the answer."""
+        import ida_typeinf
+        saved = ida_typeinf.tinfo_t.set_named_type
+
+        def set_named_type(self, til, name, *flags):
+            raise RuntimeError("the type system is not there")
+
+        ida_typeinf.tinfo_t.set_named_type = set_named_type
+        try:
+            info, out = self.create("PciNoTypeAtAll")
+        finally:
+            ida_typeinf.tinfo_t.set_named_type = saved
+        self.assertTrue(info.applied, out)
+        self.assertEqual(info.backend, "legacy")
+
+    def test_a_value_representation_that_cannot_be_built_is_passed_as_none(self):
+        """The member is still typed; only the representation is dropped."""
+        import ida_typeinf
+        info, out = self.create("PciNoRepr")
+        self.assertTrue(info.applied, out)
+        saved_build = self.ida_compat.build_val_repr
+        saved_udm = ida_typeinf.tinfo_t.set_udm_type
+        reprs = []
+
+        def build(*args, **kwargs):
+            raise RuntimeError("no value representations here")
+
+        def set_udm_type(self, idx, mtif, etf_flags=0, repr=None):
+            reprs.append(repr)
+            return saved_udm(self, idx, mtif, etf_flags, repr)
+
+        self.ida_compat.build_val_repr = build
+        ida_typeinf.tinfo_t.set_udm_type = set_udm_type
+        try:
+            applied = self.ida_compat.apply_member_types(info, self.members, True)
+        finally:
+            self.ida_compat.build_val_repr = saved_build
+            ida_typeinf.tinfo_t.set_udm_type = saved_udm
+        self.assertTrue(applied)
+        # both pointer members were typed, and both without a representation
+        self.assertEqual(reprs, [None, None])
+
+    def test_a_member_type_that_ida_will_not_take_is_not_fatal(self):
+        import ida_typeinf
+        info, out = self.create("PciNoMemberType")
+        self.assertTrue(info.applied, out)
+        saved = ida_typeinf.tinfo_t.set_udm_type
+
+        def set_udm_type(self, idx, mtif, *rest):
+            raise RuntimeError("no member types here")
+
+        ida_typeinf.tinfo_t.set_udm_type = set_udm_type
+        try:
+            tif = self.ida_compat._tinfo_by_name("PciNoMemberType")
+            self.assertFalse(self.ida_compat._set_member_type(
+                tif, "type", None, True))
+            # cosmetic: the structure is still the structure
+            self.assertTrue(self.ida_compat.apply_member_types(
+                info, self.members, True))
+        finally:
+            ida_typeinf.tinfo_t.set_udm_type = saved
+
+    def test_a_named_type_lookup_that_raises_answers_through_the_type_id(self):
+        import ida_typeinf
+        info, out = self.create("PciLookupById")
+        self.assertTrue(info.applied, out)
+        saved = ida_typeinf.tinfo_t.get_named_type
+
+        def get_named_type(self, til, name, *flags):
+            raise RuntimeError("no named types here")
+
+        ida_typeinf.tinfo_t.get_named_type = get_named_type
+        try:
+            tif = self.ida_compat._tinfo_by_name("PciLookupById")
+        finally:
+            ida_typeinf.tinfo_t.get_named_type = saved
+        self.assertIsNotNone(tif)
+        self.assertTrue(tif.is_struct())
+
+
+
 if __name__ == "__main__":
     unittest.main()
