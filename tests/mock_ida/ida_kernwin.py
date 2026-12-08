@@ -831,14 +831,18 @@ class Form(object):
 
     def __init__(self, *args, **kwargs):
         self.args = args
-        # real IDA exposes every control of the compiled form as an attribute of
-        # the form (``form.rtti.checked``); a group control's members are
-        # exposed the same way, so a form class can be exercised without a UI
+        self.controls = args[1] if len(args) > 1 and isinstance(args[1], dict) else {}
+        #: name -> control, filled by ``Compile()`` and not before
         self.fields = {}
-        controls = args[1] if len(args) > 1 and isinstance(args[1], dict) else {}
         if args and isinstance(args[0], str):
-            Form.MOCK_check_form(args[0], controls)
-        for name, control in controls.items():
+            Form.MOCK_check_form(args[0], self.controls)
+
+    def Compile(self):
+        """Give the form its controls, as the SDK's ``Compile()`` does: the
+        constructor of the real class only remembers them
+        (py_kernwin_askform.py:1203), so a form
+        that writes a control before compiling has nothing to write to."""
+        for name, control in self.controls.items():
             # every control is an attribute of the form, a group included
             # (py_kernwin_askform.py:960), and a group's items after it
             # (:971, :1005-1019)
@@ -847,8 +851,6 @@ class Form(object):
             for item in getattr(control, "names", ()):
                 setattr(self, item, getattr(control, item))
                 self.fields[item] = getattr(control, item)
-
-    def Compile(self):
         return True
 
     def Execute(self):

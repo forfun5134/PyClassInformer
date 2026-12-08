@@ -56,7 +56,7 @@ with the numbers the table quotes:
 | `signatures` | every callable the mock defines (271) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (119) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 27 compared directly and **18 through their `idc` name** (§4.37), 223 not resolvable (172 names the Python layer never mentions, 39 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 119 module-level functions exists** (105 in the export list, 14 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (62, in 38 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (88) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1224 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **893 name a symbol their module exports**, 120 are the comment for the parameter the sentence names, 211 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **96 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1228 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **893 name a symbol their module exports**, 120 are the comment for the parameter the sentence names, 215 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **96 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
 | `form` | the options dialog's format string, compiled by the SDK's own `pywraps/py_kernwin_askform.py` -- imported under the mock `ida_*` modules -- against the string the mock's model of `CompileEx()` writes for the same text | **the two agree character for character** (§4.97); the SDK's string gives every field its own id (15 of 15), one `%/` and no colon in a label -- the three things round 149's text broke |
 | `controls` | the mock's two group controls (a radio group and a checkbox group) against the SDK's own classes in `pywraps/py_kernwin_askform.py`: six writes, and what each group, each item and the group's integer answer after every one of them | **the two answer the same** (§4.99) -- which they did not: a radio item kept a flag of its own in the mock, so `alldata.selected = False` was an answer the SDK does not have, and the dialog opened on "All data sections" for every run |
 
@@ -80,7 +80,7 @@ constants: 266 in the model, 258 compared (4 through their OBSOLETE_* original),
 coverage: 88 IDAPython names are called, 88 of them are named in the documentation, 0 are not
 signatures: 271 callables in the model: 27 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 223 not resolvable (172 names the Python layer never mentions, 39 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 119 module-level functions the model defines, 105 are in the export list, 14 only in the SDK's Python source, 0 nowhere: 
-citations: 1224 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 893 name a symbol their module exports, 120 are the comment for the parameter the sentence names, 211 point into code (behaviour, not a name); 96 quoted phrases, 96 of them in the cited file; 0 worth a look
+citations: 1228 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 893 name a symbol their module exports, 120 are the comment for the parameter the sentence names, 215 point into code (behaviour, not a name); 96 quoted phrases, 96 of them in the cited file; 0 worth a look
 form: 15 fields, 15 with an id of their own, 1 '%/', the model agrees with the SDK
 controls: 6 steps, 0 the mock and the SDK answer differently
 ```
@@ -4274,6 +4274,26 @@ them was a wrong *explanation* rather than a wrong call.
     integer, both radios, three checkboxes. It reports **0 differences** on this
     tree, and the mock of round 153 -- one flag per item -- is caught on two of
     the six steps.
+
+    The strongest reading is the plugin's own code on the SDK's own objects:
+    taking the text and the controls of the dialog, building them with the
+    SDK's ``Form`` (``CompileEx()`` and all), and calling ``set_default_settings()``
+    unbound with that object as ``self`` gives the search area's integer 0 and 1
+    for the two answers, and all fourteen checkboxes right; the same call on the
+    code of round 153 gives 1 -- *All data sections* -- for the default answer,
+    which is the bug, reproduced by the SDK's classes rather than by a model of
+    them.  No test can hold that (it needs a checkout of the SDK); `controls` is
+    the part that runs every time, and row 6.9 of `docs/real-ida-checks.md` asks
+    a human for the one thing neither can see -- the box a real IDA draws.
+
+    The model had a second thing wrong about the same mistake: it gave the form
+    its controls in the constructor, while the SDK's constructor only *remembers*
+    them and ``Compile()`` is what creates the attributes
+    (py_kernwin_askform.py:1203). A dialog that set its defaults before
+    compiling therefore worked in every test and had nothing to write to in
+    IDA. The model compiles like the SDK now, and swapping the two lines of the
+    dialog's constructor is caught by twenty-five tests instead of none
+    (round 156).
 
     A check that cannot run has to say so, and the first version of this one did
     not: pointed at the tree of round 153 it raised ``AttributeError: 'Form'

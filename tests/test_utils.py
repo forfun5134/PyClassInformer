@@ -790,6 +790,24 @@ class TestTheFormText(unittest.TestCase):
         import ida_kernwin
         return ida_kernwin.Form.FormChangeCb(lambda fid: 1)
 
+    def test_a_form_has_no_controls_before_it_is_compiled(self):
+        """The SDK's constructor only *remembers* the controls (round 156).
+
+        ``Compile()`` is what gives the form its attributes
+        (py_kernwin_askform.py:1203), which is why the dialog compiles before
+        it writes a single default: set them first and there is nothing to
+        write to, in IDA and in the model.
+        """
+        import ida_kernwin
+        controls = {"FormChangeCb": self._callback(),
+                    "acts": ida_kernwin.Form.ChkGroupControl(("rtti",))}
+        form = self._form("T\n\n{FormChangeCb}\n<A:{rtti}>{acts}>\n", controls)
+        self.assertFalse(hasattr(form, "rtti"))
+        self.assertEqual({}, form.fields)
+        form.Compile()
+        self.assertTrue(form.rtti.checked is False)
+        self.assertIn("rtti", form.fields)
+
     def test_the_options_form_gives_each_group_its_field_id_once(self):
         """``<label:C>ID>``: the id closes the group's last item, so it is
         given once per group -- three times, IDA refuses the whole form."""
