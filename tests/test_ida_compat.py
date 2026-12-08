@@ -1150,5 +1150,119 @@ class TestTheTypeSystemThatRaises(CompatTestCase):
 
 
 
+
+class TestTheMenuThatWillNotGoAway(CompatTestCase):
+    """Taking the plugin's menu out, and putting an entry back into it.
+
+    ``delete_menu()`` and the detach/attach pair answer with a bool; each can
+    raise instead.  The teardown that calls them already guards every step, so
+    what these handlers add is an answer that the caller can read without a
+    traceback -- neither had ever run before round 161.
+    """
+
+    def test_a_menu_ida_will_not_delete_is_a_false(self):
+        import ida_kernwin
+        self.assertTrue(ida_kernwin.create_menu(self.ida_compat.MENU_NAME,
+                                                "PyClassInformer", -1))
+        self.assertTrue(self.ida_compat.delete_the_menu())
+        self.assertTrue(ida_kernwin.create_menu(self.ida_compat.MENU_NAME,
+                                                "PyClassInformer", -1))
+        saved = ida_kernwin.delete_menu
+
+        def delete_menu(name):
+            raise RuntimeError("no menus today")
+
+        ida_kernwin.delete_menu = delete_menu
+        try:
+            self.assertFalse(self.ida_compat.delete_the_menu())
+        finally:
+            ida_kernwin.delete_menu = saved
+
+    def test_a_detach_and_an_attach_that_both_raise_are_two_nones(self):
+        import ida_kernwin
+        saved = (ida_kernwin.detach_action_from_menu,
+                 ida_kernwin.attach_action_to_menu)
+
+        def boom(*args):
+            raise RuntimeError("no menu today")
+
+        ida_kernwin.detach_action_from_menu = boom
+        ida_kernwin.attach_action_to_menu = boom
+        try:
+            self.assertEqual(self.ida_compat.attach_to_menu_again(
+                "pci_action", "Edit/PyClassInformer", 0), (None, None))
+        finally:
+            (ida_kernwin.detach_action_from_menu,
+             ida_kernwin.attach_action_to_menu) = saved
+
+    def test_a_detach_that_raises_does_not_skip_the_attach(self):
+        """The two are separate calls: the entry must still get into the menu."""
+        import ida_kernwin
+        saved = ida_kernwin.detach_action_from_menu
+
+        def detach(*args):
+            raise RuntimeError("no detach today")
+
+        ida_kernwin.detach_action_from_menu = detach
+        try:
+            detached, attached = self.ida_compat.attach_to_menu_again(
+                "pci_action", "Edit/PyClassInformer", 0)
+        finally:
+            ida_kernwin.detach_action_from_menu = saved
+        self.assertIsNone(detached)
+        self.assertTrue(attached)
+        self.assertIn(("Edit/PyClassInformer", "pci_action"),
+                      self.ida_compat._registry()["attaches"])
+
+
+class TestTheArrayCopy(CompatTestCase):
+    """``copy_udm()``, when the ``udm_t`` will not take an attribute.
+
+    An IDA older than the one this layer is written for has fewer attributes on
+    a member (``cmt`` came later), and a SWIG object refuses the ones it does not
+    have.  One refused attribute must not cost the copy.
+    """
+
+    class Member(object):
+        name = "signature"
+        offset = 0
+        size = 32
+        cmt = "the signature of the type descriptor"
+        type = "a type"
+
+    def setUp(self):
+        CompatTestCase.setUp(self)
+        import pyclassinformer.pci_utils as pci_utils
+        self.pci_utils = pci_utils
+
+    def patch_udm(self, refuse):
+        """Refuse the attributes ``refuse(name, value)`` says, and restore."""
+        import ida_typeinf
+        saved = ida_typeinf.udm_t.__setattr__
+
+        def setattr_(self, name, value):
+            if refuse(name, value):
+                raise AttributeError("no {} in this IDA".format(name))
+            return saved(self, name, value)
+
+        ida_typeinf.udm_t.__setattr__ = setattr_
+        self.addCleanup(setattr, ida_typeinf.udm_t, "__setattr__", saved)
+
+    def test_an_attribute_that_cannot_be_set_is_skipped(self):
+        self.patch_udm(lambda name, value: name == "cmt")
+        udm = self.pci_utils.copy_udm(self.Member())
+        self.assertEqual(udm.name, "signature")
+        self.assertEqual(udm.size, 32)
+        self.assertFalse(hasattr(udm, "cmt"))
+
+    def test_a_member_type_that_cannot_be_set_is_skipped(self):
+        self.patch_udm(lambda name, value: name == "type" and value is not None)
+        udm = self.pci_utils.copy_udm(self.Member())
+        self.assertEqual(udm.name, "signature")
+        self.assertEqual(udm.size, 32)
+        self.assertIsNone(udm.type)
+
+
+
 if __name__ == "__main__":
     unittest.main()

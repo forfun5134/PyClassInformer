@@ -1246,5 +1246,125 @@ class TestAStructureThatCouldNotBeRead(unittest.TestCase):
 
 
 
+
+class TestTheParsersOwnFallbacks(unittest.TestCase):
+    """The three places where the parser carries on when the database raises.
+
+    ``prepare()`` applies the member types in a second pass; ``parse()`` asks
+    the locator for the offsets of its subobjects; ``reapply_structs()`` asks
+    which of the typed addresses the database already knows.  Each call can
+    raise, and each has an answer that keeps the parse going (round 161: none of
+    the three had ever been taken).
+    """
+
+    def test_a_member_type_pass_that_raises_does_not_stop_the_prepare(self):
+        import ida_idaapi
+        import pyclassinformer.ida_compat as ida_compat
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        saved = ida_compat.apply_member_types
+
+        def boom(*args, **kwargs):
+            raise RuntimeError("no member types today")
+
+        ida_compat.apply_member_types = boom
+        try:
+            u = msvc_rtti.rtti_parser.prepare()
+        finally:
+            ida_compat.apply_member_types = saved
+        self.assertIsNotNone(u)
+        # the structures are registered anyway: the layout is Python's
+        for struc in (msvc_rtti.RTTITypeDescriptor,
+                      msvc_rtti.RTTIClassHierarchyDescriptor,
+                      msvc_rtti.RTTIBaseClassDescriptor,
+                      msvc_rtti.RTTIBaseClassArray,
+                      msvc_rtti.RTTICompleteObjectLocator):
+            self.assertIsNotNone(struc.info, struc.name)
+            self.assertNotEqual(struc.info.tid, ida_idaapi.BADADDR, struc.name)
+
+    def test_a_locator_whose_offsets_raise_is_its_own_first_subobject(self):
+        """The fallback is ``[col.offset]``, and the array is asked with it.
+
+        The image has no virtual inheritance, so the base list comes out the
+        same either way; what is checked is the offset the parser hands to the
+        array, which is the locator's own.
+        """
+        harness.reset_modules()
+        import pyclassinformer.pci_utils as pci_utils
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        saved_get = pci_utils.utils.get_col_offs
+        saved_parse = msvc_rtti.RTTIBaseClassArray.parse_bca
+        seen = []
+
+        def boom(*args, **kwargs):
+            raise OSError("no offsets today")
+
+        def parse_bca(self, col, col_offs, *args, **kwargs):
+            seen.append((col.name, col.offset, list(col_offs)))
+            return saved_parse(self, col, col_offs, *args, **kwargs)
+
+        pci_utils.utils.get_col_offs = boom
+        msvc_rtti.RTTIBaseClassArray.parse_bca = parse_bca
+        try:
+            img, expected = harness.build(harness.MI_CLASSES, x64=True)
+            result, out = harness.capture_stdout(harness.parse, img)
+        finally:
+            pci_utils.utils.get_col_offs = saved_get
+            msvc_rtti.RTTIBaseClassArray.parse_bca = saved_parse
+        self.assertEqual(sorted(col.name for col in result.values()),
+                         ["Base1", "Base2", "Derived", "Derived"])
+        for col in result.values():
+            if col.name == "Derived":
+                self.assertEqual([bcd.name for bcd in col.bases],
+                                 ["Derived", "Base1", "Base2"])
+        # every array was parsed against the locator's own offset
+        self.assertTrue(seen)
+        for name, offset, col_offs in seen:
+            self.assertEqual(col_offs, [offset], name)
+
+    def test_a_database_that_cannot_list_typed_addresses_types_them_again(self):
+        """No xrefs reads as "nothing applied", and the parse types them again.
+
+        Both parses are counted here: the one whose ``get_refs_to()`` answers
+        (the parser applies the structures once) and the one whose call raises
+        (``reapply_structs()`` cannot tell which addresses are done, so every
+        entry is applied a second time).  A re-apply is harmless -- the parse is
+        the same.
+        """
+        harness.reset_modules()
+        import pyclassinformer.ida_compat as ida_compat
+        import pyclassinformer.pci_utils as pci_utils
+        saved_refs = pci_utils.utils.get_refs_to
+        saved_apply = ida_compat.apply_struct
+        counts = {}
+
+        def counting(key):
+            def apply_struct(*args, **kwargs):
+                counts[key] = counts.get(key, 0) + 1
+                return saved_apply(*args, **kwargs)
+            return apply_struct
+
+        def boom(*args, **kwargs):
+            raise OSError("no xrefs today")
+
+        ida_compat.apply_struct = counting("answer")
+        try:
+            img, expected = harness.build(harness.MI_CLASSES, x64=True)
+            result = harness.quiet(harness.parse, img)
+        finally:
+            ida_compat.apply_struct = saved_apply
+        pci_utils.utils.get_refs_to = boom
+        ida_compat.apply_struct = counting("raise")
+        try:
+            img2, expected2 = harness.build(harness.MI_CLASSES, x64=True)
+            again = harness.quiet(harness.parse, img2)
+        finally:
+            pci_utils.utils.get_refs_to = saved_refs
+            ida_compat.apply_struct = saved_apply
+        self.assertEqual(len(result), 4)
+        self.assertEqual(len(again), 4)
+        self.assertEqual(sorted(col.name for col in again.values()),
+                         sorted(col.name for col in result.values()))
+        self.assertGreater(counts.get("raise", 0), counts.get("answer", 0))
+
 if __name__ == "__main__":
     unittest.main()

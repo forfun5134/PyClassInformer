@@ -4460,15 +4460,15 @@ header what "a name" is:
 
 ### The lines the offline suite never runs
 
-Measured at round 160 with
+Measured at round 161 with
 
     python3 -m coverage run --branch \
         --source=pyclassinformer,pyclassinformer_plugin \
         -m unittest discover -s tests
     python3 -m coverage report
 
-the plugin is 5814 statements and 2340 branches, of which 210 statements and 175
-branches are never taken: 95% of what it is made of, over 1541 tests.  The
+the plugin is 5814 statements and 2340 branches, of which 196 statements and 175
+branches are never taken: 95% of what it is made of, over 1549 tests.  The
 sentences it prints are each on the list of §5 whether they are quoted whole or
 explained, so a sentence is not what the number is missing.  What it is missing
 falls in four groups:
@@ -4487,7 +4487,7 @@ falls in four groups:
   (`pyclassinformer_plugin.py:107`), the menu attach and the action list are
   reached by IDA's load of the plugin.  `init()` is tested; the rest of the
   load is row 9.81.
-* **handlers whose failure the model cannot make.** 28 `except` bodies are
+* **handlers whose failure the model cannot make.** 21 `except` bodies are
   still never entered (81 when round 157 began -- the round 158 text said 45
   and 93, neither of which the walk reproduces; the definition is the one
   below).  The count is a walk, not an impression: every `except` in
@@ -4497,8 +4497,8 @@ falls in four groups:
   that stops being silent cannot quietly leave the count; what closes one is
   making the mock raise in the single place that handler guards.
 
-Rounds 157 to 160 closed 52 of them by making the failure each is for: measured
-as above, the count fell from 81 to 28.  Round
+Rounds 157 to 161 closed 60 of them by making the failure each is for: measured
+as above, the count fell from 81 to 21.  Round
 157 took nine: the three ways `set_func_comment()` refuses
 (`pci_annotate.py:245`, `:252`, `:258`), the three of
 `set_type_comment()` (`:301`, `:315`, `:325`), and the name fallbacks --
@@ -4541,16 +4541,26 @@ the seven needed a change in the code: the round is the seven tests that hold
 the answers where they are, which is what a handler that was never run cannot
 say for itself.
 
-What is left in that group is mostly not reachable from the model at all: the
+Round 161 took the last ones the model can still reach: the menu the teardown
+deletes (`ida_compat.py:641`) and the detach/attach pair that puts an entry back
+into a menu (`:836`, `:841`), the four attribute copies of `copy_udm()`
+(`pci_utils.py:128`, `:134`), and the parser's own three -- the member-type pass
+of `prepare()` (`msvc_rtti.py:1832`), the offsets `parse()` asks a locator for
+(`:1946`) and the typed addresses `reapply_structs()` asks the database for
+(`:2018`).  None of them changed a line of the plugin either; what changed is
+that the fallback each one chooses is now a test, including the one that is
+invisible on a binary without virtual inheritance (the locator's own offset
+handed to the array).
+
+What is left in that group is not reachable from the model at all: the
 import-time shims that only run on a Python old enough to need them
 (`method_classifier.py:11`, `:19`, `:22`, `pci_utils.py:12`, `qtutils.py:15`,
 `pci_config.py:7`), the plugin's own loader (`_load_icon()`, `make_the_menu()`,
 `attach_to_menu_and_toolbar()`, `detatch_from_menu_and_toolbar()`,
 `updated_actions()`, `_stop_the_watch()`), the three `qtutils._menus` handlers
-that need a real Qt, two handlers of the menu cleanup that need a real menu
-(`ida_compat.py:642`, `:842`), and the parser's own reads that
-the model cannot make fail (`RTTITypeDescriptor.__init__`,
-`RTTICompleteObjectLocator.__init__`, `prepare`, `parse`, `reapply_structs`).
+that need a real Qt, and the two `__init__` reads of the type descriptor and the
+locator (`msvc_rtti.py:1056`, `:1496`), whose guarded calls cannot raise in the
+model at all.
 
 Re-measuring is the only maintenance this paragraph needs: the numbers above are
 what the run printed, and a later round that closes a line changes them.
