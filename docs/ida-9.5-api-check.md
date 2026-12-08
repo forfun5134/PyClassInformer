@@ -44,7 +44,7 @@ comes from (§4.15). A name is only checked when it was found in the headers
 
 These checks are a script since round 66: `tools/sdk_check.py --sdk <sdk>/src`
 runs all of them against a checkout of the SDK and prints a number, so the next
-round does not have to trust this file. It has seven checks, and an eighth
+round does not have to trust this file. It has eight checks, and a ninth
 (`counts`) that compares what they print with the block below them *and*
 with the numbers the table quotes:
 
@@ -57,8 +57,9 @@ with the numbers the table quotes:
 | `arguments` | every parameter the model declares and never reads (61, in 37 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (88) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
 | `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1210 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **893 name a symbol their module exports**, 120 are the comment for the parameter the sentence names, 197 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **96 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
+| `form` | the options dialog's format string, compiled by the SDK's own `pywraps/py_kernwin_askform.py` -- imported under the mock `ida_*` modules -- against the string the mock's model of `CompileEx()` writes for the same text | **the two agree character for character** (§4.97); the SDK's string gives every field its own id (15 of 15), one `%/` and no colon in a label -- the three things round 149's text broke |
 
-The block below is what the seven checks print on this tree, verbatim; the column
+The block below is what the eight checks print on this tree, verbatim; the column
 above is the same numbers in prose.  `counts` compares the block line by line and
 every figure of the column against what its check prints -- the column was
 compared with nothing until round 90, by which time the `calls` row said 253 call
@@ -79,6 +80,7 @@ coverage: 88 IDAPython names are called, 88 of them are named in the documentati
 signatures: 264 callables in the model: 27 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 216 not resolvable (168 names the Python layer never mentions, 36 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 119 module-level functions the model defines, 105 are in the export list, 14 only in the SDK's Python source, 0 nowhere: 
 citations: 1210 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 893 name a symbol their module exports, 120 are the comment for the parameter the sentence names, 197 point into code (behaviour, not a name); 96 quoted phrases, 96 of them in the cited file; 0 worth a look
+form: 15 fields, 15 with an id of their own, 1 '%/', the model agrees with the SDK
 ```
 <!-- sdk_check:end -->
 
@@ -4188,6 +4190,31 @@ them was a wrong *explanation* rather than a wrong call.
     would have framed it, but no example of the SDK has two groups of the same
     type, and the one-group text is the shape that has opened this dialog for
     years; a dialog is not the place to find out.
+
+97. **The dialog's text, compiled by the SDK itself (round 152).**  Round 151
+    modelled ``CompileEx()`` in the mock and checked the string that model
+    wrote -- but a model can be wrong.  This round added the other direction as
+    a check of the script: `check_form()` imports
+    ``pywraps/py_kernwin_askform.py`` of the SDK against the mock ``ida_*``
+    modules, compiles the dialog's own text with it, and compares the result
+    with the model's.
+
+    Three questions, and each is a thing round 149's text got wrong:
+
+    * do the two strings agree character for character?  They do for this
+      dialog, so the tests that read the model are reading IDA;
+    * does the SDK's own string give every field its own id?  It gives 15 ids
+      for 15 fields.  Round 149's text gave the id of ``acts`` three times, and
+      the check names that from the *compiled* string, not from the text
+      (`tests/test_sdk_check.py` pins it on that string, which is the one IDA
+      answered ``form: error at %/`` to);
+    * does the string have one ``%/`` and no colon in a label?  It has one
+      ``%/`` and no colon.
+
+    What the check does not do is open a dialog: it calls ``CompileEx()``,
+    which is all Python does before ``ask_form()``.  Whether IDA then accepts
+    the string is what only a real run says -- the point of the check is to
+    leave that as the single unknown.
 
 ## 5. The message channel (`print`)
 
