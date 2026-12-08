@@ -225,6 +225,16 @@ reads.
 | "`add_struc_member()` returns `TERR_*` codes" | idc.py:4225-4226 "0 - ok, otherwise error code (one of typeinf.TERR_*)" | ✅ |
 | "IDA 9.5 ships Qt 6.12" | not part of the SDK | ❓ removed from the comment |
 | "9.3 `get_chooser_rows(GCRF_ALL)` may crash" | not part of the SDK (`GCRF_ALL` itself is documented, kernwin.hpp:3408) | ❓ kept as a defensive comment |
+| "the report does not depend on the IDA version" | `test_ida_compat.TestTheSameParseAtEveryVersion` parses one binary at SDK 950, 900, 840 and 760: the dump, the summary, the warnings and the base classes are identical, and the JSON differs in `ida_version` only | ✅ |
+| "9.x creates the structures with `tinfo_t`, 8.4 and older with `idc`" | the same test reads the backend the structures were created with: `typeinf` at 950 and 900, `legacy` at 840 and 760 | ✅ |
+
+The version matrix of the third and fourth row is the model's, not a real IDA's:
+the mock is one IDA 9.5 body with a version *number* and the two constants the
+plugin reads (`IS_IDA_9_OR_LATER`, and the module `ida_struct`, which the 9.5
+model does not have). What it proves is that the plugin's own decisions -- which
+backend, which module -- produce the same report; it cannot prove that a real
+8.4 answers those calls the way the mock's compatibility layer assumes.  That is
+row 1.3 of `docs/real-ida-checks.md` (round 162).
 
 ## 4. What the comparison changed
 
@@ -604,10 +614,10 @@ them was a wrong *explanation* rather than a wrong call.
     | `ida_funcs.get_func_cmt` | funcs.hpp:392 | `ida_compat.get_func_comment` (ida_compat.py:376) | **fallback** -- `get_func_cmt_ea()` (:958) when it exists |
     | `ida_funcs.set_func_cmt` | funcs.hpp:403 | `ida_compat.set_func_comment` (ida_compat.py:391) | **fallback** -- `set_func_cmt_ea()` (:968) |
     | `ida_funcs.getn_func` | funcs.hpp:343 | `get_func_colors.get_func_ea` (get_func_colors.py:62) | **fallback** -- `get_func_ea_by_num()` (:865) |
-    | `ida_segment.getseg` | segment.hpp:989 | `pci_utils.get_segment_at` (pci_utils.py:93) | **fallback** -- `get_segment_info()` (:1012) |
-    | `ida_segment.getnseg` | segment.hpp:1038 | `pci_utils.get_segment_by_num` (pci_utils.py:103) | **fallback** -- `get_segment_info_by_num()` (:1048) |
-    | `ida_segment.get_segm_by_name` | segment.hpp:1115 | `pci_utils.get_segment_by_name` (pci_utils.py:113) | **fallback** -- `get_segment_ea_by_name()` (:1122) |
-    | `ida_segment.get_segm_class` | segment.hpp:1611 | `pci_utils._view_from_segment` (pci_utils.py:82) | **fallback** -- `get_segment_info()` + `segment_info_t::get_sclass()`; reached only from the three fallbacks above |
+    | `ida_segment.getseg` | segment.hpp:989 | `pci_utils.get_segment_at` (pci_utils.py:84) | **fallback** -- `get_segment_info()` (:1012) |
+    | `ida_segment.getnseg` | segment.hpp:1038 | `pci_utils.get_segment_by_num` (pci_utils.py:94) | **fallback** -- `get_segment_info_by_num()` (:1048) |
+    | `ida_segment.get_segm_by_name` | segment.hpp:1115 | `pci_utils.get_segment_by_name` (pci_utils.py:104) | **fallback** -- `get_segment_ea_by_name()` (:1122) |
+    | `ida_segment.get_segm_class` | segment.hpp:1611 | `pci_utils._view_from_segment` (pci_utils.py:74) | **fallback** -- `get_segment_info()` + `segment_info_t::get_sclass()`; reached only from the three fallbacks above |
 
     The verdicts come from a syntax-tree walk (`tools/sdk_check.py`,
     `_FallbackWalk`), and it errs towards *reached*: a call is a fallback only
@@ -2381,7 +2391,7 @@ them was a wrong *explanation* rather than a wrong call.
       and ``:1138`` / ``:2013`` are spelled out in the port tests;
     * **two** are quoted by nothing and can only be reached with a crafted
       binary: ``msvc_rtti.py:1406`` (a base class array whose paths list is empty
-      for an offset) and ``pci_utils.py:506`` (a class name longer than the 8192
+      for an offset) and ``pci_utils.py:504`` (a class name longer than the 8192
       bytes ``get_strlit()`` reads).  Both are warnings about a damaged input, so
       the input has to be damaged to reach them -- recorded here instead of
       claimed as tested.
@@ -4460,22 +4470,22 @@ header what "a name" is:
 
 ### The lines the offline suite never runs
 
-Measured at round 161 with
+Measured at round 162 with
 
     python3 -m coverage run --branch \
         --source=pyclassinformer,pyclassinformer_plugin \
         -m unittest discover -s tests
     python3 -m coverage report
 
-the plugin is 5814 statements and 2340 branches, of which 196 statements and 175
-branches are never taken: 95% of what it is made of, over 1549 tests.  The
+the plugin is 5813 statements and 2340 branches, of which 196 statements and 175
+branches are never taken: 95% of what it is made of, over 1551 tests.  The
 sentences it prints are each on the list of §5 whether they are quoted whole or
 explained, so a sentence is not what the number is missing.  What it is missing
 falls in four groups:
 
 * **what only a database answers.** The struct and type writes need a real
   kernel: `ida_compat.py:986` takes `tinfo_t.create_udt()` at its word when a
-  real type system refuses the type, and `pci_utils.py:594` asks the type
+  real type system refuses the type, and `pci_utils.py:593` asks the type
   system for a named type (`tinfo_t.get_named_type`).  The model answers the calls it has, not the
   ones it does not, so these lines are the ones a real 9.5 would run first.
 * **what only a window answers.** A chooser's `OnClose()`
@@ -4504,10 +4514,10 @@ as above, the count fell from 81 to 21.  Round
 `set_type_comment()` (`:301`, `:315`, `:325`), and the name fallbacks --
 `hierarchy_summary()` and `hierarchy_order()` (`pci_report.py:205`, `:228`),
 `subobject_name()` and `hierarchy_names()` (`pci_annotate.py:149`, `:128`),
-`base_names()` (`pci_port.py:617`) and `get_moff_by_name()` (`pci_utils.py:607`).
+`base_names()` (`pci_port.py:617`) and `get_moff_by_name()` (`pci_utils.py:605`).
 
 Round 158 took the rest of what a `raise` can reach: the string and byte reads of
-`get_strlit()` (`pci_utils.py:502`, `:528`), the offset fallback of
+`get_strlit()` (`pci_utils.py:501`, `:527`), the offset fallback of
 `get_col_offs_by_cols()` (`:698`), the grouping of `get_cols_by_col()`
 (`:656`, `:668`), the type system behind `base_names_from_types()`
 (`msvc_rtti.py:410`, `:416`), `rva()`, `demangle_rtti_name()`, `func_name()`,
@@ -4516,7 +4526,7 @@ Round 158 took the rest of what a `raise` can reach: the string and byte reads o
 own walks (`pci_annotate.py:420`, `:444`, `:474`), the port's comment write
 (`pci_port.py:1834`), the list's export entry (`pci_chooser.py:136`), the menu
 walk (`qtutils.py:161`), the colours (`get_func_colors.py:148`, `:150`, `:159`,
-`:163`), the per-database context (`pci_utils.py:417`) and the version and module
+`:163`), the per-database context (`pci_utils.py:416`) and the version and module
 probes of the compatibility layer (`ida_compat.py:139`, `:190`).
 
 Round 159 took the questions the model *answers* instead of failing:
@@ -4544,7 +4554,7 @@ say for itself.
 Round 161 took the last ones the model can still reach: the menu the teardown
 deletes (`ida_compat.py:641`) and the detach/attach pair that puts an entry back
 into a menu (`:836`, `:841`), the four attribute copies of `copy_udm()`
-(`pci_utils.py:128`, `:134`), and the parser's own three -- the member-type pass
+(`pci_utils.py:127`, `:133`), and the parser's own three -- the member-type pass
 of `prepare()` (`msvc_rtti.py:1832`), the offsets `parse()` asks a locator for
 (`:1946`) and the typed addresses `reapply_structs()` asks the database for
 (`:2018`).  None of them changed a line of the plugin either; what changed is
