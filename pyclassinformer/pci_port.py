@@ -1488,27 +1488,6 @@ def _address_text(address):
     return "{:#x}".format(address) if address else "an unknown slot"
 
 
-def shown(name):
-    """``name`` on one line, whatever the file that holds it put in it.
-
-    The names of a port file are text a tool or a person wrote: the plugin
-    writes them from a database, but the file can be edited, merged, or written
-    by another tool, and one control character in a name is enough to tear a
-    sentence in two -- the Output window then shows what reads like two
-    messages, only the first one prefixed, and a search for
-    ``[PyClassInformer] Warning:`` finds half a sentence (round 145).
-
-    A character that cannot be printed is shown the way Python spells it
-    (``\\n``, ``\\r``, ``\\x00``), so the sentence stays on one line and the
-    file can still be recognised from it.  Everything printable is left alone:
-    a space or a non-ASCII letter is what the file has, and hiding it would be
-    a lie about the file.
-    """
-    return "".join(char if char.isprintable()
-                   else char.encode("unicode_escape").decode("ascii")
-                   for char in name or "")
-
-
 def _bases_text(names, class_name):
     """The base classes of ``names`` without the class itself, for a sentence.
 
@@ -1519,7 +1498,8 @@ def _bases_text(names, class_name):
     the warning about two hierarchies said (round 95).  A class whose list holds
     nothing but itself is a root class here, and is named as one.
     """
-    others = [shown(name) for name in names or () if name != class_name]
+    others = [msvc_rtti.shown(name)
+              for name in names or () if name != class_name]
     return ", ".join(others) if others else "no class"
 
 
@@ -2061,10 +2041,11 @@ def refusal_sentence(reason, name, ea, signatures=None):
         here, there = signatures or ("", "")
         return ("the slot at {:#x} holds a method with the signature {} here and "
                 "{} in the port file, so the name {} belongs to another function "
-                "and the slot keeps its own.".format(ea, here, there, shown(name)))
+                "and the slot keeps its own.".format(
+                    ea, here, there, msvc_rtti.shown(name)))
     return ("the name {} would be stored with '_' in it here (ida.cfg decides "
             "which characters a name may have), so the function at {:#x} keeps "
-            "its own.".format(shown(name), ea))
+            "its own.".format(msvc_rtti.shown(name), ea))
 
 
 def apply_plan(answer, options=None, dry_run=False):

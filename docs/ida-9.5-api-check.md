@@ -2412,7 +2412,7 @@ them was a wrong *explanation* rather than a wrong call.
     | 4 | vftables only a symbol names (a PDB, no RTTI) | ``pdbsyms`` | ``test_symbols`` | 3.1-3.2, 5.1-5.8 |
     | 5 | the hierarchy the database's types know | a PDB that brings types | ``test_inheritance`` | 4.1-4.4 |
     | 6 | the result list (columns, rows, double-click jump, right-click menu) | the run opens ``[PyClassInformer] N vftables`` | ``test_ui.TestChooser`` and the list tests | 6.1, 6.5, 9.31 |
-    | 7 | the Output dump, the summary, the verbose dump | ``rtti``, ``summary``, ``verbose`` | ``test_report`` (111) | 8.1-8.6, 8.10-8.11 |
+    | 7 | the Output dump, the summary, the verbose dump | ``rtti``, ``summary``, ``verbose`` | ``test_report`` (115) | 8.1-8.6, 8.10-8.11 |
     | 8 | comments on the vftables, the ctors/dtors and the structures | ``annotate`` | ``test_annotation`` (73) | 2.3, 8.13, 9.9-9.10, 9.35 |
     | 9 | renaming the virtual methods and the possible ctors/dtors | ``rnvm``, ``rncd`` | ``test_ui.TestMethodClassifier`` | 6.8, 9.4, 9.26-9.28 |
     | 10 | the class folders of *Functions*/*Names*, and the tree window | ``exana``, ``mvvm``, ``mvcd`` | ``test_ui`` (the folder and tree classes) | 6.2-6.3, 6.6-6.7 |
@@ -3800,8 +3800,8 @@ them was a wrong *explanation* rather than a wrong call.
       added later is covered the day it is added), and asks for the name where
       the document put it: an attribute of that module, or a method of a class
       the module defines -- the document writes ``pci_chooser.OnPopup()`` for a
-      method, which is where a reader would look for it.  It is 78 names over 16
-      modules today (17 in the README, 58 in this document, 3 in
+      method, which is where a reader would look for it.  It is 79 names over 16
+      modules today (17 in the README, 59 in this document, 3 in
       `docs/real-ida-checks.md`), and the failure names the line:
       "ida-9.5-api-check.md:1610 names pyclassinformer.run(), which
       pyclassinformer/pyclassinformer.py does not have".  Those five numbers are
@@ -3885,12 +3885,15 @@ them was a wrong *explanation* rather than a wrong call.
       `ida_name.is_ident()` (name.hpp:233) -- which `name_ida_can_keep()` asks
       before a write; a function whose only question is "is this a name at all"
       must not answer it with a list of three characters;
-    * `pci_port.shown()` (line 1455) shows a name on one line: every character
+    * `msvc_rtti.shown()` (line 174) shows a name on one line: every character
       that cannot be printed is written the way Python spells it (``\\n``,
       ``\\r``, ``\\x00``), and everything printable is left alone.  It is used by
-      the two branches of `refusal_sentence()` (line 2000) that name a name --
+      the two branches of `refusal_sentence()` (line 2021) that name a name --
       the third one says how long it is and never shows it -- and by the base
-      class names of the hierarchy warning (`_bases_text()`, line 1476).  The
+      class names of the hierarchy warning (`_bases_text()`, line 1491).  Round
+      147 moved the function out of `pci_port`, where this round wrote it, to
+      the module that reads the names: the text report needs the same rule
+      (item 92), and two copies of an escaping rule drift apart.  The
       *class* in that warning needs no such help: it is this database's name
       (``entry["class"]`` is the matched class of *this* binary), and a name a
       database holds is a name IDA accepted.
@@ -3944,7 +3947,7 @@ them was a wrong *explanation* rather than a wrong call.
       vftables in this database, so those names belong to another subobject;
       this one is at offset 0x8" -- one line per such vftable, under the plan
       line, where every other "cannot" is said;
-    * the count is **not** asked for a match through a base class (line 1568):
+    * the count is **not** asked for a match through a base class (line 1548):
       there the two offsets belong to two different classes, and comparing them
       would compare nothing.  A sub-class only the newer build has is still
       matched through its base and still takes the base's method names -- that
@@ -3968,6 +3971,65 @@ them was a wrong *explanation* rather than a wrong call.
     `test_a_differently_spelled_class_counts_its_subobjects_too` and
     `test_a_second_subobject_is_not_named_after_the_first` -- the last one reads
     the run: 4 renamed, 1 unmatched, no `refused by IDA` line at all.
+
+92. **A name cannot write a line of the report (round 147).**
+    The text report is read line by line: a line at column 0 is a vftable, two
+    spaces of indentation is its locator, four is a structure of the class, and
+    the counter lines of the summary are the ones a reader skips.  The names
+    on it are not the plugin's text -- a type descriptor holds the bytes a
+    compiler wrote into the binary, a base class descriptor holds another such
+    name, and a port file holds text a tool or a person wrote -- and a binary
+    can be patched.  `render()` printed them as they were, so a single name
+    with a line break tore the report.  A class named ``Dog``, a line break,
+    and
+    ``    CHD 0x140010000: a fake line`` turned the dump of one vftable into
+
+    * a `vftable 0x... (Dog` line that ends in the middle of a sentence;
+    * a `    CHD 0x140010000: a fake line): RVA 0x3128, ...` line, indented
+      like a structure block, with an address where a structure block has one;
+    * and the same tear on the `TD` line, on the mangled name behind it, on
+      both `BCD` lines and on the `hierarchy` line.
+
+    Nothing on the page tells that second line from the report's own: the
+    indentation is the one a CHD line has, and so is the shape of the address.
+    A name is data; it cannot make a line.
+
+    The CSV and the JSON were never torn -- CSV quotes a field that holds a
+    line break, JSON escapes it -- and they must **not** be escaped: a cell or
+    a JSON field is the name the database has, character for character, and a
+    consumer that matches it against a PDB or another dump needs those bytes.
+    So the fix is in the text report, and only there.
+
+    `msvc_rtti.shown()` (line 174) is the rule: a character that cannot be
+    printed is written the way Python spells it (``\\n``, ``\\r``, ``\\x00``),
+    and everything printable is left alone -- a space, a parenthesis or a
+    non-ASCII
+    letter is what the name has, and hiding it would be a lie about the
+    database.  `render()` applies it where it prints a name: the label of the
+    vftable line (the class, and the base class that owns a subobject), the type
+    descriptor's name and the mangled name behind it, every base class
+    descriptor's name, the `hierarchy` line, the base classes from the types,
+    the symbol of a vftable that only a symbol names, and the three lists of the
+    verbose dump.  Round 145 wrote the rule in `pci_port`, for the sentences of
+    a port file; round 147 moved it to the module that reads the names, because
+    the report needs it too and two copies of an escaping rule drift apart.
+
+    What it does not cover, and why:
+
+    * the chooser and the class tree show a name as the database has it.  A cell
+      is not a line of a file, and a name with a line break in it is a name the
+      analyst may need to copy back;
+    * the JSON and the CSV keep the name's bytes, as said above;
+    * a printable name passes through unchanged: the rule hides a character
+      that cannot be printed and nothing else, or the report would be lying
+      about a name IDA may well keep.
+
+    Four tests hold it in `tests/test_report.py`: a class name with a line break
+    costs the report no line (the same run with and without it has the same
+    number of lines, and no line of the report *starts* with the text of the
+    name), a base class name stays in its `BCD` line, the mangled name behind
+    the class name is shown the same way, and the CSV and JSON cells keep the
+    name with its line break.
 
 ## 5. The message channel (`print`)
 
