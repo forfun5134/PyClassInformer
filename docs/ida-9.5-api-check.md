@@ -4460,23 +4460,23 @@ header what "a name" is:
 
 ### The lines the offline suite never runs
 
-Measured at round 158 with
+Measured at round 160 with
 
     python3 -m coverage run --branch \
         --source=pyclassinformer,pyclassinformer_plugin \
         -m unittest discover -s tests
     python3 -m coverage report
 
-the plugin is 5814 statements and 2340 branches, of which 227 statements and 175
-branches are never taken: 95% of what it is made of, over 1534 tests.  The
+the plugin is 5814 statements and 2340 branches, of which 210 statements and 175
+branches are never taken: 95% of what it is made of, over 1541 tests.  The
 sentences it prints are each on the list of §5 whether they are quoted whole or
 explained, so a sentence is not what the number is missing.  What it is missing
 falls in four groups:
 
 * **what only a database answers.** The struct and type writes need a real
-  kernel: `ida_compat.py:1007` adds a member to a `udt_type_data_t`
-  (`tinfo_t.add_udm`) and `pci_utils.py:594` asks the type system for a named
-  type (`tinfo_t.get_named_type`).  The model answers the calls it has, not the
+  kernel: `ida_compat.py:986` takes `tinfo_t.create_udt()` at its word when a
+  real type system refuses the type, and `pci_utils.py:594` asks the type
+  system for a named type (`tinfo_t.get_named_type`).  The model answers the calls it has, not the
   ones it does not, so these lines are the ones a real 9.5 would run first.
 * **what only a window answers.** A chooser's `OnClose()`
   (`pci_chooser.py:424`), a menu's title
@@ -4487,7 +4487,7 @@ falls in four groups:
   (`pyclassinformer_plugin.py:107`), the menu attach and the action list are
   reached by IDA's load of the plugin.  `init()` is tested; the rest of the
   load is row 9.81.
-* **handlers whose failure the model cannot make.** 35 `except` bodies are
+* **handlers whose failure the model cannot make.** 28 `except` bodies are
   still never entered (81 when round 157 began -- the round 158 text said 45
   and 93, neither of which the walk reproduces; the definition is the one
   below).  The count is a walk, not an impression: every `except` in
@@ -4497,8 +4497,8 @@ falls in four groups:
   that stops being silent cannot quietly leave the count; what closes one is
   making the mock raise in the single place that handler guards.
 
-Rounds 157 to 159 closed 45 of them by making the failure each is for: measured
-as above, the count fell from 81 to 35.  Round
+Rounds 157 to 160 closed 52 of them by making the failure each is for: measured
+as above, the count fell from 81 to 28.  Round
 157 took nine: the three ways `set_func_comment()` refuses
 (`pci_annotate.py:245`, `:252`, `:258`), the three of
 `set_type_comment()` (`:301`, `:315`, `:325`), and the name fallbacks --
@@ -4519,7 +4519,8 @@ walk (`qtutils.py:161`), the colours (`get_func_colors.py:148`, `:150`, `:159`,
 `:163`), the per-database context (`pci_utils.py:417`) and the version and module
 probes of the compatibility layer (`ida_compat.py:139`, `:190`).
 
-Round 159 took the questions the model *answers* instead of failing: `_type_exists()` (`ida_compat.py:1041`), the two reads of
+Round 159 took the questions the model *answers* instead of failing:
+`_type_exists()` (`ida_compat.py:1041`), the two reads of
 `_existing_struct_matches()` (`:1059`, `:1066`), the three behind
 `get_struct_tid()` (`:1295`), the key `RTTIStruc.ensure_registered()` caches on
 (`msvc_rtti.py:1001`) and the hierarchy descriptor's own read (`:1119`).  Only
@@ -4528,15 +4529,26 @@ read, so the warning says `could not be read (OSError: ...)` where it used to
 say `ignored (unknown reason)`.  The legacy backend's two refusals
 (`ida_compat.py:944`, `:972`) were entered in the same pass.
 
+Round 160 took the type system's own second chances, all of them in
+`ida_compat.py`: the two-argument `set_named_type()` of IDA 7.x (`:1007`) and
+the two answers that follow when it refuses (`:1011`, `:1013`), the value
+representation that cannot be built (`:394`, so the member keeps its type and
+loses only the representation), the member type IDA will not take (`:406`), the
+named-type lookup that can still answer through a type id
+(`:265`, `_tinfo_by_name()`), and a base class member whose flags raise
+(`:329`, `base_class_names()`, whose other members are still read).  None of
+the seven needed a change in the code: the round is the seven tests that hold
+the answers where they are, which is what a handler that was never run cannot
+say for itself.
+
 What is left in that group is mostly not reachable from the model at all: the
 import-time shims that only run on a Python old enough to need them
 (`method_classifier.py:11`, `:19`, `:22`, `pci_utils.py:12`, `qtutils.py:15`,
 `pci_config.py:7`), the plugin's own loader (`_load_icon()`, `make_the_menu()`,
 `attach_to_menu_and_toolbar()`, `detatch_from_menu_and_toolbar()`,
 `updated_actions()`, `_stop_the_watch()`), the three `qtutils._menus` handlers
-that need a real Qt, the type writers of `ida_compat` (`:1007`, `:1011`,
-`:1013`, `:395`, `:407`) that need a kernel to answer, the lookups nothing calls
-yet (`:266`, `:330`, `:642`, `:842`, `:1066`), and the parser's own reads that
+that need a real Qt, two handlers of the menu cleanup that need a real menu
+(`ida_compat.py:642`, `:842`), and the parser's own reads that
 the model cannot make fail (`RTTITypeDescriptor.__init__`,
 `RTTICompleteObjectLocator.__init__`, `prepare`, `parse`, `reapply_structs`).
 

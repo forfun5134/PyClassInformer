@@ -1063,6 +1063,35 @@ class TestBaseClassNames(unittest.TestCase):
 
         self.assertEqual(ida_compat.base_class_names(Tif()), [])
 
+    def test_a_member_that_raises_is_skipped_and_the_others_are_read(self):
+        """One unreadable member must not cost the whole list."""
+        import pyclassinformer.ida_compat as ida_compat
+
+        class Broken(object):
+            offset = 0
+
+            def is_baseclass(self):
+                raise RuntimeError("no flags today")
+
+        class Good(object):
+            name = "Animal"
+            offset = 16
+            type = None
+
+            def is_baseclass(self):
+                return True
+
+        class Tif(object):
+            def is_struct(self):
+                return True
+
+            def get_udt_details(self, udt):
+                udt.append(Broken())
+                udt.append(Good())
+                return True
+
+        self.assertEqual(ida_compat.base_class_names(Tif()), [(2, "Animal")])
+
     def test_the_member_name_is_the_fallback(self):
         import pyclassinformer.ida_compat as ida_compat
 
