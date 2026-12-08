@@ -18,9 +18,9 @@ class pci_form_t(ida_kernwin.Form):
 {FormChangeCb}
 
 <##Search area##Only .rdata section:{rdata}> <##All data sections:{alldata}>{search_area}>
-<##Report only##Report only, do not change the database (no name, comment or folder):{report_only}>{only}>
 
-<##Actions##Display RTTI parsed results on the Output window:{rtti}>
+<##Actions##Report only, do not change the database (no name, comment or folder):{report_only}>
+<##Display RTTI parsed results on the Output window:{rtti}>
 <##Print a summary of the parsed RTTI data:{summary}>
 <##Also list virtual methods and vftable referrers in the Output window (verbose):{verbose}>
 <##Display extra analysis result (IDA 7.7 or later):{exana}>
@@ -35,14 +35,14 @@ class pci_form_t(ida_kernwin.Form):
 """, {
             'FormChangeCb': F.FormChangeCb(self.OnFormChange),
             'search_area': F.RadGroupControl(("rdata", "alldata")),
-            # "Report only" is a group of its own: the field id of a checkbox
-            # group is given once, after its last item (kernwin.hpp:8030), so
-            # a second framed block inside acts would give its id twice
-            'only': F.ChkGroupControl(("report_only",)),
-            'acts': F.ChkGroupControl(("rtti", "summary", "verbose", "exana",
-                                       "mvvm", "mvcd", "rnvm", "rncd",
-                                       "annotate", "pdbsyms", "remember",
-                                       "export_report")),
+            # one checkbox group, like the text that ran for years: the field
+            # id of a group is given once, after its last item
+            # (kernwin.hpp:8030), and its box title sits on the first item
+            # (kernwin.hpp:8042), which is why "Report only" opens the box
+            'acts': F.ChkGroupControl(("report_only", "rtti", "summary",
+                                       "verbose", "exana", "mvvm", "mvcd",
+                                       "rnvm", "rncd", "annotate", "pdbsyms",
+                                       "remember", "export_report")),
         })
 
         self.dirtree = dirtree
