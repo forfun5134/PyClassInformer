@@ -56,7 +56,7 @@ with the numbers the table quotes:
 | `signatures` | every callable the mock defines (271) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (119) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 27 compared directly and **18 through their `idc` name** (§4.37), 223 not resolvable (172 names the Python layer never mentions, 39 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 119 module-level functions exists** (105 in the export list, 14 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (62, in 38 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (88) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1283 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **927 name a symbol their module exports**, 121 are the comment for the parameter the sentence names, 235 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **102 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1318 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **940 name a symbol their module exports**, 121 are the comment for the parameter the sentence names, 257 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **102 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
 | `form` | the options dialog's format string, compiled by the SDK's own `pywraps/py_kernwin_askform.py` -- imported under the mock `ida_*` modules -- against the string the mock's model of `CompileEx()` writes for the same text | **the two agree character for character** (§4.97); the SDK's string gives every field its own id (15 of 15), one `%/` and no colon in a label -- the three things round 149's text broke |
 | `controls` | the mock's two group controls (a radio group and a checkbox group) against the SDK's own classes in `pywraps/py_kernwin_askform.py`: six writes, and what each group, each item and the group's integer answer after every one of them | **the two answer the same** (§4.99) -- which they did not: a radio item kept a flag of its own in the mock, so `alldata.selected = False` was an answer the SDK does not have, and the dialog opened on "All data sections" for every run |
 
@@ -80,7 +80,7 @@ constants: 308 names in the model, 269 integers compared (4 through their OBSOLE
 coverage: 88 IDAPython names are called, 88 of them are named in the documentation, 0 are not
 signatures: 271 callables in the model: 27 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 223 not resolvable (172 names the Python layer never mentions, 39 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 119 module-level functions the model defines, 105 are in the export list, 14 only in the SDK's Python source, 0 nowhere: 
-citations: 1283 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 927 name a symbol their module exports, 121 are the comment for the parameter the sentence names, 235 point into code (behaviour, not a name); 102 quoted phrases, 102 of them in the cited file; 0 worth a look
+citations: 1318 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 940 name a symbol their module exports, 121 are the comment for the parameter the sentence names, 257 point into code (behaviour, not a name); 102 quoted phrases, 102 of them in the cited file; 0 worth a look
 form: 15 fields, 15 with an id of their own, 1 '%/', the model agrees with the SDK
 controls: 6 steps, 0 the mock and the SDK answer differently
 ```
@@ -3822,9 +3822,9 @@ them was a wrong *explanation* rather than a wrong call.
       added later is covered the day it is added), and asks for the name where
       the document put it: an attribute of that module, or a method of a class
       the module defines -- the document writes ``pci_chooser.OnPopup()`` for a
-      method, which is where a reader would look for it.  It is 99 names over 16
+      method, which is where a reader would look for it.  It is 94 names over 16
       modules today (17 in the README, 66 in this document, 3 in
-      `docs/real-ida-checks.md`, 13 in `docs/inventory.md`), and the failure
+      `docs/real-ida-checks.md`, 8 in `docs/inventory.md`), and the failure
       names the line:
       "ida-9.5-api-check.md:1610 names pyclassinformer.run(), which
       pyclassinformer/pyclassinformer.py does not have".  Those five numbers are
@@ -4443,6 +4443,35 @@ them was a wrong *explanation* rather than a wrong call.
      than a bound (§5), and the docstrings -- a docstring is documentation, and
      "not a guess" is a sentence the plugin is allowed to write.
 
+103. **The call graph, as a walk (round 167).** Item 102's fifth question was
+     the one round 163 had answered by hand: *what is defined and read by
+     nothing?*  The hand answer had nine rows.  As a walk over the package it
+     has **fifty-two**, and they are not dead code -- almost none of them is
+     read by a line of Python at all, because the thing that reads them is IDA
+     or the interpreter:
+
+     | What calls it | How many | Where the caller is |
+     | --- | --- | --- |
+     | `chooser_t`'s callbacks | 20 | `py_kernwin_choose.py:281-418` -- IDA calls the method of that name |
+     | `dirtree_t`'s callbacks | 3 | `dirtree.hpp:314` -- the tree calls it |
+     | `action_handler_t.activate()` | 4 | `kernwin.hpp:5030` -- the context is the one §9.2 says is not read |
+     | `ui_hooks_t` | 2 | `updated_actions` (`kernwin.hpp:876`) and `ready_to_run` (`:666`) |
+     | the interpreter | 7 | `in`/`len()` of a `SaidOnce`, `repr()` of two views, the timer's `__call__`, two `__del__` |
+     | a test, through a seam | 16 | §9.6 names the test of each |
+
+     The walk is the one that cannot be replaced by reading: a callback that IDA
+     calls by name and a function nobody calls are the same text.  It is also
+     the one that found the two weakest rows of the file: `can_use_qt()` and
+     `get_qver()` are called by nothing but their own test, and their row in
+     §9.6 is the whole of their documentation -- they stay because deleting them
+     deletes the only check that a session without Qt answers `False` and
+     `(0, 0)`, which is what an IDALib run does.
+
+     `tests/test_inventory_check.py` holds the walk on a throwaway tree: a
+     definition nobody calls, one called by name, one called as an attribute,
+     and a callback no line calls (a finding, and the reason the walk exists).
+     The whole tree is 108 findings, 108 answered, 0 unaccounted, 0 stale.
+
 ## 5. The message channel (`print`)
 
 The plugin writes every warning and note with `print()`. That is a deliberate
@@ -4608,7 +4637,7 @@ Measured at round 165 with
     python3 -m coverage report
 
 the plugin is 5813 statements and 2340 branches, of which 169 statements and 174
-branches are never taken: 96% of what it is made of, over 1606 tests.  The
+branches are never taken: 96% of what it is made of, over 1610 tests.  The
 sentences it prints are each on the list of §5 whether they are quoted whole or
 explained, so a sentence is not what the number is missing.  What it is missing
 falls in four groups:

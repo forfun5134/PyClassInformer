@@ -79,11 +79,23 @@ These are *not* dead: each has a caller, and the caller is a test or IDA.  The
 list is here so that a reader who greps for a name and finds only `tests/` knows
 that this is the decision and not an oversight.
 
-| Name | Its caller | Why it stays |
-| --- | --- | --- |
-| `pyclassinformer.PLUGIN_ENTRY` | IDA, by name, when it loads the file | it is the entry point |
-| `pyclassinformer_plugin.updated_actions()` | IDA's `ui_hooks_t`, after the actions exist | it is a hook, not a call |
-| `msvc_rtti.find_symbol_vftables()`, `pci_utils.utils.as_tuple()`, `pci_port.build_document()`, `pyclassinformer.parse_rtti()`, `pci_chooser.PCIChooser.get_hierarychy()`/`get_hierarychy_order()`, `pci_utils.utils.get_strlen()`, `ida_compat.get_struct_tid()`, `ida_compat.has_module()` | the tests, through the documented seam | each is the seam the test needs -- `parse_rtti()` is documented as "the entry point for scripts that only need the parsing result", `build_document()` as "the port file of `result` as JSON text", the two `get_hierarychy*()` carry their historical spelling so that a caller written against an older release still works (the test that covers them is named `test_backwards_compatible_helpers`) |
+Round 163 wrote it by hand and it had nine rows; round 167 made the call graph a
+walk and it has **fifty-two** -- twenty chooser callbacks, three dirtree
+callbacks, four `activate()` handlers, `updated_actions()` and
+`ready_to_run()` of the UI hooks, seven methods Python calls by protocol, and
+sixteen seams the tests are the only caller of.  The table is §9.6, written by
+`python3 tools/inventory_check.py counts --update`, and it replaces the hand
+list that stood here.  Two rows are worth reading twice:
+
+* `can_use_qt()` and `get_qver()` are called by nothing but their own test, and
+  the row in §9.6 is the whole of their documentation.  They stay because
+  deleting them deletes the only check that a session without Qt answers
+  `False` and `(0, 0)` -- a path the plugin takes on every IDALib run.
+* the three Qt helpers that walk a widget (`get_widget()`) and the two
+  `get_hierarychy*()` helpers are the seam of a test *by design*: the first is
+  how §5's `max_try=100` is held, the second carries a historical spelling so a
+  caller written against an older release still works
+  (`test_backwards_compatible_helpers`).
 
 The rule the gate enforces (§8) is about *constants*, where no caller can exist
 by definition.  A function reached only by a test is listed, not deleted: the
@@ -133,17 +145,17 @@ which of them are still open after round 165.
 
 ## 7. What this did to the numbers
 
-| Figure | Round 163 | Round 164 | Round 165 | Round 166 |
-| --- | --- | --- | --- | --- |
-| tests | 1560 | 1565 | 1572 | 1606 |
-| statements / missed | 5806 / 181 | 5806 / 181 | 5813 / 169 | 5813 / 169 |
-| branches / partial | 2338 / 175 | 2338 / 175 | 2340 / 174 | 2340 / 174 |
-| coverage | 95% | 95% | 96% | 96% |
-| `except` handlers never entered (of them silent) | 21 (15) | 21 (15) | 15 (9) | 15 (9) |
-| silent handlers on the list | 92 | 92 | 98 | 98 |
-| findings of the five walks (of them accounted for) | -- | -- | -- | 56 (56) |
-| citations into the SDK, resolved | 1254 | 1257 | 1257 | 1283 |
-| uppercase names of the model accounted for | 269 integers | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) |
+| Figure | Round 163 | Round 164 | Round 165 | Round 166 | Round 167 |
+| --- | --- | --- | --- | --- | --- |
+| tests | 1560 | 1565 | 1572 | 1606 | 1610 |
+| statements / missed | 5806 / 181 | 5806 / 181 | 5813 / 169 | 5813 / 169 | 5813 / 169 |
+| branches / partial | 2338 / 175 | 2338 / 175 | 2340 / 174 | 2340 / 174 | 2340 / 174 |
+| coverage | 95% | 95% | 96% | 96% | 96% |
+| `except` handlers never entered (of them silent) | 21 (15) | 21 (15) | 15 (9) | 15 (9) | 15 (9) |
+| silent handlers on the list | 92 | 92 | 98 | 98 | 98 |
+| findings of the walks (of them accounted for) | -- | -- | -- | 56 (56) | 108 (108) |
+| citations into the SDK, resolved | 1254 | 1257 | 1257 | 1283 | 1318 |
+| uppercase names of the model accounted for | 269 integers | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) |
 
 Round 163's nine tests are the two of the hygiene rule, the three of
 `MAX_BASE_CLASSES` and the four of the tree's callbacks; the fifteen statements
@@ -162,7 +174,10 @@ thirty-four tests are the five walks and the block they write
 (`tests/test_inventory_check.py`); the statement and branch totals did not move,
 because a parameter that was never read is deleted and not executed -- what
 moved is the number the document must account for: 56 findings, and the four
-arguments of §3 that the walk found and the round removed.  The last row's 104, which stood for two
+arguments of §3 that the walk found and the round removed.  Round 167's four are
+the call-graph walk (`tests/test_inventory_check.py`), which took the findings
+from 56 to 108 without a line of the plugin changing: the 52 rows it added were
+already there, and the hand list of §4 had nine of them.  The last row's 104, which stood for two
 rounds, is not a number either the list or the walk reproduces: the row is the
 list now, and the list reads `pyclassinformer_plugin.py` too.
 
@@ -180,6 +195,16 @@ the name.  It is a syntax-tree walk over `pyclassinformer/*.py` and
 the tree it was written for: `IS_IDA_95_OR_LATER` was the only name it found.
 The companion test drives the walk over a snippet it must flag, so the rule
 cannot quietly stop seeing things.
+
+Round 167 completed the four walks of round 163: the call graph is now the sixth
+of `tools/inventory_check.py`'s walks, and it found that the hand list of §4 had
+nine rows where the tree has fifty-two definitions no line of the package reads.
+Each one is answered by *what* calls it -- IDA by name (`chooser_t`'s callbacks,
+`action_handler_t.activate()`, the two UI hooks, the dirtree callbacks), Python
+by protocol (`in`/`len()`, `repr()`, the timer, the garbage collector), or a test
+through a seam -- and the two helpers nothing but their own test calls
+(`can_use_qt()`, `get_qver()`) say so in their row, because that is the whole of
+their documentation.
 
 Round 166 turned the four walks of this file into one script and added the two
 they were missing.  `tools/inventory_check.py` reads the package and the plugin
@@ -206,8 +231,9 @@ without saying so.
 Round 163 wrote this file by walking the source four ways -- the comments that
 admit something, the syntax tree, the call graph, the literals that bound a
 run.  Round 166 made three of the four a script, `tools/inventory_check.py`,
-and added the walk that was missing -- because a walk a person runs once is a
-paragraph and the same walk as a script is a gate:
+and added the walk that was missing; round 167 completed it with the fourth --
+because a walk a person runs once is a paragraph and the same walk as a script
+is a gate:
 
 | Walk | What it finds |
 | --- | --- |
@@ -216,6 +242,7 @@ paragraph and the same walk as a script is a gate:
 | `comments` | every `#` comment -- not a docstring -- carrying one of the words an admission is made with |
 | `literals` | every integer *default argument* that is not `-1`/`0`/`1` and not a colour |
 | `strings` | every string literal *compared* in two places or more: a word that travels between functions |
+| `reach` | every function, method and class no line of the package reads -- the call graph, which cannot tell a callback from dead code |
 
 Every finding must be in the script's list with a sentence that says why it is
 the right answer or where the doubt is settled, and this section is written by
@@ -310,12 +337,70 @@ round; they are the script's, not a reader's.
 | ``'no qt'`` | ``pyclassinformer_plugin.py:364`` | ``menu_state()``'s answer for a session with no Qt, and the default of ``say_the_entries_were_attached_again()``: the reload of a plugin in idalib is the case both mean. |
 | ``'read'`` | ``pyclassinformer_plugin.py:799`` | ``menu_state()``'s answer for a menu it could read, and the key ``pci_config._said_once("read", path)`` uses -- the same word in two vocabularies, and neither reads the other's set. |
 
+### 9.6 The definitions no line of the package reads
+
+| Finding | Where | Why it is the right answer |
+| --- | --- | --- |
+| ``SaidOnce.__contains__`` | ``ida_compat.py:83`` | Python calls it, not a line of the code: ``in`` and ``len()`` (SaidOnce), ``repr()`` (the two views), the timer registry (``_entry_watch_t.__call__``) and the garbage collector (the two ``__del__``). |
+| ``SaidOnce.__len__`` | ``ida_compat.py:94`` | Python calls it, not a line of the code: ``in`` and ``len()`` (SaidOnce), ``repr()`` (the two views), the timer registry (``_entry_watch_t.__call__``) and the garbage collector (the two ``__del__``). |
+| ``has_module`` | ``ida_compat.py:183`` | The seam a script asks whether an IDAPython module is there, so that it can take the other path itself; `test_ida_compat` is its caller here. |
+| ``StructInfo.__repr__`` | ``ida_compat.py:241`` | Python calls it, not a line of the code: ``in`` and ``len()`` (SaidOnce), ``repr()`` (the two views), the timer registry (``_entry_watch_t.__call__``) and the garbage collector (the two ``__del__``). |
+| ``get_struct_tid`` | ``ida_compat.py:1275`` | The one answer to "which type id has this structure", so that two callers cannot disagree about it; the tests are the caller in this package. |
+| ``my_dirspec_t.get_inode`` | ``mc_tree.py:153`` | A ``dirtree_t`` callback: the tree IDA built calls it by name (dirtree.hpp:314 is the class), and the table above says what the empty answer means. |
+| ``my_dirspec_t.get_attrs`` | ``mc_tree.py:162`` | A ``dirtree_t`` callback: the tree IDA built calls it by name (dirtree.hpp:314 is the class), and the table above says what the empty answer means. |
+| ``my_dirspec_t.unlink_inode`` | ``mc_tree.py:175`` | A ``dirtree_t`` callback: the tree IDA built calls it by name (dirtree.hpp:314 is the class), and the table above says what the empty answer means. |
+| ``mc_tree_t.OnInit`` | ``mc_tree.py:459`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``mc_tree_t.OnGetSize`` | ``mc_tree.py:463`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``mc_tree_t.OnGetLine`` | ``mc_tree.py:466`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``mc_tree_t.OnSelectLine`` | ``mc_tree.py:470`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``mc_tree_t.OnGetEA`` | ``mc_tree.py:479`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``mc_tree_t.OnGetLineAttr`` | ``mc_tree.py:482`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``mc_tree_t.OnInsertLine`` | ``mc_tree.py:488`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``mc_tree_t.OnDeleteLine`` | ``mc_tree.py:501`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``mc_tree_t.OnEditLine`` | ``mc_tree.py:509`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``mc_tree_t.OnSelectionChange`` | ``mc_tree.py:521`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``mc_tree_t.OnRefresh`` | ``mc_tree.py:541`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``mc_tree_t.OnGetDirTree`` | ``mc_tree.py:551`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``find_symbol_vftables`` | ``msvc_rtti.py:875`` | The seam `test_symbols` drives the whole PDB-only path through: a vftable that only a symbol names has no RTTI to find it by. |
+| ``filter_action_t.activate`` | ``pci_chooser.py:71`` | ``action_handler_t.activate()`` is called by IDA when the action is invoked (kernwin.hpp:5030), and the context it is handed is the one the table above says is not read. |
+| ``export_action_t.activate`` | ``pci_chooser.py:129`` | ``action_handler_t.activate()`` is called by IDA when the action is invoked (kernwin.hpp:5030), and the context it is handed is the one the table above says is not read. |
+| ``pci_chooser_t.get_hierarychy`` | ``pci_chooser.py:344`` | One of the two helpers that carry their historical spelling so that a caller written against an older release still works; `test_backwards_compatible_helpers` covers both. |
+| ``pci_chooser_t.get_hierarychy_order`` | ``pci_chooser.py:347`` | The second of the two historical spellings, covered by the same test as the first. |
+| ``pci_chooser_t.OnInit`` | ``pci_chooser.py:353`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``pci_chooser_t.OnGetSize`` | ``pci_chooser.py:356`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``pci_chooser_t.OnGetLine`` | ``pci_chooser.py:359`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``pci_chooser_t.OnSelectLine`` | ``pci_chooser.py:365`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``pci_chooser_t.OnGetEA`` | ``pci_chooser.py:373`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``pci_chooser_t.OnGetLineAttr`` | ``pci_chooser.py:378`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``pci_chooser_t.OnPopup`` | ``pci_chooser.py:387`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``pci_chooser_t.OnClose`` | ``pci_chooser.py:424`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``build_document`` | ``pci_port.py:783`` | A documented seam: the port file of a result as JSON text, which a script can write without the dialog; `test_port` is its caller. |
+| ``port_action_t.activate`` | ``pci_port.py:2530`` | ``action_handler_t.activate()`` is called by IDA when the action is invoked (kernwin.hpp:5030), and the context it is handed is the one the table above says is not read. |
+| ``segment_view.as_tuple`` | ``pci_utils.py:49`` | The tuple a caller unpacks when it wants the four numbers of a segment without the object; `test_search_area` is its caller. |
+| ``segment_view.__repr__`` | ``pci_utils.py:53`` | Python calls it, not a line of the code: ``in`` and ``len()`` (SaidOnce), ``repr()`` (the two views), the timer registry (``_entry_watch_t.__call__``) and the garbage collector (the two ``__del__``). |
+| ``utils.get_strlen`` | ``pci_utils.py:529`` | The length of a string without reading it, which is what the report does; `test_utils` is the caller here. |
+| ``utils.is_vtable`` | ``pci_utils.py:535`` | The question "is this address a vftable" as one call, for a script that has an address and not a parse; `test_utils` holds its two answers. |
+| ``parse_rtti`` | ``pyclassinformer.py:55`` | A documented seam: "the entry point for scripts that only need the parsing result", reached in this tree by `test_ui`. |
+| ``can_use_qt`` | ``qtutils.py:75`` | A one line wrapper of ``_import_qt() is not None`` that nothing in the plugin calls, and this row is the whole of its documentation: it is kept because deleting it deletes the only check that a session without Qt answers ``False``. |
+| ``get_qver`` | ``qtutils.py:79`` | The same shape: the Qt version as two numbers, called by nothing in the plugin, documented nowhere but here, and kept because its two answers -- ``(0, 0)`` without Qt, the binding's version with it -- are the only check of the parsing. |
+| ``get_widget`` | ``qtutils.py:90`` | The walk up the parent chain that `get_qmain_window()` was cut from; `test_qtutils` drives it with `max_try=1/2/3`, which is how the bound of §5 is held. |
+| ``enable_toolbar_t.ready_to_run`` | ``qtutils.py:249`` | ``ui_ready_to_run`` -- ``all UI elements have been initialized`` (kernwin.hpp:666) -- is the moment the toolbar can be shown, which is the whole reason this hook exists. |
+| ``enable_toolbar_t.__del__`` | ``qtutils.py:260`` | Python calls it, not a line of the code: ``in`` and ``len()`` (SaidOnce), ``repr()`` (the two views), the timer registry (``_entry_watch_t.__call__``) and the garbage collector (the two ``__del__``). |
+| ``report_menu_entries`` | ``pyclassinformer_plugin.py:263`` | The function a user runs from the console to see where the entries went: `docs/real-ida-checks.md` row 9.70 tells them to paste it, so it is a seam and not dead code. |
+| ``repair_menu`` | ``pyclassinformer_plugin.py:317`` | The half of that report a user can act on: it puts back what is not in the menu, and the row that asks a real IDA to check the answer is 9.70 as well. |
+| ``_entry_watch_t.__call__`` | ``pyclassinformer_plugin.py:481`` | Python calls it, not a line of the code: ``in`` and ``len()`` (SaidOnce), ``repr()`` (the two views), the timer registry (``_entry_watch_t.__call__``) and the garbage collector (the two ``__del__``). |
+| ``pci_plugin_t.exec_pci_action.activate`` | ``pyclassinformer_plugin.py:565`` | ``action_handler_t.activate()`` is called by IDA when the action is invoked (kernwin.hpp:5030), and the context it is handed is the one the table above says is not read. |
+| ``pci_plugin_t.register_icon.updated_actions`` | ``pyclassinformer_plugin.py:898`` | ``ui_updated_actions`` -- ``IDA is done updating actions`` (kernwin.hpp:876) -- is the hook that sets the icon, and round 165 gave it the line it says when the icon cannot be set. |
+| ``pci_plugmod_t.__del__`` | ``pyclassinformer_plugin.py:1085`` | Python calls it, not a line of the code: ``in`` and ``len()`` (SaidOnce), ``repr()`` (the two views), the timer registry (``_entry_watch_t.__call__``) and the garbage collector (the two ``__del__``). |
+| ``PLUGIN_ENTRY`` | ``pyclassinformer_plugin.py:1185`` | IDA's entry point, looked up by name when the file is loaded (py_idaapi.py:466 is the shape of it); `test_port` and `test_ui` call it to load and unload the plugin. |
+
 ```text
 bodies: 12 findings, 12 on the list, 0 unaccounted
 parameters: 16 findings, 16 on the list, 0 unaccounted
 comments: 11 findings, 11 on the list, 0 unaccounted
 literals: 8 findings, 8 on the list, 0 unaccounted
 strings: 9 findings, 9 on the list, 0 unaccounted
+reach: 52 findings, 52 on the list, 0 unaccounted
 ```
 
 <!-- inventory_check:end -->

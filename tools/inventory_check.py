@@ -33,6 +33,13 @@ answers written down:
     verdicts -- and a word that travels is a word a typo can break on one side
     only.
 
+``reach``
+    every function, method and class whose name no line of the package reads,
+    by name or as an attribute.  That is the call graph of round 163's fourth
+    walk, as a check: a callback IDA calls by name, a protocol method Python
+    calls, and a name nothing calls at all look the same to a grep, and only
+    the answer tells them apart.
+
 Every finding must be in ``ACCOUNTED`` with a reason, and the reason must be a
 sentence of ``docs/inventory.md`` -- outside the block this script writes --
 so the file cannot lose the explanation of something it once contained.  A
@@ -56,7 +63,7 @@ DOC = os.path.join(REPO, "docs", "inventory.md")
 BEGIN = "<!-- inventory_check:begin -- written by `inventory_check.py counts --update`, checked by `inventory_check.py counts` -->"
 END = "<!-- inventory_check:end -->"
 
-KINDS = ("bodies", "parameters", "comments", "literals", "strings")
+KINDS = ("bodies", "parameters", "comments", "literals", "strings", "reach")
 
 #: a string compared this many times is a word that travels between functions
 TRAVELLING = 2
@@ -252,9 +259,42 @@ def walk_strings(root):
     return found
 
 
+def _reads(root):
+    """Every name the package reads, by name or as an attribute."""
+    names, attributes = set(), set()
+    for path in sources(root):
+        with open(path, encoding="utf-8") as handle:
+            tree = ast.parse(handle.read(), path)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+                names.add(node.id)
+            elif isinstance(node, ast.Attribute):
+                attributes.add(node.attr)
+    return names, attributes
+
+
+def walk_reach(root):
+    """``{key: line}``: definitions no line of the package reads."""
+    names, attributes = _reads(root)
+    found = {}
+    for path in sources(root):
+        with open(path, encoding="utf-8") as handle:
+            tree = ast.parse(handle.read(), path)
+        owners = owner_names(tree)
+        for node in ast.walk(tree):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef,
+                                     ast.ClassDef)):
+                continue
+            if node.name in names or node.name in attributes:
+                continue
+            found[("reach", relative(root, path), owners.get(node, ""))] = \
+                node.lineno
+    return found
+
+
 WALKS = {"bodies": walk_bodies, "parameters": walk_parameters,
          "comments": walk_comments, "literals": walk_literals,
-         "strings": walk_strings}
+         "strings": walk_strings, "reach": walk_reach}
 
 
 def findings(root=None):
@@ -484,6 +524,127 @@ ACCOUNTED.update({
         "two vocabularies, and neither reads the other's set.",
 })
 
+def _reach(reason, pairs):
+    return dict.fromkeys([("reach", path, owner) for path, owner in pairs],
+                         reason)
+
+
+#: The answer every one of the fifty-two unreached definitions gets: what calls
+#: it, if anything does.  A callback of IDA is called by name; a protocol method
+#: by Python; a seam by a test -- and a name none of those calls would be dead.
+ACCOUNTED.update(_reach(
+    "The ``chooser_t`` callback of that name: IDA calls it, no line of this "
+    "code does (py_kernwin_choose.py:281-418 is the class of them), and the "
+    "tests call the same methods to hold the answers they give.",
+    [("pyclassinformer/mc_tree.py", "mc_tree_t." + name) for name in
+     ("OnInit", "OnGetSize", "OnGetLine", "OnSelectLine", "OnGetEA",
+      "OnGetLineAttr", "OnInsertLine", "OnDeleteLine", "OnEditLine",
+      "OnSelectionChange", "OnRefresh", "OnGetDirTree")]
+    + [("pyclassinformer/pci_chooser.py", "pci_chooser_t." + name) for name in
+       ("OnInit", "OnGetSize", "OnGetLine", "OnSelectLine", "OnGetEA",
+        "OnGetLineAttr", "OnPopup", "OnClose")]))
+
+ACCOUNTED.update(_reach(
+    "A ``dirtree_t`` callback: the tree IDA built calls it by name "
+    "(dirtree.hpp:314 is the class), and the table above says what the empty "
+    "answer means.",
+    [("pyclassinformer/mc_tree.py", "my_dirspec_t." + name) for name in
+     ("get_inode", "get_attrs", "unlink_inode")]))
+
+ACCOUNTED.update(_reach(
+    "Python calls it, not a line of the code: ``in`` and ``len()`` (SaidOnce), "
+    "``repr()`` (the two views), the timer registry (``_entry_watch_t.__call__``"
+    ") and the garbage collector (the two ``__del__``).",
+    [("pyclassinformer/ida_compat.py", "SaidOnce.__contains__"),
+     ("pyclassinformer/ida_compat.py", "SaidOnce.__len__"),
+     ("pyclassinformer/ida_compat.py", "StructInfo.__repr__"),
+     ("pyclassinformer/pci_utils.py", "segment_view.__repr__"),
+     ("pyclassinformer_plugin.py", "_entry_watch_t.__call__"),
+     ("pyclassinformer/qtutils.py", "enable_toolbar_t.__del__"),
+     ("pyclassinformer_plugin.py", "pci_plugmod_t.__del__")]))
+
+ACCOUNTED.update(_reach(
+    "``action_handler_t.activate()`` is called by IDA when the action is "
+    "invoked (kernwin.hpp:5030), and the context it is handed is the one the "
+    "table above says is not read.",
+    [("pyclassinformer/pci_chooser.py", "filter_action_t.activate"),
+     ("pyclassinformer/pci_chooser.py", "export_action_t.activate"),
+     ("pyclassinformer/pci_port.py", "port_action_t.activate"),
+     ("pyclassinformer_plugin.py", "pci_plugin_t.exec_pci_action.activate")]))
+
+ACCOUNTED.update({
+    ("reach", "pyclassinformer_plugin.py",
+     "pci_plugin_t.register_icon.updated_actions"):
+        "``ui_updated_actions`` -- ``IDA is done updating actions`` "
+        "(kernwin.hpp:876) -- is the hook that sets the icon, and round 165 gave "
+        "it the line it says when the icon cannot be set.",
+    ("reach", "pyclassinformer/qtutils.py", "enable_toolbar_t.ready_to_run"):
+        "``ui_ready_to_run`` -- ``all UI elements have been initialized`` "
+        "(kernwin.hpp:666) -- is the moment the toolbar can be shown, which is "
+        "the whole reason this hook exists.",
+    # --- the seams a test is the only caller of -------------------------
+    ("reach", "pyclassinformer/pyclassinformer.py", "parse_rtti"):
+        "A documented seam: \"the entry point for scripts that only need the "
+        "parsing result\", reached in this tree by `test_ui`.",
+    ("reach", "pyclassinformer/pci_port.py", "build_document"):
+        "A documented seam: the port file of a result as JSON text, which a "
+        "script can write without the dialog; `test_port` is its caller.",
+    ("reach", "pyclassinformer/ida_compat.py", "has_module"):
+        "The seam a script asks whether an IDAPython module is there, so that it "
+        "can take the other path itself; `test_ida_compat` is its caller here.",
+    ("reach", "pyclassinformer/ida_compat.py", "get_struct_tid"):
+        "The one answer to \"which type id has this structure\", so that two "
+        "callers cannot disagree about it; the tests are the caller in this "
+        "package.",
+    ("reach", "pyclassinformer/msvc_rtti.py", "find_symbol_vftables"):
+        "The seam `test_symbols` drives the whole PDB-only path through: a "
+        "vftable that only a symbol names has no RTTI to find it by.",
+    ("reach", "pyclassinformer/pci_chooser.py", "pci_chooser_t.get_hierarychy"):
+        "One of the two helpers that carry their historical spelling so that a "
+        "caller written against an older release still works; "
+        "`test_backwards_compatible_helpers` covers both.",
+    ("reach", "pyclassinformer/pci_chooser.py",
+     "pci_chooser_t.get_hierarychy_order"):
+        "The second of the two historical spellings, covered by the same test as "
+        "the first.",
+    ("reach", "pyclassinformer/pci_utils.py", "segment_view.as_tuple"):
+        "The tuple a caller unpacks when it wants the four numbers of a segment "
+        "without the object; `test_search_area` is its caller.",
+    ("reach", "pyclassinformer/pci_utils.py", "utils.get_strlen"):
+        "The length of a string without reading it, which is what the report "
+        "does; `test_utils` is the caller here.",
+    ("reach", "pyclassinformer/pci_utils.py", "utils.is_vtable"):
+        "The question \"is this address a vftable\" as one call, for a script "
+        "that has an address and not a parse; `test_utils` holds its two "
+        "answers.",
+    ("reach", "pyclassinformer/qtutils.py", "can_use_qt"):
+        "A one line wrapper of ``_import_qt() is not None`` that nothing in the "
+        "plugin calls, and this row is the whole of its documentation: it is "
+        "kept because deleting it deletes the only check that a session without "
+        "Qt answers ``False``.",
+    ("reach", "pyclassinformer/qtutils.py", "get_qver"):
+        "The same shape: the Qt version as two numbers, called by nothing in "
+        "the plugin, documented nowhere but here, and kept because its two "
+        "answers -- ``(0, 0)`` without Qt, the binding's version with it -- are "
+        "the only check of the parsing.",
+    ("reach", "pyclassinformer/qtutils.py", "get_widget"):
+        "The walk up the parent chain that `get_qmain_window()` was cut from; "
+        "`test_qtutils` drives it with `max_try=1/2/3`, which is how the bound "
+        "of §5 is held.",
+    ("reach", "pyclassinformer_plugin.py", "report_menu_entries"):
+        "The function a user runs from the console to see where the entries "
+        "went: `docs/real-ida-checks.md` row 9.70 tells them to paste it, so it "
+        "is a seam and not dead code.",
+    ("reach", "pyclassinformer_plugin.py", "repair_menu"):
+        "The half of that report a user can act on: it puts back what is not in "
+        "the menu, and the row that asks a real IDA to check the answer is 9.70 "
+        "as well.",
+    ("reach", "pyclassinformer_plugin.py", "PLUGIN_ENTRY"):
+        "IDA's entry point, looked up by name when the file is loaded "
+        "(py_idaapi.py:466 is the shape of it); `test_port` and `test_ui` call it "
+        "to load and unload the plugin.",
+})
+
 #: The findings this round removed instead of answering: an argument this code
 #: accepted and never read, with the call that passed it.
 FIXED = (
@@ -528,6 +689,7 @@ TITLES = {
     "comments": "9.3 The comments that admit something",
     "literals": "9.4 The literals that bound a run",
     "strings": "9.5 The words that travel between functions",
+    "reach": "9.6 The definitions no line of the package reads",
 }
 
 

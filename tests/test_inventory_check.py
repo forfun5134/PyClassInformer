@@ -53,6 +53,11 @@ class Walked(unittest.TestCase):
     def keys(self):
         return set(inventory_check.findings(self.root))
 
+    def keys_of(self, kind):
+        """The findings of one walk: every synthetic function is also unreached."""
+        return {key for key in inventory_check.findings(self.root)
+                if key[0] == kind}
+
 
 class TestTheBodyWalk(Walked):
 
@@ -63,7 +68,7 @@ class TestTheBodyWalk(Walked):
                     pass
             """)
         self.assertEqual({("bodies", "pyclassinformer/sample.py",
-                           "chooser.OnRefresh")}, self.keys())
+                           "chooser.OnRefresh")}, self.keys_of("bodies"))
 
     def test_a_docstring_and_a_pass_is_the_same_body(self):
         """A docstring is documentation, not an implementation."""
@@ -73,7 +78,7 @@ class TestTheBodyWalk(Walked):
                 pass
             """)
         self.assertEqual({("bodies", "pyclassinformer/sample.py", "nothing")},
-                         self.keys())
+                         self.keys_of("bodies"))
 
     def test_a_constant_return_is_a_finding(self):
         self.module("""\
@@ -89,7 +94,7 @@ class TestTheBodyWalk(Walked):
         self.assertEqual({("bodies", "pyclassinformer/sample.py", "flags"),
                           ("bodies", "pyclassinformer/sample.py", "bases"),
                           ("bodies", "pyclassinformer/sample.py", "ready")},
-                         self.keys())
+                         self.keys_of("bodies"))
 
     def test_a_body_that_computes_something_is_not(self):
         self.module("""\
@@ -99,7 +104,7 @@ class TestTheBodyWalk(Walked):
             def says(self):
                 print("hello")
             """)
-        self.assertEqual(set(), self.keys())
+        self.assertEqual(set(), self.keys_of("bodies"))
 
     def test_the_plugin_file_is_walked_too(self):
         self.write("pyclassinformer_plugin.py", """\
@@ -107,7 +112,7 @@ class TestTheBodyWalk(Walked):
                 pass
             """)
         self.assertIn(("bodies", "pyclassinformer_plugin.py", "nothing"),
-                      self.keys())
+                      self.keys_of("bodies"))
 
 
 class TestTheParameterWalk(Walked):
@@ -118,7 +123,7 @@ class TestTheParameterWalk(Walked):
                 print("done")
             """)
         self.assertEqual({("parameters", "pyclassinformer/sample.py",
-                           "activate", "ctx")}, self.keys())
+                           "activate", "ctx")}, self.keys_of("parameters"))
 
     def test_self_and_cls_are_not_parameters(self):
         self.module("""\
@@ -127,14 +132,14 @@ class TestTheParameterWalk(Walked):
                 def make(cls):
                     return cls()
             """)
-        self.assertEqual(set(), self.keys())
+        self.assertEqual(set(), self.keys_of("parameters"))
 
     def test_a_parameter_that_is_only_stored_is_read(self):
         self.module("""\
             def keep(self, value):
                 self.value = value
             """)
-        self.assertEqual(set(), self.keys())
+        self.assertEqual(set(), self.keys_of("parameters"))
 
     def test_a_parameter_of_the_plugin_file_is_a_finding(self):
         self.write("pyclassinformer_plugin.py", """\
@@ -142,7 +147,7 @@ class TestTheParameterWalk(Walked):
                 print("running")
             """)
         self.assertEqual({("parameters", "pyclassinformer_plugin.py", "run",
-                           "arg")}, self.keys())
+                           "arg")}, self.keys_of("parameters"))
 
 
 class TestTheCommentWalk(Walked):
@@ -154,7 +159,7 @@ class TestTheCommentWalk(Walked):
                 return 1
             """)
         self.assertEqual({("comments", "pyclassinformer/sample.py",
-                           "XXX this is a guess")}, self.keys())
+                           "XXX this is a guess")}, self.keys_of("comments"))
 
     def test_a_docstring_is_not_a_comment(self):
         """The documentation says things like "not a guess" all the time."""
@@ -163,7 +168,7 @@ class TestTheCommentWalk(Walked):
                 \"\"\"Not a guess: the SDK says so, and no workaround here.\"\"\"
                 return 1
             """)
-        self.assertEqual(set(), self.keys())
+        self.assertEqual(set(), self.keys_of("comments"))
 
     def test_a_comment_about_something_else_is_not_a_finding(self):
         """A comment that states a fact is not an admission."""
@@ -172,7 +177,7 @@ class TestTheCommentWalk(Walked):
                 # the name is held by a copy of the plugin that a reload left
                 return 1
             """)
-        self.assertEqual(set(), self.keys())
+        self.assertEqual(set(), self.keys_of("comments"))
 
     def test_the_words_an_admission_is_made_with_are_found(self):
         self.module("""\
@@ -188,7 +193,7 @@ class TestTheCommentWalk(Walked):
                 # a guess nine
                 return 1
             """)
-        self.assertEqual(9, len(self.keys()))
+        self.assertEqual(9, len(self.keys_of("comments")))
 
 
 class TestTheLiteralWalk(Walked):
@@ -199,28 +204,28 @@ class TestTheLiteralWalk(Walked):
                 return addr[:max_len]
             """)
         self.assertEqual({("literals", "pyclassinformer/sample.py", "read",
-                           "max_len")}, self.keys())
+                           "max_len")}, self.keys_of("literals"))
 
     def test_none_off_and_on_are_not_bounds(self):
         self.module("""\
             def f(icon=-1, modal=0, first=1):
                 return icon, modal, first
             """)
-        self.assertEqual(set(), self.keys())
+        self.assertEqual(set(), self.keys_of("literals"))
 
     def test_a_colour_default_is_not_a_bound(self):
         self.module("""\
             def show(libcolor=0xffffffe9, defcolor=0xffffffff):
                 return libcolor, defcolor
             """)
-        self.assertEqual(set(), self.keys())
+        self.assertEqual(set(), self.keys_of("literals"))
 
     def test_a_default_that_is_not_a_number_is_not_a_bound(self):
         self.module("""\
             def f(title=None, data="", on_done=False):
                 return title, data, on_done
             """)
-        self.assertEqual(set(), self.keys())
+        self.assertEqual(set(), self.keys_of("literals"))
 
 
 class TestTheStringWalk(Walked):
@@ -237,14 +242,14 @@ class TestTheStringWalk(Walked):
                 return "yes" if value == "lib" else "no"
             """)
         self.assertEqual({("strings", "pyclassinformer/sample.py", "'lib'")},
-                         self.keys())
+                         self.keys_of("strings"))
 
     def test_a_word_compared_once_is_not(self):
         self.module("""\
             def says(value):
                 return "yes" if value == "lib" else "no"
             """)
-        self.assertEqual(set(), self.keys())
+        self.assertEqual(set(), self.keys_of("strings"))
 
     def test_an_empty_string_and_the_main_guard_are_not_words(self):
         self.module("""\
@@ -254,7 +259,54 @@ class TestTheStringWalk(Walked):
             def g(value):
                 return value == "__main__"
             """)
-        self.assertEqual(set(), self.keys())
+        self.assertEqual(set(), self.keys_of("strings"))
+
+
+class TestTheReachWalk(Walked):
+    """The call graph: what is defined and read by no line of the package."""
+
+    def test_a_function_nobody_calls_is_a_finding(self):
+        self.module("""\
+            def unused():
+                return 1
+            """)
+        self.assertEqual({("reach", "pyclassinformer/sample.py", "unused")},
+                         self.keys_of("reach"))
+
+    def test_a_function_called_by_name_is_not(self):
+        """The caller is unreached and the callee is not: the point is the name."""
+        self.module("""\
+            def used():
+                return 1
+
+            def caller():
+                return used()
+            """)
+        found = self.keys_of("reach")
+        self.assertIn(("reach", "pyclassinformer/sample.py", "caller"), found)
+        self.assertNotIn(("reach", "pyclassinformer/sample.py", "used"), found)
+
+    def test_a_method_called_as_an_attribute_is_not(self):
+        self.module("""\
+            class hook(object):
+                def ready_to_run(self):
+                    return 1
+
+            def caller(hook):
+                return hook.ready_to_run()
+            """)
+        self.assertNotIn(("reach", "pyclassinformer/sample.py",
+                          "hook.ready_to_run"), self.keys_of("reach"))
+
+    def test_a_callback_no_line_calls_is_a_finding(self):
+        """A method IDA calls by name looks exactly like dead code."""
+        self.module("""\
+            class chooser(object):
+                def OnGetSize(self):
+                    return 0
+            """)
+        self.assertIn(("reach", "pyclassinformer/sample.py",
+                       "chooser.OnGetSize"), self.keys_of("reach"))
 
 
 class TestTheAnswers(Walked):
@@ -339,6 +391,9 @@ class TestTheAnswers(Walked):
         inventory_check.ACCOUNTED = {
             ("bodies", "pyclassinformer/sample.py", "nothing"):
                 "The API documents an empty body for it, so nothing is right.",
+            ("reach", "pyclassinformer/sample.py", "nothing"):
+                "Nothing calls it in this snippet, and that is the whole point "
+                "of the example.",
         }
         value, out = self.quiet(lambda: inventory_check.check(self.root))
         self.assertEqual(0, value, out)
