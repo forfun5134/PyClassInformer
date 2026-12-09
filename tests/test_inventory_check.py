@@ -485,6 +485,45 @@ class TestTheBlock(Walked):
         self.assertEqual(0, value)
 
 
+class TestTheApiDocumentTable(unittest.TestCase):
+    """Item 102 lists the walks and their numbers; the tool is the authority.
+
+    Round 172 found the table still listing five walks two rounds after the
+    sixth was added, and a sample output of "48 findings" from the same era.
+    Nothing held it, which is why it drifted.
+    """
+
+    def item(self):
+        import os
+        path = os.path.join(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__))), "docs", "ida-9.5-api-check.md")
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        start = text.index("102. **")
+        return text[start:text.index("103. **", start)]
+
+    def rows(self):
+        import re
+        return [(match.group(1), int(match.group(2))) for match in
+                re.finditer(r"^\s+\| `(\w+)` \| (\d+)", self.item(), re.M)]
+
+    def test_every_walk_is_listed_once_in_the_order_of_the_tool(self):
+        self.assertEqual(list(inventory_check.KINDS), [kind for kind, _n in self.rows()])
+
+    def test_the_numbers_are_the_numbers_of_this_tree(self):
+        import os
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        for kind, number in self.rows():
+            self.assertEqual(len(inventory_check.WALKS[kind](root)), number, kind)
+
+    def test_the_sample_output_shows_the_findings_this_tree_has(self):
+        import os
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        total = len(inventory_check.findings(root))
+        self.assertIn("inventory: {} findings, {} accounted".format(
+            total, total - 1), self.item())
+
+
 class TestThisRepository(unittest.TestCase):
     """The real tree and the real document."""
 
