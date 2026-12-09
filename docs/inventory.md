@@ -152,19 +152,19 @@ which of them are still open after round 165.
 
 ## 7. What this did to the numbers
 
-| Figure | Round 163 | Round 164 | Round 165 | Round 166 | Round 167 | Round 168 | Round 169 | Round 170 | Round 171 | Round 172 | Round 173 | Round 174 | Round 175 | Round 176 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| tests | 1560 | 1565 | 1572 | 1606 | 1610 | 1621 | 1626 | 1629 | 1634 | 1637 | 1641 | 1643 | 1646 | 1650 |
-| statements / missed | 5806 / 181 | 5806 / 181 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 |
-| branches / partial | 2338 / 175 | 2338 / 175 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 |
-| coverage | 95% | 95% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% |
-| `except` handlers never entered (of them silent) | 21 (15) | 21 (15) | 15 (9) | 15 (9) | 15 (9) | 15 (9) | 10 (4) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) |
-| silent handlers on the list | 92 | 92 | 98 | 98 | 98 | 98 | 98 | 97 | 97 | 97 | 97 | 97 | 97 | 97 |
-| findings of the walks (of them accounted for) | -- | -- | -- | 56 (56) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) |
-| citations into the SDK, resolved | 1254 | 1257 | 1257 | 1283 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1324 | 1324 |
-| uppercase names of the model accounted for | 269 integers | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) |
-| rows of `docs/real-ida-checks.md` (of them cited) | -- | -- | 137 (23) | 137 (23) | 137 (23) | 138 (27) | 138 (27) | 138 (27) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) |
-| open doubts with a probe in `tools/ida_probe.py` | -- | -- | -- | -- | -- | -- | -- | -- | 0 | 6 | 6 | 6 | 6 | 6 |
+| Figure | Round 163 | Round 164 | Round 165 | Round 166 | Round 167 | Round 168 | Round 169 | Round 170 | Round 171 | Round 172 | Round 173 | Round 174 | Round 175 | Round 176 | Round 177 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| tests | 1560 | 1565 | 1572 | 1606 | 1610 | 1621 | 1626 | 1629 | 1634 | 1637 | 1641 | 1643 | 1646 | 1650 | 1658 |
+| statements / missed | 5806 / 181 | 5806 / 181 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 |
+| branches / partial | 2338 / 175 | 2338 / 175 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 |
+| coverage | 95% | 95% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% |
+| `except` handlers never entered (of them silent) | 21 (15) | 21 (15) | 15 (9) | 15 (9) | 15 (9) | 15 (9) | 10 (4) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) |
+| silent handlers on the list | 92 | 92 | 98 | 98 | 98 | 98 | 98 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 |
+| findings of the walks (of them accounted for) | -- | -- | -- | 56 (56) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) |
+| citations into the SDK, resolved | 1254 | 1257 | 1257 | 1283 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1324 | 1324 | 1324 |
+| uppercase names of the model accounted for | 269 integers | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) |
+| rows of `docs/real-ida-checks.md` (of them cited) | -- | -- | 137 (23) | 137 (23) | 137 (23) | 138 (27) | 138 (27) | 138 (27) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) |
+| open doubts with a probe in `tools/ida_probe.py` | -- | -- | -- | -- | -- | -- | -- | -- | 0 | 6 | 6 | 6 | 6 | 6 | 6 |
 
 Round 163's nine tests are the two of the hygiene rule, the three of
 `MAX_BASE_CLASSES` and the four of the tree's callbacks; the fifteen statements
@@ -234,6 +234,14 @@ load's name, `__del__` and the teardown's two as `cleanup`), and
 `test_the_walk_reads_the_file_ida_loads` fails if the walk's answer for that file
 and the list ever differ -- so the list cannot shrink back to the package
 without saying so.
+
+Round 177 asked the suite a question of *coverage of an axis* rather than of
+lines: 241 fixtures were built at 64 bits and 11 at 32, so the report, the
+port file and the comments had never parsed a 32-bit database.  The answer
+was that they behave -- `tests/test_both_widths.py` now holds the two fields
+that encode the width (the locator's signature and its `pSelf`) apart from
+the ones that must not differ (the classes, the methods, the summary, the
+rows of every writer).
 
 Round 176 turned the question on the suite itself -- 1650 tests and the only
 thing that says the code works -- and found one of this campaign's own tests

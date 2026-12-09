@@ -4677,6 +4677,30 @@ them was a wrong *explanation* rather than a wrong call.
      because the file names the markers it looks for -- so it reads decorators
      and calls from the syntax tree instead.
 
+111. **The pointer width nobody had asked about (round 177).** 241 of the
+     suite's fixture builds are 64-bit and 11 are 32-bit, and all eleven are in
+     `test_rtti`, `test_ida_compat`, `test_utils` and `test_ida_9_5_api`.  The
+     JSON/CSV/text report, the port file, the comments and the result list had
+     never parsed a 32-bit database.  That is the shape of an *unknown* rather
+     than of a doubt: nobody had asked, so nobody knew.
+
+     `tests/test_both_widths.py` asks it, and separates what may differ from what
+     may not:
+
+     | May differ | Must not differ |
+     | --- | --- |
+     | every address, `imagebase` (`0x400000` / `0x140000000`), `architecture` | the classes, their methods, the hierarchy paths and the base-class counts |
+     | the locator's signature, 1 on x64 and 0 on x86 | the summary counts of the whole run |
+     | `self` -- a 64-bit locator has `pSelf`, a 32-bit one has not | the rows of the CSV, the text report and the JSON |
+     | | the class names of the port file |
+
+     The answer was that the code was right: the same three classes and five
+     methods come out at either width, the summary is identical, and every writer
+     writes the same rows.  The round's value is that this is now *held* rather
+     than assumed -- and that the two fields which encode the width (the
+     signature and `pSelf`) have a test that would fail if the code ever guessed
+     one for the other.
+
 ## 5. The message channel (`print`)
 
 The plugin writes every warning and note with `print()`. That is a deliberate
