@@ -98,7 +98,15 @@ class TestTheRows(Walked):
                       "checklist", self.problems())
 
     def test_the_last_row_may_stop_where_it_likes(self):
-        """Only a hole *between* rows is a complaint: the file is still growing."""
+        """Only a hole *between* rows is a complaint: the file is still growing.
+
+        Round 176 found this test doing what its neighbour in `TestTheCitations`
+        does -- asserting the fixture is clean and calling that "the last row may
+        stop where it likes".  It now adds a row *after* the last one, which is
+        what a growing checklist does, and holds that nothing is said.
+        """
+        self.write(rows_check.CHECKLIST,
+                   CHECKLIST + "| 9.4 | Four | do it | this |\n")
         self.assertEqual([], self.problems())
 
 

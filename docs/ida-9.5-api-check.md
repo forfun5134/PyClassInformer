@@ -4653,6 +4653,30 @@ them was a wrong *explanation* rather than a wrong call.
      written -- "it only runs inside IDA" was a reason to test it against the
      model, not a reason not to.
 
+110. **The suite looking at itself (round 176).** Every round of this series
+     asked a question of the *code*; none had asked one of `tests/`, which is
+     1650 tests and the only thing that says the code works.  Three ways a test
+     can be there and check nothing:
+
+     | The shape | The walk | Found |
+     | --- | --- | --- |
+     | two tests with the same body | the bodies as normalised syntax trees, so a rename or a docstring cannot hide a copy | **one pair**, and it was this campaign's own |
+     | `assertEqual(x, x)` | an assertion with two literal arguments that are the same tree | none |
+     | a `test_` method defined twice in a class | the class body, in order -- Python keeps the *second*, so the first disappears | none |
+     | a skip | decorators and `skipTest()` calls, read from the tree | none |
+
+     The one pair was `TestTheRows.test_the_last_row_may_stop_where_it_likes`
+     and `TestTheCitations.test_a_citation_of_a_row_that_exists_is_quiet`: byte
+     for byte the same body, `assertEqual([], self.problems())`, and the first
+     one's name promised something it never checked -- that a row appended after
+     the last one is not a hole.  Round 168 wrote both.  The test now appends the
+     row and holds the silence, which is what its name says.
+
+     `tests/test_the_tests.py` holds all four.  The skip walk had to be written
+     twice: the first version searched the *text* for `skip` and flagged itself,
+     because the file names the markers it looks for -- so it reads decorators
+     and calls from the syntax tree instead.
+
 ## 5. The message channel (`print`)
 
 The plugin writes every warning and note with `print()`. That is a deliberate
