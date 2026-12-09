@@ -158,7 +158,10 @@ class RTTIImage(object):
         header = 16 if self.x64 else 8
         for name in names:
             mangled = mangle_type(name)
-            size = header + len(mangled) + 1
+            # the size is of the *bytes*, which is what `write_string()` writes:
+            # a name outside ASCII is more bytes than characters, and sizing it
+            # by `len()` cut the string at the block's edge (round 179)
+            size = header + len(mangled.encode("utf-8")) + 1
             ea = self.data_alloc.alloc(align_up(size, 4))
             img.write_uint(ea, 0, self.ptr_size)                 # pVFTable
             img.write_uint(ea + self.ptr_size, 0, self.ptr_size)  # spare

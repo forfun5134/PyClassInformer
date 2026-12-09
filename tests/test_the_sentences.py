@@ -133,9 +133,9 @@ class TestTheRefusalSentences(unittest.TestCase):
     def test_a_name_that_is_too_long(self):
         name = "?" + "a" * (self.port.MAX_NAME_LENGTH + 5) + "@Dog@@UEAAXXZ"
         self.assertEqual(
-            "the name of the function at 0x140001000 is {} characters and IDA "
+            "the name of the function at 0x140001000 is {} bytes and IDA "
             "keeps at most {}, so it keeps its own.".format(
-                len(name), self.port.MAX_NAME_LENGTH),
+                len(name.encode("utf-8")), self.port.MAX_NAME_LENGTH),
             self.port.refusal_sentence("too_long", name, 0x140001000))
 
     def test_a_name_whose_characters_this_database_refuses(self):

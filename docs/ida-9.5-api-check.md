@@ -56,7 +56,7 @@ with the numbers the table quotes:
 | `signatures` | every callable the mock defines (273) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (121) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 28 compared directly and **18 through their `idc` name** (§4.37), 224 not resolvable (173 names the Python layer never mentions, 39 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 121 module-level functions exists** (106 in the export list, 15 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (62, in 38 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (88) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1324 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **943 name a symbol their module exports**, 121 are the comment for the parameter the sentence names, 260 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **102 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1328 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **947 name a symbol their module exports**, 121 are the comment for the parameter the sentence names, 260 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **103 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
 | `form` | the options dialog's format string, compiled by the SDK's own `pywraps/py_kernwin_askform.py` -- imported under the mock `ida_*` modules -- against the string the mock's model of `CompileEx()` writes for the same text | **the two agree character for character** (§4.97); the SDK's string gives every field its own id (15 of 15), one `%/` and no colon in a label -- the three things round 149's text broke |
 | `controls` | the mock's two group controls (a radio group and a checkbox group) against the SDK's own classes in `pywraps/py_kernwin_askform.py`: six writes, and what each group, each item and the group's integer answer after every one of them | **the two answer the same** (§4.99) -- which they did not: a radio item kept a flag of its own in the mock, so `alldata.selected = False` was an answer the SDK does not have, and the dialog opened on "All data sections" for every run |
 
@@ -80,7 +80,7 @@ constants: 308 names in the model, 269 integers compared (4 through their OBSOLE
 coverage: 88 IDAPython names are called, 88 of them are named in the documentation, 0 are not
 signatures: 271 callables in the model: 27 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 223 not resolvable (172 names the Python layer never mentions, 39 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 119 module-level functions the model defines, 105 are in the export list, 14 only in the SDK's Python source, 0 nowhere: 
-citations: 1318 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 940 name a symbol their module exports, 121 are the comment for the parameter the sentence names, 257 point into code (behaviour, not a name); 102 quoted phrases, 102 of them in the cited file; 0 worth a look
+citations: 1328 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 947 name a symbol their module exports, 121 are the comment for the parameter the sentence names, 260 point into code (behaviour, not a name); 103 quoted phrases, 103 of them in the cited file; 0 worth a look
 form: 15 fields, 15 with an id of their own, 1 '%/', the model agrees with the SDK
 controls: 6 steps, 0 the mock and the SDK answer differently
 ```
@@ -4746,6 +4746,35 @@ them was a wrong *explanation* rather than a wrong call.
      `python3 -m coverage run --branch --source=tools -m unittest discover -s
      tests`; what the round bought is not the lines but the fact that the four
      exit codes are now some test's business.
+
+113. **Names that are not ASCII (round 179).** MSVC mangles a non-ASCII
+     identifier as UTF-8 bytes inside `. ?AV...@@`, and nothing in the suite had
+     ever used one.  Asking found two defects that had been in plain sight, both
+     of the same shape — a string measured in characters where the C side
+     measures bytes:
+
+     * `tests/fakepe.py` sized a type descriptor with
+       `header + len(mangled) + 1` and then wrote `mangled.encode("utf-8")`.
+       For ASCII the two agree.  For `日本語クラス` the name is 13 characters and
+       25 bytes, so the fixture wrote past the block it had reserved and the
+       parser read back `.?AV日本語ク` — four characters of the name.  Any test
+       that had used such a name would have been testing a truncated one;
+     * `pci_port.MAX_NAME_LENGTH` was compared with `len(name)`.  `MAXNAMELEN`
+       is 512 *with the trailing zero* in a `char` array (name.hpp:26), so what
+       fits is 511 **bytes**: a name of 300 Chinese characters is 900 bytes and
+       no `char[512]` holds it.  The refusal sentence now says bytes, and
+       `name_too_long()` is the one place the measure is written down.
+
+     What was already right, and is now held: the report, the CSV, the text and
+     the port file carry a non-ASCII name whole, JSON included; `is_ident()` is
+     still the only authority on the characters of a name (the model's
+     `ida.cfg` is ASCII, so `日本語クラス` is refused with "would be stored with
+     '_' in it here"), and the two refusals are two different sentences — the
+     characters and the length are not the same complaint.
+
+     `tests/test_outside_ascii.py` holds all of it in twelve tests, three of
+     which fail on the previous round's code (the fixture's cut name, its
+     mangled string and the writers that carried the cut name).
 
 ## 5. The message channel (`print`)
 

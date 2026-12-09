@@ -152,9 +152,23 @@ _SIGNATURE_CHARS = " \t()"
 MAX_WARNINGS = 5
 
 #: the longest name IDA keeps.  ``MAXNAMELEN`` is 512 "with the trailing zero"
-#: (name.hpp:26), so 511 characters fit and a longer name cannot be stored by
-#: any database -- a demangled C++ template is easily 600.
+#: (name.hpp:26) in a ``char`` array, so what fits is 511 **bytes** and a longer
+#: name cannot be stored by any database -- a demangled C++ template is easily
+#: 600.  Bytes and not characters: until round 179 this was compared with
+#: ``len(name)``, which is the same number for ASCII and wrong for everything
+#: else -- a name of 300 Chinese characters is 900 bytes, and a database with a
+#: ``char[512]`` cannot hold it.
 MAX_NAME_LENGTH = 511
+
+
+def name_too_long(name):
+    """Would a database have to refuse ``name`` for its length alone?
+
+    The measure is the encoded length, because ``MAXNAMELEN`` bounds a ``char``
+    array (name.hpp:26) and not a count of characters: ASCII names measure the
+    same either way, and a name outside ASCII measures more.
+    """
+    return len(name.encode("utf-8", "replace")) > MAX_NAME_LENGTH
 
 #: what the two file dialogs say.  The third argument of
 #: ``ida_kernwin.ask_file()`` is the dialog's *title*, and a filter is put in it
@@ -1617,7 +1631,7 @@ def plan(document, result, u=None):
             # name stays" and "this slot is another method in this build" are
             # two different facts about the same silence
             other_signature = bool(here and there and here != there)
-            if name and len(name) > MAX_NAME_LENGTH:
+            if name and name_too_long(name):
                 # no database can store this one: a name is at most MAXNAMELEN
                 # characters with its trailing zero (name.hpp:26), and the file
                 # has a longer name than that.  The file has the name; it is
@@ -2072,9 +2086,9 @@ def refusal_sentence(reason, name, ea, signatures=None):
     what round 80 was about.
     """
     if reason == "too_long":
-        return ("the name of the function at {:#x} is {} characters and IDA "
-                "keeps at most {}, so it keeps its own."
-                .format(ea, len(name), MAX_NAME_LENGTH))
+        return ("the name of the function at {:#x} is {} bytes and IDA keeps "
+                "at most {}, so it keeps its own."
+                .format(ea, len(name.encode("utf-8", "replace")), MAX_NAME_LENGTH))
     if reason == "other_signature":
         here, there = signatures or ("", "")
         return ("the slot at {:#x} holds a method with the signature {} here and "

@@ -3068,8 +3068,10 @@ class TestApplying(unittest.TestCase):
         # the name the file has
         self.assertNotIn(long_name, seen)
         self.assertEqual(counters["too_long"], 1)
-        self.assertIn("is {} characters and IDA keeps at most {}".format(
-            len(long_name), pci_port.MAX_NAME_LENGTH), out)
+        # the measure is bytes: a `char[512]` holds bytes, and this name is ASCII,
+        # so the two counts agree here (round 179)
+        self.assertIn("is {} bytes and IDA keeps at most {}".format(
+            len(long_name.encode("utf-8")), pci_port.MAX_NAME_LENGTH), out)
         self.assertEqual(out.count("Warning:"), 1)
         # the slot is not a slot the file has no name for: the sentence after the
         # run says which of the two it is
