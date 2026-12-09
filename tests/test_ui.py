@@ -6,6 +6,7 @@ import io
 import json
 import os
 import shutil
+import sys
 import tempfile
 import unittest
 
@@ -1068,6 +1069,149 @@ class TestExportActions(unittest.TestCase):
         for name in names:
             self.assertNotIn(name, ida_kernwin.ACTIONS)
             self.assertNotIn(("PyClassInformer/", name), ida_kernwin.MENU_ATTACHMENTS)
+
+
+class TestWhatTheLoadSaysNow(unittest.TestCase):
+    """Six handlers of the load, the menu and the teardown that said nothing.
+
+    Each guards a call this plugin cannot repair: the icon file, the timer a
+    previous load left running, the hook that enables the toolbar, the record of
+    ``create_menu()``'s answer that the report quotes, the module-level hook
+    that gives the entry its icon, and the icon update itself (which fires on
+    every update of the action list, so it is said once).  Round 165 gave each a line, so a session
+    where one of them failed no longer looks like a session where none did.
+    """
+
+    def setUp(self):
+        harness.reset_modules()
+        self.plugin = importlib.import_module("pyclassinformer_plugin")
+
+    def tearDown(self):
+        harness.reset_modules()
+
+    def test_an_icon_that_cannot_be_loaded_is_said(self):
+        import ida_kernwin
+        saved = ida_kernwin.load_custom_icon
+
+        def boom(**kwargs):
+            raise RuntimeError("no pixmap")
+
+        ida_kernwin.load_custom_icon = boom
+        try:
+            value, out = harness.capture_stdout(self.plugin._load_icon)
+        finally:
+            ida_kernwin.load_custom_icon = saved
+        self.assertEqual(-1, value)
+        self.assertIn("pci_icon.png", out, "the line says which file it wanted")
+        self.assertIn("could not be loaded (no pixmap)", out)
+        self.assertIn("The entries are there without it.", out)
+
+    def test_a_timer_that_cannot_be_stopped_is_said(self):
+        import ida_kernwin
+
+        class Watch(object):
+            def stop(self):
+                raise RuntimeError("timer gone")
+
+        setattr(ida_kernwin, self.plugin._WATCH, Watch())
+        try:
+            _value, out = harness.capture_stdout(self.plugin._stop_the_watch)
+        finally:
+            delattr(ida_kernwin, self.plugin._WATCH)
+        self.assertIn("the timer of a previous load could not be stopped "
+                      "(timer gone)", out)
+        self.assertIn("It keeps calling what it was left with.", out)
+
+    def test_a_toolbar_hook_that_cannot_be_installed_is_said(self):
+        import ida_kernwin
+        import pyclassinformer.qtutils as qtutils
+        saved = qtutils.enable_toolbar_t
+
+        def boom(name):
+            raise RuntimeError("no ui hooks")
+
+        entry = self.plugin.PLUGIN_ENTRY()
+        qtutils.enable_toolbar_t = boom
+        del ida_kernwin.MESSAGES[:]
+        try:
+            entry.attach_to_menu_and_toolbar()
+        finally:
+            qtutils.enable_toolbar_t = saved
+            self.plugin.pci_plugmod_t().detatch_from_menu_and_toolbar()
+        self.assertIsNone(entry.ph)
+        self.assertTrue([line for line in ida_kernwin.MESSAGES
+                         if "the toolbar hook could not be installed" in line],
+                        ida_kernwin.MESSAGES)
+
+    def test_an_answer_that_cannot_be_recorded_is_said(self):
+        """The record lives on IDA's module; a SWIG module can refuse it."""
+
+        class Refusing(object):
+            def __init__(self):
+                self.messages = []
+
+            def __setattr__(self, name, value):
+                if name == "messages":
+                    object.__setattr__(self, name, value)
+                    return
+                raise RuntimeError("read only")
+
+            def msg(self, text):
+                self.messages.append(text)
+
+        stub = Refusing()
+        saved = self.plugin.ida_kernwin
+        self.plugin.ida_kernwin = stub
+        try:
+            self.plugin.pci_plugin_t.make_the_menu()
+        finally:
+            self.plugin.ida_kernwin = saved
+        self.assertTrue([line for line in stub.messages
+                         if "could not be recorded (read only)" in line],
+                        stub.messages)
+        self.assertTrue([line for line in stub.messages
+                         if "the report will not say which answer it gave" in line],
+                        stub.messages)
+
+    def test_a_hook_that_cannot_be_installed_is_said(self):
+        """The module-level hook: without it the entry never gets an icon."""
+        import ida_kernwin
+        saved = ida_kernwin.UI_Hooks.hook
+
+        def boom(self):
+            if type(self).__name__ == "register_icon":
+                raise RuntimeError("no ui hooks")
+            return saved(self)
+
+        ida_kernwin.UI_Hooks.hook = boom
+        sys.modules.pop("pyclassinformer_plugin", None)
+        try:
+            module, out = harness.capture_stdout(
+                lambda: importlib.import_module("pyclassinformer_plugin"))
+        finally:
+            ida_kernwin.UI_Hooks.hook = saved
+        self.assertIsNone(module.ri)
+        self.assertIn("could not be installed (no ui hooks)", out)
+        self.assertIn("The menu entry has no icon.", out)
+
+    def test_an_icon_that_cannot_be_set_is_said_once(self):
+        """The hook fires on every update: one line, then the hook stays."""
+        import ida_kernwin
+        saved = ida_kernwin.update_action_icon
+
+        def boom(action, icon):
+            raise RuntimeError("no icon")
+
+        hook = self.plugin.pci_plugin_t.register_icon()
+        ida_kernwin.update_action_icon = boom
+        try:
+            _value, first = harness.capture_stdout(hook.updated_actions)
+            _value, second = harness.capture_stdout(hook.updated_actions)
+        finally:
+            ida_kernwin.update_action_icon = saved
+        self.assertIn("could not be set (no icon)", first)
+        self.assertIn("The hook stays and tries again.", first)
+        self.assertNotIn("could not be set", second)
 
 
 class TestWhereTheEntriesAre(unittest.TestCase):

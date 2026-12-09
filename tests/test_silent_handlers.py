@@ -11,6 +11,9 @@ rest).  This test keeps it that way:
   *silent* -- see ``_silent``;
 * every silent handler must be in ``SILENT``, with a category that says why it
   is allowed to say nothing;
+* the walk reads the file IDA loads, ``pyclassinformer_plugin.py``, besides the
+  package (round 165: the list used to end where the plugin begins, which is
+  where the six handlers of a load that say nothing were);
 * the list may not go stale (a handler that starts reporting must be removed);
 * the totals in ``README.md`` must be the totals the walk finds.
 
@@ -119,11 +122,29 @@ SILENT = {
     ("qtutils.py", "enable_toolbar_t.enable_toolbar"): (1, COSMETIC),
     ("qtutils.py", "ida_sdk_version"): (2, PROBE),
     ("qtutils.py", "set_toobar_visible"): (1, COSMETIC),
+    # --- the file IDA loads (round 165) --------------------------------
+    # a date that cannot be read is printed as the reason, in the banner: the
+    # sentence the caller writes says what happened
+    ("pyclassinformer_plugin.py", "_file_date"): (1, FALLBACK),
+    # the version of the file is a fact of the banner, not a reason to stop
+    ("pyclassinformer_plugin.py", "_version"): (1, FALLBACK),
+    # a previous load's name, taken down before this one: best effort, and the
+    # registration that follows reports its own answer
+    ("pyclassinformer_plugin.py",
+     "pci_plugin_t.attach_to_menu_and_toolbar"): (1, CLEANUP),
+    # a destructor that ran at shutdown, when `ida_kernwin` is going away too
+    ("pyclassinformer_plugin.py", "pci_plugmod_t.__del__"): (1, CLEANUP),
+    # the two UI steps of the teardown: the UI may already be gone (round 165)
+    ("pyclassinformer_plugin.py",
+     "pci_plugmod_t.detatch_from_menu_and_toolbar"): (2, CLEANUP),
 }
 
 PLUGIN_DIR = os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "pyclassinformer")
-README = os.path.join(os.path.dirname(PLUGIN_DIR), "README.md")
+ROOT = os.path.dirname(PLUGIN_DIR)
+#: the file IDA loads, which is not in the package (round 165)
+PLUGIN_FILE = os.path.join(ROOT, "pyclassinformer_plugin.py")
+README = os.path.join(ROOT, "README.md")
 
 
 def _silent(body):
@@ -157,13 +178,15 @@ def _owner_names(tree):
     return names
 
 
-def scan():
+def scan(paths=None):
     """{module: {(module, function): count}} for the silent handlers found."""
+    if paths is None:
+        paths = [os.path.join(PLUGIN_DIR, name)
+                 for name in sorted(os.listdir(PLUGIN_DIR)) if name.endswith(".py")]
+        paths.append(PLUGIN_FILE)
     found = {}
-    for name in sorted(os.listdir(PLUGIN_DIR)):
-        if not name.endswith(".py"):
-            continue
-        path = os.path.join(PLUGIN_DIR, name)
+    for path in paths:
+        name = os.path.basename(path)
         with open(path) as handle:
             tree = ast.parse(handle.read(), path)
         names = _owner_names(tree)
@@ -235,6 +258,18 @@ class TestTheSilentHandlers(unittest.TestCase):
                          (int(claim.group(1)), int(claim.group(2))),
                          "tests/README.md says {} handlers in {} functions".format(
                              claim.group(1), claim.group(2)))
+
+    def test_the_walk_reads_the_file_ida_loads(self):
+        """The package is not the whole plugin (round 165)."""
+        self.assertIn("pyclassinformer_plugin.py",
+                      {module for module, _owner in SILENT},
+                      "the walk should scan the file IDA loads")
+        seen = scan()
+        found = {key for key in seen if key[0] == "pyclassinformer_plugin.py"}
+        self.assertTrue(found, "the walk of the plugin file found no silent handler")
+        self.assertEqual(found, {key for key in SILENT
+                                 if key[0] == "pyclassinformer_plugin.py"},
+                         "the plugin's silent handlers and the list differ")
 
     def test_the_categories_are_all_documented(self):
         with open(README) as handle:

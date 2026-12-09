@@ -50,7 +50,7 @@ with the numbers the table quotes:
 
 | Check | What it compares | Result on this tree |
 | --- | --- | --- |
-| `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` *and* in `pyclassinformer_plugin.py`, the file IDA loads (330 call sites; round 112 widened the sweep to it) against the Python signature in `apidoc/`, `pywraps/` and `python/` (877 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name against the export list, the module's header *and* its Python source (§4.36), and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**; **94 of the 331 call sites are compared** with a documented signature and **131 with the C++ prototype** in the module's header, a leading return buffer taken off the parameters first (§4.76); 78 call this repository's own module (not IDAPython), 27 construct an SDK type, and **0** have neither (§4.35); the cross-check of the one rule the comparison needs is printed with it, and it is blunt: the prototype and the Python layer agree on the shape of **31 of the 75** names both describe (§4.76); **0 of the 88 called names unknown** (83 in the export list, 5 only in the module's Python source, which the export list does not list at all, §4.36), **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
+| `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` *and* in `pyclassinformer_plugin.py`, the file IDA loads (330 call sites; round 112 widened the sweep to it) against the Python signature in `apidoc/`, `pywraps/` and `python/` (877 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name against the export list, the module's header *and* its Python source (§4.36), and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**; **96 of the 333 call sites are compared** with a documented signature and **131 with the C++ prototype** in the module's header, a leading return buffer taken off the parameters first (§4.76); 79 call this repository's own module (not IDAPython), 27 construct an SDK type, and **0** have neither (§4.35); the cross-check of the one rule the comparison needs is printed with it, and it is blunt: the prototype and the Python layer agree on the shape of **31 of the 75** names both describe (§4.76); **0 of the 88 called names unknown** (83 in the export list, 5 only in the module's Python source, which the export list does not list at all, §4.36), **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
 | `surface` | every name the mock exposes (611) against the headers, the Python layer and the export list | **90 not in the SDK**, all visibly model-only (§4.17; the newest are the two group controls `ida_kernwin._MOCK_Radio` and `._MOCK_Check` and what holds their value, `._MOCK_Group`, of round 154 (§99); then `ida_kernwin.Form.MOCK_check_form`, `._MOCK_check_group`, `._MOCK_title`, `.MOCK_compile`, `.MOCK_ids` and `._MOCK_spans`, the form-text rules of rounds 150 and 151 (§95, §96), then `ida_loader.IDB_PATH`, the path the tests move the session to of round 137 (§82), then `ida_kernwin.Choose.REFRESHED`, the refresh record of round 127 (§73), then `ida_kernwin.Form.DISABLED`, the greying-out record of round 126 (§72), then `ida_kernwin.MENUS`, the menu registry of round 116 (§62), then `ida_kernwin.TIMERS` and `ida_kernwin.HEADLESS`, the timer registry of round 112 (§58), `idc.REFUSED_MEMBERS` (§50), the jump lists `ida_kernwin.JUMPED`, `JUMP_CALLS` and `REFUSED_JUMPS` (§49), then `image.name_kind` (§4.42), `image.owner_of_name`, `image.delete_name` and `ida_name._free_variation`, §4.39) |
 | `constants` | every integer constant of the mock (269) against every `#define`, `enum` and `const` of the headers and the `pywraps/` layer -- and every uppercase name of the model that is *not* an integer (39 of them) against the same table, because a name the SDK numbers and the model does not is a defect (§4.100) | **261 compared** (4 of them through their `OBSOLETE_*` original), **0 disagree**, 8 have no integer form in the SDK, and of the **39** values that are not numbers **0** share a name with one -- the 308 uppercase names of the model are all accounted for |
 | `signatures` | every callable the mock defines (271) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (119) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 27 compared directly and **18 through their `idc` name** (§4.37), 223 not resolvable (172 names the Python layer never mentions, 39 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 119 module-level functions exists** (105 in the export list, 14 only in the Python source, §4.36) |
@@ -71,7 +71,7 @@ citations to 827 without the rows following).  Neither can go stale now without 
 <!-- sdk_check:begin -- written by `sdk_check.py ... counts --update`, checked by `sdk_check.py ...` -->
 ```text
 arguments: 62 parameters of the model are never read, 62 of them are on the §4.30 list, 0 are not
-calls: 330 call sites: 94 compared with a documented signature, 131 compared with the header declaration, 0 problems; 78 call this repository's own module (not IDAPython), 27 construct an SDK type, 0 have neither (0 names)
+calls: 333 call sites: 96 compared with a documented signature, 131 compared with the header declaration, 0 problems; 79 call this repository's own module (not IDAPython), 27 construct an SDK type, 0 have neither (0 names)
 calls: the prototype and the Python layer give the same shape for 31 of the 75 names both describe; the rest are the binding doing more than dropping a return buffer (varargs, output parameters, an overload)
 calls: 88 called names: 83 in the export list, 5 only in the module's Python source, 0 unknown: 
 calls: 8 of the 88 called functions carry a deprecation note (8 only in fallbacks for older IDAs, 0 reached on this SDK):
@@ -2675,9 +2675,9 @@ them was a wrong *explanation* rather than a wrong call.
 
     On this tree, verbatim::
 
-        sentences: 134 in 15 files: 92 quoted whole, 25 partly, 17 with no twelve letters in a test (10 of them skeletons)
+        sentences: 140 in 15 files: 98 quoted whole, 25 partly, 17 with no twelve letters in a test (10 of them skeletons)
 
-    The 23 *partly* sentences are printed one per line with the window that is
+    The 25 *partly* sentences are printed one per line with the window that is
     in a test (``'ParsingtheRT'``, ``'thiscannotbe'``, ...), so a reader can see
     what was matched and judge it.  The 17 that no twelve letters of are in a
     test are the ones this round had to explain, and they split cleanly:
@@ -3822,8 +3822,8 @@ them was a wrong *explanation* rather than a wrong call.
       added later is covered the day it is added), and asks for the name where
       the document put it: an attribute of that module, or a method of a class
       the module defines -- the document writes ``pci_chooser.OnPopup()`` for a
-      method, which is where a reader would look for it.  It is 92 names over 16
-      modules today (17 in the README, 63 in this document, 3 in
+      method, which is where a reader would look for it.  It is 93 names over 16
+      modules today (17 in the README, 64 in this document, 3 in
       `docs/real-ida-checks.md`, 9 in `docs/inventory.md`), and the failure
       names the line:
       "ida-9.5-api-check.md:1610 names pyclassinformer.run(), which
@@ -4354,6 +4354,50 @@ them was a wrong *explanation* rather than a wrong call.
     -- which is *why* the question has an answer at all: a name that is both
     cannot be a record.
 
+101. **Six handlers that said nothing, and the sentences they say now (round
+     165).** The census above is a walk of the coverage data: every `except`
+     body the suite never entered.  It listed 21 after round 164, 15 of them
+     silent -- `pass`, a `return`, a value defaulted -- and the list that is
+     supposed to hold those, `tests/test_silent_handlers.py`, read
+     `pyclassinformer/` and stopped there: `pyclassinformer_plugin.py`, the file
+     IDA loads, was never walked, and five of the six handlers this round
+     closed are in it.  Each guards a call the plugin cannot repair, and each
+     now says which call it was:
+
+     | the call that fails | what a user would otherwise lose | what it says now |
+     | --- | --- | --- |
+     | `load_custom_icon()` refuses the PNG | the seven entries have no icon, and no file is named | `[PyClassInformer] Warning: the icon {} could not be loaded ({}). The entries are there without it.` |
+     | the watch of a previous load will not `stop()` | a timer that goes on calling into a copy of the plugin that is no longer loaded | `[PyClassInformer] Warning: the timer of a previous load could not be stopped ({}). It keeps calling what it was left with.` |
+     | `setattr` on `ida_kernwin` is refused | the report has one line less, and the reader cannot tell why | `PyClassInformer: the answer of create_menu() could not be recorded (%s); the report will not say which answer it gave.` |
+     | `qtutils.enable_toolbar_t()` raises | the toolbar button stays greyed out forever | `PyClassInformer: the toolbar hook could not be installed (%s); the button in the toolbar stays greyed out.` |
+     | `update_action_icon()` raises | the entry has no icon, and the hook fires on every update | `[PyClassInformer] Warning: the icon of the action {} could not be set ({}). The hook stays and tries again.` |
+     | `UI_Hooks.hook()` raises at import | the menu entry never gets the icon that was loaded for it | `[PyClassInformer] Warning: the hook that gives the action its icon could not be installed ({}). The menu entry has no icon.` |
+
+     Two of them are said with `ida_kernwin.msg()` and four with `print()`,
+     which is not a choice but the company they keep: the two in
+     `make_the_menu()` and `attach_to_menu_and_toolbar()` stand next to
+     sentences that use `msg()` (§5), and the rest are on the load path, where
+     `print()` already writes the version banner.  The icon update is the one
+     that must not repeat: that hook fires on every update of the action list,
+     so it says its line once per database through a `SaidOnce`
+     (`_ICON_SAID`, which forgets the line when another database is opened),
+     and the hook stays hooked so a later update can still set
+     the icon -- which is what the sentence promises.
+
+     `tests/test_ui.py::TestWhatTheLoadSaysNow` has one test per line.  Each
+     makes the one call that handler guards raise and asserts the sentence
+     (`load_custom_icon()`, the watch's `stop()`, `setattr` on `ida_kernwin`,
+     `qtutils.enable_toolbar_t`, `update_action_icon()` twice, and
+     `UI_Hooks.hook()`), because a handler whose failure the model cannot
+     produce is a handler nothing holds: on the code of round 164 all six tests
+     fail.  The walk of the silent handlers reads `pyclassinformer_plugin.py`
+     as well now; the six that speak are not on its list (a message is not a
+     silence), and the entries it gained are the six the file still has -- two
+     `fallback` (`_file_date()`, `_version()`) and four `cleanup` (a previous
+     load's name, `__del__`, and the teardown's two) -- so the list says 98
+     handlers in 73 functions, and a handler that starts speaking still fails
+     the test until its entry is removed.
+
 ## 5. The message channel (`print`)
 
 The plugin writes every warning and note with `print()`. That is a deliberate
@@ -4511,15 +4555,15 @@ header what "a name" is:
 
 ### The lines the offline suite never runs
 
-Measured at round 164 with
+Measured at round 165 with
 
     python3 -m coverage run --branch \
         --source=pyclassinformer,pyclassinformer_plugin \
         -m unittest discover -s tests
     python3 -m coverage report
 
-the plugin is 5806 statements and 2338 branches, of which 181 statements and 175
-branches are never taken: 95% of what it is made of, over 1565 tests.  The
+the plugin is 5813 statements and 2340 branches, of which 169 statements and 174
+branches are never taken: 96% of what it is made of, over 1572 tests.  The
 sentences it prints are each on the list of §5 whether they are quoted whole or
 explained, so a sentence is not what the number is missing.  What it is missing
 falls in four groups:
@@ -4534,19 +4578,23 @@ falls in four groups:
   (`qtutils.py:161`), and the tree's `OnInsertLine`,
   `OnDeleteLine` and `OnEditLine` (`mc_tree.py:469`) are called
   by Qt or by IDA's own tree, not by the suite.
-* **what only a plugin load answers.** `_load_icon()`
-  (`pyclassinformer_plugin.py:107`), the menu attach and the action list are
-  reached by IDA's load of the plugin.  `init()` is tested; the rest of the
-  load is row 9.81.
-* **handlers whose failure the model cannot make.** 21 `except` bodies are
-  still never entered (81 when round 157 began -- the round 158 text said 45
-  and 93, neither of which the walk reproduces; the definition is the one
-  below).  The count is a walk, not an impression: every `except` in
-  `pyclassinformer/*.py` and `pyclassinformer_plugin.py` whose body's first
-  line is in the coverage data of the run above.  The silent ones are also on
-  the list of `tests/test_silent_handlers.py` with a category, so a handler
-  that stops being silent cannot quietly leave the count; what closes one is
-  making the mock raise in the single place that handler guards.
+* **what only a plugin load answers.** The load IDA itself performs --
+  `init()`, then `finish_the_load()`, then the watch ticking until the entries
+  are there -- is row 9.81; nothing in the suite is IDA calling.  Round 165
+  took the six handlers *inside* that load out of this group by making their
+  call raise in a test, so what is missing there now is the load and not the
+  handlers (item 101).
+* **handlers whose failure the model cannot make.** 15 `except` bodies are
+  still never entered, 9 of them silent (81 when round 157 began -- the round
+  158 text said 45 and 93, neither of which the walk reproduces; the
+  definition is the one below).  The count is a walk, not an impression: every
+  `except` in `pyclassinformer/*.py` and `pyclassinformer_plugin.py` whose
+  body's first line is in the coverage data of the run above.  The silent ones
+  are also on the list of `tests/test_silent_handlers.py` with a category --
+  since round 165 that walk reads `pyclassinformer_plugin.py` too, which is
+  where six of the nine are -- so a handler that stops being silent cannot
+  quietly leave the count; what closes one is making the mock raise in the
+  single place that handler guards.
 
 Rounds 157 to 161 closed 60 of them by making the failure each is for: measured
 as above, the count fell from 81 to 21.  Round
@@ -4603,15 +4651,31 @@ that the fallback each one chooses is now a test, including the one that is
 invisible on a binary without virtual inheritance (the locator's own offset
 handed to the array).
 
+Round 165 took six of the fifteen, and it is the round that found *why* the
+count was stuck: five of the six handlers it closed are in
+`pyclassinformer_plugin.py`, and the list of silent handlers did not read that
+file at all.  The six: the icon file (`_load_icon()`, which now says which file
+it wanted), the timer of a previous load (`_stop_the_watch()`), the record of
+`create_menu()`'s answer that the report quotes (`make_the_menu()`), the hook
+that enables the toolbar (`attach_to_menu_and_toolbar()`), the icon update
+(``register_icon.updated_actions()``, said once per session through a
+`SaidOnce`, because that hook fires on every update) and the module-level hook
+that gives the entry its icon.  Each test makes the one call the handler guards
+raise -- `load_custom_icon()`, the watch's `stop()`, `setattr` on `ida_kernwin`,
+`qtutils.enable_toolbar_t`, `update_action_icon()`, `UI_Hooks.hook()` -- and
+asserts the sentence, which is the only way a handler that cannot fail in the
+model gets a line that a reader can check.
+
 What is left in that group is not reachable from the model at all: the
 import-time shims that only run on a Python old enough to need them
-(`method_classifier.py:11`, `:19`, `:22`, `pci_utils.py:12`, `qtutils.py:15`,
-`pci_config.py:7`), the plugin's own loader (`_load_icon()`, `make_the_menu()`,
-`attach_to_menu_and_toolbar()`, `detatch_from_menu_and_toolbar()`,
-`updated_actions()`, `_stop_the_watch()`), the three `qtutils._menus` handlers
-that need a real Qt, and the two `__init__` reads of the type descriptor and the
-locator (`msvc_rtti.py:1056`, `:1496`), whose guarded calls cannot raise in the
-model at all.
+(`method_classifier.py:10`, `:18`, `:21`, `pci_utils.py:11`, `qtutils.py:14`,
+`pci_config.py:6`, `pyclassinformer_plugin.py:22`, `:28`), the three
+`qtutils._menus` handlers that need a real Qt, the two `__init__` reads of the
+type descriptor and the locator (`msvc_rtti.py:1056`, `:1492`), whose guarded
+calls cannot raise in the model at all, and the teardown's own two
+(`pyclassinformer_plugin.py:1148`, the per-step guard, and `:1153`, the icon it
+frees), which stay silent on purpose: the UI may already be gone, and nothing
+the user can see is missing.
 
 Re-measuring is the only maintenance this paragraph needs: the numbers above are
 what the run printed, and a later round that closes a line changes them.
