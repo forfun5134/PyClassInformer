@@ -138,6 +138,34 @@ def read(path):
         return handle.read()
 
 
+def unclosed_handles(source):
+    """The ``open()`` calls of ``source`` that nothing closes, as line numbers.
+
+    An ``open()`` outside a ``with`` leaves the handle to the garbage collector.
+    On Windows -- where IDA runs -- the file stays locked until then, and the
+    suite printed seventy-two ``ResourceWarning: unclosed file`` lines before
+    round 181 counted them.  ``open(...).close()`` is closed and is allowed.
+    """
+    tree = ast.parse(source)
+    inside = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.With):
+            for item in node.items:
+                inside.add(id(item.context_expr))
+    closed = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr == "close" \
+                and isinstance(node.value, ast.Call):
+            closed.add(id(node.value))
+    bad = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) \
+                and node.func.id == "open" \
+                and id(node) not in inside and id(node) not in closed:
+            bad.append(node.lineno)
+    return sorted(bad)
+
+
 def nested_scopes(node):
     """Every def/class/lambda inside ``node``, at any depth."""
     found = []
@@ -313,6 +341,25 @@ class TestTheSourceItself(unittest.TestCase):
             ['TIMEOUT = 30\n__all__ = ["TIMEOUT"]\n']))
         # ... and an annotated constant is a constant too
         self.assertEqual([(0, "TIMEOUT")], unread_constants(["TIMEOUT: int = 30\n"]))
+
+    def test_every_open_is_closed(self):
+        """A handle nobody closes is a file that stays locked on Windows.
+
+        Round 181 found seventy-two `ResourceWarning: unclosed file` lines in a
+        run of the suite -- seventeen in `tools/sdk_check.py` and eight more in
+        the tests -- and no rule against them.  This is the rule.
+        """
+        problems = []
+        for path in source_files():
+            for line in unclosed_handles(read(path)):
+                problems.append("%s:%d" % (os.path.relpath(path, ROOT), line))
+        self.assertEqual([], problems)
+
+    def test_the_rule_still_sees_an_unclosed_handle(self):
+        """A scanning rule that cannot fail is a rule that proves nothing."""
+        self.assertEqual([1], unclosed_handles("text = open('a').read()\n"))
+        self.assertEqual([], unclosed_handles("with open('a') as h:\n    t = h.read()\n"))
+        self.assertEqual([], unclosed_handles("open('a', 'w').close()\n"))
 
     def test_every_file_parses_as_python_38(self):
         """The README says "tested on Python 3.8"; this is the syntax half.

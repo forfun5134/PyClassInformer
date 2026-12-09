@@ -241,9 +241,11 @@ class TestOneCopyOfTheWording(unittest.TestCase):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         sentence = "the class is named by a symbol only"
         files = glob.glob(os.path.join(root, "pyclassinformer", "*.py"))
-        self.assertEqual(
-            sum(open(f).read().count(sentence) for f in files), 1,
-            "only the dump may say this sentence")
+        said = 0
+        for path in files:
+            with open(path, encoding="utf-8") as handle:
+                said += handle.read().count(sentence)
+        self.assertEqual(said, 1, "only the dump may say this sentence")
         source = self._source("msvc_rtti.py")
         # the words are written once (in the label): the line that prints them
         # and the documentation both use them, neither spells them again
@@ -271,9 +273,13 @@ class TestOneCopyOfTheWording(unittest.TestCase):
         files = glob.glob(os.path.join(os.path.dirname(os.path.dirname(
             os.path.abspath(__file__))), "pyclassinformer", "*.py"))
         for phrase in ("method walk stopped at", "walk stopped at"):
-            outside = {os.path.basename(f) for f in files
-                       if os.path.basename(f) != "msvc_rtti.py"
-                       and phrase in open(f).read()}
+            outside = set()
+            for path in files:
+                if os.path.basename(path) == "msvc_rtti.py":
+                    continue
+                with open(path, encoding="utf-8") as handle:
+                    if phrase in handle.read():
+                        outside.add(os.path.basename(path))
             self.assertEqual(outside, set(), phrase)
 
     def test_the_dump_has_no_own_copy_either(self):

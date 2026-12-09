@@ -175,6 +175,18 @@ def plugin_sources():
         + [os.path.join(REPO, "pyclassinformer_plugin.py")]
 
 
+def read_text(path):
+    """The text of ``path``, with the file closed.
+
+    Every reader of this tool used to write ``open(path, ...).read()``, which
+    leaves the handle to the garbage collector: on Windows, where IDA runs, the
+    file stays locked until then, and the warning shows up in a run of the
+    suite as ``ResourceWarning: unclosed file`` (round 181).
+    """
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        return handle.read()
+
+
 def mock_sources():
     return sorted(glob.glob(os.path.join(REPO, "tests", "mock_ida", "*.py")))
 
@@ -207,7 +219,7 @@ def harvest_signatures(sdk, unparsed=None):
         module = os.path.basename(path)[:-3]
         try:
             tree = ast.parse(TEMPLATE.sub(
-                " ", open(path, encoding="utf-8", errors="replace").read()))
+                " ", read_text(path)))
         except SyntaxError as problem:
             if unparsed is not None:
                 unparsed.append((os.path.relpath(path, sdk.idapython).replace(os.sep, "/"),
@@ -226,7 +238,7 @@ def harvest_signatures(sdk, unparsed=None):
     # signature wins when both exist.
     for path in glob.glob(os.path.join(sdk.idapython, "python", "*.py")):
         module = os.path.basename(path)[:-3]
-        text = TEMPLATE.sub(" ", open(path, encoding="utf-8", errors="replace").read())
+        text = TEMPLATE.sub(" ", read_text(path))
         try:
             tree = ast.parse(text)
         except SyntaxError as problem:
@@ -245,7 +257,7 @@ def harvest_signatures(sdk, unparsed=None):
     # The SWIG fragments are not plain Python (they carry <%! ... %> guards), so
     # only the top-level functions of a py_*.py file are read.
     for path in glob.glob(os.path.join(sdk.idapython, "pywraps", "py_*.py")):
-        text = TEMPLATE.sub(" ", open(path, encoding="utf-8", errors="replace").read())
+        text = TEMPLATE.sub(" ", read_text(path))
         try:
             tree = ast.parse(text)
         except SyntaxError as problem:
@@ -272,7 +284,7 @@ def call_sites():
     """Every ``ida_x.name(...)``/``idc.name(...)`` call in the plugin."""
     sites = []
     for path in plugin_sources():
-        tree = ast.parse(open(path, encoding="utf-8", errors="replace").read())
+        tree = ast.parse(read_text(path))
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue
@@ -305,7 +317,7 @@ def python_names(sdk, module):
         path = os.path.join(sdk.idapython, *relative)
         if not os.path.isfile(path):
             continue
-        text = TEMPLATE.sub(" ", open(path, encoding="utf-8", errors="replace").read())
+        text = TEMPLATE.sub(" ", read_text(path))
         try:
             tree = ast.parse(text)
         except SyntaxError:
@@ -842,7 +854,7 @@ def _analysis():
     walks, functions = {}, {}
     for path in plugin_sources():
         module = os.path.basename(path)[:-3]
-        tree = ast.parse(open(path, encoding="utf-8", errors="replace").read())
+        tree = ast.parse(read_text(path))
         walk = _FallbackWalk(module, tree)
         walks[module] = walk
         functions[module] = walk.functions
@@ -905,7 +917,7 @@ def _mock_names():
         module = os.path.basename(path)[:-3]
         names.add(module)
         try:
-            tree = ast.parse(open(path, encoding="utf-8", errors="replace").read())
+            tree = ast.parse(read_text(path))
         except SyntaxError:
             continue
         for node in tree.body:
@@ -933,8 +945,7 @@ def check_surface(sdk):
     for base, _dirs, files in os.walk(os.path.join(sdk.idapython)):
         for filename in files:
             if filename.endswith(".py"):
-                python_text += open(os.path.join(base, filename), encoding="utf-8",
-                                    errors="replace").read()
+                python_text += read_text(os.path.join(base, filename))
     missing = []
     for name in sorted(_mock_names()):
         if name in exported or re.search(r"\b" + re.escape(name) + r"\b", header_text) \
@@ -972,7 +983,7 @@ def _mock_constants():
     """{name: (value, file:line)} of the integer constants the model defines."""
     values = {}
     for path in mock_sources():
-        tree = ast.parse(open(path, encoding="utf-8", errors="replace").read())
+        tree = ast.parse(read_text(path))
         known = {}
         for node in ast.walk(tree):
             if not isinstance(node, ast.Assign):
@@ -1034,7 +1045,7 @@ def _mock_other_constants(integers):
     """
     values = {}
     for path in mock_sources():
-        tree = ast.parse(open(path, encoding="utf-8", errors="replace").read())
+        tree = ast.parse(read_text(path))
         for node in ast.walk(tree):
             if not isinstance(node, ast.Assign):
                 continue
@@ -1246,7 +1257,7 @@ def _mock_definitions():
         module = os.path.basename(path)[:-3]
         if module in ("image", "structstore", "harness", "fakepe", "__init__"):
             continue
-        tree = ast.parse(open(path, encoding="utf-8", errors="replace").read())
+        tree = ast.parse(read_text(path))
         for node in tree.body:
             if isinstance(node, ast.FunctionDef):
                 names, required, _vararg = _signature(node)
@@ -1466,7 +1477,7 @@ def unread_parameters():
         module = os.path.basename(path)[:-3]
         if module in ("image", "structstore", "harness", "fakepe", "__init__"):
             continue
-        tree = ast.parse(open(path, encoding="utf-8", errors="replace").read())
+        tree = ast.parse(read_text(path))
         for node, owner in _walk_definitions(tree):
             names = [a.arg for a in node.args.posonlyargs + node.args.args]
             if names and names[0] in ("self", "cls"):
@@ -1563,7 +1574,7 @@ def citations_in(line):
 def _cited_files():
     for path in doc_sources() + plugin_sources() + \
             sorted(glob.glob(os.path.join(REPO, "tests", "*.py"))) + mock_sources():
-        yield path, open(path, encoding="utf-8", errors="replace").read().split("\n")
+        yield path, read_text(path).split("\n")
 
 
 #: an empty line, or one that holds nothing but a brace (``{``, ``}``, ``};``):
@@ -2140,7 +2151,7 @@ def documented_counts(path=None):
     is red.
     """
     path = path or COUNT_DOC
-    lines = open(path, encoding="utf-8", errors="replace").read().split("\n")
+    lines = read_text(path).split("\n")
     for index, line in enumerate(lines):
         if not line.startswith(COUNTS_BEGIN):
             continue
@@ -2158,7 +2169,7 @@ def documented_counts(path=None):
 def write_documented_counts(fresh, path=None):
     """Replace the block in the documentation with ``fresh``."""
     path = path or COUNT_DOC
-    lines = open(path, encoding="utf-8", errors="replace").read().split("\n")
+    lines = read_text(path).split("\n")
     out, index, inside = [], 0, False
     while index < len(lines):
         line = lines[index]
@@ -2181,7 +2192,8 @@ def write_documented_counts(fresh, path=None):
             continue
         out.append(line)
         index += 1
-    open(path, "w", encoding="utf-8").write("\n".join(out))
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write("\n".join(out))
     return path
 
 
@@ -2194,14 +2206,14 @@ DOC_ENTRY = re.compile(r"(?m)^(\d+)\. \*\*")
 def documented_entries(path=None):
     """How many numbered sections the file has -- the number README quotes."""
     path = path or COUNT_DOC
-    text = open(path, encoding="utf-8", errors="replace").read()
+    text = read_text(path)
     return [int(number) for number in DOC_ENTRY.findall(text)]
 
 
 def readme_claim(path=None):
     """The number README says the comparison fixed, or None."""
     path = path or os.path.join(REPO, "README.md")
-    match = README_CLAIM.search(open(path, encoding="utf-8", errors="replace").read())
+    match = README_CLAIM.search(read_text(path))
     return int(match.group(1)) if match else None
 
 

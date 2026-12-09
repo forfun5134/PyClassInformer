@@ -89,6 +89,39 @@ class CleanCheckout(unittest.TestCase):
             self.assertEqual(2, raised.exception.code, function.__module__)
 
 
+class TheNumbersThatNeedNoSdk(unittest.TestCase):
+    """The block of numbers the documentation quotes, checked without an SDK.
+
+    Round 181: round 175 grew the model by two names and two functions, and the
+    verbatim block near the top of the API document kept saying 611 and 119.
+    `sdk_check.py counts` sees that -- but only with an `--sdk`, so the suite
+    could not, and a hand run read through `tail -3` hid it.  Two of the three
+    stale figures are counts of the model itself, which need no SDK at all:
+    those are held here, and the rest still need the hand run.
+    """
+
+    def numbers(self):
+        with open(os.path.join(REPO, "docs", "ida-9.5-api-check.md"),
+                  encoding="utf-8") as handle:
+            text = handle.read()
+        surface = re.search(r"surface: (\d+) names the model exposes", text)
+        functions = re.search(r"of the (\d+) module-level functions the model defines",
+                              text)
+        self.assertIsNotNone(surface, "the document no longer quotes a surface count")
+        self.assertIsNotNone(functions, "the document no longer quotes the function count")
+        return int(surface.group(1)), int(functions.group(1))
+
+    def test_the_surface_count_is_the_model(self):
+        self.assertEqual(len(sdk_check._mock_names()), self.numbers()[0])
+
+    def test_the_function_count_is_the_model(self):
+        definitions = [key for key, _module, _names, _required, _where
+                       in sdk_check._mock_definitions()
+                       if key.count(".") == 1
+                       and not key.rsplit(".", 1)[-1].startswith("_")]
+        self.assertEqual(len(definitions), self.numbers()[1])
+
+
 class BrokenCheckout(unittest.TestCase):
     """One deliberate break per gate: the gate has to see it and exit 1."""
 
