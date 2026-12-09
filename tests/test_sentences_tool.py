@@ -106,6 +106,25 @@ class TestAStandInRepository(unittest.TestCase):
                          buckets["[PyClassInformer] the alpha value was refused "
                                  "outright"])
 
+    def test_a_docstring_is_not_evidence(self):
+        """Prose about the code is not a test of it (round 181).
+
+        The header of `report_menu_entries()` was counted as "read" by a
+        docstring that *described* the bug that used to print it, and no
+        assertion named the line.  A docstring does not run.
+        """
+        root = self.build(["[PyClassInformer] the alpha value was refused"], [])
+        with open(os.path.join(root, "tests", "test_one.py"), "a") as handle:
+            handle.write('\n\ndef test_it():\n'
+                         '    """the alpha value was refused"""\n'
+                         '    return True\n')
+        buckets = {row[2]: row[3] for row in sentences.walk(root)}
+        self.assertEqual("not at all",
+                         buckets["[PyClassInformer] the alpha value was refused"])
+        values = [value for _name, value in sentences.test_strings(root)]
+        self.assertFalse(any("alphavaluewasrefused" in value for value in values),
+                         values)
+
     def test_a_value_in_a_test_is_a_boundary(self):
         """A digit is a boundary: a test's "at 3 was" is not the word "atwas"."""
         root = self.build(["[PyClassInformer] the alpha was refused"], [])

@@ -75,11 +75,11 @@ calls: 333 call sites: 96 compared with a documented signature, 131 compared wit
 calls: the prototype and the Python layer give the same shape for 31 of the 75 names both describe; the rest are the binding doing more than dropping a return buffer (varargs, output parameters, an overload)
 calls: 88 called names: 83 in the export list, 5 only in the module's Python source, 0 unknown: 
 calls: 8 of the 88 called functions carry a deprecation note (8 only in fallbacks for older IDAs, 0 reached on this SDK):
-surface: 611 names the model exposes, 90 of them not in the SDK:
+surface: 613 names the model exposes, 90 of them not in the SDK:
 constants: 308 names in the model, 269 integers compared (4 through their OBSOLETE_* original), 261 agree, 0 disagree, 8 not found in a header; 39 are not numbers, 0 of them where the SDK has one
 coverage: 88 IDAPython names are called, 88 of them are named in the documentation, 0 are not
-signatures: 271 callables in the model: 27 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 223 not resolvable (172 names the Python layer never mentions, 39 Python protocol methods, 12 a name that belongs elsewhere)
-signatures: of the 119 module-level functions the model defines, 105 are in the export list, 14 only in the SDK's Python source, 0 nowhere: 
+signatures: 273 callables in the model: 28 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 224 not resolvable (173 names the Python layer never mentions, 39 Python protocol methods, 12 a name that belongs elsewhere)
+signatures: of the 121 module-level functions the model defines, 106 are in the export list, 15 only in the SDK's Python source, 0 nowhere: 
 citations: 1328 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 947 name a symbol their module exports, 121 are the comment for the parameter the sentence names, 260 point into code (behaviour, not a name); 103 quoted phrases, 103 of them in the cited file; 0 worth a look
 form: 15 fields, 15 with an id of their own, 1 '%/', the model agrees with the SDK
 controls: 6 steps, 0 the mock and the SDK answer differently
@@ -2442,7 +2442,7 @@ them was a wrong *explanation* rather than a wrong call.
     | 12 | the exports: JSON, CSV, text | three menu entries and three in the list's right-click menu | ``test_report`` | 7.1-7.4 |
     | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (278) | 9.1-9.51, 9.52-9.74 open |
     | 14 | the seven menu entries, the hotkey and the toolbar | the menu bar menu, ``Alt+Shift+L``, the toolbar | ``test_ui``, ``test_qtutils`` | 9.70-9.78 |
-    | 15 | every sentence the plugin says | the Output window | ``test_the_sentences`` (26), ``test_sentences_tool`` (17), items 65 and 69 | 8.1-8.13 |
+    | 15 | every sentence the plugin says | the Output window | ``test_the_sentences`` (26), ``test_sentences_tool`` (18), items 65 and 69 | 8.1-8.13 |
     | 16 | the IDA 9.5 layer itself: the 9.5 calls, the older ones, ARM/ARM64 | all of the above | ``test_ida_9_5_api``, ``test_ida_compat``, ``test_apidocs``, ``test_sdk_check`` | every row of §1-§9 |
 
     What the table made clear, and what did not need a change:
@@ -4804,6 +4804,63 @@ them was a wrong *explanation* rather than a wrong call.
      `document_problem()`'s five unrun statements and `document_from_report()`'s
      one are covered now: 148 missed statements (was 153), 168 partial branches
      (was 173), 5814 statements in total with `is_a_version()`.
+
+115. **What counts as a test reading a sentence (round 181).** The walk of
+     `tools/sentences.py` collected every string constant of `tests/` as
+     evidence — and a docstring is a string constant.  So a paragraph *about* a
+     sentence could keep it "read" forever, and one line had been living on
+     precisely that:
+
+     * `report_menu_entries()`' header, `the entries of this session:`, is
+       asserted by no test.  What named it was a docstring of `test_ui.py` that
+       describes the bug which used to print it;
+     * after docstrings stopped counting, the line fell to *partly* — and the
+       twelve letters the walk matched came from `"not an icon of this
+       session"`, an unrelated phrase.  That is the weakness the walk accepts on
+       purpose (twelve letters), and it is a warning about reading its number as
+       a promise.
+
+     `docstrings()` now collects them out of the tree before the walk, and
+     `test_sentences_tool` holds the rule with a stand-in repository: a sentence
+     whose only match is a docstring is **not at all**, not "whole".  The real
+     gap is closed with a real assertion (`test_ui.py` now asserts the header
+     inside the test that runs `report_menu_entries()`), so the totals are
+     unchanged — 140 sentences, 98 whole, 25 partly, 17 explained — but the 98
+     are 98 assertions rather than 97 and a paragraph.
+
+116. **The documentation's own copy of the numbers (round 181).** The block
+     near the top of this document is a verbatim copy of what the nine checks
+     print, and `sdk_check.py counts` compares it line by line with a fresh run.
+     Round 175 grew the model by two names and two functions; the block kept
+     saying **611** names, **271** callables and **119** module-level functions
+     while the checks said 613, 273 and 121.  Five rounds shipped with a gate
+     that was failing, and the reason nobody saw it is the worst kind: the run
+     was read through `tail -3`.
+
+     Two of the three stale figures are counts of the model itself, which need
+     no SDK at all.  `tests/test_the_gates.py` now holds them -- the surface
+     count and the module-level function count are recomputed from
+     `tests/mock_ida/` and compared with the numbers the document quotes -- so
+     the drift that started this cannot come back without a red test.  The third
+     figure (the callables compared with a documented signature) still needs the
+     SDK, and stays where it was: the hand run.
+
+     The block is rewritten from the checks with
+     `python3 tools/sdk_check.py counts --sdk <sdk>/src --update`, which is what
+     this round did.
+
+117. **Seventy-two handles nobody closed (round 181).** Running the suite with
+     `-W error::ResourceWarning` printed seventy-two `unclosed file` lines:
+     seventeen in `tools/sdk_check.py` (`open(path, ...).read()` in the readers)
+     and eight more in the tests.  On Windows -- where IDA runs -- a leaked
+     handle keeps the file locked until the garbage collector gets to it, and a
+     run that prints seventy-two warnings is a run whose warnings nobody reads.
+
+     `sdk_check.read_text()` is now the one reader of that tool, every test that
+     read a file wraps it in a `with`, and `test_hygiene` grew the rule:
+     `unclosed_handles()` walks every Python file of the repository and reports
+     an `open()` that is neither a `with` item nor immediately `.close()`d.
+     There are none left, and the run with `-W error::ResourceWarning` is clean.
 
 ## 5. The message channel (`print`)
 

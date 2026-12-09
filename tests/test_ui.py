@@ -412,7 +412,8 @@ class TestTheLibraryFilter(unittest.TestCase):
                     harness.quiet(self.chooser.toggle_library_filter)
                 ida_kernwin.FILE_ANSWER["value"] = path
                 harness.quiet(self.chooser_mod.export_action_t("csv").activate, None)
-                written.append(open(path).read())
+                with open(path, encoding="utf-8") as handle:
+                    written.append(handle.read())
         finally:
             ida_kernwin.FILE_ANSWER["value"] = None
         self.assertTrue(written[0].strip())
@@ -1308,6 +1309,11 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         self.assertIsNone(value)
         lines = out.splitlines()
         self.assertIn("loaded from", lines[0])
+        # the header of the record itself: no assertion named it until round 181,
+        # where the sentence walk was found to have accepted a paragraph about an
+        # old bug (and, after that was fixed, an unrelated phrase that happens to
+        # share twelve letters) as proof that a test reads it
+        self.assertIn("the entries of this session:", out)
         # one line per entry, and every line says the entry is in the menu
         entries = [line for line in lines if line.startswith("  ")]
         self.assertEqual(len(entries), len(self.plugin._menu_entries()))

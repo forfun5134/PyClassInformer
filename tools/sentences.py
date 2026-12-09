@@ -148,12 +148,34 @@ def sentences(root):
     return found
 
 
+def docstrings(tree):
+    """``{id of the constant}`` for every docstring in this module.
+
+    A docstring is prose *about* the code, not a test of it: it does not run and
+    it asserts nothing.  Counting one as evidence meant a sentence could be
+    "read" by a paragraph describing the bug that used to print it -- which is
+    how `report_menu_entries()`' header line passed the walk for twenty rounds
+    while no assertion contained it (round 181).
+    """
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef,
+                             ast.AsyncFunctionDef)):
+            body = getattr(node, "body", [])
+            if body and isinstance(body[0], ast.Expr) \
+                    and isinstance(body[0].value, ast.Constant) \
+                    and isinstance(body[0].value.value, str):
+                found.add(id(body[0].value))
+    return found
+
+
 def test_strings(root):
     """Every string constant in ``tests/``: ``[(relative path, value)]``.
 
     The values, not the source lines: the parser has already joined implicit
     concatenations, so a test that wraps a sentence still holds it in one piece,
-    and a test that writes two unrelated strings still has two.
+    and a test that writes two unrelated strings still has two.  Docstrings are
+    not values: see :func:`docstrings`.
     """
     found = []
     directory = os.path.join(root, "tests")
@@ -163,7 +185,10 @@ def test_strings(root):
         path = os.path.join(directory, name)
         with open(path, encoding="utf-8", errors="replace") as handle:
             tree = ast.parse(handle.read())
+        prose = docstrings(tree)
         for node in ast.walk(tree):
+            if id(node) in prose:
+                continue
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
                 value = node.value
             elif isinstance(node, ast.JoinedStr):

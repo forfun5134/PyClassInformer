@@ -659,7 +659,8 @@ class TestThePortFile(unittest.TestCase):
             path = os.path.join(tempfile.mkdtemp(prefix="pci_port_"), "port.json")
             returned, out = harness.capture_stdout(pci_port.save_port,
                                                    self.result, path)
-            written = json.load(open(path, encoding="utf-8"))
+            with open(path, encoding="utf-8") as handle:
+                written = json.load(handle)
             # the same collector without a dict of its own: one line per kind,
             # not one per slot (the dict is made in collect(), round 99)
             _, collected = harness.capture_stdout(pci_port.collect, self.result)

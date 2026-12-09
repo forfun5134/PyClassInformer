@@ -190,7 +190,7 @@ class TestEveryUppercaseNameIsAccountedFor(unittest.TestCase):
         self.assertEqual(set(), set(integers) & set(others))
         names = set()
         for path in sdk_check.mock_sources():
-            tree = ast.parse(open(path, encoding="utf-8", errors="replace").read())
+            tree = ast.parse(sdk_check.read_text(path))
             for node in ast.walk(tree):
                 if not isinstance(node, ast.Assign):
                     continue
@@ -896,8 +896,9 @@ class TestTheNumbersTheDocumentationQuotes(unittest.TestCase):
             status = sdk_check.check_counts(["calls: 2", "surface: 3"], path=path,
                                             update=True)
         self.assertEqual(0, status)
-        self.assertEqual("a\n" + self.BLOCK % "calls: 2\nsurface: 3\n" + "z\n",
-                         open(path, encoding="utf-8").read())
+        with open(path, encoding="utf-8") as handle:
+            self.assertEqual("a\n" + self.BLOCK % "calls: 2\nsurface: 3\n" + "z\n",
+                             handle.read())
 
     def _readme(self, text):
         handle = tempfile.NamedTemporaryFile("w", suffix=".md", delete=False)
@@ -984,7 +985,7 @@ class TestTheProseColumn(unittest.TestCase):
         self.assertIn("0 rows", output)
 
     def test_the_real_documentation_has_every_row_the_check_reads(self):
-        text = open(sdk_check.COUNT_DOC, encoding="utf-8").read()
+        text = sdk_check.read_text(sdk_check.COUNT_DOC)
         for row in sdk_check.PROSE_ROWS:
             self.assertIn("| `%s` |" % row, text)
 

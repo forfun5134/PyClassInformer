@@ -1297,7 +1297,8 @@ class TestRunPCI(unittest.TestCase):
 
     def test_form_has_the_flag(self):
         import pyclassinformer.pci_config_form as form
-        src = open(form.__file__).read()
+        with open(form.__file__, encoding="utf-8") as handle:
+            src = handle.read()
         self.assertIn("{annotate}", src)
         self.assertIn('"annotate"', src)
 
