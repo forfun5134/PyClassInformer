@@ -63,11 +63,12 @@ class lib_classes_checker_t(object):
                 return True
         return False
 
-    def does_class_match_regex_ptns(self, name, ptns=None):
+    def does_class_match_regex_ptns(self, name):
         """True when a ``regex`` rule matches the beginning of ``name``.
 
-        The patterns were compiled by :meth:`__init__`; ``ptns`` is accepted for
-        compatibility with the former per-call API and is not used.
+        The patterns were compiled by :meth:`__init__`, so this asks them and
+        not the text of the rule: the ``ptns`` argument this used to take was
+        the former per-call API's, and nothing read it (round 166).
         """
         for regex in self._regexes:
             if regex.match(name):
@@ -79,7 +80,7 @@ class lib_classes_checker_t(object):
             return True
         if self.does_class_startwith(name, self.lib_class_ptns["startswith"]):
             return True
-        if self.does_class_match_regex_ptns(name, self.lib_class_ptns["regex"]):
+        if self.does_class_match_regex_ptns(name):
             return True
         return False
 

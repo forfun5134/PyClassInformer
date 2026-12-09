@@ -56,7 +56,7 @@ with the numbers the table quotes:
 | `signatures` | every callable the mock defines (271) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (119) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 27 compared directly and **18 through their `idc` name** (§4.37), 223 not resolvable (172 names the Python layer never mentions, 39 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 119 module-level functions exists** (105 in the export list, 14 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (62, in 38 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (88) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1257 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **906 name a symbol their module exports**, 120 are the comment for the parameter the sentence names, 231 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **102 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1283 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **927 name a symbol their module exports**, 121 are the comment for the parameter the sentence names, 235 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **102 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
 | `form` | the options dialog's format string, compiled by the SDK's own `pywraps/py_kernwin_askform.py` -- imported under the mock `ida_*` modules -- against the string the mock's model of `CompileEx()` writes for the same text | **the two agree character for character** (§4.97); the SDK's string gives every field its own id (15 of 15), one `%/` and no colon in a label -- the three things round 149's text broke |
 | `controls` | the mock's two group controls (a radio group and a checkbox group) against the SDK's own classes in `pywraps/py_kernwin_askform.py`: six writes, and what each group, each item and the group's integer answer after every one of them | **the two answer the same** (§4.99) -- which they did not: a radio item kept a flag of its own in the mock, so `alldata.selected = False` was an answer the SDK does not have, and the dialog opened on "All data sections" for every run |
 
@@ -80,7 +80,7 @@ constants: 308 names in the model, 269 integers compared (4 through their OBSOLE
 coverage: 88 IDAPython names are called, 88 of them are named in the documentation, 0 are not
 signatures: 271 callables in the model: 27 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 223 not resolvable (172 names the Python layer never mentions, 39 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 119 module-level functions the model defines, 105 are in the export list, 14 only in the SDK's Python source, 0 nowhere: 
-citations: 1257 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 906 name a symbol their module exports, 120 are the comment for the parameter the sentence names, 231 point into code (behaviour, not a name); 102 quoted phrases, 102 of them in the cited file; 0 worth a look
+citations: 1283 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 927 name a symbol their module exports, 121 are the comment for the parameter the sentence names, 235 point into code (behaviour, not a name); 102 quoted phrases, 102 of them in the cited file; 0 worth a look
 form: 15 fields, 15 with an id of their own, 1 '%/', the model agrees with the SDK
 controls: 6 steps, 0 the mock and the SDK answer differently
 ```
@@ -3822,9 +3822,9 @@ them was a wrong *explanation* rather than a wrong call.
       added later is covered the day it is added), and asks for the name where
       the document put it: an attribute of that module, or a method of a class
       the module defines -- the document writes ``pci_chooser.OnPopup()`` for a
-      method, which is where a reader would look for it.  It is 93 names over 16
-      modules today (17 in the README, 64 in this document, 3 in
-      `docs/real-ida-checks.md`, 9 in `docs/inventory.md`), and the failure
+      method, which is where a reader would look for it.  It is 99 names over 16
+      modules today (17 in the README, 66 in this document, 3 in
+      `docs/real-ida-checks.md`, 13 in `docs/inventory.md`), and the failure
       names the line:
       "ida-9.5-api-check.md:1610 names pyclassinformer.run(), which
       pyclassinformer/pyclassinformer.py does not have".  Those five numbers are
@@ -4398,6 +4398,51 @@ them was a wrong *explanation* rather than a wrong call.
      handlers in 73 functions, and a handler that starts speaking still fails
      the test until its entry is removed.
 
+102. **The inventory of what is missing, as a check (round 166).**
+     [docs/inventory.md](/docs/inventory.md) was written in round 163 by walking
+     the source four ways and reading every hit.  A walk a person runs once is a
+     paragraph, and the paragraph was already behind: nothing re-ran it, and it
+     never mentioned the twenty parameters the code accepts and does not read.
+     `tools/inventory_check.py` runs five walks and holds every hit against a
+     list of answers:
+
+     | Walk | What it finds on this tree |
+     | --- | --- |
+     | `bodies` | 12: three callback bodies of the tree, eight constant properties of the symbol-only stand-in, and the chooser's `OnInit()` |
+     | `parameters` | 16: the arguments IDA's own interfaces hand over (dirtree, the action handlers, the form, the plugmod), and the stand-in's two signatures |
+     | `comments` | 11 `#` comments that use the words an admission is made with -- three are admissions, five are the report saying a list may be long, three matched a placeholder or a plain fact |
+     | `literals` | 8 integer default arguments that bound a run |
+     | `strings` | 9 string literals compared in two places or more: the vocabulary of `library_state()`, `menu_state()`, the port's verdicts |
+
+     Every hit needs a sentence saying why it is right or where the doubt is
+     settled, and §9 of that document is written by
+     `python3 tools/inventory_check.py counts --update` -- so the table cannot
+     fall behind the source, and a hit with no answer is an exit 1:
+
+     ```text
+       ? pyclassinformer/qtutils.py _new_no_op -- not on the list
+     inventory: 48 findings, 47 accounted, 1 unaccounted, 0 stale, ...
+     ```
+
+     That line is the round's control: a `pass` body added to the tree in a
+     place nothing else watches is caught by the walk and by nothing else (the
+     silent-handler list only sees `except` bodies).
+
+     The walks found four arguments that this code accepted and never read --
+     `rtti_parser.run(icon)`, `rtti_parser.prepare(force)`, `pci_report._addr()`
+     and `lib_classes_checker.does_class_match_regex_ptns(ptns)` -- and all four
+     are gone, with the caller updated and the paragraph of §3 of the inventory
+     saying which.  They are the ones that were *worse* than dead code: a
+     parameter is a promise that the argument matters, and `run(icon)` carried
+     the icon two hops from the plugin and dropped it, where the chooser and the
+     tree were already being handed it directly.
+
+     What the walks do not see, and the document says so where it matters: the
+     call graph (§4, plus the hygiene rule that a module-level name nothing
+     reads fails the suite), the literals that name a fact of the format rather
+     than a bound (§5), and the docstrings -- a docstring is documentation, and
+     "not a guess" is a sentence the plugin is allowed to write.
+
 ## 5. The message channel (`print`)
 
 The plugin writes every warning and note with `print()`. That is a deliberate
@@ -4563,7 +4608,7 @@ Measured at round 165 with
     python3 -m coverage report
 
 the plugin is 5813 statements and 2340 branches, of which 169 statements and 174
-branches are never taken: 96% of what it is made of, over 1572 tests.  The
+branches are never taken: 96% of what it is made of, over 1606 tests.  The
 sentences it prints are each on the list of §5 whether they are quoted whole or
 explained, so a sentence is not what the number is missing.  What it is missing
 falls in four groups:

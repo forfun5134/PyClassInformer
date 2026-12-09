@@ -1,0 +1,468 @@
+"""The inventory walk (`tools/inventory_check.py`).
+
+Round 163 wrote `docs/inventory.md` by walking the source four ways and
+reading every hit.  Round 166 made three of the four a script, because a list
+that only a round's author can reproduce is a list that goes stale in silence:
+the table in §9 of that document is now written by
+
+    python3 tools/inventory_check.py counts --update
+
+and the checks below hold the walks themselves -- not the answers -- on a
+throwaway tree, so a walk that stops seeing things fails here before it fails
+the document.  The real tree and the real document are checked by
+`TestThisRepository`.
+"""
+
+import contextlib
+import io
+import os
+import shutil
+import sys
+import tempfile
+import textwrap
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+
+import inventory_check                                   # noqa: E402
+
+
+class Walked(unittest.TestCase):
+    """A throwaway checkout: a package, the plugin file, and the document."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="inventory-")
+        os.mkdir(os.path.join(self.root, "pyclassinformer"))
+        os.mkdir(os.path.join(self.root, "docs"))
+        self.write("docs/inventory.md", "")
+
+    def tearDown(self):
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def write(self, name, text):
+        path = os.path.join(self.root, name)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(textwrap.dedent(text))
+        return path
+
+    def module(self, text, name="pyclassinformer/sample.py"):
+        return self.write(name, text)
+
+    def keys(self):
+        return set(inventory_check.findings(self.root))
+
+
+class TestTheBodyWalk(Walked):
+
+    def test_a_pass_body_is_a_finding(self):
+        self.module("""\
+            class chooser(object):
+                def OnRefresh(self):
+                    pass
+            """)
+        self.assertEqual({("bodies", "pyclassinformer/sample.py",
+                           "chooser.OnRefresh")}, self.keys())
+
+    def test_a_docstring_and_a_pass_is_the_same_body(self):
+        """A docstring is documentation, not an implementation."""
+        self.module("""\
+            def nothing():
+                \"\"\"Says what it does, and does nothing.\"\"\"
+                pass
+            """)
+        self.assertEqual({("bodies", "pyclassinformer/sample.py", "nothing")},
+                         self.keys())
+
+    def test_a_constant_return_is_a_finding(self):
+        self.module("""\
+            def flags(self):
+                return ""
+
+            def bases(self):
+                return []
+
+            def ready(self):
+                return True
+            """)
+        self.assertEqual({("bodies", "pyclassinformer/sample.py", "flags"),
+                          ("bodies", "pyclassinformer/sample.py", "bases"),
+                          ("bodies", "pyclassinformer/sample.py", "ready")},
+                         self.keys())
+
+    def test_a_body_that_computes_something_is_not(self):
+        self.module("""\
+            def answer(self):
+                return self.count + 1
+
+            def says(self):
+                print("hello")
+            """)
+        self.assertEqual(set(), self.keys())
+
+    def test_the_plugin_file_is_walked_too(self):
+        self.write("pyclassinformer_plugin.py", """\
+            def nothing():
+                pass
+            """)
+        self.assertIn(("bodies", "pyclassinformer_plugin.py", "nothing"),
+                      self.keys())
+
+
+class TestTheParameterWalk(Walked):
+
+    def test_a_parameter_nobody_reads_is_a_finding(self):
+        self.module("""\
+            def activate(self, ctx):
+                print("done")
+            """)
+        self.assertEqual({("parameters", "pyclassinformer/sample.py",
+                           "activate", "ctx")}, self.keys())
+
+    def test_self_and_cls_are_not_parameters(self):
+        self.module("""\
+            class holder(object):
+                @classmethod
+                def make(cls):
+                    return cls()
+            """)
+        self.assertEqual(set(), self.keys())
+
+    def test_a_parameter_that_is_only_stored_is_read(self):
+        self.module("""\
+            def keep(self, value):
+                self.value = value
+            """)
+        self.assertEqual(set(), self.keys())
+
+    def test_a_parameter_of_the_plugin_file_is_a_finding(self):
+        self.write("pyclassinformer_plugin.py", """\
+            def run(self, arg):
+                print("running")
+            """)
+        self.assertEqual({("parameters", "pyclassinformer_plugin.py", "run",
+                           "arg")}, self.keys())
+
+
+class TestTheCommentWalk(Walked):
+
+    def test_a_comment_that_admits_something_is_a_finding(self):
+        self.module("""\
+            def f():
+                # XXX this is a guess
+                return 1
+            """)
+        self.assertEqual({("comments", "pyclassinformer/sample.py",
+                           "XXX this is a guess")}, self.keys())
+
+    def test_a_docstring_is_not_a_comment(self):
+        """The documentation says things like "not a guess" all the time."""
+        self.module("""\
+            def f():
+                \"\"\"Not a guess: the SDK says so, and no workaround here.\"\"\"
+                return 1
+            """)
+        self.assertEqual(set(), self.keys())
+
+    def test_a_comment_about_something_else_is_not_a_finding(self):
+        """A comment that states a fact is not an admission."""
+        self.module("""\
+            def f():
+                # the name is held by a copy of the plugin that a reload left
+                return 1
+            """)
+        self.assertEqual(set(), self.keys())
+
+    def test_the_words_an_admission_is_made_with_are_found(self):
+        self.module("""\
+            def f():
+                # TODO one
+                # FIXME two
+                # HACK three
+                # XXX four
+                # probably five
+                # may be six
+                # workaround seven
+                # untested eight
+                # a guess nine
+                return 1
+            """)
+        self.assertEqual(9, len(self.keys()))
+
+
+class TestTheLiteralWalk(Walked):
+
+    def test_an_integer_default_is_a_bound(self):
+        self.module("""\
+            def read(addr, max_len=8192):
+                return addr[:max_len]
+            """)
+        self.assertEqual({("literals", "pyclassinformer/sample.py", "read",
+                           "max_len")}, self.keys())
+
+    def test_none_off_and_on_are_not_bounds(self):
+        self.module("""\
+            def f(icon=-1, modal=0, first=1):
+                return icon, modal, first
+            """)
+        self.assertEqual(set(), self.keys())
+
+    def test_a_colour_default_is_not_a_bound(self):
+        self.module("""\
+            def show(libcolor=0xffffffe9, defcolor=0xffffffff):
+                return libcolor, defcolor
+            """)
+        self.assertEqual(set(), self.keys())
+
+    def test_a_default_that_is_not_a_number_is_not_a_bound(self):
+        self.module("""\
+            def f(title=None, data="", on_done=False):
+                return title, data, on_done
+            """)
+        self.assertEqual(set(), self.keys())
+
+
+class TestTheStringWalk(Walked):
+
+    def test_a_word_compared_twice_is_a_finding(self):
+        self.module("""\
+            def state():
+                return "lib"
+
+            def says(value):
+                return "yes" if value == "lib" else "no"
+
+            def says_again(value):
+                return "yes" if value == "lib" else "no"
+            """)
+        self.assertEqual({("strings", "pyclassinformer/sample.py", "'lib'")},
+                         self.keys())
+
+    def test_a_word_compared_once_is_not(self):
+        self.module("""\
+            def says(value):
+                return "yes" if value == "lib" else "no"
+            """)
+        self.assertEqual(set(), self.keys())
+
+    def test_an_empty_string_and_the_main_guard_are_not_words(self):
+        self.module("""\
+            def f(value):
+                return value == ""
+
+            def g(value):
+                return value == "__main__"
+            """)
+        self.assertEqual(set(), self.keys())
+
+
+class TestTheAnswers(Walked):
+    """check(): every finding accounted for, and every reason a sentence."""
+
+    def mark(self, text):
+        path = os.path.join(self.root, "docs", "inventory.md")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+    def quiet(self, call):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            value = call()
+        return value, out.getvalue()
+
+    def setUp(self):
+        Walked.setUp(self)
+        self.saved = inventory_check.ACCOUNTED, inventory_check.FIXED
+        inventory_check.ACCOUNTED = {}
+        inventory_check.FIXED = ()
+        self.mark(inventory_check.BEGIN + inventory_check.END)
+
+    def tearDown(self):
+        inventory_check.ACCOUNTED, inventory_check.FIXED = self.saved
+        Walked.tearDown(self)
+
+    def test_a_finding_with_no_answer_fails(self):
+        self.module("""\
+            def nothing():
+                pass
+            """)
+        value, out = self.quiet(lambda: inventory_check.check(self.root))
+        self.assertEqual(1, value)
+        self.assertIn("not on the list", out)
+
+    def test_an_answer_whose_finding_is_gone_fails(self):
+        inventory_check.ACCOUNTED = {
+            ("bodies", "pyclassinformer/sample.py", "gone"):
+                "This sentence is long enough to be a sentence, and it ends.",
+        }
+        value, out = self.quiet(lambda: inventory_check.check(self.root))
+        self.assertEqual(1, value)
+        self.assertIn("stale", out)
+
+    def test_a_reason_shorter_than_a_sentence_fails(self):
+        self.module("""\
+            def nothing():
+                pass
+            """)
+        inventory_check.ACCOUNTED = {
+            ("bodies", "pyclassinformer/sample.py", "nothing"): "fine.",
+        }
+        value, out = self.quiet(lambda: inventory_check.check(self.root))
+        self.assertEqual(1, value)
+        self.assertIn("not a sentence", out)
+
+    def test_a_reason_that_does_not_end_a_sentence_fails(self):
+        self.module("""\
+            def nothing():
+                pass
+            """)
+        inventory_check.ACCOUNTED = {
+            ("bodies", "pyclassinformer/sample.py", "nothing"):
+                "A sentence long enough, and it never ends",
+        }
+        value, _out = self.quiet(lambda: inventory_check.check(self.root))
+        self.assertEqual(1, value)
+
+    def test_a_removal_the_document_does_not_name_fails(self):
+        inventory_check.FIXED = (
+            ("pyclassinformer/sample.py", "run(icon)", "never read"),)
+        value, out = self.quiet(lambda: inventory_check.check(self.root))
+        self.assertEqual(1, value)
+        self.assertIn("run(icon)", out)
+
+    def test_an_answer_in_place_is_clean(self):
+        self.module("""\
+            def nothing():
+                pass
+            """)
+        inventory_check.ACCOUNTED = {
+            ("bodies", "pyclassinformer/sample.py", "nothing"):
+                "The API documents an empty body for it, so nothing is right.",
+        }
+        value, out = self.quiet(lambda: inventory_check.check(self.root))
+        self.assertEqual(0, value, out)
+
+
+class TestTheBlock(Walked):
+    """counts(): the table in §9 is written by the script, and compared."""
+
+    def mark(self, text):
+        path = os.path.join(self.root, "docs", "inventory.md")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+    def quiet(self, call):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            value = call()
+        return value, out.getvalue()
+
+    def setUp(self):
+        Walked.setUp(self)
+        self.saved = inventory_check.ACCOUNTED
+        inventory_check.ACCOUNTED = {}
+
+    def tearDown(self):
+        inventory_check.ACCOUNTED = self.saved
+        Walked.tearDown(self)
+
+    def test_a_document_without_the_block_fails(self):
+        value, out = self.quiet(
+            lambda: inventory_check.counts(self.root))
+        self.assertEqual(1, value)
+        self.assertIn("no `inventory_check` block", out)
+
+    def test_an_empty_block_is_stale_until_it_is_written(self):
+        self.module("""\
+            def nothing():
+                pass
+            """)
+        inventory_check.ACCOUNTED = {
+            ("bodies", "pyclassinformer/sample.py", "nothing"):
+                "The API documents an empty body for it, so nothing is right.",
+        }
+        self.mark(inventory_check.BEGIN + inventory_check.END)
+        value, out = self.quiet(lambda: inventory_check.counts(self.root))
+        self.assertEqual(1, value)
+        self.assertIn("stale", out)
+
+    def test_a_finding_with_no_answer_is_a_row_and_not_a_crash(self):
+        """`counts` must be able to write the table of an unanswered finding."""
+        self.module("""\
+            def nothing():
+                pass
+            """)
+        self.mark(inventory_check.BEGIN + inventory_check.END)
+        value, _out = self.quiet(
+            lambda: inventory_check.counts(self.root, update=True))
+        self.assertEqual(0, value)
+        with open(os.path.join(self.root, "docs", "inventory.md"),
+                  encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn("no answer yet", text)
+        self.assertIn("bodies: 1 findings, 0 on the list, 1 unaccounted", text)
+
+    def test_update_writes_the_tables_and_the_counts(self):
+        self.module("""\
+            def nothing():
+                pass
+            """)
+        inventory_check.ACCOUNTED = {
+            ("bodies", "pyclassinformer/sample.py", "nothing"):
+                "The API documents an empty body for it, so nothing is right.",
+        }
+        self.mark(inventory_check.BEGIN + inventory_check.END)
+        value, _out = self.quiet(
+            lambda: inventory_check.counts(self.root, update=True))
+        self.assertEqual(0, value)
+        with open(os.path.join(self.root, "docs", "inventory.md"),
+                  encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn("### 9.1 The bodies that do nothing", text)
+        # the "where" column is a line of the file the tests walked, and a
+        # citation of the SDK this test is not making
+        self.assertIn("| ``nothing`` |", text)
+        self.assertIn("| The API documents an empty body for it, so nothing is "
+                      "right. |", text)
+        self.assertIn("bodies: 1 findings, 1 on the list, 0 unaccounted", text)
+        value, _out = self.quiet(lambda: inventory_check.counts(self.root))
+        self.assertEqual(0, value)
+
+
+class TestThisRepository(unittest.TestCase):
+    """The real tree and the real document."""
+
+    def quiet(self, call):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            return call(), out.getvalue()
+
+    def test_every_finding_of_this_tree_is_accounted_for(self):
+        value, out = self.quiet(inventory_check.check)
+        self.assertEqual(0, value, out)
+
+    def test_the_document_quotes_the_walk(self):
+        value, out = self.quiet(inventory_check.counts)
+        self.assertEqual(0, value, out)
+
+    def test_every_removal_is_named_in_the_document(self):
+        """The four arguments of round 166 are in §3 by name."""
+        with open(inventory_check.DOC, encoding="utf-8") as handle:
+            text = handle.read()
+        for _site, call, _why in inventory_check.FIXED:
+            self.assertIn(call, text)
+
+    def test_the_numbers_of_the_walks_are_the_numbers(self):
+        """The block has one line per walk, and the walk's own count."""
+        lines = inventory_check.summary()
+        self.assertEqual(list(inventory_check.KINDS),
+                         [line.split(":")[0] for line in lines])
+        found = inventory_check.findings()
+        for kind, line in zip(inventory_check.KINDS, lines):
+            self.assertTrue(line.startswith("%s: %d findings" % (
+                kind, len([key for key in found if key[0] == kind]))), line)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1819,6 +1819,19 @@ python3 tools/sdk_check.py --sdk /tmp/ida-sdk/src                # all nine chec
 python3 tools/sdk_check.py --sdk /tmp/ida-sdk/src citations -v   # the citations into code
 ```
 
+There is a third script for the *source* instead of the words:
+`python3 tools/inventory_check.py` runs the five walks of
+[`docs/inventory.md`](/docs/inventory.md) -- the bodies that do nothing, the
+parameters nobody reads, the comments that admit something, the literals that
+bound a run, the words that travel between functions -- and fails unless every
+finding is in its list with a sentence; `counts` writes the table of §9 and then
+holds it (item 102 of the API document).
+
+```bash
+python3 tools/inventory_check.py            # the five walks, against the list
+python3 tools/inventory_check.py counts      # the table of §9 of docs/inventory.md
+```
+
 Which feature is proven by what is written down in one table: the sixteen
 features, the entry point of each, the tests behind it and the section of
 `docs/real-ida-checks.md` that would prove it on a real IDA are item **66** of
@@ -1888,7 +1901,7 @@ defines, and `MAX_BASE_CLASSES` -- the one bound no test had ever reached.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 101 things that comparison fixed. Round 112 also turned the
+each one — and the 102 things that comparison fixed. Round 112 also turned the
 sweep on `pyclassinformer_plugin.py` itself: the file IDA loads was outside it,
 so its calls and citations were the only ones nobody had compared, and the two
 names it had never mentioned (`detach_action_from_toolbar`, `unregister_timer`)
