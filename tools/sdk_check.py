@@ -2315,7 +2315,7 @@ def check_counts(fresh, verbose=False, update=False, path=None, readme=None):
     return 1 if stale else 0
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--sdk", required=True,
                         help="the src/ directory of an ida-sdk checkout (commit 04c0a98)")
@@ -2326,7 +2326,7 @@ def main():
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--update", action="store_true",
                         help="with `counts`: rewrite the documentation's block")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if not os.path.isdir(os.path.join(args.sdk, "include")):
         parser.error("%s does not look like the SDK's src/ directory" % args.sdk)
     sdk = Sdk(args.sdk)
