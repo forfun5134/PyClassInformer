@@ -164,8 +164,13 @@ def _flag_names(attributes, table):
     return text.split("|") if text else []
 
 
-def _addr(ea, u=None):
-    """``0x140003000``, or an empty cell when there is no such structure."""
+def _addr(ea):
+    """``0x140003000``, or an empty cell when there is no such structure.
+
+    ``hex()`` writes the same number whatever the pointer width of the
+    database is, which is why the ``u`` this used to take was never read
+    (round 166).
+    """
     if ea is None or ea == ida_idaapi.BADADDR:
         return ""
     return hex(ea)

@@ -1808,8 +1808,13 @@ class rtti_parser(object):
 
     # ------------------------------------------------------------------
     @staticmethod
-    def prepare(force=False):
-        """Refresh the per-database context and register the RTTI structures."""
+    def prepare():
+        """Refresh the per-database context and register the RTTI structures.
+
+        The context is rebuilt on every call -- that is what makes a run after
+        a database was rebuilt work -- so the ``force`` parameter this used to
+        take could not have meant anything (round 166).
+        """
         global u, _TD_CACHE
         u = pci_utils.utils.get(refresh=True)
         _TD_CACHE = {}
@@ -2427,7 +2432,13 @@ class rtti_parser(object):
         return added
 
     @staticmethod
-    def run(alldata=False, icon=-1, config=None):
+    def run(alldata=False, config=None):
+        """Parse the database and return ``{vftable_ea: record}``.
+
+        There was an ``icon`` parameter here, and no line of this function read
+        it: the icon belongs to the chooser and the tree, which
+        ``pyclassinformer.run_pci()`` hands it to directly (round 166).
+        """
         result = {}
         # one run, one line about an analysis that did not finish
         del _CANCELLED_SAID[:]

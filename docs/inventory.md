@@ -64,6 +64,10 @@ number to that the model gives something else to, with the line that has it
 | `msvc_rtti.RTTIBaseClassDescriptor.short_flags` | zero references; `flags_to_short()` is still the CHD's own line (`msvc_rtti.py:1126`) and a test's | call-graph walk |
 | `ida_compat.IS_IDA_95_OR_LATER` | read by nothing but the test that asserted its value; the flag it describes is asked of the module itself (`XREF_EXACT = getattr(...)`, `ida_compat.py:198`) | call-graph walk |
 | `pci_utils.ida_9_or_later` (round 162) | the same shape: a snapshot of a version that the code asks the module for | call-graph walk |
+| `rtti_parser.run(icon)` (round 166) | the icon is read by the chooser and the tree, which `run_pci()` passes it to itself; no line of `run()` ever read it | the parameter walk of §9 |
+| `rtti_parser.prepare(force)` (round 166) | the per-database context is rebuilt on every call -- that is what makes a run after a rebuilt database work -- so `force` could not have meant anything | the parameter walk of §9 |
+| `pci_report._addr(ea, u)` (round 166) | `hex()` writes the same number for both pointer widths, and no caller passed `u` | the parameter walk of §9 |
+| `lib_classes_checker.does_class_match_regex_ptns(name, ptns)` (round 166) | the patterns are compiled once in `__init__()`; `ptns` was the former per-call API's argument | the parameter walk of §9 |
 
 Removing the three of this round took 13 lines with them and shifted every
 citation below them; the `file.py:NNN` citations in the docs were moved by the
@@ -129,16 +133,17 @@ which of them are still open after round 165.
 
 ## 7. What this did to the numbers
 
-| Figure | Round 163 | Round 164 | Round 165 |
-| --- | --- | --- | --- |
-| tests | 1560 | 1565 | 1572 |
-| statements / missed | 5806 / 181 | 5806 / 181 | 5813 / 169 |
-| branches / partial | 2338 / 175 | 2338 / 175 | 2340 / 174 |
-| coverage | 95% | 95% | 96% |
-| `except` handlers never entered (of them silent) | 21 (15) | 21 (15) | 15 (9) |
-| silent handlers on the list | 92 | 92 | 98 |
-| citations into the SDK, resolved | 1254 | 1257 | 1257 |
-| uppercase names of the model accounted for | 269 integers | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) |
+| Figure | Round 163 | Round 164 | Round 165 | Round 166 |
+| --- | --- | --- | --- | --- |
+| tests | 1560 | 1565 | 1572 | 1606 |
+| statements / missed | 5806 / 181 | 5806 / 181 | 5813 / 169 | 5813 / 169 |
+| branches / partial | 2338 / 175 | 2338 / 175 | 2340 / 174 | 2340 / 174 |
+| coverage | 95% | 95% | 96% | 96% |
+| `except` handlers never entered (of them silent) | 21 (15) | 21 (15) | 15 (9) | 15 (9) |
+| silent handlers on the list | 92 | 92 | 98 | 98 |
+| findings of the five walks (of them accounted for) | -- | -- | -- | 56 (56) |
+| citations into the SDK, resolved | 1254 | 1257 | 1257 | 1283 |
+| uppercase names of the model accounted for | 269 integers | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) |
 
 Round 163's nine tests are the two of the hygiene rule, the three of
 `MAX_BASE_CLASSES` and the four of the tree's callbacks; the fifteen statements
@@ -152,7 +157,12 @@ Round 165's seven are one per sentence of the plugin's load (six, in
 list reads the plugin file; the twelve lines that stopped being missed are the
 six handlers and the branches around them, and the total grew by seven
 statements: the six warnings, the `SaidOnce` the icon update reads with its `if`
-and its `add`, less the two `pass` bodies the warnings replaced.  The last row's 104, which stood for two
+and its `add`, less the two `pass` bodies the warnings replaced.  Round 166's
+thirty-four tests are the five walks and the block they write
+(`tests/test_inventory_check.py`); the statement and branch totals did not move,
+because a parameter that was never read is deleted and not executed -- what
+moved is the number the document must account for: 56 findings, and the four
+arguments of §3 that the walk found and the round removed.  The last row's 104, which stood for two
 rounds, is not a number either the list or the walk reproduces: the row is the
 list now, and the list reads `pyclassinformer_plugin.py` too.
 
@@ -171,6 +181,18 @@ the tree it was written for: `IS_IDA_95_OR_LATER` was the only name it found.
 The companion test drives the walk over a snippet it must flag, so the rule
 cannot quietly stop seeing things.
 
+Round 166 turned the four walks of this file into one script and added the two
+they were missing.  `tools/inventory_check.py` reads the package and the plugin
+file, finds 56 things that need an answer -- 12 bodies that do nothing, 16
+parameters nobody reads, 11 comments that admit something, 8 literal bounds, 9
+words compared in two places or more -- and fails unless every one of them is in
+its list with a sentence and §9 of this file is the table it writes.  The round
+removed what the parameter walk found (`rtti_parser.run(icon)`,
+`rtti_parser.prepare(force)`, `pci_report._addr(ea, u)`,
+`does_class_match_regex_ptns(name, ptns)`) rather than answering for them, and
+the file still has one argument this walk cannot see: the one a *docstring*
+would have admitted, because a docstring is documentation.
+
 Round 165 turned the silent-handler walk towards the file IDA loads: `scan()`
 reads `pyclassinformer_plugin.py` besides the package, the entries it needed
 there are on the list (`_file_date()` and `_version()` as `fallback`; a previous
@@ -178,6 +200,129 @@ load's name, `__del__` and the teardown's two as `cleanup`), and
 `test_the_walk_reads_the_file_ida_loads` fails if the walk's answer for that file
 and the list ever differ -- so the list cannot shrink back to the package
 without saying so.
+
+## 9. The four walks, as a table
+
+Round 163 wrote this file by walking the source four ways -- the comments that
+admit something, the syntax tree, the call graph, the literals that bound a
+run.  Round 166 made three of the four a script, `tools/inventory_check.py`,
+and added the walk that was missing -- because a walk a person runs once is a
+paragraph and the same walk as a script is a gate:
+
+| Walk | What it finds |
+| --- | --- |
+| `bodies` | every function whose whole body does nothing: `pass`, a bare `return`, an empty container or a constant |
+| `parameters` | every parameter of every function that is never read (`self`/`cls` aside) |
+| `comments` | every `#` comment -- not a docstring -- carrying one of the words an admission is made with |
+| `literals` | every integer *default argument* that is not `-1`/`0`/`1` and not a colour |
+| `strings` | every string literal *compared* in two places or more: a word that travels between functions |
+
+Every finding must be in the script's list with a sentence that says why it is
+the right answer or where the doubt is settled, and this section is written by
+
+    python3 tools/inventory_check.py counts --update
+
+so the table below cannot fall behind the source: a finding that appears, an
+entry whose finding is gone, a sentence shorter than a sentence, and a removed
+argument §3 does not name are all an exit 1.  The line numbers move with every
+round; they are the script's, not a reader's.
+
+<!-- inventory_check:begin -- written by `inventory_check.py counts --update`, checked by `inventory_check.py counts` -->
+
+### 9.1 The bodies that do nothing
+
+| Finding | Where | Why it is the right answer |
+| --- | --- | --- |
+| ``my_dirspec_t.get_attrs`` | ``mc_tree.py:162`` | A folder is a class name and a row is a method name, so the answer is the empty ``qstring`` the SDK declares (dirtree.hpp:146). |
+| ``my_dirspec_t.unlink_inode`` | ``mc_tree.py:175`` | The SDK's own body marks the parameter unused -- ``{ qnotused(inode); }`` (dirtree.hpp:156) -- and this dirspec owns no resource: an inode *is* its position in ``inodes``. |
+| ``mc_tree_t.OnRefresh`` | ``mc_tree.py:541`` | ``None`` is the SDK's own answer -- ``return None # call standard refresh`` (choose.py:121-123) -- and the rows are built once, in ``__init__()``. |
+| ``SymbolVftable.flags`` | ``msvc_rtti.py:1701`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
+| ``SymbolVftable.flag_names`` | ``msvc_rtti.py:1705`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
+| ``SymbolVftable.nb_bases`` | ``msvc_rtti.py:1709`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
+| ``SymbolVftable.bca_skipped`` | ``msvc_rtti.py:1713`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
+| ``SymbolVftable.bases`` | ``msvc_rtti.py:1722`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
+| ``SymbolVftable.paths`` | ``msvc_rtti.py:1726`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
+| ``SymbolVftable.get_paths_by_offset`` | ``msvc_rtti.py:1733`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
+| ``SymbolVftable.get_hierarchy_order`` | ``msvc_rtti.py:1736`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
+| ``pci_chooser_t.OnInit`` | ``pci_chooser.py:353`` | The SDK's own example returns ``True`` from ``OnInit()`` (examples/ui/tabular_views/custom/choose.py:80-82): the callback is optional and this list is complete as soon as it is built. |
+
+### 9.2 The parameters nobody reads
+
+| Finding | Where | Why it is the right answer |
+| --- | --- | --- |
+| ``my_dirspec_t.get_name`` ``flags`` | ``mc_tree.py:150`` | The flags are the dirtree API's ``name_flags`` (dirtree.hpp:131-132, the declaration at :134-137) and the name does not depend on them. |
+| ``my_dirspec_t.get_attrs`` ``inode`` | ``mc_tree.py:162`` | The dirtree API passes the inode (dirtree.hpp:146); the attributes of a folder do not depend on which entry is asked about. |
+| ``my_dirspec_t.unlink_inode`` ``inode`` | ``mc_tree.py:175`` | The dirtree API passes the inode (dirtree.hpp:156); nothing is freed here, so which one it is cannot matter. |
+| ``mc_tree_t.OnRefresh`` ``sel`` | ``mc_tree.py:541`` | The chooser API passes the selection (py_kernwin_choose.py:385) and this list is rebuilt from the parse, not from the selection. |
+| ``SymbolVftable.get_paths_by_offset`` ``offset`` | ``msvc_rtti.py:1733`` | The real locator reads the offset; a vftable that only a symbol names has no base class array to read it from, and the signature is the one the renderers call. |
+| ``SymbolVftable.get_owner_name`` ``vftables`` | ``msvc_rtti.py:1739`` | The real locator is handed the vftable list to choose from; here the symbol already names the owning class, so there is nothing to choose. |
+| ``filter_action_t.activate`` ``ctx`` | ``pci_chooser.py:71`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
+| ``filter_action_t.update`` ``ctx`` | ``pci_chooser.py:80`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
+| ``export_action_t.activate`` ``ctx`` | ``pci_chooser.py:129`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
+| ``export_action_t.update`` ``ctx`` | ``pci_chooser.py:151`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
+| ``pci_form_t.OnFormChange`` ``fid`` | ``pci_config_form.py:59`` | The form API passes the field id; the two rules of this form -- the answers of the last run, and what "report only" hides -- do not depend on which field changed. |
+| ``port_action_t.activate`` ``ctx`` | ``pci_port.py:2530`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
+| ``port_action_t.update`` ``ctx`` | ``pci_port.py:2539`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
+| ``pci_plugin_t.exec_pci_action.activate`` ``ctx`` | ``pyclassinformer_plugin.py:565`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
+| ``pci_plugin_t.exec_pci_action.update`` ``ctx`` | ``pyclassinformer_plugin.py:570`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
+| ``pci_plugmod_t.run`` ``arg`` | ``pyclassinformer_plugin.py:1093`` | ``plugmod_t.run()`` is IDA's plugin entry (py_idaapi.py:470) and this plugin takes no argument: the options come from its dialog. |
+
+### 9.3 The comments that admit something
+
+| Finding | Where | Why it is the right answer |
+| --- | --- | --- |
+| ``-- a prefix is a guess,`` | ``method_classifier.py:246`` | A prefix of a mangled name is matched as a guess: the class is named after the longest prefix a symbol has, and a real binary where two prefixes fit is what settles it -- the doubt §6 states, and no row of real-ida-checks.md can ask it yet. |
+| ``the count above may be *long*:`` | ``msvc_rtti.py:243`` | The slot count of a vftable whose end the walk could not find may be long; the count is not hidden -- ``walk_stopped`` and ``structure_check_failed`` travel with the row and say so. |
+| ``vftable ends, so the slots of`` | ``msvc_rtti.py:244`` | The same admission in its second line: the slots of the next structure may be in the list, which is what the report says. |
+| ``XXXXX::xxx (0,-1,0) -> XXXXX::yyy (0,4,4)`` | ``msvc_rtti.py:1281`` | ``xxx``/``yyy`` are placeholders in an example of two subobject offsets, not an admission: XXX matched a name here. |
+| ``may be this is a bug`` | ``msvc_rtti.py:1963`` | IDA accepts a structure type and does not apply it: the parse waits, applies the structs again and reports nothing, and row 9.89 is where a real run says which of the two passes is refused. |
+| ``window shows, which may be a`` | ``pci_chooser.py:291`` | The list may show a subset of the rows after a filter; that is what the filter does, and the chooser's own size callback answers the filtered count. |
+| ``what a name this tool composes`` | ``pci_port.py:432`` | "May be made of" is the set a name this tool composes is allowed to use (``is_identifier()``), not a doubt about it. |
+| ``may belong to the next structure.`` | ``pci_port.py:1047`` | "A vftable's slots may belong to the next structure" is a fact about a vftable whose end the walk could not find, and the row carries ``walk_stopped`` for it. |
+| ``slots), but one of its base`` | ``pci_port.py:1434`` | "One of its base classes may be a sub-class the older name does not know" is why the port asks the class name before the slot count; the two tiers are the answer. |
+| ````structure_check_failed`` says that the method lists`` | ``pci_report.py:53`` | The report says itself that a method list may be too long: the key is in every row that walked past a vftable's end. |
+| ``says which, so the row itself`` | ``pci_utils.py:365`` | The same key, read the other way: the row cannot say its list may be long without it, so the sentence is the answer and not a doubt. |
+
+### 9.4 The literals that bound a run
+
+| Finding | Where | Why it is the right answer |
+| --- | --- | --- |
+| ``describe_unmatched`` ``limit`` | ``pci_port.py:1723`` | How many unmatched names one sentence lists; at the bound the line says how many are left out (``and N more``). |
+| ``get_vtbl_methods`` ``max_entries`` | ``pci_utils.py:272`` | The slots read from one vftable; at the bound the walk stops and the report line says "cut at 8192 slots". |
+| ``utils.get_strlit`` ``max_len`` | ``pci_utils.py:489`` | The bytes of one mangled class name; at the bound the string is not returned and the warning says how long it was. |
+| ``utils.get_strlen`` ``max_len`` | ``pci_utils.py:529`` | The same bound for the length, and the same warning. |
+| ``get_widget`` ``max_try`` | ``qtutils.py:90`` | How many parents are walked up a widget; at the bound the caller gets ``None``, which "the widget is not there" already means. |
+| ``get_qmain_window`` ``max_try`` | ``qtutils.py:111`` | The same walk to the main window, with the same answer at the bound. |
+| ``dark_mode_checker_t._is_dark_mode`` ``threshold`` | ``qtutils.py:290`` | A brightness threshold, not a bound on anything the database says: a colour whose three channels are all below it is the dark one. |
+| ``pci_plugin_t.put_the_entries_back`` ``attempts`` | ``pyclassinformer_plugin.py:619`` | How often the entries of a load that IDA did not draw are put back; a pass that leaves the same count ends the loop early, and a step that raises is said once. |
+
+### 9.5 The words that travel between functions
+
+| Finding | Where | Why it is the right answer |
+| --- | --- | --- |
+| ``'said'`` | ``get_func_colors.py:30`` | The key each module's own ``SaidOnce`` holds -- every one of the five is that module's set, so the word cannot collide across modules, and the test of the one-line warning is what holds each end. |
+| ``'lib'`` | ``mc_tree.py:318`` | ``library_state()`` answers it (msvc_rtti.py:778-780) and the summary, the tree and the report read the same word back; ``test_rtti`` and ``test_report`` hold both ends. |
+| ``'user'`` | ``msvc_rtti.py:228`` | ``library_state()`` answers it (msvc_rtti.py:780) and ``ida_compat`` asks the same word of a name's source (ida_compat.py:535): two vocabularies that share it, kept apart by which function answers. |
+| ``'limit'`` | ``msvc_rtti.py:589`` | The reason ``walk_stopped()`` records when the slot walk hit ``max_entries``, and the key of the counter ``{"no_code": n, "limit": n}`` (msvc_rtti.py:732-742) that ``structure_check_failed`` is built from. |
+| ``'class'`` | ``pci_port.py:321`` | ``class_path_kind()``'s answer for a name path that names a class, which is what decides the two tiers of a match (pci_port.py:321, :500, :1692). |
+| ``'other_signature'`` | ``pci_port.py:2078`` | The verdict of ``_verdict()`` (pci_port.py:1968-1972), the counter of ``_failed()`` and the key of ``refusal_sentence()``: one word for one refusal, and the test that counts it holds all three. |
+| ``'renamed'`` | ``pci_port.py:2228`` | The verdict, the counter and the label of ``COUNTER_TEXT`` (pci_port.py:2301) -- ``format_counters()`` prints the label, so the two are one word by test. |
+| ``'no qt'`` | ``pyclassinformer_plugin.py:364`` | ``menu_state()``'s answer for a session with no Qt, and the default of ``say_the_entries_were_attached_again()``: the reload of a plugin in idalib is the case both mean. |
+| ``'read'`` | ``pyclassinformer_plugin.py:799`` | ``menu_state()``'s answer for a menu it could read, and the key ``pci_config._said_once("read", path)`` uses -- the same word in two vocabularies, and neither reads the other's set. |
+
+```text
+bodies: 12 findings, 12 on the list, 0 unaccounted
+parameters: 16 findings, 16 on the list, 0 unaccounted
+comments: 11 findings, 11 on the list, 0 unaccounted
+literals: 8 findings, 8 on the list, 0 unaccounted
+strings: 9 findings, 9 on the list, 0 unaccounted
+```
+
+<!-- inventory_check:end -->
+
+What the four walks do **not** cover is on purpose, and §1 to §6 say where: the
+call graph (§4, and the hygiene rule that a name nothing reads fails the suite)
+and the literals that name a fact of the format rather than a bound (§5).
 
 The two walks this file is made of can be repeated without IDA:
 
