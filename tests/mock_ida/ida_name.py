@@ -170,8 +170,10 @@ def set_name(ea, name, flags=0):
     # name.hpp:39 -- a tail byte cannot have a name
     if _is_tail_byte(ea):
         return False
-    # name.hpp:26 -- MAXNAMELEN counts the trailing zero
-    if len(name) + 1 > MAXNAMELEN:
+    # name.hpp:26 -- MAXNAMELEN counts the trailing zero, and it bounds a `char`
+    # array, so what it bounds is bytes: a name outside ASCII is more bytes than
+    # characters (round 179)
+    if len(name.encode("utf-8", "replace")) + 1 > MAXNAMELEN:
         return False
     if not _is_valid_name(name):
         if not (flags & SN_NOCHECK):
