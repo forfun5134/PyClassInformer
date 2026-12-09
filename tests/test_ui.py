@@ -2258,6 +2258,39 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         self.assertEqual([], [pair for pair in ida_kernwin.MENU_ATTACHMENTS
                               if pair[0] == "Edit/Plugins/"])
 
+    def test_a_teardown_step_that_raises_does_not_stop_the_rest(self):
+        """The five steps are independent: one refusal may not leave the menu."""
+        import ida_kernwin
+        import pyclassinformer.ida_compat as ida_compat
+        saved = ida_compat.unregister_menu_action
+
+        def boom(*args, **kwargs):
+            raise RuntimeError("the kernel said no")
+
+        ida_compat.unregister_menu_action = boom
+        try:
+            self.plugin.pci_plugmod_t().detatch_from_menu_and_toolbar()
+        finally:
+            ida_compat.unregister_menu_action = saved
+        self.assertEqual({}, ida_kernwin.MENUS)
+
+    def test_an_icon_that_cannot_be_freed_is_not_an_error(self):
+        """``free_custom_icon()`` is a courtesy; a refusal has nothing to report."""
+        import ida_kernwin
+        saved = ida_kernwin.free_custom_icon
+
+        def boom(icon):
+            raise RuntimeError("not an icon of this session")
+
+        plugmod = self.plugin.pci_plugmod_t()
+        plugmod.act_icon = 0x1234
+        ida_kernwin.free_custom_icon = boom
+        try:
+            plugmod.detatch_from_menu_and_toolbar()
+        finally:
+            ida_kernwin.free_custom_icon = saved
+        self.assertEqual({}, ida_kernwin.MENUS)
+
     def test_the_teardown_deletes_the_menu(self):
         import ida_kernwin
         self.entry.term()
