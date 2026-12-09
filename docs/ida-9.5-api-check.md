@@ -4783,18 +4783,21 @@ header what "a name" is:
 
 ### The lines the offline suite never runs
 
-Measured at round 165 with
+Measured every round with
 
     python3 -m coverage run --branch \
         --source=pyclassinformer,pyclassinformer_plugin \
         -m unittest discover -s tests
     python3 -m coverage report
 
-the plugin is 5813 statements and 2340 branches, of which 169 statements and 174
-branches are never taken: 96% of what it is made of, over 1634 tests.  The
-sentences it prints are each on the list of §5 whether they are quoted whole or
-explained, so a sentence is not what the number is missing.  What it is missing
-falls in four groups:
+and written down in §7 of [`docs/inventory.md`](/docs/inventory.md) -- that table
+is the one place the statements, branches and test count live, so this paragraph
+does not repeat them and cannot fall behind them (round 174: the paragraph it
+replaces still claimed the round-165 figures, "5813 statements", "169 ... never
+taken" and a test count three rounds old).
+The sentences the plugin prints are each on the list of §5 whether they are
+quoted whole or explained, so a sentence is not what the number is missing.  What
+is missing falls in four groups:
 
 * **what only a database answers.** The struct and type writes need a real
   kernel: `ida_compat.py:984` takes `tinfo_t.create_udt()` at its word when a

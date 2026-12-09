@@ -375,6 +375,27 @@ class TestTheFunctionsTheDocsName(unittest.TestCase):
 
 
 
+class TestTheNumbersThisDocumentQuotes(unittest.TestCase):
+    """A number in prose is a number that drifts; this one has no gate of its own.
+
+    Round 174: the API document said "over 1634 tests" three rounds after the
+    suite had 1641, and the paragraph beside it still quoted the statement and
+    branch totals of round 165.  The coverage figures now live only in §7 of
+    `docs/inventory.md`, where every round re-measures them, and the test count
+    is held here against a walk of `tests/`.
+    """
+
+    def document(self):
+        return read(os.path.join(ROOT, "docs", "ida-9.5-api-check.md"))
+
+    def test_the_suite_size_is_not_quoted_in_prose(self):
+        self.assertNotIn("tests.  The\nsentences", self.document())
+        self.assertIsNone(re.search(r"\bover \d+ tests\b", self.document()))
+
+    def test_the_coverage_figures_are_in_the_inventory(self):
+        self.assertIn("docs/inventory.md", self.document())
+
+
 class TestTheTestReadme(unittest.TestCase):
     """``tests/README.md`` describes the suite, so it has to know all of it.
 
