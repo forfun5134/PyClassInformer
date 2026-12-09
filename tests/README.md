@@ -36,6 +36,7 @@ Requires nothing but Python 3.8+ (the standard library only).
 | `test_the_sentences.py` | The sentences the plugin says that no other test quoted (round 119): each one is reached on purpose and quoted in full, so a renamed variable, a dropped clause or a `{}` left in a message fails a test instead of going out in silence |
 | `test_sentences_tool.py` | The walk of `tools/sentences.py` as a script: what counts as a sentence's text, the split at the values it fills in, a value-free prefix that is letters only and at least twelve characters, a sentence a test quotes whole and one that is only explained, the refusal of an unexplained sentence, and the counts line the documentation quotes |
 | `test_sdk_check.py` | The readers of `tools/sdk_check.py` that are easy to get wrong, on a two-file stand-in for the SDK: the integer expression evaluator and the header scanner, and the two verdicts that carry a judgement -- a form's own account of its fields and its ids, and the six control steps the mock and the SDK must answer the same way, where a step that raises is a difference and not a crash (round 155); and the `constants` rule of round 164 -- the model's uppercase names split into numbers and non-numbers, and a name the SDK numbers that the model gives a tuple to is a disagreement, not a name nobody compared |
+| `test_ida_probes.py` | `tools/ida_probe.py` run against the model (round 175): every probe must answer (round 175 found two that lacked the API they call -- `get_chooser_obj()` and `idautils.Functions()`, both documented in the SDK and missing from `mock_ida/`), every section must print the `[row 9.x]` it answers, and the six rows must be the six §6 of `docs/inventory.md` names |
 | `test_rows_check.py` | The two files of open questions held together (`tools/rows_check.py`, round 168): the row ids of `docs/real-ida-checks.md` are contiguous and appear once, every `row N.M` the docs, the tests and the tools name exists, every row of §6 of `docs/inventory.md` names a row or says `nothing` -- the rule that caught the two loose ends of rounds 163 and 166 -- and the README's count of the checklist is the checklist's count, and every doubt whose row §6 names has a probe in `tools/ida_probe.py` (which this file also compiles: it only ever runs inside IDA) |
 | `test_inventory_check.py` | The inventory walk of `tools/inventory_check.py`, on a throwaway checkout: a `pass` body, a body that is a docstring and a `pass`, a constant return, a parameter nobody reads (`self`/`cls` aside), a parameter that is only stored, a `#` comment that admits something and a docstring that merely says the word (a docstring is documentation), the eight words an admission is made with, an integer default that is a bound and the three that are not (`-1`/`0`/`1`, a colour, a non-number), a word compared twice and one compared once, an answer whose finding is gone, a reason shorter than a sentence or without its full stop, a removal the document does not name, and the block of §9 that `counts --update` writes (round 166); item 102's
 table of the walks and its sample output, held against the tool (round 172, which found it still listing five walks); and the call graph of round 167 -- a definition nobody calls, one called by name, one called as an attribute, and a callback IDA calls by name, which looks exactly like dead code |
@@ -48,11 +49,11 @@ cannot be anything else here, which is why `os.walk` is not flagged) -- the Pyth
 
 Every file in the table also runs alone (`python3 -m unittest test_port` from
 `tests/`), which is how a broken import or a missing bootstrap shows up early:
-`harness` puts `mock_ida/` and the package root on `sys.path`, and the seven
-files that do not import it (`test_hygiene`, `test_inheritance`,
-`test_sdk_check`, `test_sentences_tool`, `test_silent_handlers`,
-`test_inventory_check`, `test_rows_check`) read the source or the tools instead
-of running the plugin, so they need no bootstrap.
+`harness` puts `mock_ida/` and the package root on `sys.path`, and the eight
+files that do not import it (`test_hygiene`, `test_ida_probes`,
+`test_inheritance`, `test_sdk_check`, `test_sentences_tool`,
+`test_silent_handlers`, `test_inventory_check`, `test_rows_check`) read the source
+or the tools instead of running the plugin, so they need no bootstrap.
 
 ## What is verified
 

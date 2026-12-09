@@ -279,6 +279,19 @@ class chooser_row_info_t(object):
         self.attrs = chooser_item_attrs_t(color)
 
 
+def get_chooser_obj(chooser_caption):
+    """``kernwin.hpp:7438`` -- the object behind a chooser's caption, or ``None``.
+
+    ``ui_get_chooser_obj`` asks the kernel for the chooser on screen; the model
+    keeps the ones the tests built (``CHOSERS``), which is the same answer for a
+    session with one window of that name open.
+    """
+    for chooser in CHOSERS:
+        if getattr(chooser, "title", None) == chooser_caption:
+            return chooser
+    return None
+
+
 def get_chooser_rows(cri, chooser, what):
     """``kernwin.hpp:7458-7462`` -- ``what`` is "either one of the GCRF_ flags,
     or a row index".

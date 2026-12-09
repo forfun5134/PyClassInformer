@@ -42,6 +42,21 @@ def Names():
         yield ea, image.IMAGE.names[ea]
 
 
+def Functions(start=None, end=None):
+    """``idautils.py:201`` -- the entry points of the functions in a range.
+
+    The real one walks the chunks of every function and reports a function once
+    per segment it lives in; the model's functions have one range each, so it is
+    a plain filter.  ``start`` and ``end`` default to the database's first and
+    last address there, and to "no bound" here, which is the same list.
+    """
+    lo = float("-inf") if start is None else start
+    hi = float("inf") if end is None else end
+    for ea in sorted(image.IMAGE.funcs):
+        if lo <= ea <= hi:
+            yield ea
+
+
 def DataRefsTo(ea, flags=0):
     for xref in XrefsTo(ea, flags):
         if xref.type == 1:
