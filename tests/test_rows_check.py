@@ -1,0 +1,140 @@
+"""The two files of open questions, held together (``tools/rows_check.py``, round 168).
+
+``docs/real-ida-checks.md`` is the checklist of what only a real IDA can prove,
+numbered ``9.89`` and the like.  §6 of ``docs/inventory.md`` is the shorter table
+of the same doubts, and its last column names the row that settles each one.
+Round 167 found that two of the six rows pointed at nothing a reader could
+follow: "the dock rows of real-ida-checks.md" (a file, not a row) and "a real
+binary where two prefixes fit" (no row existed).  A doubt that no row asks is a
+doubt nobody checks.
+
+The walk reads the repository it is pointed at, so the fixtures here are small
+stand-ins: a checklist with four rows and an inventory with one table.
+"""
+
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+
+import rows_check                                          # noqa: E402
+
+CHECKLIST = """\
+# What only a real IDA can prove
+
+| # | Check | How | Expected |
+| --- | --- | --- | --- |
+| 9.1 | One | do it | this |
+| 9.2 | Two | do it | this |
+| 9.3 | Three | do it | this |
+"""
+
+INVENTORY = """\
+# The inventory
+
+## 6. Doubtful, and what would settle it
+
+| Doubt | What the code does | What settles it |
+| --- | --- | --- |
+| a doubt | it does something | real IDA, row 9.2 |
+| another | it does something else | nothing -- the sentence is gone |
+"""
+
+
+class Walked(unittest.TestCase):
+    """A throwaway tree with a checklist and an inventory, written per test."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="rows-")
+        self.addCleanup(shutil.rmtree, self.root, True)
+        os.makedirs(os.path.join(self.root, "docs"))
+        self.write(rows_check.CHECKLIST, CHECKLIST)
+        self.write(rows_check.INVENTORY, INVENTORY)
+
+    def write(self, name, text):
+        with open(os.path.join(self.root, name), "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+    def problems(self):
+        return rows_check.check(self.root)
+
+
+class TestTheRows(Walked):
+    """What a row of the checklist is, and what a hole in it is."""
+
+    def test_a_row_is_its_first_cell(self):
+        self.assertEqual(["9.1", "9.2", "9.3"],
+                         list(rows_check.checklist(self.root)))
+
+    def test_a_hole_between_two_rows_is_a_complaint(self):
+        """The row is gone, so the citation of it is dangling too: both are said."""
+        self.write(rows_check.CHECKLIST,
+                   CHECKLIST.replace("| 9.2 | Two | do it | this |\n", ""))
+        self.assertIn("9.2 is missing between rows", self.problems())
+        self.assertIn("row 9.2 is cited by inventory.md and is not in the "
+                      "checklist", self.problems())
+
+    def test_the_last_row_may_stop_where_it_likes(self):
+        """Only a hole *between* rows is a complaint: the file is still growing."""
+        self.assertEqual([], self.problems())
+
+
+class TestTheCitations(Walked):
+    """A citation of a row that is not there is a promise nothing keeps."""
+
+    def test_a_citation_of_a_row_that_exists_is_quiet(self):
+        self.assertEqual([], self.problems())
+
+    def test_a_citation_of_a_row_that_does_not_is_a_complaint(self):
+        self.write(rows_check.INVENTORY,
+                   INVENTORY.replace("row 9.2", "row 9.9"))
+        self.assertEqual(["row 9.9 is cited by inventory.md and is not in the "
+                          "checklist"], self.problems())
+
+    def test_a_range_is_read_as_the_rows_it_names(self):
+        self.write(rows_check.INVENTORY,
+                   INVENTORY.replace("row 9.2", "rows 9.5-9.7"))
+        self.assertEqual(2, len(self.problems()))
+
+
+class TestTheDoubtTable(Walked):
+    """Every doubt names a row, or says that nothing can settle it."""
+
+    def test_nothing_is_an_answer(self):
+        self.assertEqual([], rows_check.unsettled(self.root))
+
+    def test_a_doubt_that_names_no_row_is_loose(self):
+        self.write(rows_check.INVENTORY, INVENTORY.replace(
+            "real IDA, row 9.2", "the dock rows of real-ida-checks.md"))
+        self.assertEqual(["a doubt"], rows_check.unsettled(self.root))
+
+
+class TestThisRepository(unittest.TestCase):
+    """The tree as it ships: the three invariants hold."""
+
+    def test_no_row_is_missing_and_no_citation_is_dangling(self):
+        self.assertEqual([], rows_check.check(ROOT))
+
+    def test_the_readme_quotes_the_number_of_rows(self):
+        """The README said "of the 135 rows there" for two rounds after 137."""
+        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as handle:
+            text = handle.read()
+        import re
+        quoted = re.search(r"of the (\d+) rows there", text)
+        self.assertIsNotNone(quoted)
+        self.assertEqual(len(rows_check.checklist(ROOT)), int(quoted.group(1)))
+
+    def test_the_rows_of_the_prefix_guess_and_the_dock_are_cited(self):
+        """The two rows round 167 found loose are rows a reader can follow."""
+        cited = rows_check.citations(ROOT, rows_check.checklist(ROOT))
+        self.assertIn("9.68", cited)
+        self.assertIn("9.90", cited)
+
+
+if __name__ == "__main__":
+    unittest.main()
