@@ -4597,6 +4597,35 @@ them was a wrong *explanation* rather than a wrong call.
      syntax error in a file that only runs inside IDA would be found by a person,
      in IDA, at the worst moment.
 
+108. **The Python 3.8 floor: what the gate checked, and what the README said
+     (round 173).** The README promises "none of the standard-library names
+     added after 3.8 is used", and `tests/test_hygiene.py` held it with nine
+     names -- `removeprefix`, `removesuffix`, `bit_count`, `pairwise`,
+     `nextafter`, `lcm`, `graphlib`, `zoneinfo`, `ExceptionGroup`.  Two things
+     were wrong with that, and only one of them was the size of the table:
+
+     * it matched the bare name, whatever the receiver -- so *adding* the names
+       it was missing would have refused `os.walk()` and `ast.walk()`, which are
+       older than the floor, because `Path.walk()` (3.12) shares the word;
+     * nine names is not "the names added after 3.8": `functools.cache`,
+       `math.ulp`, `math.exp2`, `itertools.batched`, `ast.unparse`,
+       `asyncio.to_thread`, `random.randbytes`, `hashlib.file_digest`,
+       `sys.monitoring`, `datetime.UTC`, `enum.StrEnum`, `typing.Self`,
+       `typing.override` and `importlib.resources.files` were all absent.
+
+     The round rewrote the rule as three tables: `LATE_MODULES` (a module that
+     arrived later, however it is imported), `LATE_ATTRIBUTES` (a call on *that*
+     module -- `("math", "lcm")`, `("importlib.resources", "files")` -- resolved
+     through the file's own imports, so a local variable called `math` is not the
+     module), and `LATE_NAMES` (the names that cannot be anything else in this
+     tree).  That is 22 attributes, 3 modules and 9 names, and the tree is clean
+     under all of them.
+
+     The README now says what the gate does rather than what the table looks
+     like: a floor of *names and syntax*, not a run, and qualified by the
+     receiver, with the reason (`os.walk` is not `Path.walk`).  A claim a test
+     cannot hold is a claim that drifts; this one is now the size of the test.
+
 ## 5. The message channel (`print`)
 
 The plugin writes every warning and note with `print()`. That is a deliberate
