@@ -38,8 +38,9 @@ documented type or says in its docstring why the empty answer is the right one.
 ## 2. Where the code (or the model) answered the wrong thing
 
 Four sites returned a value no SDK line documents, one model constant said
-something the SDK does not, and two measured a string the way the SDK does
-not.  All seven are fixed; the tests name the SDK line.
+something the SDK does not, two measured a string the way the SDK does not, and
+one accepted a flag as a version.  All eight are fixed; the tests name the SDK
+line, or the rule the code states itself.
 
 | Site | What was wrong | SDK | Fixed by |
 | --- | --- | --- | --- |
@@ -49,6 +50,7 @@ not.  All seven are fixed; the tests name the SDK line.
 | `mc_tree.mc_tree_t.OnSelectionChange()` | unpacked `dirspec.get_name_idx()`, which answers `None` for an inode that is not an entry: a `TypeError` inside a UI callback | `get_name()` "return false if the entry does not exist" (`dirtree.hpp:133-137`) -- the Python side answers `None` | the guard, and a test that a selection with no entry changes nothing |
 | `tests/fakepe.py` type-descriptor allocation | sized `header + len(mangled) + 1` -- characters -- and then wrote `mangled.encode("utf-8")` -- bytes, so a name outside ASCII was written past the block it had reserved and read back cut (`.?AV日本語ク` for `.?AV日本語クラス@@`) | a type descriptor's name is a `char[]` and `write_string()` measures bytes | `+ len(mangled.encode("utf-8"))`, and `test_outside_ascii` |
 | `pci_port.MAX_NAME_LENGTH` | compared with `len(name)`, a count of *characters*, while `MAXNAMELEN` bounds a `char` array: a 300-character Chinese name is 900 bytes and no `char[512]` holds it | `MAXNAMELEN` 512 "with the trailing zero" (`name.hpp:26`) | `name_too_long()`, and the refusal sentence says bytes |
+| `pci_port.document_problem()` / `document_from_report()` version | both took any `int` as a version, so `"format_version": true` passed as version 1 -- `True == 1` and `True > FORMAT_VERSION` is false.  The row numbers are guarded with `isinstance(..., bool)` for exactly this reason, "a flag is not an address"; the version was not | `FORMAT_VERSION` is a number this module writes and compares (`pci_port.py`, `pci_report.py`) | `is_a_version()`, and `test_port_file_checks` |
 
 The mock divergence is the one that mattered beyond the test: `constants` in
 `tools/sdk_check.py` compared integers and skipped every other uppercase name of
@@ -155,19 +157,19 @@ which of them are still open after round 165.
 
 ## 7. What this did to the numbers
 
-| Figure | Round 163 | Round 164 | Round 165 | Round 166 | Round 167 | Round 168 | Round 169 | Round 170 | Round 171 | Round 172 | Round 173 | Round 174 | Round 175 | Round 176 | Round 177 | Round 178 | Round 179 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| tests | 1560 | 1565 | 1572 | 1606 | 1610 | 1621 | 1626 | 1629 | 1634 | 1637 | 1641 | 1643 | 1646 | 1650 | 1658 | 1667 | 1679 |
-| statements / missed | 5806 / 181 | 5806 / 181 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5812 / 153 |
-| branches / partial | 2338 / 175 | 2338 / 175 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 |
-| coverage | 95% | 95% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% |
-| `except` handlers never entered (of them silent) | 21 (15) | 21 (15) | 15 (9) | 15 (9) | 15 (9) | 15 (9) | 10 (4) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) |
-| silent handlers on the list | 92 | 92 | 98 | 98 | 98 | 98 | 98 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 |
-| findings of the walks (of them accounted for) | -- | -- | -- | 56 (56) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) |
-| citations into the SDK, resolved | 1254 | 1257 | 1257 | 1283 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1324 | 1324 | 1324 | 1324 | 1328 |
-| uppercase names of the model accounted for | 269 integers | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) |
-| rows of `docs/real-ida-checks.md` (of them cited) | -- | -- | 137 (23) | 137 (23) | 137 (23) | 138 (27) | 138 (27) | 138 (27) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) |
-| open doubts with a probe in `tools/ida_probe.py` | -- | -- | -- | -- | -- | -- | -- | -- | 0 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 |
+| Figure | Round 163 | Round 164 | Round 165 | Round 166 | Round 167 | Round 168 | Round 169 | Round 170 | Round 171 | Round 172 | Round 173 | Round 174 | Round 175 | Round 176 | Round 177 | Round 178 | Round 179 | Round 180 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| tests | 1560 | 1565 | 1572 | 1606 | 1610 | 1621 | 1626 | 1629 | 1634 | 1637 | 1641 | 1643 | 1646 | 1650 | 1658 | 1667 | 1679 | 1687 |
+| statements / missed | 5806 / 181 | 5806 / 181 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5812 / 153 | 5814 / 148 |
+| branches / partial | 2338 / 175 | 2338 / 175 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 168 |
+| coverage | 95% | 95% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% |
+| `except` handlers never entered (of them silent) | 21 (15) | 21 (15) | 15 (9) | 15 (9) | 15 (9) | 15 (9) | 10 (4) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) |
+| silent handlers on the list | 92 | 92 | 98 | 98 | 98 | 98 | 98 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 |
+| findings of the walks (of them accounted for) | -- | -- | -- | 56 (56) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) |
+| citations into the SDK, resolved | 1254 | 1257 | 1257 | 1283 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1324 | 1324 | 1324 | 1324 | 1328 | 1328 |
+| uppercase names of the model accounted for | 269 integers | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) |
+| rows of `docs/real-ida-checks.md` (of them cited) | -- | -- | 137 (23) | 137 (23) | 137 (23) | 138 (27) | 138 (27) | 138 (27) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) |
+| open doubts with a probe in `tools/ida_probe.py` | -- | -- | -- | -- | -- | -- | -- | -- | 0 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 |
 
 Round 163's nine tests are the two of the hygiene rule, the three of
 `MAX_BASE_CLASSES` and the four of the tree's callbacks; the fifteen statements
@@ -237,6 +239,14 @@ load's name, `__del__` and the teardown's two as `cleanup`), and
 `test_the_walk_reads_the_file_ida_loads` fails if the walk's answer for that file
 and the list ever differ -- so the list cannot shrink back to the package
 without saying so.
+
+Round 180 asked the gate in front of the write: `document_problem()` has
+seventeen refusals and five had never been reached, and asking turned up the
+defect -- the two version checks took any `int`, so `"format_version": true`
+passed as version 1 in the port file and in the report both, the one place in
+this module without the `isinstance(..., bool)` guard the row numbers carry.
+Five statements are covered now (148 missed, was 153) and five branches (168
+partial, was 173).
 
 Round 179 asked about a string measure: two places counted characters where
 the C side counts bytes -- the fixture's type descriptor (which cut a
@@ -384,8 +394,8 @@ round; they are the script's, not a reader's.
 | ``export_action_t.activate`` ``ctx`` | ``pci_chooser.py:129`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
 | ``export_action_t.update`` ``ctx`` | ``pci_chooser.py:151`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
 | ``pci_form_t.OnFormChange`` ``fid`` | ``pci_config_form.py:59`` | The form API passes the field id; the two rules of this form -- the answers of the last run, and what "report only" hides -- do not depend on which field changed. |
-| ``port_action_t.activate`` ``ctx`` | ``pci_port.py:2544`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
-| ``port_action_t.update`` ``ctx`` | ``pci_port.py:2553`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
+| ``port_action_t.activate`` ``ctx`` | ``pci_port.py:2555`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
+| ``port_action_t.update`` ``ctx`` | ``pci_port.py:2564`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
 | ``pci_plugin_t.exec_pci_action.activate`` ``ctx`` | ``pyclassinformer_plugin.py:565`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
 | ``pci_plugin_t.exec_pci_action.update`` ``ctx`` | ``pyclassinformer_plugin.py:570`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
 | ``pci_plugmod_t.run`` ``arg`` | ``pyclassinformer_plugin.py:1093`` | ``plugmod_t.run()`` is IDA's plugin entry (py_idaapi.py:470) and this plugin takes no argument: the options come from its dialog. |
@@ -401,8 +411,8 @@ round; they are the script's, not a reader's.
 | ``may be this is a bug`` | ``msvc_rtti.py:1964`` | IDA accepts a structure type and does not apply it: the parse waits, applies the structs again and reports nothing, and row 9.89 is where a real run says which of the two passes is refused. |
 | ``window shows, which may be a`` | ``pci_chooser.py:291`` | The list may show a subset of the rows after a filter; that is what the filter does, and the chooser's own size callback answers the filtered count. |
 | ``what a name this tool composes`` | ``pci_port.py:446`` | "May be made of" is the set a name this tool composes is allowed to use (``is_identifier()``), not a doubt about it. |
-| ``may belong to the next structure.`` | ``pci_port.py:1061`` | "A vftable's slots may belong to the next structure" is a fact about a vftable whose end the walk could not find, and the row carries ``walk_stopped`` for it. |
-| ``slots), but one of its base`` | ``pci_port.py:1448`` | "One of its base classes may be a sub-class the older name does not know" is why the port asks the class name before the slot count; the two tiers are the answer. |
+| ``may belong to the next structure.`` | ``pci_port.py:1072`` | "A vftable's slots may belong to the next structure" is a fact about a vftable whose end the walk could not find, and the row carries ``walk_stopped`` for it. |
+| ``slots), but one of its base`` | ``pci_port.py:1459`` | "One of its base classes may be a sub-class the older name does not know" is why the port asks the class name before the slot count; the two tiers are the answer. |
 | ````structure_check_failed`` says that the method lists`` | ``pci_report.py:53`` | The report says itself that a method list may be too long: the key is in every row that walked past a vftable's end. |
 | ``says which, so the row itself`` | ``pci_utils.py:365`` | The same key, read the other way: the row cannot say its list may be long without it, so the sentence is the answer and not a doubt. |
 
@@ -410,7 +420,7 @@ round; they are the script's, not a reader's.
 
 | Finding | Where | Why it is the right answer |
 | --- | --- | --- |
-| ``describe_unmatched`` ``limit`` | ``pci_port.py:1737`` | How many unmatched names one sentence lists; at the bound the line says how many are left out (``and N more``). |
+| ``describe_unmatched`` ``limit`` | ``pci_port.py:1748`` | How many unmatched names one sentence lists; at the bound the line says how many are left out (``and N more``). |
 | ``get_vtbl_methods`` ``max_entries`` | ``pci_utils.py:272`` | The slots read from one vftable; at the bound the walk stops and the report line says "cut at 8192 slots". |
 | ``utils.get_strlit`` ``max_len`` | ``pci_utils.py:489`` | The bytes of one mangled class name; at the bound the string is not returned and the warning says how long it was. |
 | ``utils.get_strlen`` ``max_len`` | ``pci_utils.py:529`` | The same bound for the length, and the same warning. |
@@ -428,8 +438,8 @@ round; they are the script's, not a reader's.
 | ``'user'`` | ``msvc_rtti.py:228`` | ``library_state()`` answers it (msvc_rtti.py:780) and ``ida_compat`` asks the same word of a name's source (ida_compat.py:535): two vocabularies that share it, kept apart by which function answers. |
 | ``'limit'`` | ``msvc_rtti.py:589`` | The reason ``walk_stopped()`` records when the slot walk hit ``max_entries``, and the key of the counter ``{"no_code": n, "limit": n}`` (msvc_rtti.py:732-742) that ``structure_check_failed`` is built from. |
 | ``'class'`` | ``pci_port.py:335`` | ``class_path_kind()``'s answer for a name path that names a class, which is what decides the two tiers of a match (pci_port.py:321, :500, :1692). |
-| ``'other_signature'`` | ``pci_port.py:2092`` | The verdict of ``_verdict()`` (pci_port.py:1968-1972), the counter of ``_failed()`` and the key of ``refusal_sentence()``: one word for one refusal, and the test that counts it holds all three. |
-| ``'renamed'`` | ``pci_port.py:2242`` | The verdict, the counter and the label of ``COUNTER_TEXT`` (pci_port.py:2301) -- ``format_counters()`` prints the label, so the two are one word by test. |
+| ``'other_signature'`` | ``pci_port.py:2103`` | The verdict of ``_verdict()`` (pci_port.py:1968-1972), the counter of ``_failed()`` and the key of ``refusal_sentence()``: one word for one refusal, and the test that counts it holds all three. |
+| ``'renamed'`` | ``pci_port.py:2253`` | The verdict, the counter and the label of ``COUNTER_TEXT`` (pci_port.py:2301) -- ``format_counters()`` prints the label, so the two are one word by test. |
 | ``'no qt'`` | ``pyclassinformer_plugin.py:364`` | ``menu_state()``'s answer for a session with no Qt, and the default of ``say_the_entries_were_attached_again()``: the reload of a plugin in idalib is the case both mean. |
 | ``'read'`` | ``pyclassinformer_plugin.py:799`` | ``menu_state()``'s answer for a menu it could read, and the key ``pci_config._said_once("read", path)`` uses -- the same word in two vocabularies, and neither reads the other's set. |
 
@@ -471,7 +481,7 @@ round; they are the script's, not a reader's.
 | ``pci_chooser_t.OnPopup`` | ``pci_chooser.py:387`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
 | ``pci_chooser_t.OnClose`` | ``pci_chooser.py:424`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
 | ``build_document`` | ``pci_port.py:797`` | A documented seam: the port file of a result as JSON text, which a script can write without the dialog; `test_port` is its caller. |
-| ``port_action_t.activate`` | ``pci_port.py:2544`` | ``action_handler_t.activate()`` is called by IDA when the action is invoked (kernwin.hpp:5030), and the context it is handed is the one the table above says is not read. |
+| ``port_action_t.activate`` | ``pci_port.py:2555`` | ``action_handler_t.activate()`` is called by IDA when the action is invoked (kernwin.hpp:5030), and the context it is handed is the one the table above says is not read. |
 | ``segment_view.as_tuple`` | ``pci_utils.py:49`` | The tuple a caller unpacks when it wants the four numbers of a segment without the object; `test_search_area` is its caller. |
 | ``segment_view.__repr__`` | ``pci_utils.py:53`` | Python calls it, not a line of the code: ``in`` and ``len()`` (SaidOnce), ``repr()`` (the two views), the timer registry (``_entry_watch_t.__call__``) and the garbage collector (the two ``__del__``). |
 | ``utils.get_strlen`` | ``pci_utils.py:529`` | The length of a string without reading it, which is what the report does; `test_utils` is the caller here. |
