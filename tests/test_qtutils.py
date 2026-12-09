@@ -797,22 +797,41 @@ class _Menu(object):
 
 
 class _MenuApplication(object):
-    """A stand-in ``QApplication`` for the menu walk."""
+    """A stand-in ``QApplication`` for the menu walk.
+
+    ``instance_error`` and ``all_error`` are how a *wrapper* fails: a PySide
+    object whose method raises is not the same as a Qt that is not there
+    (round 170 enters the two handlers of ``qtutils._menus()`` that say so).
+    """
 
     menus = []
     has_instance = True
+    instance_error = None
+    all_error = None
 
     @classmethod
     def instance(cls):
+        if cls.instance_error is not None:
+            raise cls.instance_error
         return cls if cls.has_instance else None
 
     @classmethod
     def allWidgets(cls):
+        if cls.all_error is not None:
+            raise cls.all_error
         return list(cls.menus)
 
     @classmethod
     def topLevelWidgets(cls):
         return list(cls.menus)
+
+
+class _LyingWidget(object):
+    """A wrapper whose ``__class__`` raises: ``isinstance()`` cannot answer."""
+
+    @property
+    def __class__(self):
+        raise RuntimeError("this wrapper does not say what it is")
 
 
 class TestTheMenuWalk(QtTestCase):
@@ -839,6 +858,8 @@ class TestTheMenuWalk(QtTestCase):
         self.use_sdk(950)
         _MenuApplication.menus = list(menus)
         _MenuApplication.has_instance = instance
+        _MenuApplication.instance_error = None
+        _MenuApplication.all_error = None
 
     def test_the_menus_that_hold_our_items_are_found(self):
         import pyclassinformer.qtutils as qtutils
@@ -894,6 +915,29 @@ class TestTheMenuWalk(QtTestCase):
         import pyclassinformer.qtutils as qtutils
         self.install(pyside6=False, pyqt5=False)
         self.assertIsNone(qtutils.menus_holding("PyClassInformer"))
+
+    def test_an_application_that_cannot_be_asked_is_no_answer(self):
+        """``QApplication.instance()`` raising is a wrapper, not "there is no app"."""
+        import pyclassinformer.qtutils as qtutils
+        self.install_menus([_Menu("Plugins", ["PyClassInformer: ..."])])
+        _MenuApplication.instance_error = RuntimeError("no instance for you")
+        self.assertIsNone(qtutils.menus_holding("PyClassInformer"))
+
+    def test_a_list_of_widgets_that_cannot_be_read_is_skipped(self):
+        """One source raising must not lose the menus the other source has."""
+        import pyclassinformer.qtutils as qtutils
+        self.install_menus([_Menu("Plugins", ["PyClassInformer: ..."])])
+        _MenuApplication.all_error = RuntimeError("not iterable today")
+        self.assertEqual(qtutils.menus_holding("PyClassInformer"),
+                         [("Plugins", ["PyClassInformer: ..."])])
+
+    def test_a_widget_that_cannot_be_classed_is_skipped(self):
+        """``isinstance()`` on a wrapper that raises: the other widgets still count."""
+        import pyclassinformer.qtutils as qtutils
+        self.install_menus([_LyingWidget(),
+                            _Menu("Plugins", ["PyClassInformer: ..."])])
+        self.assertEqual(qtutils.menus_holding("PyClassInformer"),
+                         [("Plugins", ["PyClassInformer: ..."])])
 
     def test_no_application_is_no_answer(self):
         import pyclassinformer.qtutils as qtutils

@@ -3822,8 +3822,8 @@ them was a wrong *explanation* rather than a wrong call.
       added later is covered the day it is added), and asks for the name where
       the document put it: an attribute of that module, or a method of a class
       the module defines -- the document writes ``pci_chooser.OnPopup()`` for a
-      method, which is where a reader would look for it.  It is 95 names over 16
-      modules today (17 in the README, 67 in this document, 3 in
+      method, which is where a reader would look for it.  It is 96 names over 16
+      modules today (17 in the README, 68 in this document, 3 in
       `docs/real-ida-checks.md`, 8 in `docs/inventory.md`), and the failure
       names the line:
       "ida-9.5-api-check.md:1610 names pyclassinformer.run(), which
@@ -4526,10 +4526,47 @@ them was a wrong *explanation* rather than a wrong call.
      them -- and the point of the test is that the *rest* of the teardown still
      happens.
 
-     What is left in the group is 10 handlers, 4 of them silent: the three of
-     `qtutils._menus()` (which need a Qt that the mock does not have) and one
-     `except` of `RTTICompleteObjectLocator.__init__()` that guards a run of
-     `get_32bit()` reads, plus the six that report.
+     Round 170 took the three of `qtutils._menus()` the same way round 158 took
+     the title one: a stand-in `QApplication` whose `instance()` raises, whose
+     `allWidgets()` raises while `topLevelWidgets()` still answers, and a widget
+     whose `__class__` raises so that `isinstance()` cannot answer -- a
+     *wrapper* that fails is not a Qt that is not there, and each handler says
+     which of the two it is.
+
+     What is left in the group is 7 handlers, 1 of them silent:
+     `RTTICompleteObjectLocator.__init__()` guards a run of `get_32bit()` reads,
+     and the mock's `get_32bit()` never raises (it reads the fake image).  That
+     handler is now a row of the doubt table and row 9.91 of the checklist
+     rather than a number in a count: a locator whose bytes cannot be read is a
+     real-IDA question, and the answer the code gives is written down there
+     (`tdea = BADADDR` is refused by the check after the read).
+
+106. **The last three silent handlers, and the one that is a question (round
+     170).** The census of item 105 ended with 10 handlers, 4 of them silent: the
+     three of `qtutils._menus()` and one of `RTTICompleteObjectLocator.__init__()`.
+     The three were closable the way round 158 closed the title one -- by making
+     the *wrapper* fail, not by making Qt disappear:
+
+     | Handler | What the test makes fail | What the code answers |
+     | --- | --- | --- |
+     | `_menus()` line 186 | `QApplication.instance()` raises | `None` -- "no menus", not "no Qt" |
+     | `_menus()` line 194 | `allWidgets()` raises, `topLevelWidgets()` answers | the menus are still found |
+     | `_menus()` line 200 | a widget whose `__class__` raises, so `isinstance()` cannot answer | the widget is skipped, the rest are not |
+
+     The third is the interesting one: `isinstance()` on a SWIG/Shiboken wrapper
+     can raise, because `__class__` is looked up on the object.  A widget the
+     kernel will not describe is not a `QMenu`, and one unanswerable widget may
+     not lose the others.
+
+     What remains is one silent handler, and this round did not close it: it
+     *moved* it.  `RTTICompleteObjectLocator.__init__()` defaults every field
+     before it reads (`sig = 0`, `tdea = BADADDR`), so a locator whose bytes
+     cannot be read is refused by the check after the read; the mock's
+     `get_32bit()` never raises, because it reads a fake image that always has
+     the bytes.  The way to enter that handler is a database whose locator is
+     half readable, which is row 9.91 of the checklist and a new row of the
+     doubt table -- so what used to be a number in a count is now a question
+     with an answer written next to it.
 
 ## 5. The message channel (`print`)
 
@@ -4717,8 +4754,9 @@ falls in four groups:
   took the six handlers *inside* that load out of this group by making their
   call raise in a test, so what is missing there now is the load and not the
   handlers (item 101).
-* **handlers whose failure the model cannot make.** 10 `except` bodies are
-  still never entered, 4 of them silent (15 and 9 before round 169, 81 when
+* **handlers whose failure the model cannot make.** 7 `except` bodies are
+  still never entered, 1 of them silent (10 and 4 before round 170, 15 and 9
+  before round 169, 81 when
   round 157 began -- the round 158 text said 45 and 93, neither of which the
   walk reproduces; the definition is the one below).  Round 169 closed five of
   them: two by importing `method_classifier` without `ida_dirtree` (IDA 7.4/7.5)

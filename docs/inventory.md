@@ -144,6 +144,7 @@ prove, because the other side of the call is IDA:
 | `"IDA 9.5 ships Qt 6.12"` | the claim was removed from the comment: the SDK does not say which Qt, and the plugin does not depend on it | nothing -- the sentence is gone |
 | "may be this is a bug on IDA" (`msvc_rtti.py:1924`, `:1958`) -- IDA accepts a structure type and does not apply it | the parse waits for the analysis, applies the structs again, waits again, and reports nothing | real IDA, row 9.89: a run after the types were deleted is where the second pass shows |
 | `method_classifier.py:246` -- a prefix matched as a guess | the class is named after the longest prefix that matches a symbol | real IDA, row 9.90: a binary where two prefixes fit, and the name the guess picked |
+| a complete object locator whose fields cannot be read (`msvc_rtti.py:1485-1494`) | every field is defaulted before the read and the `tdea` check after it refuses `BADADDR`, so a half-read locator is not reported -- but the mock's `get_32bit()` never raises, so this is the one silent handler no test enters | real IDA, row 9.91 |
 
 Everything in this table is also on the list of questions in §7 of
 [`docs/ida-9.5-api-check.md`](/docs/ida-9.5-api-check.md); this file only says
@@ -151,18 +152,18 @@ which of them are still open after round 165.
 
 ## 7. What this did to the numbers
 
-| Figure | Round 163 | Round 164 | Round 165 | Round 166 | Round 167 | Round 168 | Round 169 |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| tests | 1560 | 1565 | 1572 | 1606 | 1610 | 1621 | 1626 |
-| statements / missed | 5806 / 181 | 5806 / 181 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5810 / 159 |
-| branches / partial | 2338 / 175 | 2338 / 175 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 173 |
-| coverage | 95% | 95% | 96% | 96% | 96% | 96% | 96% |
-| `except` handlers never entered (of them silent) | 21 (15) | 21 (15) | 15 (9) | 15 (9) | 15 (9) | 15 (9) | 10 (4) |
-| silent handlers on the list | 92 | 92 | 98 | 98 | 98 | 98 | 97 |
-| findings of the walks (of them accounted for) | -- | -- | -- | 56 (56) | 108 (108) | 108 (108) | 108 (108) |
-| citations into the SDK, resolved | 1254 | 1257 | 1257 | 1283 | 1318 | 1318 | 1318 |
-| uppercase names of the model accounted for | 269 integers | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) |
-| rows of `docs/real-ida-checks.md` (of them cited) | -- | -- | 137 (23) | 137 (23) | 137 (23) | 138 (27) | 138 (27) |
+| Figure | Round 163 | Round 164 | Round 165 | Round 166 | Round 167 | Round 168 | Round 169 | Round 170 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| tests | 1560 | 1565 | 1572 | 1606 | 1610 | 1621 | 1626 | 1629 |
+| statements / missed | 5806 / 181 | 5806 / 181 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5810 / 153 |
+| branches / partial | 2338 / 175 | 2338 / 175 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 173 |
+| coverage | 95% | 95% | 96% | 96% | 96% | 96% | 96% | 96% |
+| `except` handlers never entered (of them silent) | 21 (15) | 21 (15) | 15 (9) | 15 (9) | 15 (9) | 15 (9) | 10 (4) | 7 (1) |
+| silent handlers on the list | 92 | 92 | 98 | 98 | 98 | 98 | 97 | 97 |
+| findings of the walks (of them accounted for) | -- | -- | -- | 56 (56) | 108 (108) | 108 (108) | 108 (108) | 108 (108) |
+| citations into the SDK, resolved | 1254 | 1257 | 1257 | 1283 | 1318 | 1318 | 1318 | 1318 |
+| uppercase names of the model accounted for | 269 integers | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) |
+| rows of `docs/real-ida-checks.md` (of them cited) | -- | -- | 137 (23) | 137 (23) | 137 (23) | 138 (27) | 138 (27) | 139 (28) |
 
 Round 163's nine tests are the two of the hygiene rule, the three of
 `MAX_BASE_CLASSES` and the four of the tree's callbacks; the fifteen statements
@@ -440,7 +441,7 @@ python3 -m coverage json -o /tmp/cov.json          # the numbers of §7
 ```
 
 and the never-run handlers are the `except` handlers whose body lines have no
-hit in that JSON -- 10 of them, 4 silent, each on the list of
+hit in that JSON -- 7 of them, 1 silent, each on the list of
 `tests/test_silent_handlers.py` with a category (that walk reads
 `pyclassinformer_plugin.py` as well since round 165, so the file IDA loads is
 not a blind spot of the list anymore).  Round 169 took the number from 15 to 10
@@ -449,4 +450,8 @@ and the silent ones from 9 to 4: one handler could not be entered by anything
 was removed), two answer an old IDA's folder tree and are now entered by loading
 `method_classifier.py` again without `ida_dirtree` and without `find_entry()`,
 and two are the last steps of the teardown (a step that raises, and an icon that
-`free_custom_icon()` refuses).
+`free_custom_icon()` refuses).  Round 170 took the last three silent ones -- the
+`_menus()` walk of `qtutils.py`, entered by making a stand-in `QApplication`
+raise from `instance()`, from `allWidgets()` and from a widget's `__class__` --
+and what is left is one: a `get_32bit()` read of a locator, which the mock
+cannot fail, now on the doubt table as row 9.91.
