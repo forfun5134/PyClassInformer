@@ -4403,8 +4403,9 @@ them was a wrong *explanation* rather than a wrong call.
      the source four ways and reading every hit.  A walk a person runs once is a
      paragraph, and the paragraph was already behind: nothing re-ran it, and it
      never mentioned the twenty parameters the code accepts and does not read.
-     `tools/inventory_check.py` runs five walks and holds every hit against a
-     list of answers:
+     `tools/inventory_check.py` runs six walks and holds every hit against a
+     list of answers (round 167 added the sixth, the call graph -- item 103 --
+     and round 172 found this table still listing five):
 
      | Walk | What it finds on this tree |
      | --- | --- |
@@ -4413,6 +4414,7 @@ them was a wrong *explanation* rather than a wrong call.
      | `comments` | 11 `#` comments that use the words an admission is made with -- three are admissions, five are the report saying a list may be long, three matched a placeholder or a plain fact |
      | `literals` | 8 integer default arguments that bound a run |
      | `strings` | 9 string literals compared in two places or more: the vocabulary of `library_state()`, `menu_state()`, the port's verdicts |
+     | `reach` | 52 definitions no line of the package reads: 20 `chooser_t` callbacks, 3 dirtree callbacks, 4 `activate()`, 2 UI hooks, 7 protocol methods, 16 seams a test is the only caller of |
 
      Every hit needs a sentence saying why it is right or where the doubt is
      settled, and §9 of that document is written by
@@ -4420,8 +4422,8 @@ them was a wrong *explanation* rather than a wrong call.
      fall behind the source, and a hit with no answer is an exit 1:
 
      ```text
-       ? pyclassinformer/qtutils.py _new_no_op -- not on the list
-     inventory: 48 findings, 47 accounted, 1 unaccounted, 0 stale, ...
+       ? pyclassinformer/qtutils.py get_qver -- not on the list
+     inventory: 108 findings, 107 accounted, 1 unaccounted, 0 stale, ...
      ```
 
      That line is the round's control: a `pass` body added to the tree in a

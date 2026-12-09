@@ -154,7 +154,7 @@ which of them are still open after round 165.
 
 | Figure | Round 163 | Round 164 | Round 165 | Round 166 | Round 167 | Round 168 | Round 169 | Round 170 | Round 171 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| tests | 1560 | 1565 | 1572 | 1606 | 1610 | 1621 | 1626 | 1629 | 1634 |
+| tests | 1560 | 1565 | 1572 | 1606 | 1610 | 1621 | 1626 | 1629 | 1637 |
 | statements / missed | 5806 / 181 | 5806 / 181 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5810 / 153 | 5810 / 153 |
 | branches / partial | 2338 / 175 | 2338 / 175 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 173 | 2340 / 173 |
 | coverage | 95% | 95% | 96% | 96% | 96% | 96% | 96% | 96% | 96% |
@@ -234,6 +234,13 @@ load's name, `__del__` and the teardown's two as `cleanup`), and
 `test_the_walk_reads_the_file_ida_loads` fails if the walk's answer for that file
 and the list ever differ -- so the list cannot shrink back to the package
 without saying so.
+
+Round 172 is the cross-check that found this file's own neighbour out of date:
+item 102 of the API document still listed five walks and a sample output of "48
+findings", two rounds after the sixth walk was added.  Nothing held the table, so
+`tests/test_inventory_check.py` now reads it and compares each row with what the
+tool reports on this tree -- every walk, once, in the tool's order, with the
+tool's number.
 
 Round 171 made the open doubts *collectable*: `tools/ida_probe.py` runs inside
 a real IDA and prints, per row, the values this code branches on -- the kernel
