@@ -4568,6 +4568,33 @@ them was a wrong *explanation* rather than a wrong call.
      doubt table -- so what used to be a number in a count is now a question
      with an answer written next to it.
 
+107. **The open doubts, as one script to run inside IDA (round 171).** Six rows
+     of `docs/real-ida-checks.md` are open doubts about this code rather than
+     questions about IDA, and §6 of `docs/inventory.md` names the same six:
+     9.37, 9.39, 9.68, 9.89, 9.90, 9.91.  A row is prose a person has to turn
+     into a session; `tools/ida_probe.py` is that session:
+
+     | Row | What the probe prints |
+     | --- | --- |
+     | 9.37 | the kernel version, whether `GCRF_ALL` and `get_chooser_rows()` exist, and the answer for the Functions chooser |
+     | 9.39 | `apply_tinfo()` with `TINFO_DEFINITE` and with `0`, on a type named `RTTICompleteObjectLocator` |
+     | 9.68 | the navband widget, then `set_dock_pos()` twice |
+     | 9.89 | the four `RTTI*` types by type id, before and after the reader deletes one |
+     | 9.90 | every mangled function name, to compare with the class names of the report |
+     | 9.91 | six dwords at the cursor, the fields of a locator |
+
+     Nothing in it asserts.  Each block starts with the `[row 9.x]` it answers, so
+     a report can be filed without guessing which question was asked, and a probe
+     that cannot be answered in this session says why and lets the next one run --
+     a session is worth more than one answer.
+
+     The gate grew the fourth invariant with it: every row §6 names must have a
+     probe, and every probe must be a row.  That is what makes the doubt table
+     mean something -- a doubt cannot enter it without the evidence standing next
+     to it -- and `tests/test_rows_check.py` compiles the script, because a
+     syntax error in a file that only runs inside IDA would be found by a person,
+     in IDA, at the worst moment.
+
 ## 5. The message channel (`print`)
 
 The plugin writes every warning and note with `print()`. That is a deliberate
@@ -4733,7 +4760,7 @@ Measured at round 165 with
     python3 -m coverage report
 
 the plugin is 5813 statements and 2340 branches, of which 169 statements and 174
-branches are never taken: 96% of what it is made of, over 1621 tests.  The
+branches are never taken: 96% of what it is made of, over 1634 tests.  The
 sentences it prints are each on the list of §5 whether they are quoted whole or
 explained, so a sentence is not what the number is missing.  What it is missing
 falls in four groups:
