@@ -3822,9 +3822,9 @@ them was a wrong *explanation* rather than a wrong call.
       added later is covered the day it is added), and asks for the name where
       the document put it: an attribute of that module, or a method of a class
       the module defines -- the document writes ``pci_chooser.OnPopup()`` for a
-      method, which is where a reader would look for it.  It is 96 names over 16
+      method, which is where a reader would look for it.  It is 97 names over 16
       modules today (17 in the README, 68 in this document, 3 in
-      `docs/real-ida-checks.md`, 8 in `docs/inventory.md`), and the failure
+      `docs/real-ida-checks.md`, 9 in `docs/inventory.md`), and the failure
       names the line:
       "ida-9.5-api-check.md:1610 names pyclassinformer.run(), which
       pyclassinformer/pyclassinformer.py does not have".  Those five numbers are
@@ -4775,6 +4775,35 @@ them was a wrong *explanation* rather than a wrong call.
      `tests/test_outside_ascii.py` holds all of it in twelve tests, three of
      which fail on the previous round's code (the fixture's cut name, its
      mangled string and the writers that carried the cut name).
+
+114. **Every way a port file can be refused (round 180).** `document_problem()`
+     is the gate in front of the write: a report, a file of saved options or
+     another tool's JSON has to be refused *before* a name is written, and the
+     sentence has to say what is wrong.  It has seventeen refusals, and five of
+     them had never been reached by the suite — the format version, the list of
+     vftables, an entry without a class, an entry without slots, and an entry
+     whose slot count is not the number of its slots.
+
+     Asking turned up a defect of a kind this module already warns about in its
+     own words.  The row numbers are checked with an explicit
+     `isinstance(..., bool)` guard — "True is an int in Python, and a flag is not
+     an address" — but the two **version** checks had no such guard:
+
+     * `document_problem()` accepted `"format_version": true` as version 1,
+       because `True == 1` and `True > FORMAT_VERSION` is false;
+     * `document_from_report()` did the same, and the report then fell through to
+       a *later* refusal, so the sentence named the wrong thing.
+
+     `is_a_version()` is now the one place the rule is written down, and both
+     read it.  `tests/test_port_file_checks.py` holds one case per refusal (the
+     seventeen), the round trip (the port file of a real parse is a port file),
+     the four shapes a version must not take, and a gate that counts the
+     `return`s of the source and requires the table to reach every one — so a
+     refusal added later cannot be added without a case that reaches it.
+
+     `document_problem()`'s five unrun statements and `document_from_report()`'s
+     one are covered now: 148 missed statements (was 153), 168 partial branches
+     (was 173), 5814 statements in total with `is_a_version()`.
 
 ## 5. The message channel (`print`)
 

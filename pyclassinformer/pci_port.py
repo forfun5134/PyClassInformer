@@ -799,6 +799,17 @@ def build_document(result):
     return document_text(collect(result))
 
 
+def is_a_version(value):
+    """Is ``value`` a version number and not something that merely adds up to one?
+
+    ``True`` is an ``int`` in Python and equals 1, so ``"format_version": true``
+    would pass a plain ``isinstance()`` check and say version 1 -- the same trap
+    the row numbers below are guarded against (round 180).  A version is a
+    version, a flag is not.
+    """
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def document_problem(document):
     """Why ``document`` is not a port file of this plugin (``""`` when it is).
 
@@ -812,7 +823,7 @@ def document_problem(document):
         return "it is not a PyClassInformer port file ({}), it is {}".format(
             KIND, document.get("format") or "a JSON object without a format")
     version = document.get("format_version")
-    if not isinstance(version, int):
+    if not is_a_version(version):
         return "it has no format_version"
     if version > FORMAT_VERSION:
         return "it was written by a newer version (format_version {}, this version " \
@@ -993,7 +1004,7 @@ def document_from_report(report, notes=None):
     if report.get("tool") != REPORT_TOOL:
         return (None, "it is not a report of this plugin")
     version = report.get("format_version")
-    if not isinstance(version, int):
+    if not is_a_version(version):
         return (None, "the report has no format_version")
     if version > pci_report.FORMAT_VERSION:
         return (None, "the report was written by a newer version (format_version "
