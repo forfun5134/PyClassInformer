@@ -20,7 +20,10 @@ The three invariants, and the reason for each:
   -- a citation of a row that is not there is a promise to the reader that
   nothing keeps;
 * every row of §6 names a row, or says ``nothing`` -- the rule that would have
-  caught both of the round 167 slips.
+  caught both of the round 167 slips;
+* every row §6 names has a probe in ``tools/ida_probe.py``, and every probe there
+  is a row of the checklist -- a doubt is evidence somebody can collect, and the
+  probe is the script that collects it.
 
 Usage::
 
@@ -28,6 +31,7 @@ Usage::
 """
 
 import argparse
+import ast
 import pathlib
 import re
 import sys
@@ -35,6 +39,8 @@ import sys
 #: The file the rows live in, and the section of the inventory that mirrors it.
 CHECKLIST = "docs/real-ida-checks.md"
 INVENTORY = "docs/inventory.md"
+#: The script that turns a row into evidence, run inside a real IDA.
+PROBES = "tools/ida_probe.py"
 
 #: ``| 9.89 |`` -- the first cell of a row of the checklist.
 ROW = re.compile(r"^\| (\d+)\.(\d+) \|")
@@ -89,6 +95,44 @@ def gaps(rows):
     return missing
 
 
+def doubts(root):
+    """``[(doubt, [row id])]``: the rows of the inventory's §6, and what they name."""
+    text = (pathlib.Path(root) / INVENTORY).read_text(encoding="utf-8")
+    if "## 6. Doubtful" not in text:
+        return []
+    section = text.split("## 6. Doubtful")[1].split("\n## ")[0]
+    found = []
+    for line in section.splitlines():
+        if not line.startswith("|") or line.startswith("| ---"):
+            continue
+        cells = [cell.strip() for cell in line.strip("|").split("|")]
+        if len(cells) < 3 or cells[0] == "Doubt":
+            continue
+        settles = cells[-1]
+        named = re.findall(r"\brows?\s+(\d+\.\d+)", settles)
+        found.append((cells[0], named))
+    return found
+
+
+def probes(root):
+    """``{row id: function name}``: every ``@probe("9.39")`` of the IDA script."""
+    path = pathlib.Path(root) / PROBES
+    if not path.exists():
+        return {}
+    tree = ast.parse(path.read_text(encoding="utf-8"), PROBES)
+    found = {}
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        for decorator in node.decorator_list:
+            if (isinstance(decorator, ast.Call)
+                    and getattr(decorator.func, "id", None) == "probe"
+                    and decorator.args
+                    and isinstance(decorator.args[0], ast.Constant)):
+                found[decorator.args[0].value] = node.name
+    return found
+
+
 def unsettled(root):
     """``[doubt]``: a row of the inventory's §6 that names no row and no ``nothing``."""
     text = (pathlib.Path(root) / INVENTORY).read_text(encoding="utf-8")
@@ -122,6 +166,16 @@ def check(root):
                             % (number, ", ".join(sorted(set(places)))))
     for doubt in unsettled(root):
         problems.append("§6 names no row that settles it: %s" % doubt)
+    probed = probes(root)
+    for number, places in sorted(probed.items()):
+        if number not in rows:
+            problems.append("%s probes row %s, which is not in the checklist"
+                            % (PROBES, number))
+    for doubt, named in doubts(root):
+        for number in named:
+            if number not in probed:
+                problems.append("§6's \"%s\" is row %s, and %s does not probe it"
+                                % (doubt, number, PROBES))
     return problems
 
 
@@ -135,8 +189,9 @@ def main(argv=None):
     problems = check(root)
     for problem in problems:
         print("  ! " + problem)
-    print("rows: %d in %s, %d of them cited, %d complaints"
-          % (len(rows), CHECKLIST, len(citations(root, rows)), len(problems)))
+    print("rows: %d in %s, %d of them cited, %d probed by %s, %d complaints"
+          % (len(rows), CHECKLIST, len(citations(root, rows)), len(probes(root)),
+             PROBES, len(problems)))
     return 1 if problems else 0
 
 

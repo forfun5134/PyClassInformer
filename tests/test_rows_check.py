@@ -34,6 +34,22 @@ CHECKLIST = """\
 | 9.3 | Three | do it | this |
 """
 
+PROBES = """\
+\"\"\"The open questions, as one script to run inside IDA.\"\"\"
+
+
+def probe(row):
+    def wrap(function):
+        return function
+    return wrap
+
+
+@probe("9.2")
+def probe_two():
+    \"\"\"Does `9.2` answer?\"\"\"
+    print("[9.2] two")
+"""
+
 INVENTORY = """\
 # The inventory
 
@@ -53,8 +69,10 @@ class Walked(unittest.TestCase):
         self.root = tempfile.mkdtemp(prefix="rows-")
         self.addCleanup(shutil.rmtree, self.root, True)
         os.makedirs(os.path.join(self.root, "docs"))
+        os.makedirs(os.path.join(self.root, "tools"))
         self.write(rows_check.CHECKLIST, CHECKLIST)
         self.write(rows_check.INVENTORY, INVENTORY)
+        self.write(rows_check.PROBES, PROBES)
 
     def write(self, name, text):
         with open(os.path.join(self.root, name), "w", encoding="utf-8") as handle:
@@ -93,13 +111,17 @@ class TestTheCitations(Walked):
     def test_a_citation_of_a_row_that_does_not_is_a_complaint(self):
         self.write(rows_check.INVENTORY,
                    INVENTORY.replace("row 9.2", "row 9.9"))
-        self.assertEqual(["row 9.9 is cited by inventory.md and is not in the "
-                          "checklist"], self.problems())
+        self.assertIn("row 9.9 is cited by inventory.md and is not in the "
+                      "checklist", self.problems())
+        self.assertIn('§6\'s "a doubt" is row 9.9, and tools/ida_probe.py does '
+                      'not probe it', self.problems())
 
     def test_a_range_is_read_as_the_rows_it_names(self):
         self.write(rows_check.INVENTORY,
                    INVENTORY.replace("row 9.2", "rows 9.5-9.7"))
-        self.assertEqual(2, len(self.problems()))
+        # the two ends of the range are dangling citations, and the §6 doubt
+        # that named 9.2 names a row that no longer parses as one
+        self.assertEqual(3, len(self.problems()), self.problems())
 
 
 class TestTheDoubtTable(Walked):
@@ -114,11 +136,42 @@ class TestTheDoubtTable(Walked):
         self.assertEqual(["a doubt"], rows_check.unsettled(self.root))
 
 
+class TestTheProbes(Walked):
+    """A doubt is evidence somebody can collect, and the probe collects it."""
+
+    def test_a_probe_is_its_decorator(self):
+        self.assertEqual({"9.2": "probe_two"},
+                         rows_check.probes(self.root))
+
+    def test_a_doubt_without_a_probe_is_a_complaint(self):
+        self.write(rows_check.INVENTORY,
+                   INVENTORY.replace("row 9.2", "row 9.3"))
+        self.assertEqual(1, len([line for line in self.problems()
+                                 if "does not probe it" in line]))
+
+    def test_a_probe_for_a_row_that_does_not_exist_is_a_complaint(self):
+        self.write(rows_check.PROBES, PROBES.replace('@probe("9.2")',
+                                                     '@probe("9.9")'))
+        self.assertIn("tools/ida_probe.py probes row 9.9, which is not in the "
+                      "checklist", self.problems())
+
+    def test_the_real_probe_script_compiles(self):
+        """It runs inside IDA, so a syntax error would be found by a person."""
+        with open(os.path.join(ROOT, rows_check.PROBES), encoding="utf-8") as handle:
+            compile(handle.read(), rows_check.PROBES, "exec")
+
+
 class TestThisRepository(unittest.TestCase):
     """The tree as it ships: the three invariants hold."""
 
     def test_no_row_is_missing_and_no_citation_is_dangling(self):
         self.assertEqual([], rows_check.check(ROOT))
+
+    def test_every_doubt_that_names_a_row_is_probed(self):
+        named = {number for _doubt, numbers in rows_check.doubts(ROOT)
+                 for number in numbers}
+        self.assertTrue(named)
+        self.assertEqual(named, set(rows_check.probes(ROOT)))
 
     def test_the_readme_quotes_the_number_of_rows(self):
         """The README said "of the 135 rows there" for two rounds after 137."""

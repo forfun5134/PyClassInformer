@@ -201,3 +201,11 @@ program, one with names and one without.
 For each failing item, write down: the IDA version, the binary (or PDB) shape,
 the option set, the exact text or value you saw, and the value you expected.
 That is enough to turn it into a test in `tests/`.
+
+Six rows are open *doubts about this code* rather than questions about IDA --
+9.37, 9.39, 9.68, 9.89, 9.90 and 9.91 -- and they are the six §6 of
+[`docs/inventory.md`](/docs/inventory.md) names.  `tools/ida_probe.py` is those
+six as one script: run it with *File > Script file* in a database with MSVC RTTI
+and every block it prints starts with the `[row 9.x]` it answers.  Nothing in it
+asserts; it prints the values the code branches on, and a probe that cannot be
+answered in this session says why and lets the next one run.

@@ -1832,6 +1832,8 @@ holds it (item 102 of the API document).
 python3 tools/inventory_check.py            # the six walks, against the list
 python3 tools/inventory_check.py counts      # the table of §9 of docs/inventory.md
 python3 tools/rows_check.py check            # the rows of docs/real-ida-checks.md
+# and, inside a real IDA: File > Script file > tools/ida_probe.py -- the six open
+# doubts of §6 of docs/inventory.md, as one script that prints its evidence
 ```
 
 Which feature is proven by what is written down in one table: the sixteen
@@ -1909,7 +1911,7 @@ defines, and `MAX_BASE_CLASSES` -- the one bound no test had ever reached.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 106 things that comparison fixed. Round 112 also turned the
+each one — and the 107 things that comparison fixed. Round 112 also turned the
 sweep on `pyclassinformer_plugin.py` itself: the file IDA loads was outside it,
 so its calls and citations were the only ones nobody had compared, and the two
 names it had never mentioned (`detach_action_from_toolbar`, `unregister_timer`)
