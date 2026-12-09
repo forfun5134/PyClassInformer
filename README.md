@@ -123,10 +123,17 @@ See the URL if you don't know about "$IDAUSR".
 - Python 3.x (tested on Python 3.8, 3.10, 3.11 and 3.12; ``tests/test_hygiene.py``
   holds the 3.8 floor from below -- every file must parse with
   ``ast.parse(..., feature_version=(3, 8))``, no builtin is subscripted as a
-  generic, and none of the standard-library names added after 3.8 is used.  A
-  3.8 interpreter is not part of this suite, so that is a syntax-level floor,
-  not a run: it refuses what 3.8 refuses, and says nothing about what it would
-  print)
+  generic, and no name of the table of post-3.8 standard-library names this code
+  could reach is used: the modules that arrived later (``graphlib``,
+  ``zoneinfo``, ``tomllib``), the calls on *their* module (``math.lcm``,
+  ``itertools.pairwise``, ``functools.cache``, ``importlib.resources.files``, ...)
+  and the names that cannot be anything else here (``removeprefix``,
+  ``is_relative_to``, ``add_note``).  The table is qualified by its receiver on
+  purpose: ``os.walk`` and ``ast.walk`` are older than 3.8 and ``Path.walk`` is
+  3.12, so a name-only rule would refuse the first two.  A 3.8 interpreter is
+  not part of this suite, so this is a floor of *names and syntax*, not a run:
+  it refuses what 3.8 refuses and what 3.8 never had, and says nothing about
+  what 3.8 would print)
 
 You will need at least IDA Pro 7.4 or later because of the APIs that I use. If you want to use full features, use IDA 8.3 or later. Otherwise, some features will be limited to use or skipped.
 
@@ -1911,7 +1918,7 @@ defines, and `MAX_BASE_CLASSES` -- the one bound no test had ever reached.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 107 things that comparison fixed. Round 112 also turned the
+each one — and the 108 things that comparison fixed. Round 112 also turned the
 sweep on `pyclassinformer_plugin.py` itself: the file IDA loads was outside it,
 so its calls and citations were the only ones nobody had compared, and the two
 names it had never mentioned (`detach_action_from_toolbar`, `unregister_timer`)

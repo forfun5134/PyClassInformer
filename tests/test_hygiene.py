@@ -28,17 +28,99 @@ OLDEST_PYTHON = (3, 8)
 #: the standard library names added after 3.8 that this repository could reach
 #: for: the syntax rule catches `match`, `except*` and friends, not a *function*
 BUILTIN_GENERICS = ("list", "dict", "set", "tuple", "frozenset", "type")
-LATE_NAMES = (
-    ("removeprefix", "str.removeprefix, 3.9"),
-    ("removesuffix", "str.removesuffix, 3.9"),
-    ("bit_count", "int.bit_count, 3.10"),
-    ("pairwise", "itertools.pairwise, 3.10"),
-    ("nextafter", "math.nextafter, 3.9"),
-    ("lcm", "math.lcm, 3.9"),
-    ("graphlib", "the graphlib module, 3.9"),
-    ("zoneinfo", "the zoneinfo module, 3.9"),
-    ("ExceptionGroup", "ExceptionGroup, 3.11"),
-)
+
+#: ``(module, attribute) -> since``: flagged only when the receiver is the
+#: module, because ``os.walk`` and ``ast.walk`` are as old as the walk itself and
+#: ``pathlib.Path.walk`` is 3.12 -- a name-only table would refuse both
+LATE_ATTRIBUTES = {
+    ("math", "lcm"): "3.9", ("math", "nextafter"): "3.9", ("math", "ulp"): "3.9",
+    ("math", "exp2"): "3.11", ("math", "sumprod"): "3.12",
+    ("functools", "cache"): "3.9",
+    ("itertools", "pairwise"): "3.10", ("itertools", "batched"): "3.12",
+    ("ast", "unparse"): "3.9", ("random", "randbytes"): "3.9",
+    ("asyncio", "to_thread"): "3.9", ("hashlib", "file_digest"): "3.11",
+    ("os", "waitstatus_to_exitcode"): "3.9", ("sys", "monitoring"): "3.12",
+    ("datetime", "UTC"): "3.11", ("enum", "StrEnum"): "3.11",
+    ("typing", "Self"): "3.11", ("typing", "Annotated"): "3.9",
+    ("typing", "TypeVarTuple"): "3.11", ("typing", "override"): "3.12",
+    ("importlib.resources", "files"): "3.9",
+}
+
+#: a module that arrived after 3.8, by any of the names it can be imported under
+LATE_MODULES = {"graphlib": "3.9", "zoneinfo": "3.9", "tomllib": "3.11"}
+
+#: names that cannot be anything else in this repository -- no other object it
+#: touches has a ``removeprefix`` or an ``is_relative_to``
+LATE_NAMES = {
+    "removeprefix": "str.removeprefix, 3.9",
+    "removesuffix": "str.removesuffix, 3.9",
+    "bit_count": "int.bit_count, 3.10",
+    "is_relative_to": "Path.is_relative_to, 3.9",
+    "readlink": "Path.readlink, 3.9",
+    "with_stem": "Path.with_stem, 3.9",
+    "add_note": "BaseException.add_note, 3.11",
+    "ExceptionGroup": "ExceptionGroup, 3.11",
+    "BaseExceptionGroup": "BaseExceptionGroup, 3.11",
+}
+
+
+def module_names(tree):
+    """``{local name: dotted module}`` for the imports of one file."""
+    found = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                found[alias.asname or alias.name.split(".")[0]] = (
+                    alias.asname and alias.name or alias.name.split(".")[0])
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            for alias in node.names:
+                found[alias.asname or alias.name] = node.module + "." + alias.name
+    return found
+
+
+def late_uses(source, path):
+    """Every way ``source`` reaches past Python 3.8, as lines of text."""
+    tree = ast.parse(source, path)
+    modules = module_names(tree)
+    problems = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                root = alias.name.split(".")[0]
+                if root in LATE_MODULES:
+                    problems.append("%s:%d imports %s (%s)" % (
+                        path, node.lineno, root, LATE_MODULES[root]))
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            root = node.module.split(".")[0]
+            if root in LATE_MODULES:
+                problems.append("%s:%d imports %s (%s)" % (
+                    path, node.lineno, root, LATE_MODULES[root]))
+        name = None
+        if isinstance(node, ast.Attribute):
+            name = node.attr
+            # ``math.lcm`` is a receiver of one Name, ``importlib.resources.files``
+            # of two: the whole dotted receiver is tried, then its root module
+            parts = [node.attr]
+            receiver = node.value
+            while isinstance(receiver, ast.Attribute):
+                parts.insert(0, receiver.attr)
+                receiver = receiver.value
+            if isinstance(receiver, ast.Name):
+                root = modules.get(receiver.id, receiver.id).split(".")[0]
+                keys = [(".".join([root] + parts[:-1]), node.attr),
+                        (root, node.attr)]
+                for key in keys:
+                    if key in LATE_ATTRIBUTES:
+                        problems.append("%s:%d uses %s.%s (%s)" % (
+                            path, node.lineno, key[0], key[1],
+                            LATE_ATTRIBUTES[key]))
+                        break
+        elif isinstance(node, ast.Name):
+            name = node.id
+        if name in LATE_NAMES:
+            problems.append("%s:%d uses %s (%s)" % (
+                path, node.lineno, name, LATE_NAMES[name]))
+    return problems
 
 
 def source_files():
@@ -272,21 +354,35 @@ class TestTheSourceItself(unittest.TestCase):
         """The syntax rule cannot see a *function* that arrived later."""
         problems = []
         for path in source_files():
-            tree = ast.parse(read(path))
-            for node in ast.walk(tree):
-                name = None
-                if isinstance(node, ast.Attribute):
-                    name = node.attr
-                elif isinstance(node, ast.Name):
-                    name = node.id
-                elif isinstance(node, ast.alias):
-                    name = (node.asname or node.name).split(".")[-1]
-                for late, what in LATE_NAMES:
-                    if name == late:
-                        problems.append("%s:%d uses %s (%s)"
-                                        % (os.path.relpath(path, ROOT),
-                                           node.lineno, late, what))
+            problems.extend(late_uses(read(path),
+                                      os.path.relpath(path, ROOT)))
         self.assertEqual([], problems)
+
+    def test_a_late_name_on_another_module_is_not_flagged(self):
+        """``os.walk`` and ``ast.walk`` are older than 3.8; ``Path.walk`` is 3.12."""
+        self.assertEqual([], late_uses("import os, ast\n"
+                                       "os.walk('.')\n"
+                                       "ast.walk(None)\n", "sample.py"))
+
+    def test_a_late_name_on_a_dotted_module_is_flagged(self):
+        found = late_uses("import importlib.resources\n"
+                          "importlib.resources.files('x')\n", "sample")
+        self.assertEqual(1, len(found), found)
+        self.assertIn("uses importlib.resources.files (3.9)", found[0])
+
+    def test_a_late_name_on_its_module_is_flagged(self):
+        found = late_uses("import itertools\n"
+                          "itertools.pairwise([])\n", "sample")
+        self.assertEqual(1, len(found), found)
+        self.assertIn("uses itertools.pairwise (3.10)", found[0])
+
+    def test_a_late_module_is_flagged_however_it_is_imported(self):
+        found = late_uses("import tomllib\n", "sample")
+        self.assertEqual(1, len(found), found)
+        self.assertIn("imports tomllib (3.11)", found[0])
+        found = late_uses("from zoneinfo import ZoneInfo\n", "sample")
+        self.assertEqual(1, len(found), found)
+        self.assertIn("imports zoneinfo (3.9)", found[0])
 
 
 if __name__ == "__main__":
