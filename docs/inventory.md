@@ -134,10 +134,10 @@ prove, because the other side of the call is IDA:
 | --- | --- | --- |
 | `ida_typeinf.apply_tinfo(TINFO_DEFINITE)` refusing a type | the plugin passes the flag and reports a `False` as "not applied" | real IDA, row 9.39 |
 | `get_chooser_rows(GCRF_ALL)` on 9.3 (the comment at `get_func_colors.py:52-57` says "may crash") | the call is guarded and its answer is used only when the kernel gives rows | real IDA, row 9.37, on 9.3 and on 9.5 |
-| the dock-position workaround (`pyclassinformer.py:148-153`) | a second `set_dock_pos()` after the first, because the first sometimes lands wrong | real IDA, the dock rows of `real-ida-checks.md` |
+| the dock-position workaround (`pyclassinformer.py:148-153`) | a second `set_dock_pos()` after the first, because the first sometimes lands wrong | real IDA, row 9.68 |
 | `"IDA 9.5 ships Qt 6.12"` | the claim was removed from the comment: the SDK does not say which Qt, and the plugin does not depend on it | nothing -- the sentence is gone |
 | "may be this is a bug on IDA" (`msvc_rtti.py:1924`, `:1958`) -- IDA accepts a structure type and does not apply it | the parse waits for the analysis, applies the structs again, waits again, and reports nothing | real IDA, row 9.89: a run after the types were deleted is where the second pass shows |
-| `method_classifier.py:246` -- a prefix matched as a guess | the class is named after the longest prefix that matches a symbol | a real binary where two prefixes fit |
+| `method_classifier.py:246` -- a prefix matched as a guess | the class is named after the longest prefix that matches a symbol | real IDA, row 9.90: a binary where two prefixes fit, and the name the guess picked |
 
 Everything in this table is also on the list of questions in §7 of
 [`docs/ida-9.5-api-check.md`](/docs/ida-9.5-api-check.md); this file only says
@@ -145,17 +145,18 @@ which of them are still open after round 165.
 
 ## 7. What this did to the numbers
 
-| Figure | Round 163 | Round 164 | Round 165 | Round 166 | Round 167 |
-| --- | --- | --- | --- | --- | --- |
-| tests | 1560 | 1565 | 1572 | 1606 | 1610 |
-| statements / missed | 5806 / 181 | 5806 / 181 | 5813 / 169 | 5813 / 169 | 5813 / 169 |
-| branches / partial | 2338 / 175 | 2338 / 175 | 2340 / 174 | 2340 / 174 | 2340 / 174 |
-| coverage | 95% | 95% | 96% | 96% | 96% |
-| `except` handlers never entered (of them silent) | 21 (15) | 21 (15) | 15 (9) | 15 (9) | 15 (9) |
-| silent handlers on the list | 92 | 92 | 98 | 98 | 98 |
-| findings of the walks (of them accounted for) | -- | -- | -- | 56 (56) | 108 (108) |
-| citations into the SDK, resolved | 1254 | 1257 | 1257 | 1283 | 1318 |
+| Figure | Round 163 | Round 164 | Round 165 | Round 166 | Round 167 | Round 168 |
+| --- | --- | --- | --- | --- | --- | --- |
+| tests | 1560 | 1565 | 1572 | 1606 | 1610 | 1621 |
+| statements / missed | 5806 / 181 | 5806 / 181 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 |
+| branches / partial | 2338 / 175 | 2338 / 175 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 |
+| coverage | 95% | 95% | 96% | 96% | 96% | 96% |
+| `except` handlers never entered (of them silent) | 21 (15) | 21 (15) | 15 (9) | 15 (9) | 15 (9) | 15 (9) |
+| silent handlers on the list | 92 | 92 | 98 | 98 | 98 | 98 |
+| findings of the walks (of them accounted for) | -- | -- | -- | 56 (56) | 108 (108) | 108 (108) |
+| citations into the SDK, resolved | 1254 | 1257 | 1257 | 1283 | 1318 | 1318 |
 | uppercase names of the model accounted for | 269 integers | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) |
+| rows of `docs/real-ida-checks.md` (of them cited) | -- | -- | 137 (23) | 137 (23) | 137 (23) | 138 (27) |
 
 Round 163's nine tests are the two of the hygiene rule, the three of
 `MAX_BASE_CLASSES` and the four of the tree's callbacks; the fifteen statements
@@ -225,6 +226,20 @@ load's name, `__del__` and the teardown's two as `cleanup`), and
 `test_the_walk_reads_the_file_ida_loads` fails if the walk's answer for that file
 and the list ever differ -- so the list cannot shrink back to the package
 without saying so.
+
+Round 168 pointed a fourth script at the two files that list these questions --
+`docs/real-ida-checks.md` (the checklist) and §6 above (the shorter table of the
+same doubts).  It holds three things: the row ids are contiguous per section and
+appear once, every `row N.M` that a document, a test or a tool names exists in
+the checklist, and every row of §6 names a row or says `nothing`.  The last rule
+would have caught this file's two oldest loose ends, and did: "the dock rows of
+`real-ida-checks.md`" pointed at a file and not at a row (it is row 9.68), and
+"a real binary where two prefixes fit" pointed at nothing (`method_classifier.py`
+guesses the class from a symbol's name, and no row asked what the guess picks
+when two prefixes fit -- row 9.90 does now).  The README's count of the checklist
+("of the 135 rows there") had also drifted two rounds behind the file; the test
+that holds it now reads the number out of the README and compares it with the
+checklist.
 
 ## 9. The four walks, as a table
 

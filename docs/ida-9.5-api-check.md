@@ -4472,6 +4472,33 @@ them was a wrong *explanation* rather than a wrong call.
      and a callback no line calls (a finding, and the reason the walk exists).
      The whole tree is 108 findings, 108 answered, 0 unaccounted, 0 stale.
 
+104. **The two files of open questions, held together (round 168).** Item 66's
+     table ends in a column of *questions*, and `docs/real-ida-checks.md` is
+     where each one becomes a numbered row -- 138 of them, `9.90` the newest.
+     §6 of `docs/inventory.md` is the shorter table of the same doubts, and its
+     last column says which row settles each one.  Round 168 made that link a
+     gate, `python3 tools/rows_check.py check`, on three invariants:
+
+     * the row ids are contiguous per section and appear once -- a row
+       renumbering by hand changes the meaning of every citation of it;
+     * every `row N.M` named by a document, a test or a tool exists in the
+       checklist -- a citation of a row that is not there is a promise to the
+       reader that nothing keeps;
+     * every row of §6 names a row, or says `nothing`.
+
+     The third rule found this repository's two oldest loose ends on its first
+     run.  "The dock rows of `real-ida-checks.md`" pointed at a file rather than
+     at a row (the row is 9.68), and "a real binary where two prefixes fit"
+     pointed at nothing at all: `method_classifier.py:246` names a class after
+     the longest prefix that matches a symbol, and no row asked what the guess
+     picks when two prefixes fit.  Row 9.90 now does, with the expected answer
+     (`FooBar`, not `Foo`) and the shape of the binary that asks it.
+
+     The same round found the README quoting "of the 135 rows there" two rounds
+     after the file had 137.  The number is now read out of the README and
+     compared with the checklist by
+     `test_the_readme_quotes_the_number_of_rows`.
+
 ## 5. The message channel (`print`)
 
 The plugin writes every warning and note with `print()`. That is a deliberate
@@ -4637,7 +4664,7 @@ Measured at round 165 with
     python3 -m coverage report
 
 the plugin is 5813 statements and 2340 branches, of which 169 statements and 174
-branches are never taken: 96% of what it is made of, over 1610 tests.  The
+branches are never taken: 96% of what it is made of, over 1621 tests.  The
 sentences it prints are each on the list of §5 whether they are quoted whole or
 explained, so a sentence is not what the number is missing.  What it is missing
 falls in four groups:
