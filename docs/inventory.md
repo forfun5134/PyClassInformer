@@ -68,10 +68,16 @@ number to that the model gives something else to, with the line that has it
 | `rtti_parser.prepare(force)` (round 166) | the per-database context is rebuilt on every call -- that is what makes a run after a rebuilt database work -- so `force` could not have meant anything | the parameter walk of §9 |
 | `pci_report._addr(ea, u)` (round 166) | `hex()` writes the same number for both pointer widths, and no caller passed `u` | the parameter walk of §9 |
 | `lib_classes_checker.does_class_match_regex_ptns(name, ptns)` (round 166) | the patterns are compiled once in `__init__()`; `ptns` was the former per-call API's argument | the parameter walk of §9 |
+| the `try`/`except` around `data.decode("utf-8", "replace")` in `RTTITypeDescriptor.__init__()` (round 169) | `bytes.decode()` with `errors="replace"` cannot raise on the bytes -- only a bad encoding *name* would, and the name is a literal -- so the handler was unreachable, and the coverage walk said so (it was one of the 15) | the "never entered" walk of §7 and the `except` census of `tests/test_inventory_check.py`'s sibling, `tests/test_silent_handlers.py` |
 
 Removing the three of this round took 13 lines with them and shifted every
 citation below them; the `file.py:NNN` citations in the docs were moved by the
 same count, and §7's coverage figures were re-measured rather than adjusted.
+
+Round 169's fifth removal is the first one the *coverage* walk found rather than
+the parameter or the call-graph walk: a handler that no input can enter is dead
+code that looks like care, and `data.decode("utf-8", "replace")` documents that
+it cannot fail.
 
 ## 4. Defined, and reached by a test only
 
@@ -145,18 +151,18 @@ which of them are still open after round 165.
 
 ## 7. What this did to the numbers
 
-| Figure | Round 163 | Round 164 | Round 165 | Round 166 | Round 167 | Round 168 |
-| --- | --- | --- | --- | --- | --- | --- |
-| tests | 1560 | 1565 | 1572 | 1606 | 1610 | 1621 |
-| statements / missed | 5806 / 181 | 5806 / 181 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 |
-| branches / partial | 2338 / 175 | 2338 / 175 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 |
-| coverage | 95% | 95% | 96% | 96% | 96% | 96% |
-| `except` handlers never entered (of them silent) | 21 (15) | 21 (15) | 15 (9) | 15 (9) | 15 (9) | 15 (9) |
-| silent handlers on the list | 92 | 92 | 98 | 98 | 98 | 98 |
-| findings of the walks (of them accounted for) | -- | -- | -- | 56 (56) | 108 (108) | 108 (108) |
-| citations into the SDK, resolved | 1254 | 1257 | 1257 | 1283 | 1318 | 1318 |
-| uppercase names of the model accounted for | 269 integers | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) |
-| rows of `docs/real-ida-checks.md` (of them cited) | -- | -- | 137 (23) | 137 (23) | 137 (23) | 138 (27) |
+| Figure | Round 163 | Round 164 | Round 165 | Round 166 | Round 167 | Round 168 | Round 169 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| tests | 1560 | 1565 | 1572 | 1606 | 1610 | 1621 | 1626 |
+| statements / missed | 5806 / 181 | 5806 / 181 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5810 / 159 |
+| branches / partial | 2338 / 175 | 2338 / 175 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 173 |
+| coverage | 95% | 95% | 96% | 96% | 96% | 96% | 96% |
+| `except` handlers never entered (of them silent) | 21 (15) | 21 (15) | 15 (9) | 15 (9) | 15 (9) | 15 (9) | 10 (4) |
+| silent handlers on the list | 92 | 92 | 98 | 98 | 98 | 98 | 97 |
+| findings of the walks (of them accounted for) | -- | -- | -- | 56 (56) | 108 (108) | 108 (108) | 108 (108) |
+| citations into the SDK, resolved | 1254 | 1257 | 1257 | 1283 | 1318 | 1318 | 1318 |
+| uppercase names of the model accounted for | 269 integers | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) |
+| rows of `docs/real-ida-checks.md` (of them cited) | -- | -- | 137 (23) | 137 (23) | 137 (23) | 138 (27) | 138 (27) |
 
 Round 163's nine tests are the two of the hygiene rule, the three of
 `MAX_BASE_CLASSES` and the four of the tree's callbacks; the fifteen statements
@@ -278,14 +284,14 @@ round; they are the script's, not a reader's.
 | ``my_dirspec_t.get_attrs`` | ``mc_tree.py:162`` | A folder is a class name and a row is a method name, so the answer is the empty ``qstring`` the SDK declares (dirtree.hpp:146). |
 | ``my_dirspec_t.unlink_inode`` | ``mc_tree.py:175`` | The SDK's own body marks the parameter unused -- ``{ qnotused(inode); }`` (dirtree.hpp:156) -- and this dirspec owns no resource: an inode *is* its position in ``inodes``. |
 | ``mc_tree_t.OnRefresh`` | ``mc_tree.py:541`` | ``None`` is the SDK's own answer -- ``return None # call standard refresh`` (choose.py:121-123) -- and the rows are built once, in ``__init__()``. |
-| ``SymbolVftable.flags`` | ``msvc_rtti.py:1701`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
-| ``SymbolVftable.flag_names`` | ``msvc_rtti.py:1705`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
-| ``SymbolVftable.nb_bases`` | ``msvc_rtti.py:1709`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
-| ``SymbolVftable.bca_skipped`` | ``msvc_rtti.py:1713`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
-| ``SymbolVftable.bases`` | ``msvc_rtti.py:1722`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
-| ``SymbolVftable.paths`` | ``msvc_rtti.py:1726`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
-| ``SymbolVftable.get_paths_by_offset`` | ``msvc_rtti.py:1733`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
-| ``SymbolVftable.get_hierarchy_order`` | ``msvc_rtti.py:1736`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
+| ``SymbolVftable.flags`` | ``msvc_rtti.py:1702`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
+| ``SymbolVftable.flag_names`` | ``msvc_rtti.py:1706`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
+| ``SymbolVftable.nb_bases`` | ``msvc_rtti.py:1710`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
+| ``SymbolVftable.bca_skipped`` | ``msvc_rtti.py:1714`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
+| ``SymbolVftable.bases`` | ``msvc_rtti.py:1723`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
+| ``SymbolVftable.paths`` | ``msvc_rtti.py:1727`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
+| ``SymbolVftable.get_paths_by_offset`` | ``msvc_rtti.py:1734`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
+| ``SymbolVftable.get_hierarchy_order`` | ``msvc_rtti.py:1737`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
 | ``pci_chooser_t.OnInit`` | ``pci_chooser.py:353`` | The SDK's own example returns ``True`` from ``OnInit()`` (examples/ui/tabular_views/custom/choose.py:80-82): the callback is optional and this list is complete as soon as it is built. |
 
 ### 9.2 The parameters nobody reads
@@ -296,8 +302,8 @@ round; they are the script's, not a reader's.
 | ``my_dirspec_t.get_attrs`` ``inode`` | ``mc_tree.py:162`` | The dirtree API passes the inode (dirtree.hpp:146); the attributes of a folder do not depend on which entry is asked about. |
 | ``my_dirspec_t.unlink_inode`` ``inode`` | ``mc_tree.py:175`` | The dirtree API passes the inode (dirtree.hpp:156); nothing is freed here, so which one it is cannot matter. |
 | ``mc_tree_t.OnRefresh`` ``sel`` | ``mc_tree.py:541`` | The chooser API passes the selection (py_kernwin_choose.py:385) and this list is rebuilt from the parse, not from the selection. |
-| ``SymbolVftable.get_paths_by_offset`` ``offset`` | ``msvc_rtti.py:1733`` | The real locator reads the offset; a vftable that only a symbol names has no base class array to read it from, and the signature is the one the renderers call. |
-| ``SymbolVftable.get_owner_name`` ``vftables`` | ``msvc_rtti.py:1739`` | The real locator is handed the vftable list to choose from; here the symbol already names the owning class, so there is nothing to choose. |
+| ``SymbolVftable.get_paths_by_offset`` ``offset`` | ``msvc_rtti.py:1734`` | The real locator reads the offset; a vftable that only a symbol names has no base class array to read it from, and the signature is the one the renderers call. |
+| ``SymbolVftable.get_owner_name`` ``vftables`` | ``msvc_rtti.py:1740`` | The real locator is handed the vftable list to choose from; here the symbol already names the owning class, so there is nothing to choose. |
 | ``filter_action_t.activate`` ``ctx`` | ``pci_chooser.py:71`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
 | ``filter_action_t.update`` ``ctx`` | ``pci_chooser.py:80`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
 | ``export_action_t.activate`` ``ctx`` | ``pci_chooser.py:129`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
@@ -316,8 +322,8 @@ round; they are the script's, not a reader's.
 | ``-- a prefix is a guess,`` | ``method_classifier.py:246`` | A prefix of a mangled name is matched as a guess: the class is named after the longest prefix a symbol has, and a real binary where two prefixes fit is what settles it -- the doubt §6 states, and no row of real-ida-checks.md can ask it yet. |
 | ``the count above may be *long*:`` | ``msvc_rtti.py:243`` | The slot count of a vftable whose end the walk could not find may be long; the count is not hidden -- ``walk_stopped`` and ``structure_check_failed`` travel with the row and say so. |
 | ``vftable ends, so the slots of`` | ``msvc_rtti.py:244`` | The same admission in its second line: the slots of the next structure may be in the list, which is what the report says. |
-| ``XXXXX::xxx (0,-1,0) -> XXXXX::yyy (0,4,4)`` | ``msvc_rtti.py:1281`` | ``xxx``/``yyy`` are placeholders in an example of two subobject offsets, not an admission: XXX matched a name here. |
-| ``may be this is a bug`` | ``msvc_rtti.py:1963`` | IDA accepts a structure type and does not apply it: the parse waits, applies the structs again and reports nothing, and row 9.89 is where a real run says which of the two passes is refused. |
+| ``XXXXX::xxx (0,-1,0) -> XXXXX::yyy (0,4,4)`` | ``msvc_rtti.py:1282`` | ``xxx``/``yyy`` are placeholders in an example of two subobject offsets, not an admission: XXX matched a name here. |
+| ``may be this is a bug`` | ``msvc_rtti.py:1964`` | IDA accepts a structure type and does not apply it: the parse waits, applies the structs again and reports nothing, and row 9.89 is where a real run says which of the two passes is refused. |
 | ``window shows, which may be a`` | ``pci_chooser.py:291`` | The list may show a subset of the rows after a filter; that is what the filter does, and the chooser's own size callback answers the filtered count. |
 | ``what a name this tool composes`` | ``pci_port.py:432`` | "May be made of" is the set a name this tool composes is allowed to use (``is_identifier()``), not a doubt about it. |
 | ``may belong to the next structure.`` | ``pci_port.py:1047`` | "A vftable's slots may belong to the next structure" is a fact about a vftable whose end the walk could not find, and the row carries ``walk_stopped`` for it. |
@@ -434,7 +440,13 @@ python3 -m coverage json -o /tmp/cov.json          # the numbers of §7
 ```
 
 and the never-run handlers are the `except` handlers whose body lines have no
-hit in that JSON -- 15 of them, 9 silent, each on the list of
+hit in that JSON -- 10 of them, 4 silent, each on the list of
 `tests/test_silent_handlers.py` with a category (that walk reads
 `pyclassinformer_plugin.py` as well since round 165, so the file IDA loads is
-not a blind spot of the list anymore).
+not a blind spot of the list anymore).  Round 169 took the number from 15 to 10
+and the silent ones from 9 to 4: one handler could not be entered by anything
+(the `try` around `data.decode("utf-8", "replace")`, which cannot raise, so it
+was removed), two answer an old IDA's folder tree and are now entered by loading
+`method_classifier.py` again without `ida_dirtree` and without `find_entry()`,
+and two are the last steps of the teardown (a step that raises, and an icon that
+`free_custom_icon()` refuses).

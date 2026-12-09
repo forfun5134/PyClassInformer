@@ -66,7 +66,6 @@ SILENT = {
     ("msvc_rtti.py", "RTTICompleteObjectLocator.__init__"): (1, FALLBACK),
     ("msvc_rtti.py", "RTTICompleteObjectLocator.name_vftable"): (1, FALLBACK),
     ("msvc_rtti.py", "RTTIStruc.ensure_registered"): (1, FALLBACK),
-    ("msvc_rtti.py", "RTTITypeDescriptor.__init__"): (1, FALLBACK),
     ("msvc_rtti.py", "base_names_from_types"): (2, FALLBACK),
     ("msvc_rtti.py", "class_name_from_vftable_symbol"): (1, FALLBACK),
     ("msvc_rtti.py", "demangle_rtti_name"): (1, FALLBACK),

@@ -3822,8 +3822,8 @@ them was a wrong *explanation* rather than a wrong call.
       added later is covered the day it is added), and asks for the name where
       the document put it: an attribute of that module, or a method of a class
       the module defines -- the document writes ``pci_chooser.OnPopup()`` for a
-      method, which is where a reader would look for it.  It is 94 names over 16
-      modules today (17 in the README, 66 in this document, 3 in
+      method, which is where a reader would look for it.  It is 95 names over 16
+      modules today (17 in the README, 67 in this document, 3 in
       `docs/real-ida-checks.md`, 8 in `docs/inventory.md`), and the failure
       names the line:
       "ida-9.5-api-check.md:1610 names pyclassinformer.run(), which
@@ -4499,6 +4499,38 @@ them was a wrong *explanation* rather than a wrong call.
      compared with the checklist by
      `test_the_readme_quotes_the_number_of_rows`.
 
+105. **Five handlers that could not be entered, and what four of them answered
+     (round 169).** The census of item 101 counts the `except` bodies the suite
+     never entered: 15 after round 165, 9 of them silent.  The round took five of
+     the nine, and it is worth separating what it did from what it found:
+
+     | Handler | How it was settled |
+     | --- | --- |
+     | `method_classifier.py:18` -- no `ida_dirtree` (IDA 7.4/7.5) | `tree_categorize` is `False`, held by loading the module again with the module blocked |
+     | `method_classifier.py:21` -- no `dirtree_t.find_entry()` (7.6) | `tree_categorize` is `False`, held the same way with the method deleted from the mock's class |
+     | `pyclassinformer_plugin.py:1149` -- a teardown step raises | the other four steps still run and the menu still goes away |
+     | `pyclassinformer_plugin.py:1154` -- `free_custom_icon()` refuses | nothing is reported, and the teardown finishes |
+     | `msvc_rtti.py:1056` -- `data.decode("utf-8", "replace")` raises | **removed**: `bytes.decode()` with `errors="replace"` cannot fail on the bytes, only on a bad encoding *name*, and the name is a literal |
+
+     The last row is the reason this item is about a *walk* and not about a
+     reader: a `try` around a call that cannot fail reads as care, and nothing
+     but the coverage data says it is dead.  It is the fifth removal of the
+     file's §3, and the first one the coverage walk found rather than the
+     parameter or the call-graph walk.
+
+     Two of the five were cases the mock could not make before because they only
+     happen on an *older* IDA: the folder tree the categorising needs arrived in
+     7.6 with `dirtree_t`, and `find_entry()` did not come with it, which is the
+     reason `tree_categorize` exists at all.  The two teardown handlers are the
+     last two steps of an unload, so a step that raises is the only way to reach
+     them -- and the point of the test is that the *rest* of the teardown still
+     happens.
+
+     What is left in the group is 10 handlers, 4 of them silent: the three of
+     `qtutils._menus()` (which need a Qt that the mock does not have) and one
+     `except` of `RTTICompleteObjectLocator.__init__()` that guards a run of
+     `get_32bit()` reads, plus the six that report.
+
 ## 5. The message channel (`print`)
 
 The plugin writes every warning and note with `print()`. That is a deliberate
@@ -4685,10 +4717,14 @@ falls in four groups:
   took the six handlers *inside* that load out of this group by making their
   call raise in a test, so what is missing there now is the load and not the
   handlers (item 101).
-* **handlers whose failure the model cannot make.** 15 `except` bodies are
-  still never entered, 9 of them silent (81 when round 157 began -- the round
-  158 text said 45 and 93, neither of which the walk reproduces; the
-  definition is the one below).  The count is a walk, not an impression: every
+* **handlers whose failure the model cannot make.** 10 `except` bodies are
+  still never entered, 4 of them silent (15 and 9 before round 169, 81 when
+  round 157 began -- the round 158 text said 45 and 93, neither of which the
+  walk reproduces; the definition is the one below).  Round 169 closed five of
+  them: two by importing `method_classifier` without `ida_dirtree` (IDA 7.4/7.5)
+  and without `dirtree_t.find_entry()` (7.6), two by making a teardown step and
+  `free_custom_icon()` raise, and one by deleting it -- the `try` around
+  `data.decode("utf-8", "replace")` guarded a call that cannot fail.  The count is a walk, not an impression: every
   `except` in `pyclassinformer/*.py` and `pyclassinformer_plugin.py` whose
   body's first line is in the coverage data of the run above.  The silent ones
   are also on the list of `tests/test_silent_handlers.py` with a category --

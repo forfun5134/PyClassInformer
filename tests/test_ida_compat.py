@@ -1362,5 +1362,53 @@ class TestTheSameParseAtEveryVersion(CompatTestCase):
 
 
 
+class TestTheFolderTreeProbe(unittest.TestCase):
+    """The folder tree is asked once, when the module is imported.
+
+    ``method_classifier.py`` decides at import time whether classes may be put
+    into IDA's folder tree: ``dirtree_t.find_entry()`` is what the categorising
+    needs, and 7.4/7.5 do not have the module while 7.6 has the class without
+    the method.  Both handlers that say "no folders" were never entered -- the
+    suite's mock has the method -- so round 169 loads the module again twice,
+    once without the module and once without the method, and holds that the
+    answer is ``tree_categorize = False`` both times.
+    """
+
+    def load(self):
+        import importlib.util
+        import os
+        path = os.path.join(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__))), "pyclassinformer", "method_classifier.py")
+        spec = importlib.util.spec_from_file_location("probe_method_classifier", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_with_the_folder_tree_the_categorising_is_on(self):
+        self.assertTrue(self.load().tree_categorize)
+
+    def test_without_the_module_it_is_off(self):
+        """IDA 7.4 and 7.5 have no ``ida_dirtree``."""
+        import sys
+        saved = sys.modules.get("ida_dirtree")
+        sys.modules["ida_dirtree"] = None
+        try:
+            self.assertFalse(self.load().tree_categorize)
+        finally:
+            if saved is None:
+                sys.modules.pop("ida_dirtree", None)
+            else:
+                sys.modules["ida_dirtree"] = saved
+
+    def test_without_the_method_it_is_off(self):
+        """IDA 7.6 has ``ida_dirtree`` and no ``dirtree_t.find_entry()``."""
+        import ida_dirtree
+        saved = ida_dirtree.dirtree_t.find_entry
+        del ida_dirtree.dirtree_t.find_entry
+        try:
+            self.assertFalse(self.load().tree_categorize)
+        finally:
+            ida_dirtree.dirtree_t.find_entry = saved
+
 if __name__ == "__main__":
     unittest.main()

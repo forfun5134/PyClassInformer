@@ -1051,10 +1051,11 @@ class RTTITypeDescriptor(RTTIStruc):
             # not a real type descriptor
             return
 
-        try:
-            mangled = data.decode("utf-8", "replace")
-        except Exception:
-            return
+        # ``errors="replace"`` means the bytes cannot make this fail -- only a
+        # bad encoding *name* would, and the name is a literal -- so there is no
+        # handler here for a class whose name is not UTF-8 (round 169: the one
+        # that stood here could not be entered, and the coverage walk said so)
+        mangled = data.decode("utf-8", "replace")
         if not mangled:
             return
 
