@@ -125,20 +125,20 @@ prove, because the other side of the call is IDA:
 
 Everything in this table is also on the list of questions in §7 of
 [`docs/ida-9.5-api-check.md`](/docs/ida-9.5-api-check.md); this file only says
-which of them are still open after round 163.
+which of them are still open after round 165.
 
 ## 7. What this did to the numbers
 
-| Figure | Round 163 | Round 164 |
-| --- | --- | --- |
-| tests | 1560 | 1565 |
-| statements / missed | 5806 / 181 | 5806 / 181 |
-| branches / partial | 2338 / 175 | 2338 / 175 |
-| coverage | 95% | 95% |
-| `except` handlers never entered (of them silent) | 21 (15) | 21 (15) |
-| silent handlers in the package | 104 | 104 |
-| citations into the SDK, resolved | 1254 | 1257 |
-| uppercase names of the model accounted for | 269 integers | 308 (269 numbers, 39 not) |
+| Figure | Round 163 | Round 164 | Round 165 |
+| --- | --- | --- | --- |
+| tests | 1560 | 1565 | 1572 |
+| statements / missed | 5806 / 181 | 5806 / 181 | 5813 / 169 |
+| branches / partial | 2338 / 175 | 2338 / 175 | 2340 / 174 |
+| coverage | 95% | 95% | 96% |
+| `except` handlers never entered (of them silent) | 21 (15) | 21 (15) | 15 (9) |
+| silent handlers on the list | 92 | 92 | 98 |
+| citations into the SDK, resolved | 1254 | 1257 | 1257 |
+| uppercase names of the model accounted for | 269 integers | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) |
 
 Round 163's nine tests are the two of the hygiene rule, the three of
 `MAX_BASE_CLASSES` and the four of the tree's callbacks; the fifteen statements
@@ -147,6 +147,14 @@ branch, which the tests now reach.  Round 164's five are the five answers of the
 `constants` check, against a two-file stand-in for the SDK: the scalars agree, a
 tuple where the SDK has a number is a disagreement, a model-only name is only
 counted, each kind of value has a name, and the two scans partition the model.
+Round 165's seven are one per sentence of the plugin's load (six, in
+`tests/test_ui.py::TestWhatTheLoadSaysNow`) and the test that the silent-handler
+list reads the plugin file; the twelve lines that stopped being missed are the
+six handlers and the branches around them, and the total grew by seven
+statements: the six warnings, the `SaidOnce` the icon update reads with its `if`
+and its `add`, less the two `pass` bodies the warnings replaced.  The last row's 104, which stood for two
+rounds, is not a number either the list or the walk reproduces: the row is the
+list now, and the list reads `pyclassinformer_plugin.py` too.
 
 ## 8. What the gate now holds
 
@@ -163,6 +171,14 @@ the tree it was written for: `IS_IDA_95_OR_LATER` was the only name it found.
 The companion test drives the walk over a snippet it must flag, so the rule
 cannot quietly stop seeing things.
 
+Round 165 turned the silent-handler walk towards the file IDA loads: `scan()`
+reads `pyclassinformer_plugin.py` besides the package, the entries it needed
+there are on the list (`_file_date()` and `_version()` as `fallback`; a previous
+load's name, `__del__` and the teardown's two as `cleanup`), and
+`test_the_walk_reads_the_file_ida_loads` fails if the walk's answer for that file
+and the list ever differ -- so the list cannot shrink back to the package
+without saying so.
+
 The two walks this file is made of can be repeated without IDA:
 
 ```bash
@@ -173,5 +189,7 @@ python3 -m coverage json -o /tmp/cov.json          # the numbers of §7
 ```
 
 and the never-run handlers are the `except` handlers whose body lines have no
-hit in that JSON -- 21 of them, 15 silent, each on the list of
-`tests/test_silent_handlers.py` with a category.
+hit in that JSON -- 15 of them, 9 silent, each on the list of
+`tests/test_silent_handlers.py` with a category (that walk reads
+`pyclassinformer_plugin.py` as well since round 165, so the file IDA loads is
+not a blind spot of the list anymore).

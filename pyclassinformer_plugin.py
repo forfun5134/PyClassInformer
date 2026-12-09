@@ -104,8 +104,12 @@ def _load_icon():
         with open(path, "rb") as f:
             data = f.read()
         return ida_kernwin.load_custom_icon(data=data, format="png")
-    except Exception:
-        # the icon is a nice to have, never let it break the plugin
+    except Exception as e:
+        # the icon is a nice to have, never let it break the plugin -- and a
+        # load that has no icon is something the user can see, so it says which
+        # file it wanted and that the entries are there anyway (round 165)
+        print("[PyClassInformer] Warning: the icon {} could not be loaded ({}). "
+              "The entries are there without it.".format(path, e))
         return -1
 
 
@@ -118,6 +122,11 @@ ENTRY_COUNT = 7
 #: ``(module, exception)`` for each module ``_menu_entries()`` could not import
 #: on its last call.  Reset by that call; read by the banner and the report.
 _IMPORT_FAILURES = []
+
+#: what the icon hook already complained about: the hook fires on every update,
+#: so the warning of round 165 is said once per database (a `SaidOnce` forgets
+#: the line when another database is opened)
+_ICON_SAID = ida_compat.SaidOnce()
 
 
 #: the flag each of the seven entries is attached with: ``SETMENU_APP`` -- "add
@@ -513,8 +522,12 @@ def _stop_the_watch():
     if watch is not None:
         try:
             watch.stop()
-        except Exception:
-            pass
+        except Exception as e:
+            # the timer goes on calling into a copy of the plugin that is no
+            # longer the loaded one: a line, not a silence (round 165)
+            print("[PyClassInformer] Warning: the timer of a previous load could "
+                  "not be stopped ({}). It keeps calling what it was left with."
+                  .format(e))
 
 
 class pci_plugin_t(ida_idaapi.plugin_t):
@@ -814,8 +827,12 @@ class pci_plugin_t(ida_idaapi.plugin_t):
             # because the menu this load just made is there, which says nothing
             if getattr(ida_kernwin, _MENU_ANSWER, None) is None:
                 setattr(ida_kernwin, _MENU_ANSWER, (bool(ok), why))
-        except Exception:
-            pass
+        except Exception as e:
+            # the record is what the report quotes; without it the report has
+            # one line less, and this says which (round 165)
+            ida_kernwin.msg("PyClassInformer: the answer of create_menu() could "
+                            "not be recorded (%s); the report will not say which "
+                            "answer it gave.%s" % (e, os.linesep))
         if not ok and why:
             ida_kernwin.msg("PyClassInformer: the menu could not be created (%s); "
                             "the entries have nowhere to go.%s" % (why, os.linesep))
@@ -870,8 +887,11 @@ class pci_plugin_t(ida_idaapi.plugin_t):
         # install ui hook to enable toolbar later
         try:
             self.ph = qtutils.enable_toolbar_t(self.toolbar_name)
-        except Exception:
+        except Exception as e:
             self.ph = None
+            ida_kernwin.msg("PyClassInformer: the toolbar hook could not be "
+                            "installed (%s); the button in the toolbar stays "
+                            "greyed out.%s" % (e, os.linesep))
 
     @staticmethod
     class register_icon(ida_kernwin.UI_Hooks):
@@ -882,8 +902,16 @@ class pci_plugin_t(ida_idaapi.plugin_t):
             try:
                 done = ida_kernwin.update_action_icon(
                     pci_plugin_t.action_name, pci_plugin_t.act_icon)
-            except Exception:
+            except Exception as e:
                 done = False
+                # this hook fires on every update, so the line is said once per
+                # database (round 165); the hook stays, so a later update can
+                # still set the icon
+                if "icon" not in _ICON_SAID:
+                    _ICON_SAID.add("icon")
+                    print("[PyClassInformer] Warning: the icon of the action {} "
+                          "could not be set ({}). The hook stays and tries "
+                          "again.".format(pci_plugin_t.action_name, e))
             if done:
                 # unhook this if it's successful
                 self.unhook()
@@ -1162,5 +1190,7 @@ def PLUGIN_ENTRY():
 try:
     ri = pci_plugin_t.register_icon()
     ri.hook()
-except Exception:
+except Exception as e:
     ri = None
+    print("[PyClassInformer] Warning: the hook that gives the action its icon "
+          "could not be installed ({}). The menu entry has no icon.".format(e))
