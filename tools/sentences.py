@@ -283,7 +283,7 @@ def check(root=REPO):
     return status
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--root", default=REPO,
                         help="the repository to read (default: this one)")
@@ -291,7 +291,7 @@ def main():
                         help="exit 1 unless every unquoted sentence is explained")
     parser.add_argument("--verbose", action="store_true",
                         help="also list the sentences quoted whole")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.check:
         return check(args.root)
     lines, _numbers = report(args.root, args.verbose)

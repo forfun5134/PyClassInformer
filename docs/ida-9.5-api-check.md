@@ -4701,6 +4701,52 @@ them was a wrong *explanation* rather than a wrong call.
      signature and `pSelf`) have a test that would fail if the code ever guessed
      one for the other.
 
+112. **The gates' own command line (round 178).** The four offline gates are
+     this campaign's whole verification apparatus, and their answer is an exit
+     code. Nothing had ever looked at one. Coverage of `tools/` was 78%, and the
+     407 unrun statements were bunched in the four `main()` bodies — the argument
+     parser, the summary line and the exit status, which is to say exactly the
+     part that says *green* or *red*. A gate that has stopped gating is the worst
+     defect this repository can have: the suite stays green, the numbers stay
+     plausible, and the only thing lost is the thing that was supposed to be
+     checked.
+
+     `tests/test_the_gates.py` runs each gate twice: once on this checkout, where
+     it must exit 0 **and** print a summary that agrees with an independent count
+     taken in the test, and once on a copy with one deliberate break, where it
+     must exit 1 and say what it saw. The breaks are the four ways a document can
+     rot:
+
+     | Break | The gate that must see it |
+     | --- | --- |
+     | a citation of a row that is not in the checklist | `rows_check` |
+     | a function nothing calls | `inventory_check` |
+     | a sentence no test reads | `sentences` |
+     | a row deleted from the middle of the checklist | `rows_check` |
+
+     Also held: an unknown command is a usage error (exit 2) in every gate, and
+     `sdk_check` refuses a directory that is not the SDK (exit 2). Its checks
+     themselves still need an ida-sdk checkout, so they stay the one part of the
+     apparatus that a hand run covers.
+
+     Two defects the round found and fixed:
+
+     * `sentences.main()` and `sdk_check.main()` took no `argv`, unlike the other
+       three, so neither could be called in-process with explicit arguments — the
+       two gates least testable were the two that were never tested;
+     * writing the breaks into the test, the first draft put a citation
+       of a row that does not exist, a sentence and a row id into a file that
+       the gates read —
+       `rows_check` complained that the test cited a row that is not there, and
+       `sentences` counted the new sentence as read by a test. Both are built at
+       run time now, and the comments say why.
+
+     Tools coverage went from 78% to 79% (373 of 1955 statements unrun instead of
+     407) -- measured, as §7's figures are, by hand with
+     `python3 -m coverage run --branch --source=tools -m unittest discover -s
+     tests`; what the round bought is not the lines but the fact that the four
+     exit codes are now some test's business.
+
 ## 5. The message channel (`print`)
 
 The plugin writes every warning and note with `print()`. That is a deliberate
