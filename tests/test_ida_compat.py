@@ -1349,9 +1349,50 @@ class TestTheSameParseAtEveryVersion(CompatTestCase):
                              "{}.{}".format(version // 100, (version % 100) // 10))
             without_version = dict(report["json"])
             without_version.pop("ida_version")
+            # the clock is not a version: ``generated`` has one-second
+            # resolution and the four parses can straddle a boundary, so
+            # comparing it made this test fail with no change to its subject
+            # (it did, once, in round 183's run).  The field is still checked
+            # for its shape -- it is the report's date, and it should stay one.
+            self.assertRegex(without_version.pop("generated"),
+                             r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
             expected = dict(reference["json"])
             expected.pop("ida_version")
+            expected.pop("generated")
             self.assertEqual(without_version, expected, version)
+
+    def test_only_the_clock_and_the_version_may_differ(self):
+        """Nothing else in a report is allowed to be different twice.
+
+        ``generated`` is the clock and ``ida_version`` is the database's IDA;
+        every other field is the binary's.  A field that came out differently
+        from one call to the next would be a nondeterminism no test of a single
+        call can see (round 183, which found ``generated`` compared as if it
+        were part of the report).
+        """
+        import time
+        report_mod = __import__("pyclassinformer.pci_report", fromlist=["pci_report"])
+        img, _expected = harness.build(harness.MI_CLASSES, x64=True)
+        result, _out = harness.capture_stdout(harness.parse, img)
+        first = self.loads(report_mod.build_json(result))
+        real = time.strftime
+        moving = [0]
+
+        def ticking(text, *args):
+            if text == "%Y-%m-%dT%H:%M:%SZ":
+                moving[0] += 1
+                return "2026-11-08T10:30:%02dZ" % moving[0]
+            return real(text, *args)
+
+        time.strftime = ticking
+        try:
+            second = self.loads(report_mod.build_json(result))
+        finally:
+            time.strftime = real
+        self.assertNotEqual(first["generated"], second["generated"],
+                            "the clock did not move: the check below is blind")
+        differing = sorted(name for name in first if first[name] != second.get(name))
+        self.assertEqual(["generated"], differing)
 
     def test_the_version_picks_the_backend(self):
         """9.x creates the structures with ``tinfo_t``; 8.4 and older with idc."""

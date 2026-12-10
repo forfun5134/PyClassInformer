@@ -3822,8 +3822,8 @@ them was a wrong *explanation* rather than a wrong call.
       added later is covered the day it is added), and asks for the name where
       the document put it: an attribute of that module, or a method of a class
       the module defines -- the document writes ``pci_chooser.OnPopup()`` for a
-      method, which is where a reader would look for it.  It is 97 names over 16
-      modules today (17 in the README, 68 in this document, 3 in
+      method, which is where a reader would look for it.  It is 98 names over 16
+      modules today (17 in the README, 69 in this document, 3 in
       `docs/real-ida-checks.md`, 9 in `docs/inventory.md`), and the failure
       names the line:
       "ida-9.5-api-check.md:1610 names pyclassinformer.run(), which
@@ -4914,6 +4914,60 @@ them was a wrong *explanation* rather than a wrong call.
      round's last two tests (1688) and once with the figure it ended on (1692);
      `test_the_table_of_rounds_has_one_column_per_round` now holds the header
      and the width of every row.
+121. **A file that says which version it is, and a reader that never asked
+     (round 183).** `pci_config.save()` writes
+     `{"format": "pyclassinformer-options", "format_version": 1, ...}` and
+     `remember_export()` writes the same shape with `pyclassinformer-export`.
+     Neither reader looked at `format_version`: `saved()` and `export_dir()`
+     checked the marker and the payload and applied whatever version the file
+     declared.  Two machines, one plugin folder, one of them updated: the newer
+     copy writes a version the older copy does not know, and the older copy
+     applies it to its own option names as if they still meant the same thing.
+     The port file and the report have had a version check since they first had
+     a version (with the `True == 1` guard of item 118's round); these two files
+     had none.  Both ask now -- `is_a_version()` refuses a flag, a missing
+     version is refused, and a version other than 1 is refused with the number
+     it found and the number this reads -- and four tests write such a file and
+     read the refusal.
+
+122. **The only picture of the options form, six boxes out of thirteen (round
+     183).** `images/config.png` showed the dialog with `rtti`, `exana`, `mvvm`,
+     `mvcd`, `rnvm` and `rncd`, labels that begin "Display extra analysis result
+     (IDA 7.7 or later)"; the form has had `report_only`, `summary`, `verbose`,
+     `annotate`, `pdbsyms`, `remember` and `export_report` since long before,
+     and no document linked the image any more.  It was abandoned rather than
+     corrected, and nothing noticed, because nothing read the `images` folder or
+     the links to it.  The image is gone and two tests hold what can be held: no
+     image is left without a document that shows it, and every local link
+     (`/images/...`, `/docs/...`, the icon) names a file that is there -- letter
+     for letter, because a wrong case is a file on macOS and no file on Linux.
+
+123. **The manifest nobody read (round 183).** `ida-plugin.json` is what the
+     README's installation section tells a user to copy beside the plugin for
+     IDA 8.5's plugin manager, and nothing in the repository parsed it, compared
+     its `name` with the plugin's, checked that its `entryPoint` names a file
+     that exists and defines `PLUGIN_ENTRY`, or noticed that it declared no
+     `version` at all -- while the plugin prints one on load, writes one into
+     every report and offers it to the menu.  It declares `version` 1.1 now, the
+     same constant the reports carry, and a test of the hygiene module reads the
+     manifest and the two source files: the descriptor version is 1, the name is
+     `wanted_name`, the entry point is a top-level file with a `def
+     PLUGIN_ENTRY(`, the version is `pci_report.PLUGIN_VERSION`, and the
+     installation section of the README names both files.
+124. **A test that failed when the clock crossed a second (round 183).** The
+     suite failed once, on a test that had nothing to do with the change being
+     run: `test_the_four_versions_give_the_same_report` parses one binary at IDA
+     7.6, 8.4, 9.0 and 9.5 and holds that the four reports are the same except
+     `ida_version`.  A report also carries `generated`, which is
+     `time.strftime("%Y-%m-%dT%H:%M:%SZ")` -- one second of resolution -- so four
+     parses that straddle a boundary differ in a field no version has anything
+     to do with, and the test fails with nothing wrong with what it tests.  It
+     did, once, while this round's own change was being verified, which is how
+     it was found.  `generated` is out of the comparison now and is checked for
+     its shape instead, and `test_only_the_clock_and_the_version_may_differ`
+     holds the property the comparison was reaching for: of two reports of one
+     result only the clock may differ, and the test makes the clock move rather
+     than sleeping for it.
 
 ## 5. The message channel (`print`)
 

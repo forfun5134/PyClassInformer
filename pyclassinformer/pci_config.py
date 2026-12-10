@@ -46,6 +46,36 @@ EXPORT_VERSION = 1
 _WARNED = set()
 
 
+def is_a_version(value):
+    """Is ``value`` a version number, and not a flag that merely equals one?
+
+    ``True`` is an ``int`` in Python and equals 1, so ``"format_version": true``
+    passes a plain ``isinstance()`` check and says version 1 -- the same trap
+    round 180 found in the port file's version check.  A version is a version,
+    a flag is not.
+    """
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def version_problem(document, expected):
+    """Why the version of this file cannot be read here (``""`` when it can).
+
+    Both files this module writes declare a version and neither reader looked
+    at it: a ``pci_options.json`` written by a newer plugin -- two machines, one
+    plugin folder, one of them updated -- was applied to this version's options
+    as if the names still meant the same thing (round 183).  A newer version is
+    refused, like the port file's, and so is an older one: there is only one,
+    and a file that does not say which it is cannot be applied at all.
+    """
+    version = document.get("format_version")
+    if not is_a_version(version):
+        return "it has no format_version"
+    if version != expected:
+        return "it is format_version {}, and this plugin reads {}".format(
+            version, expected)
+    return ""
+
+
 def _said_once(key):
     """True the first time ``key`` is asked for in this session."""
     if key in _WARNED:
@@ -149,10 +179,10 @@ def saved(path=None):
         return None
     if not isinstance(document, dict) or document.get("format") != KIND:
         reason = "it is not a file of saved options"
-    elif not isinstance(document.get("options"), dict):
-        reason = "it holds no options"
     else:
-        reason = ""
+        reason = version_problem(document, FORMAT_VERSION)
+        if not reason and not isinstance(document.get("options"), dict):
+            reason = "it holds no options"
     if reason:
         print("[PyClassInformer] Warning: the saved options in %s could not be "
               "used (%s), so the defaults are used." % (path, reason))
@@ -212,10 +242,10 @@ def export_dir(path=None):
         return ""
     if not isinstance(document, dict) or document.get("format") != EXPORT_KIND:
         reason = "it is not a file of an export folder"
-    elif not isinstance(document.get("last_dir"), str):
-        reason = "it holds no folder"
     else:
-        reason = ""
+        reason = version_problem(document, EXPORT_VERSION)
+        if not reason and not isinstance(document.get("last_dir"), str):
+            reason = "it holds no folder"
     if reason:
         if _said_once(("read", path)):
             print("[PyClassInformer] Warning: the last export folder in %s "
