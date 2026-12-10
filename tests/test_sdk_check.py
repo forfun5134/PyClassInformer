@@ -13,6 +13,7 @@ running the script (`python3 tools/sdk_check.py --sdk <sdk>/src`).
 
 import ast
 import contextlib
+import glob
 import io
 import os
 import shutil
@@ -213,6 +214,163 @@ class TestANameThatIsNotANumber(unittest.TestCase):
         self.assertEqual("a call", kinds["frozenset()"])
         self.assertEqual("a name", kinds["OTHER"])
         self.assertEqual("an expression", kinds["1 | 2"])
+
+
+class TestTheNamesTheModelExposes(unittest.TestCase):
+    """Round 186: the surface walk and the list that explained nothing.
+
+    ``surface`` printed every name the model has and the SDK does not on one
+    line and returned 0 -- and its walk read the module body plus one level of a
+    class body, so a class inside a class never reached the comparison at all.
+    A misspelling of an IDA name (``RadGroupControl`` -> ``RadGroupContorl``)
+    and a public-looking name the model invented (``ida_bytes.get_32_bit``) both
+    came out as "90 not in the SDK" and exit 0.
+    """
+
+    class Sdk(object):
+        """The parts of the SDK this check reads: the export list and headers."""
+
+        def __init__(self, exports, header="// nothing the model defines"):
+            self.exports = set(exports)
+            self.header = header
+            self.idapython = tempfile.mkdtemp(prefix="pci_sdklib_")
+
+        def brief(self):
+            return set(self.exports)
+
+        def headers(self):
+            return ["kernwin.hpp"]
+
+        def lines(self, path):
+            return [self.header]
+
+    def setUp(self):
+        self.sdk = self.Sdk(["ida_kernwin", "ida_bytes", "ida_name"])
+        self.mock_dir = tempfile.mkdtemp(prefix="pci_mock_")
+        self.saved = sdk_check.mock_sources
+        sdk_check.mock_sources = lambda: sorted(glob.glob(
+            os.path.join(self.mock_dir, "*.py")))
+
+    def tearDown(self):
+        sdk_check.mock_sources = self.saved
+        shutil.rmtree(self.mock_dir)
+        shutil.rmtree(self.sdk.idapython)
+
+    def run_check(self, text, module="ida_kernwin.py", strict=False, verbose=False):
+        with open(os.path.join(self.mock_dir, module), "w", encoding="utf-8") as f:
+            f.write(textwrap.dedent(text))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            status = sdk_check.check_surface(self.sdk, verbose, strict)
+        return status, out.getvalue()
+
+    def test_a_class_inside_a_class_is_part_of_the_model(self):
+        """``Form.RadGroupControl`` is a name the model exposes; it was invisible."""
+        status, out = self.run_check("""
+            class Form(object):
+                class RadGroupControl(object):
+                    pass
+            """)
+        self.assertEqual(1, status)
+        self.assertIn("3 names the model exposes", out)
+        self.assertIn("RadGroupControl", out)
+        self.assertIn("NOT ACCOUNTED FOR", out)
+
+    def test_a_public_name_the_sdk_does_not_have_is_a_defect(self):
+        status, out = self.run_check("""
+            def get_32_bit(ea):
+                return 0
+            """, module="ida_bytes.py")
+        self.assertEqual(1, status)
+        self.assertIn("1 of them not in the SDK, 1 of them unexplained", out)
+        self.assertIn("get_32_bit", out)
+        self.assertIn("ida_bytes.py", out)
+        self.assertIn("NOT ACCOUNTED FOR", out)
+
+    def test_a_header_comment_does_not_make_a_name_real(self):
+        """A comment is where a near miss is written down, not a definition."""
+        self.sdk.header = "// there is no get_32_bit here; the name is get_32bit\nint other;"
+        status, out = self.run_check("""
+            def get_32_bit(ea):
+                return 0
+            """, module="ida_bytes.py")
+        self.assertEqual(1, status)
+        self.assertIn("NOT ACCOUNTED FOR", out)
+
+    def test_a_misspelt_constant_is_not_a_record(self):
+        """The bare ``NAME =`` evidence every constant has is not evidence."""
+        status, out = self.run_check("""
+            MESSAGES = []
+
+            MESSAGES.append(1)
+            """)
+        self.assertEqual(0, status)
+        self.assertIn("1 written", out)
+        status, out = self.run_check("KIND_COD = 3\n", module="ida_bytes.py")
+        self.assertEqual(1, status)
+        self.assertIn("NOT ACCOUNTED FOR", out)
+
+    def test_a_private_helper_a_MOCK_name_and_the_database_are_explained(self):
+        status, out = self.run_check("""
+            def _fix_name(name):
+                return name
+
+            MOCK_RESULT = 1
+
+            class Image(object):
+                def read_uint(self, ea, size):
+                    return 0
+            """, module="image.py", verbose=True)
+        self.assertEqual(0, status)
+        self.assertIn("1 private", out)
+        self.assertIn("1 double", out)
+        self.assertIn("1 module", out)
+        self.assertIn("2 database", out)
+        self.assertIn("0 of them unexplained", out)
+
+    def test_a_name_the_table_explains_is_not_a_defect(self):
+        status, out = self.run_check("NAME_CHARS = 'abcdef'\n", module="ida_name.py",
+                                     verbose=True)
+        self.assertEqual(0, status)
+        self.assertIn("1 table", out)
+        self.assertIn(sdk_check.SURFACE_EXPLAINED["NAME_CHARS"], out)
+
+    def test_a_name_the_table_explains_and_the_sdk_has_now_is_stale(self):
+        self.sdk.exports.add("NAME_CHARS")
+        status, out = self.run_check("NAME_CHARS = 'abcdef'\n", module="ida_name.py",
+                                     strict=True)
+        self.assertEqual(1, status)
+        self.assertIn("the table explains it, but the SDK has it now", out)
+
+    def test_the_table_and_the_rules_cover_the_real_model(self):
+        """Every rule is a claim about the real model, so ask the real model."""
+        mock_sources, sdk_check.mock_sources = sdk_check.mock_sources, self.saved
+        try:
+            names = sdk_check._mock_names()
+            sites = sdk_check._mock_name_sites()
+            written = sdk_check._written_names()
+        finally:
+            sdk_check.mock_sources = mock_sources
+        self.assertEqual(names, set(sites))
+        for name in sdk_check.SURFACE_EXPLAINED:
+            self.assertIn(name, names)
+            self.assertGreater(len(sdk_check.SURFACE_EXPLAINED[name]), 20, name)
+        rule, why = sdk_check.surface_rule("get_32_bit", ("ida_bytes", ""), written)
+        self.assertIsNone(rule, why)
+        self.assertEqual("private", sdk_check.surface_rule("_x", ("ida_bytes", ""),
+                                                           {})[0])
+        self.assertEqual("double", sdk_check.surface_rule("MOCK_T", ("ida_bytes", ""),
+                                                          {})[0])
+        self.assertEqual("database",
+                         sdk_check.surface_rule("read_uint", ("image", "Image."),
+                                                {})[0])
+        self.assertEqual("written",
+                         sdk_check.surface_rule("MENUS", ("ida_kernwin", ""),
+                                                {"MENUS": ["tests/harness.py"]})[0])
+        self.assertEqual("module", sdk_check.surface_rule("structstore",
+                                                          ("structstore", ""), {})[0])
+        self.assertEqual("database", sdk_check.surface_rule("Image", ("image", ""),
+                                                            {})[0])
 
 
 class TestEveryUppercaseNameIsAccountedFor(unittest.TestCase):
