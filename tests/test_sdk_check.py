@@ -401,6 +401,56 @@ class TestCitationRule(unittest.TestCase):
             self.assertFalse(sdk_check.BLANKISH.match(text), text)
 
 
+class TestWhatIsNotAnSdkFile(unittest.TestCase):
+    """The files a document may cite that are *this* repository's (round 192).
+
+    ``LOCAL_FILES`` was twenty-two hand-written names, so a document that cited
+    a test -- ``test_utils.py:408-414`` in §5 of `docs/inventory.md` -- was
+    reported as "no such file in the SDK", because every name with a line number
+    that the headers do not have was assumed to be one.  The folders are the
+    list now.
+    """
+
+    def setUp(self):
+        import shutil
+        self.root = tempfile.mkdtemp(prefix="pci_local_")
+        self.shutil = shutil
+
+    def tearDown(self):
+        self.shutil.rmtree(self.root, ignore_errors=True)
+
+    def write(self, name):
+        path = os.path.join(self.root, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("x = 1\n")
+
+    def test_every_folder_of_the_repository_is_read(self):
+        for name in ("pyclassinformer/msvc_rtti.py", "tools/rows_check.py",
+                     "tests/test_ui.py", "pyclassinformer_plugin.py"):
+            self.write(name)
+        names = sdk_check.local_files(self.root)
+        self.assertIn("msvc_rtti.py", names)
+        self.assertIn("rows_check.py", names)
+        self.assertIn("test_ui.py", names)
+        self.assertIn("pyclassinformer_plugin.py", names)
+
+    def test_the_model_is_not_one_of_them(self):
+        """Its modules are *called* `idc.py`: they are the SDK's half."""
+        self.write("tests/mock_ida/ida_kernwin.py")
+        self.write("tests/mock_ida/idc.py")
+        names = sdk_check.local_files(self.root)
+        self.assertNotIn("ida_kernwin.py", names)
+        self.assertNotIn("idc.py", names)
+
+    def test_the_repository_answers_its_own_files(self):
+        names = sdk_check.local_files()
+        for expected in ("msvc_rtti.py", "inventory_check.py", "test_docs.py",
+                         "harness.py", "fakepe.py"):
+            self.assertIn(expected, names)
+        self.assertNotIn("ida_kernwin.py", names)
+
+
 class TestWhatIsNotACitation(unittest.TestCase):
     """A clock and a slice are not citations (round 81).
 

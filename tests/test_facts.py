@@ -32,8 +32,24 @@ class TestPlural(unittest.TestCase):
                          "0 hierarchy entries")
 
     def test_the_annotation_module_uses_it(self):
+        """``pci_annotate`` holds the *object* `msvc_rtti.plural` made (round 192).
+
+        The identity is the whole test, so it needs the modules of one load: a
+        test that reloaded ``msvc_rtti`` (the ``require()`` chain does, item 109)
+        leaves ``pci_annotate._plural`` pointing at the previous function object.
+        Seeds 1-8 passed and seed 9 failed on exactly that, because a different
+        draw put a reloading test first -- the same order dependence rounds 188
+        and 190 found in another place.
+        """
+        harness.reset_modules()
+        import importlib
         import pyclassinformer.msvc_rtti as msvc_rtti
         import pyclassinformer.pci_annotate as pci_annotate
+        # the module the annotation surface holds is the one its own load made:
+        # another test's require() may have reloaded the parser since, and
+        # ``reset_modules()`` imports rather than reloads, so the surface is
+        # reloaded the way IDA's own load does it before the two are compared
+        importlib.reload(pci_annotate)
         self.assertIs(pci_annotate._plural, msvc_rtti.plural)
 
 

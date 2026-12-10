@@ -56,7 +56,7 @@ with the numbers the table quotes:
 | `signatures` | every callable the mock defines (273) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (121) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 28 compared directly and **18 through their `idc` name** (§4.37), 224 not resolvable (173 names the Python layer never mentions, 39 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 121 module-level functions exists** (106 in the export list, 15 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (62, in 38 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (88) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1335 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **952 name a symbol their module exports**, 121 are the comment for the parameter the sentence names, 262 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **103 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1340 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **952 name a symbol their module exports**, 121 are the comment for the parameter the sentence names, 267 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **103 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
 | `form` | the options dialog's format string, compiled by the SDK's own `pywraps/py_kernwin_askform.py` -- imported under the mock `ida_*` modules -- against the string the mock's model of `CompileEx()` writes for the same text | **the two agree character for character** (§4.97); the SDK's string gives every field its own id (15 of 15), one `%/` and no colon in a label -- the three things round 149's text broke |
 | `controls` | the mock's two group controls (a radio group and a checkbox group) against the SDK's own classes in `pywraps/py_kernwin_askform.py`: six writes, and what each group, each item and the group's integer answer after every one of them | **the two answer the same** (§4.99) -- which they did not: a radio item kept a flag of its own in the mock, so `alldata.selected = False` was an answer the SDK does not have, and the dialog opened on "All data sections" for every run |
 
@@ -80,7 +80,7 @@ constants: 308 names in the model, 269 integers compared (4 through their OBSOLE
 coverage: 88 IDAPython names are called, 88 of them are named in the documentation, 0 are not
 signatures: 273 callables in the model: 28 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 224 not resolvable (173 names the Python layer never mentions, 39 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 121 module-level functions the model defines, 106 are in the export list, 15 only in the SDK's Python source, 0 nowhere: 
-citations: 1335 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 952 name a symbol their module exports, 121 are the comment for the parameter the sentence names, 262 point into code (behaviour, not a name); 103 quoted phrases, 103 of them in the cited file; 0 worth a look
+citations: 1335 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 952 name a symbol their module exports, 121 are the comment for the parameter the sentence names, 267 point into code (behaviour, not a name); 103 quoted phrases, 103 of them in the cited file; 0 worth a look
 form: 15 fields, 15 with an id of their own, 1 '%/', the model agrees with the SDK
 controls: 6 steps, 0 the mock and the SDK answer differently
 ```
@@ -617,7 +617,7 @@ them was a wrong *explanation* rather than a wrong call.
 
     | Deprecated call | Header | Where it survives | Verdict |
     | --- | --- | --- | --- |
-    | `ida_funcs.get_func` | funcs.hpp:326, "use `get_func_start()` or `get_func_entry_info()`" | `ida_compat.func_start()` (ida_compat.py:407) and the two comment helpers (ida_compat.py:373, ida_compat.py:388) | **fallback** -- 9.5 takes `get_func_start()` (:822); round 69 moved the last 13 call sites onto the helper, because every one of them only ever wanted `func_t.start_ea` or to know whether there is a function at the address |
+    | `ida_funcs.get_func` | funcs.hpp:326, "use `get_func_start()` or `get_func_entry_info()`" | `ida_compat.func_start()` (ida_compat.py:471) and the two comment helpers (ida_compat.py:373, ida_compat.py:388) | **fallback** -- 9.5 takes `get_func_start()` (:822); round 69 moved the last 13 call sites onto the helper, because every one of them only ever wanted `func_t.start_ea` or to know whether there is a function at the address |
     | `ida_funcs.get_func_cmt` | funcs.hpp:392 | `ida_compat.get_func_comment` (ida_compat.py:374) | **fallback** -- `get_func_cmt_ea()` (:958) when it exists |
     | `ida_funcs.set_func_cmt` | funcs.hpp:403 | `ida_compat.set_func_comment` (ida_compat.py:389) | **fallback** -- `set_func_cmt_ea()` (:968) |
     | `ida_funcs.getn_func` | funcs.hpp:343 | `get_func_colors.get_func_ea` (get_func_colors.py:62) | **fallback** -- `get_func_ea_by_num()` (:865) |
@@ -709,7 +709,7 @@ them was a wrong *explanation* rather than a wrong call.
 | `ida_kernwin.free_custom_icon(icon_id)` | There is no icon table to free from. | harmless |
 | `ida_kernwin.create_toolbar(hotkey)` | The model keeps `name -> label`; a hotkey is a GUI detail. | harmless |
 | `ida_kernwin.delete_toolbar(name)` | The model's toolbar test reads `TOOLBARS`, and the plugin's teardown asserts nothing about it. | harmless |
-| `ida_kernwin.open_navband_window(ea, zoom)` | There is no navband in the model, and the plugin opens one only for effect (`qtutils.py:176`). | harmless |
+| `ida_kernwin.open_navband_window(ea, zoom)` | There is no navband in the model, and the plugin opens one only for effect (`qtutils.py:254`). | harmless |
 | `ida_kernwin.ask_file(for_saving, defval, prompt)` | The answer is set by the test (`ASK_FILE_ANSWER`), so the question -- save or open, which name, which title, which filter -- is not modelled. | harmless for the plugin's paths, because a test can read the three arguments instead of the answer (`test_port.TestTheMenu`, `test_report.TestReport`, round 79): a test that only looked at the answer could not tell a save dialog from an open one |
 | `ida_kernwin.ask_yn(deflt)` | The answer comes from `ASK_YN_ANSWER`; the default is not what decides. | harmless |
 | `ida_kernwin.action_handler_t.activate(ctx)` | The model's handlers are the plugin's own subclasses; the base method is a stub. | harmless |
@@ -719,7 +719,7 @@ them was a wrong *explanation* rather than a wrong call.
 | `ida_kernwin.Choose.__init__(popup_names)` | The model's choosers are initialised by the plugin's subclass. | harmless |
 | `ida_kernwin.Choose.Show(modal)` | The model runs `OnGetSize`/`OnGetLine` directly instead of opening a dialog. | harmless |
 | `ida_kernwin._MOCK_Radio.selected(value)` | The SDK's own setter ignores its argument: writing a radio item *selects* it (py_kernwin_askform.py:387-393). The model has to ignore it too, or the dialog's `alldata.selected = False` would be an answer the SDK has no room for (§99, round 154). | harmless -- the model is more faithful for it |
-| `ida_dirtree.dirspec_t.rename_inode(inode, newname)` | The plugin's own `dirspec_t` (`mc_tree.py:115`) overrides it; the mock base answers `True`. | harmless |
+| `ida_dirtree.dirspec_t.rename_inode(inode, newname)` | The plugin's own `dirspec_t` (`mc_tree.py:118`) overrides it; the mock base answers `True`. | harmless |
 | `ida_dirtree._StdDirtree.chdir(path)` | This fake keeps folders in `self.folders` and finds them by `_path()`, so no working directory is needed. | harmless inside the fake; a test of `chdir()` itself would be blind |
 | `ida_dirtree._StdDirtree.link(inode)` | Same fake: an entry's folder comes from `_path()`, not from `cwd`. | harmless inside the fake |
 | `ida_bytes.get_bytes(gmb_flags)` | The fixture image is fully readable, so `GMB_READALL`'s "`None` if not all bytes could be read" cannot happen here. | blind spot for the failure mode; every caller checks the length it got back |
@@ -993,8 +993,8 @@ them was a wrong *explanation* rather than a wrong call.
 
     The alias case is what a `def` scan misses: `idc.jumpto` is not a function
     in `python/idc.py`, it is one line at :573 -- `jumpto = ida_kernwin.jumpto`
-    -- and the plugin called `idc.jumpto(ea)` twice (mc_tree.py:388,
-    pci_chooser.py:159). The first draft of this round's scan said it was
+    -- and the plugin called it twice, through `ida_compat.jump_to()` now
+    (mc_tree.py:34, pci_chooser.py:36). The first draft of this round's scan said it was
     missing; the parser that reads assignment targets says it is there. Round 90
     followed the alias to its home: the function is `jumpto(ea_t, int, int)`
     (kernwin.hpp:5337), the model defines it in `ida_kernwin` and leaves `idc`
@@ -2039,7 +2039,7 @@ them was a wrong *explanation* rather than a wrong call.
       uses `_put_back_export_actions()` and `_put_back_port_actions()`, plain
       imports of modules the load has already reloaded, with the set
       (`register_export_actions(register=True, only={...})`, pci_chooser.py:85;
-      the port twin at pci_port.py:2083).
+      the port twin at pci_port.py:2568).
     * a step that raises is said once per distinct failure, not once per pass,
       and it stops neither the other steps nor the next pass.
     * `pci_plugmod_t.__del__` no longer raises.  It runs while IDA shuts down,
@@ -2370,7 +2370,7 @@ them was a wrong *explanation* rather than a wrong call.
     * **eight code lines that no test had ever executed** now run: the two
       ``except`` lines of ``init()`` (``pyclassinformer_plugin.py:832`` and
       ``:842``), the note of a session without ``ida_dirtree``
-      (``pci_config.py:51``), the three folder sentences
+      (``pci_config.py:147``), the three folder sentences
       (``method_classifier.py:172``, ``:179`` and ``:388``), and the two
       structure failures (``msvc_rtti.py:984`` and ``:1922``).  Coverage went
       from 374 missed statements to 355 at 5381, still 93 % of the whole.
@@ -3687,7 +3687,7 @@ them was a wrong *explanation* rather than a wrong call.
     *reloads* (py_idaapi.py:60), and `tests/test_ida_9_5_api.py` reloads
     ``pyclassinformer.pci_report`` to show that a module-level record is
     forgotten.  `pci_report` requires ``msvc_rtti`` in its own body
-    (pci_report.py:22), so that reload re-executed ``msvc_rtti`` and made a new
+    (pci_report.py:25), so that reload re-executed ``msvc_rtti`` and made a new
     ``plural`` function object, while `pci_annotate` holds the old one in
     ``_plural`` (pci_annotate.py:90).  A real plugin reload requires every
     module in order -- ``pyclassinformer.py:9-17`` loads ``msvc_rtti`` first and
@@ -3723,7 +3723,7 @@ them was a wrong *explanation* rather than a wrong call.
       the analyst just made it (item 84);
     * the run was **here and found no RTTI** -- `run_pci()` remembers ``None``
       then, on purpose, so that the export actions do not hand out an older
-      run's data (pyclassinformer.py:88-90), and a run that found nothing is
+      run's data (pyclassinformer.py:91-93), and a run that found nothing is
       still a run.
 
     `pci_report.no_result_reason()` answers which of the three it is -- ``never``
@@ -3823,9 +3823,9 @@ them was a wrong *explanation* rather than a wrong call.
       added later is covered the day it is added), and asks for the name where
       the document put it: an attribute of that module, or a method of a class
       the module defines -- the document writes ``pci_chooser.OnPopup()`` for a
-      method, which is where a reader would look for it.  It is 101 names over 16
-      modules today (17 in the README, 71 in this document, 3 in
-      `docs/real-ida-checks.md`, 10 in `docs/inventory.md`), and the failure
+      method, which is where a reader would look for it.  It is 104 names over 16
+      modules today (17 in the README, 72 in this document, 3 in
+      `docs/real-ida-checks.md`, 12 in `docs/inventory.md`), and the failure
       names the line:
       "ida-9.5-api-check.md:1610 names pyclassinformer.run(), which
       pyclassinformer/pyclassinformer.py does not have".  Those five numbers are
@@ -5336,6 +5336,101 @@ them was a wrong *explanation* rather than a wrong call.
      an older version -- it drops a duplicate and a reference that lands in no
      function.  None of these is a doubt: they are the answers of a tool that
      has to work on a database it did not build.
+
+144. **Twelve citations that pointed at nothing (round 192).**  A document that
+     writes ``msvc_rtti.py:1127`` is more precise than one that writes "the flag
+     helper", and that precision is what makes a stale one worse than none: a
+     reader who goes there finds a blank line and stops trusting the rest.  The
+     repository wrote **264** such citations -- over seventeen files, in the
+     README, the four documents under ``docs/``, the package's comments and the
+     tools -- and nothing had ever resolved one.  Twelve landed on a blank line,
+     every one of them because the code had moved underneath: a deletion of five
+     lines in `msvc_rtti.py` (round 191's dead method) took the comment that says
+     ``may be this is a bug on IDA`` with it, and the table in §6 of
+     `docs/inventory.md` still cited the line it used to be on.  Twelve were
+     corrected, and the rule is now a test --
+     `tests/test_docs.py::TestTheLinesTheDocsCite` -- with two halves: the file
+     exists and the line exists in it and is not blank (mechanical, 264 checks),
+     and the line *says* what the sentence describes, which is what
+     `tools/sentences.py` holds for the 140 quoted sentences and
+     `tools/sdk_check.py` for the 1335 citations into the SDK; the walk says so
+     in its docstring rather than pretending to read prose.  Two limits are part
+     of the rule: a citation of a file the repository does not have is skipped
+     (``apidoc/ida_kernwin.py:236`` is the SDK's Python, not the model's), and
+     the model under ``tests/mock_ida/`` is never resolved, because its modules
+     are *called* ``idc.py`` and ``ida_kernwin.py`` -- resolving those against
+     the mock reported 54 failures that were the wrong file.
+145. **The literals that had no account, and the searches that found nothing
+     (round 192).**  Two censuses of the same question -- what is hard-coded and
+     what is missing -- and both are worth their negative result.  The package
+     holds **111** integer literals that are not `0`, `1`, `2` or `-1`; §5 of
+     `docs/inventory.md` accounted for the bounds and now also for the eight that
+     had no row: the size of an RVA (`4`, the base-class array's stride and the
+     COL `offset` fallback), the two low bits a `pmeta` pointer must not have
+     (`3`), the sign extension of a 32-bit RVA (`0xffffffff`/`0x80000000`), the
+     `MAX_WARNINGS` of the two reports (`5`, twice), the width of the tree dump's
+     rule (`78`, three times), the PySide6 threshold (`920`, IDA 9.2), the
+     dark-mode luminance (`128`) and Qt's `QRgb` byte order.  Three are facts of
+     the format and stay literals on purpose, two are presentation, three are
+     policies of a report -- and each row names the test that holds it, or says
+     that no test reads it because freezing a cosmetic choice helps nobody.
+     The other census asked what is *missing*: there is no `except:` and no
+     `except BaseException` in the package or the tools, no `TODO`/`FIXME`/
+     `HACK`/`XXX`, no `# noqa`, no `# type: ignore`, no placeholder and no stub
+     -- one `NotImplementedError` (`RTTIStruc.get_members()`, the base the
+     subclasses fill in) which round 191 gave a test.  The strings that appear in
+     many places are the report's field names, one vocabulary held by the schema
+     tests, and §9.5 of `docs/inventory.md` is the walk that reads them.
+
+146. **The twenty-two names that were this repository (round 192).**  The
+     citation checker has to tell a citation of an SDK header or of the Python
+     layer from a citation of *this* repository.  It did that with
+     ``LOCAL_FILES``, twenty-two hand-written names of the package's modules --
+     and the round that wrote ``test_utils.py:408-414`` and
+     ``test_qtutils.py:124`` into §5 of `docs/inventory.md` was told "no such
+     file in the SDK", because the vocabulary of SDK names is built from the
+     headers and anything else with a line number was assumed to be one.  The
+     folders are the list now (`pyclassinformer/`, `tools/`, `tests/`,
+     `pyclassinformer_plugin.py`), so a test file, a tool and a module added
+     tomorrow are covered the day they appear -- and ``tests/mock_ida/`` is
+     deliberately left out: its modules are *called* ``idc.py``,
+     ``ida_kernwin.py``, ``idautils.py``, and ``apidoc/ida_kernwin.py:236`` is a
+     citation of the SDK's Python that has to stay in the SDK's half of the
+     question.  Three tests hold it on a throwaway tree and on this repository,
+     and the checker's numbers moved from 1335 to **1340** citations resolved --
+     the three the round added, with 267 of them pointing into code rather than
+     naming an exported symbol.
+
+147. **A test that held an identity across a reload (round 192).**  Round 188
+     wrote the rule down and round 190 found a fifth test that passed only in
+     the order it was written in; this round's five new tests changed the draw
+     again, and **seed 9** failed on a sixth.
+     `test_facts.TestPlural.test_the_annotation_module_uses_it` holds that
+     ``pci_annotate._plural`` *is* ``msvc_rtti.plural`` -- an identity, and the
+     whole point of the test: a surface that kept its own copy would be a
+     different object.  But ``require()`` *reloads* what it is given
+     (py_idaapi.py:60), and the modules load each other through it, so a test
+     that reloaded the parser leaves the annotation surface holding the previous
+     function object; ``harness.reset_modules()`` imports rather than reloads,
+     so it does not repair that.  Seeds 1-8 passed and seed 9, which drew a
+     reloading test before this one, failed.  The test now reloads the surface
+     the way IDA's own load does before comparing -- and says why, because the
+     next reader of a one-line assertion deserves the two paragraphs of history
+     that make it non-obvious.
+
+     One thing is *not* settled, and it is written down here rather than left in
+     a CI log: the workflow's second step ("no unclosed file", the same suite
+     with ``-W error::ResourceWarning``) failed once on this round's commit and
+     passed on a rerun of the same commit, on the same Python (3.12) -- so it is
+     intermittent, not a regression.  Locally (3.11) the step is green three
+     times over, including under an aggressive garbage collector
+     (`gc.set_threshold(1, 1, 1)`), and a syntax-tree walk of every ``.py`` in
+     the repository finds no unguarded ``open()``: the two the walk does find are
+     `open(...).close()` one-liners in the tests of this tool.  What would settle
+     it is the traceback of a failing run -- the sandbox cannot read the workflow
+     logs -- or a Python 3.12 to reproduce on.  Until then the honest state is
+     "a timing-dependent ResourceWarning that one run of 3.12 saw", not "no
+     unclosed file anywhere".
 
 ## 5. The message channel (`print`)
 

@@ -24,6 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 README = os.path.join(ROOT, "README.md")
 PLUGIN_DIR = os.path.join(ROOT, "pyclassinformer")
+TOOLS_DIR = os.path.join(ROOT, "tools")
 
 #: (the sentence the README quotes, the module, the source fragment)
 DOCUMENTED = (
@@ -450,6 +451,85 @@ class TestTheFunctionsTheDocsName(unittest.TestCase):
                          "item 89 says {}, the walk counts {}".format(
                              claimed, counts))
 
+
+
+class TestTheLinesTheDocsCite(unittest.TestCase):
+    """A document that writes ``module.py:NNN`` points at a line that is there.
+
+    Round 192 counted the internal citations -- 264 of them over seventeen
+    files -- and twelve landed on a blank line: the code had moved under them,
+    a line or five at a time, and nothing noticed.  A stale citation is worse
+    than no citation: it is precise enough to be trusted, and a reader who goes
+    there finds a blank line and concludes that the document is out of date
+    about everything.
+
+    The rule is the mechanical half of the question -- the file exists, the line
+    exists in it, and the line is not blank.  What the line *says* is the half a
+    reader checks; `tools/sentences.py` holds the quoted sentences and
+    `tools/sdk_check.py` the ones that point into the SDK.
+    """
+
+    #: the pattern the code writes a citation with, and a range's first number
+    CITATION = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*\.py):(\d+)(?:-(\d+))?\b")
+
+    def files(self):
+        """The documents, and the Python that talks about the code in comments."""
+        paths = [README]
+        directory = os.path.join(ROOT, "docs")
+        paths += [os.path.join(directory, name)
+                  for name in sorted(os.listdir(directory)) if name.endswith(".md")]
+        for folder in (PLUGIN_DIR, TOOLS_DIR, HERE):
+            for name in sorted(os.listdir(folder)):
+                if name.endswith(".py"):
+                    paths.append(os.path.join(folder, name))
+        return paths
+
+    def source(self, name):
+        """The file a citation names, or ``None`` when this repository has none.
+
+        The model under ``tests/mock_ida/`` is left out on purpose: its modules
+        are *called* ``idc.py``, ``ida_kernwin.py``, ``idautils.py`` -- so a
+        citation written ``apidoc/ida_kernwin.py:236`` or ``python/idc.py:4130``
+        is a citation of the **SDK's** Python, which is `tools/sdk_check.py`'s
+        job, and matching it against the model would report 54 failures that are
+        the wrong file.  A file whose name cannot be mistaken for the SDK's is
+        the one this walk can be certain about.
+        """
+        for folder in (PLUGIN_DIR, TOOLS_DIR, HERE, os.path.dirname(HERE)):
+            path = os.path.join(folder, name)
+            if os.path.isfile(path):
+                return path
+        return None
+
+    def test_every_citation_of_this_repository_points_at_a_line(self):
+        found = 0
+        missing = []
+        for path in self.files():
+            text = read(path)
+            lines = text.splitlines()
+            for index, line in enumerate(lines, 1):
+                for name, first, _last in self.CITATION.findall(line):
+                    source = self.source(name)
+                    if source is None:       # a file outside the repository
+                        continue
+                    body = read(source).splitlines()
+                    found += 1
+                    number = int(first)
+                    if number > len(body):
+                        missing.append("%s:%d names %s:%d, and that file has %d "
+                                       "lines" % (os.path.basename(path), index,
+                                                  name, number, len(body)))
+                    elif not body[number - 1].strip():
+                        missing.append("%s:%d names %s:%d, which is a blank line"
+                                       % (os.path.basename(path), index, name,
+                                          number))
+        self.assertEqual([], missing)
+        self.assertGreater(found, 200, "the walk stopped finding the citations")
+
+    def test_a_citation_inside_the_package_is_read_too(self):
+        """The three the package writes are the ones a reader greps for."""
+        text = read(os.path.join(PLUGIN_DIR, "pyclassinformer.py"))
+        self.assertIn("msvc_rtti.py:", text)
 
 
 class TestTheNumbersThisDocumentQuotes(unittest.TestCase):
