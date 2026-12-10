@@ -1215,6 +1215,99 @@ class TestTheMenuThatWillNotGoAway(CompatTestCase):
                       self.ida_compat._registry()["attaches"])
 
 
+class TestAMenuEntryThatIsHalfThere(CompatTestCase):
+    """The two answers a menu can be in, and neither is "attached" (round 193).
+
+    ``register_menu_action()`` asks IDA to attach the action to the menu, and a
+    ``False`` has two meanings: the item is *already there* (a second load of a
+    record that still says so), or it could not be added at all.  The first is
+    not an error, and the branch that says so had never run -- the fixture always
+    let the attach succeed.  ``attach_to_menu_again()`` is the other half: a
+    detach that worked and an attach that did not means the entry is *not* in the
+    menu, and the record has to lose the pair it was claiming.
+    """
+
+    def handler(self):
+        import ida_kernwin
+
+        class Handler(ida_kernwin.action_handler_t):
+            def activate(self, ctx):
+                return 1
+
+            def update(self, ctx):
+                return ida_kernwin.AST_ENABLE_ALWAYS
+        return Handler()
+
+    def test_an_entry_id_already_holds_is_not_a_failure(self):
+        """The action was dropped, the entry was not: the second load must not
+        say "its menu entry could not be added"."""
+        import ida_kernwin
+        outcome = self.ida_compat.register_menu_action(
+            "pyclassinformer:execute", "PyClassInformer: run", self.handler(),
+            "PyClassInformer/", 0x0)
+        self.assertEqual((True, ""), outcome)
+        # IDA lost the action (a reload's unregister, a crash) but its menu entry
+        # is still drawn -- the one state a ``False`` for the attach is evidence
+        # about, and the record already knows the pair
+        del ida_kernwin.ACTIONS["pyclassinformer:execute"]
+        again = self.ida_compat.register_menu_action(
+            "pyclassinformer:execute", "PyClassInformer: run", self.handler(),
+            "PyClassInformer/", 0x0)
+        self.assertEqual((True, ""), again)
+        self.assertIn(("PyClassInformer/", "pyclassinformer:execute"),
+                      ida_kernwin.MENU_ATTACHMENTS)
+
+    def test_a_detached_entry_that_could_not_be_put_back_is_forgotten(self):
+        import ida_kernwin
+        self.ida_compat.register_menu_action(
+            "pyclassinformer:execute", "PyClassInformer: run", self.handler(),
+            "PyClassInformer/", 0x0)
+        saved = ida_kernwin.attach_action_to_menu
+        ida_kernwin.attach_action_to_menu = lambda *a, **k: False
+        try:
+            detached, attached = self.ida_compat.attach_to_menu_again(
+                "pyclassinformer:execute", "PyClassInformer/", 0x0)
+        finally:
+            ida_kernwin.attach_action_to_menu = saved
+        self.assertEqual((True, False), (detached, attached))
+        # the record loses the *pair* and keeps the action: the name is still
+        # registered (so the next attempt can put it back), and the banner no
+        # longer claims the entry is drawn
+        self.assertEqual((True, False),
+                         self.ida_compat.menu_action_state(
+                             "pyclassinformer:execute", "PyClassInformer/"))
+
+
+class TestReplacedStructure(CompatTestCase):
+    """A structure of the same name is deleted before the new one is made.
+
+    ``_create_struct_legacy()`` asks ``get_struc_id()`` first, because
+    ``add_struc()`` refuses a name that is taken -- so a re-parse of the same
+    database, which is what every second run is, lands on the ``del_struc()``
+    line.  No test had ever run it (round 193).
+    """
+
+    def test_the_old_structure_goes_before_the_new_one_is_made(self):
+        import ida_idaapi
+        import idc
+        import pyclassinformer.ida_compat as ida_compat
+        deleted = []
+        saved = idc.del_struc
+        idc.del_struc = lambda sid: deleted.append(sid) or saved(sid)
+        try:
+            first = ida_compat._create_struct_legacy("RTTITypeDescriptor",
+                                                     self.members, False)
+            self.assertIsNotNone(first)
+            self.assertEqual([], deleted)          # nothing to delete the first time
+            second = ida_compat._create_struct_legacy("RTTITypeDescriptor",
+                                                      self.members, False)
+        finally:
+            idc.del_struc = saved
+        self.assertIsNotNone(second)
+        self.assertEqual(1, len(deleted))
+        self.assertNotEqual(ida_idaapi.BADADDR, deleted[0])
+
+
 class TestTheArrayCopy(CompatTestCase):
     """``copy_udm()``, when the ``udm_t`` will not take an attribute.
 

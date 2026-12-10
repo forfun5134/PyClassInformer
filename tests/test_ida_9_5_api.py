@@ -295,6 +295,23 @@ class TestTheMemberLookup(ApiCase):
         self.assertEqual(member.offset // 8, 12)
         self.assertEqual(member.size, 32)
 
+    def test_a_details_call_that_says_no_still_answers_from_the_index(self):
+        """The index is the answer when the details cannot be read (round 193).
+
+        ``find_udm()`` promises the *index*; ``get_udt_details()`` can still
+        answer ``False`` (a type the kernel will not enumerate).  The member the
+        kernel did not fill in is then the only thing left, and it is still worth
+        a copy rather than a ``None`` that reads like "no such member".
+        """
+        original = self.tif.get_udt_details
+        self.tif.get_udt_details = lambda udt: False
+        try:
+            member = self.pci_utils.get_member_by_name(self.tif, "offset")
+        finally:
+            self.tif.get_udt_details = original
+        self.assertIsNotNone(member)
+        self.assertEqual(member.name, "offset")
+
     def test_the_lookup_works_without_find_udm(self):
         def broken(*args, **kwargs):
             raise AttributeError("no find_udm here")

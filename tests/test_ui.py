@@ -777,24 +777,57 @@ class TestThePathsNoRunHadTaken(unittest.TestCase):
         result = harness.quiet(harness.parse, img)
         return self.pci_chooser.show_pci_chooser_t(result), result
 
-    def test_a_callback_that_is_handed_a_list_reads_the_first_row(self):
-        """``CH_MULTI`` passes a list; the three callbacks unwrap it.
+    def test_the_row_callbacks_get_a_row_and_the_selection_a_list(self):
+        """The two shapes the wrapper hands a chooser, and only those.
 
-        The answers have to be the same ones the integer form gives, or a
-        multiple selection would draw different rows than a single one.
+        Every row callback of both chooser classes is handed an integer --
+        ``get_row()``/``get_ea()``/``get_line_attr()`` take ``size_t n``
+        (py_kernwin_choose.hpp:55-70) and the calls pass one (:484-485 for the
+        colour, :534 for the address) -- while the *selection* callbacks of a
+        ``CH_MULTI`` chooser are handed the list of selected rows
+        (:752-753).  Three ``isinstance(n, list)`` unwraps in the row callbacks
+        of this list said otherwise; nothing could reach them and they are gone
+        (round 193).  The selection callback keeps its unwrap, for the wrapper
+        that sent the row itself.
         """
         chooser, _result = self.rows()
-        self.assertEqual(chooser.OnGetLine(0), chooser.OnGetLine([0]))
-        self.assertEqual(chooser.OnGetEA(0), chooser.OnGetEA([0]))
-        self.assertEqual(chooser.OnGetLineAttr(0), chooser.OnGetLineAttr([0]))
-        saved = self.mc_tree.ida_compat.jump_to
+        self.assertEqual(chooser.OnGetEA(0), chooser.items[0][-1])
+        self.assertEqual((chooser.defcolor, 0), chooser.OnGetLineAttr(0))
+        saved = self.pci_chooser.ida_compat.jump_to
         try:
             jumped = []
             self.pci_chooser.ida_compat.jump_to = lambda ea: jumped.append(ea) or True
-            self.assertEqual(chooser.OnSelectLine(0), chooser.OnSelectLine([0]))
+            self.assertEqual(chooser.OnSelectLine([0]), chooser.OnSelectLine(0))
             self.assertEqual([chooser.OnGetEA(0)] * 2, jumped)
         finally:
             self.pci_chooser.ida_compat.jump_to = saved
+
+    def test_a_multiple_selection_chooser_is_refreshed_with_a_list(self):
+        """``OnRefresh(sel)``: a list for ``CH_MULTI``, a row for the other kind.
+
+        The wrapper has two classes and two signatures -- ``refresh(sizevec_t *)``
+        (py_kernwin_choose.hpp:847-850) and ``refresh(ssize_t)`` -- and the mock
+        handed the integer to both until round 193.
+        """
+        import ida_kernwin
+        seen = []
+
+        class Multi(ida_kernwin.Choose):
+            def OnGetSize(self):
+                return 1
+
+            def OnGetLine(self, n):
+                return ["x"]
+
+            def OnRefresh(self, sel):
+                seen.append(sel)
+                return True
+
+        chooser = Multi("t", [["c", 1]], flags=ida_kernwin.CH_MULTI)
+        chooser.Refresh()
+        single = Multi("t", [["c", 1]], flags=0)
+        single.Refresh()
+        self.assertEqual([[-1], -1], seen)
 
     def test_a_closed_list_is_forgotten(self):
         """``OnClose()`` takes the list out of the session's record -- if it is
@@ -826,6 +859,67 @@ class TestThePathsNoRunHadTaken(unittest.TestCase):
         tree.dirspec.get_name_idx = lambda inode: asked.append(inode) or None
         tree.OnSelectionChange(0)             # must not raise
         self.assertEqual([0], asked)
+
+    def test_the_tree_is_a_single_selection_chooser(self):
+        """The tree's flags, which decide what its callbacks are handed.
+
+        ``OnGetLineAttr`` had an ``isinstance(n, list)`` unwrap that no run could
+        reach: the tree sets ``TREE_FLAGS | CH_ATTRS`` and *not* ``CH_MULTI``, so
+        IDA passes an integer -- and the row callbacks of the result list, which
+        *is* multiple-selection, are handed an integer as well
+        (py_kernwin_choose.hpp:484-485).  Only a *selection* callback is handed
+        the list of rows.  The two dead lines are gone (round 193), and this holds
+        the reason: if the tree ever becomes multi-select, the unwrap belongs in
+        the callbacks that take a selection, not in the ones that take a row.
+        """
+        import ida_kernwin
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        result = harness.quiet(harness.parse, img)
+        tree = harness.quiet(self.mc_tree.show_mc_tree_t, result, {})
+        self.assertEqual(self.mc_tree.TREE_FLAGS & ida_kernwin.CH_MULTI, 0)
+        # the flags the chooser was built with: the tree adds CH_ATTRS, which is
+        # what makes IDA ask for a row's colour at all
+        self.assertTrue(tree.flags & ida_kernwin.CH_ATTRS)
+        self.assertEqual((tree.colors[0], 0), tree.OnGetLineAttr(0))
+
+    def test_a_selection_in_another_folder_moves_the_cached_inode(self):
+        """``OnSelectionChange`` follows IDA when the entry was moved.
+
+        The tree caches a path per inode; a drag into another folder makes the
+        cached path wrong, and the callback repairs it -- the branch no run had
+        taken, because no test ever moved a row (round 193).
+        """
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        result = harness.quiet(harness.parse, img)
+        tree = harness.quiet(self.mc_tree.show_mc_tree_t, result, {})
+        moved = []
+        tree.dirspec.get_name_idx = lambda inode: ("/classes/", "Dog")
+        saved = self.mc_tree.dirtree_utils.get_parent_dir_by_inode
+        self.mc_tree.dirtree_utils.get_parent_dir_by_inode = \
+            lambda dirtree, inode: "/classes/Animal"
+        tree.dirspec.update_parent_dir = lambda inode, folder: moved.append(
+            (inode, folder))
+        try:
+            tree.OnSelectionChange(0)
+        finally:
+            self.mc_tree.dirtree_utils.get_parent_dir_by_inode = saved
+        self.assertEqual([(0, "/classes/Animal/")], moved)
+
+    def test_a_selection_that_did_not_move_is_left_alone(self):
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        result = harness.quiet(harness.parse, img)
+        tree = harness.quiet(self.mc_tree.show_mc_tree_t, result, {})
+        moved = []
+        tree.dirspec.get_name_idx = lambda inode: ("/classes/", "Dog")
+        saved = self.mc_tree.dirtree_utils.get_parent_dir_by_inode
+        self.mc_tree.dirtree_utils.get_parent_dir_by_inode = \
+            lambda dirtree, inode: "/classes"
+        tree.dirspec.update_parent_dir = lambda inode, folder: moved.append(inode)
+        try:
+            tree.OnSelectionChange(0)
+        finally:
+            self.mc_tree.dirtree_utils.get_parent_dir_by_inode = saved
+        self.assertEqual([], moved)
 
     # -- the classifier's fallback for data without `refeas` --------------
     def test_the_classifier_reads_the_xrefs_when_the_data_has_none(self):
