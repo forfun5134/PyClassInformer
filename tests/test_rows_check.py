@@ -205,6 +205,55 @@ class TestARootThatIsNotTheRepository(unittest.TestCase):
         self.assertEqual(rows_check.INVENTORY, rows_check.missing(self.root))
 
 
+class TestATreeThatDoesNotHaveTheFiles(unittest.TestCase):
+    """What the three readers answer when what they read is not there.
+
+    Round 189 measured which of the tool's lines no test runs, and three of them
+    are the `return []`/`return {}` each reader has for a tree that has no §6,
+    or no probe script: the checks that keep the two files together had never
+    been shown what they do with a file that is not there.
+    """
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="rows-")
+        self.addCleanup(shutil.rmtree, self.root, True)
+        os.makedirs(os.path.join(self.root, "docs"))
+        os.makedirs(os.path.join(self.root, "tools"))
+        for name, text in ((rows_check.CHECKLIST, CHECKLIST),
+                           (rows_check.INVENTORY, INVENTORY),
+                           (rows_check.PROBES, PROBES)):
+            with open(os.path.join(self.root, name), "w", encoding="utf-8") as handle:
+                handle.write(text)
+
+    def test_an_inventory_without_the_sixth_section_has_no_doubts(self):
+        with open(os.path.join(self.root, rows_check.INVENTORY), "w",
+                  encoding="utf-8") as handle:
+            handle.write("# The inventory\n\n## 5. Something else\n\nnothing here\n")
+        self.assertEqual([], rows_check.doubts(self.root))
+        self.assertEqual([], rows_check.unsettled(self.root))
+        self.assertEqual([], rows_check.check(self.root))
+
+    def test_a_tree_without_the_probe_script_probes_nothing(self):
+        os.remove(os.path.join(self.root, rows_check.PROBES))
+        self.assertEqual({}, rows_check.probes(self.root))
+
+    def test_a_row_of_six_that_names_no_row_is_a_complaint(self):
+        """The rule that caught the two loose ends of rounds 163 and 166.
+
+        `unsettled()` answers the row; `check()` has to say so, and until round
+        189 nothing made it: the line was in the tool and no test entered it.
+        """
+        with open(os.path.join(self.root, rows_check.INVENTORY), "w",
+                  encoding="utf-8") as handle:
+            handle.write(INVENTORY.replace(
+                "| another | it does something else | nothing -- the sentence is gone |",
+                "| another | it does something else | a real binary where two "
+                "prefixes fit |"))
+        self.assertEqual(["another"], rows_check.unsettled(self.root))
+        self.assertIn("§6 names no row that settles it: another",
+                      rows_check.check(self.root))
+
+
 class TestThisRepository(unittest.TestCase):
     """The tree as it ships: the three invariants hold."""
 

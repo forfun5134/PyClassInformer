@@ -56,7 +56,7 @@ with the numbers the table quotes:
 | `signatures` | every callable the mock defines (273) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (121) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 28 compared directly and **18 through their `idc` name** (§4.37), 224 not resolvable (173 names the Python layer never mentions, 39 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 121 module-level functions exists** (106 in the export list, 15 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (62, in 38 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (88) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1330 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **947 name a symbol their module exports**, 121 are the comment for the parameter the sentence names, 262 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **103 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1335 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **952 name a symbol their module exports**, 121 are the comment for the parameter the sentence names, 262 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **103 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
 | `form` | the options dialog's format string, compiled by the SDK's own `pywraps/py_kernwin_askform.py` -- imported under the mock `ida_*` modules -- against the string the mock's model of `CompileEx()` writes for the same text | **the two agree character for character** (§4.97); the SDK's string gives every field its own id (15 of 15), one `%/` and no colon in a label -- the three things round 149's text broke |
 | `controls` | the mock's two group controls (a radio group and a checkbox group) against the SDK's own classes in `pywraps/py_kernwin_askform.py`: six writes, and what each group, each item and the group's integer answer after every one of them | **the two answer the same** (§4.99) -- which they did not: a radio item kept a flag of its own in the mock, so `alldata.selected = False` was an answer the SDK does not have, and the dialog opened on "All data sections" for every run |
 
@@ -80,7 +80,7 @@ constants: 308 names in the model, 269 integers compared (4 through their OBSOLE
 coverage: 88 IDAPython names are called, 88 of them are named in the documentation, 0 are not
 signatures: 273 callables in the model: 28 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 224 not resolvable (173 names the Python layer never mentions, 39 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 121 module-level functions the model defines, 106 are in the export list, 15 only in the SDK's Python source, 0 nowhere: 
-citations: 1330 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 947 name a symbol their module exports, 121 are the comment for the parameter the sentence names, 262 point into code (behaviour, not a name); 103 quoted phrases, 103 of them in the cited file; 0 worth a look
+citations: 1335 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 952 name a symbol their module exports, 121 are the comment for the parameter the sentence names, 262 point into code (behaviour, not a name); 103 quoted phrases, 103 of them in the cited file; 0 worth a look
 form: 15 fields, 15 with an id of their own, 1 '%/', the model agrees with the SDK
 controls: 6 steps, 0 the mock and the SDK answer differently
 ```
@@ -2443,7 +2443,7 @@ them was a wrong *explanation* rather than a wrong call.
     | 12 | the exports: JSON, CSV, text | three menu entries and three in the list's right-click menu | ``test_report`` | 7.1-7.4 |
     | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (278) | 9.1-9.51, 9.52-9.74 open |
     | 14 | the seven menu entries, the hotkey and the toolbar | the menu bar menu, ``Alt+Shift+L``, the toolbar | ``test_ui``, ``test_qtutils`` | 9.70-9.78 |
-    | 15 | every sentence the plugin says | the Output window | ``test_the_sentences`` (26), ``test_sentences_tool`` (22), items 65 and 69 | 8.1-8.13 |
+    | 15 | every sentence the plugin says | the Output window | ``test_the_sentences`` (26), ``test_sentences_tool`` (25), items 65 and 69 | 8.1-8.13 |
     | 16 | the IDA 9.5 layer itself: the 9.5 calls, the older ones, ARM/ARM64 | all of the above | ``test_ida_9_5_api``, ``test_ida_compat``, ``test_apidocs``, ``test_sdk_check`` | every row of §1-§9 |
 
     What the table made clear, and what did not need a change:
@@ -4651,7 +4651,8 @@ them was a wrong *explanation* rather than a wrong call.
      built, `Functions()` filters `image.IMAGE.funcs`), and
      `tests/test_ida_probes.py` now runs all six probes where no IDA is: each must
      answer, each must print the `[row 9.x]` it belongs to, and the six rows must
-     be the six §6 names.  That is the gate the probe needed from the day it was
+     be the six §6 names (seven since round 189, which added row 9.92 --
+     item 136).  That is the gate the probe needed from the day it was
      written -- "it only runs inside IDA" was a reason to test it against the
      model, not a reason not to.
 
@@ -5147,6 +5148,80 @@ them was a wrong *explanation* rather than a wrong call.
      `check` of the inventory also names the package it walks and the plugin
      file, which are read before the document is.
 
+
+134. **The probe that could not ask its own row, and the lines of the tools no
+     run entered (round 189).** Coverage of `tools/` had been measured once, in
+     round 178 (78%), and never again. Measured again it was 82%, and the five
+     tools were not the same shape at all: `rows_check.py` 95%, `sentences.py`
+     93%, `ida_probe.py` 87%, `inventory_check.py` 98% -- and the unrun lines
+     were the branches a *person* relies on. The worst of them was not a gap
+     but a defect: `ida_probe.py` asked `get_chooser_rows(chooser, GCRF_ALL)`,
+     two arguments, while the documented form is `(cri, chooser, what)` -- "out
+     parameter first", item §1's own row, and the plugin's calls pass it
+     (`get_func_colors.py:50`, `:59`). In a session with a Functions window open
+     the probe for row 9.37 therefore raised `TypeError`, which the wrapper
+     around every probe turned into "the probe itself failed in this session" --
+     a line no row asks for. The early return above it ("no Functions chooser in
+     this session; open it and run again") is what every run had printed, so the
+     wrong call had never been made by anything, in the tool that exists to
+     answer row 9.37. It passes the out-parameter now, reports the answer *and*
+     the row count, and a test opens a Functions chooser in the model to run it.
+     The same measurement found the rest of the empty branches, one test each:
+     the wrapper that keeps one failing probe from hiding the five behind it
+     (no test had made a probe raise), row 9.39's two `apply_tinfo()` calls
+     (nothing registered the structures, so it stopped at "run the plugin
+     first"), row 9.90's list of mangled names (the fixtures' functions are not
+     mangled, so the loop never ran), the three `return []`/`return {}` of
+     `rows_check.py` for a tree with no §6 and no probe script, its
+     "§6 names no row that settles it" -- the rule of round 168 and a line of
+     the tool no test had entered -- the default (report) mode of
+     `sentences.py`, which is the mode a person runs it in, `--verbose`,
+     `inventory_check.py main ["counts", "--update"]`, `without_block()` on a
+     document without the two markers, a parameter defaulted to `None` or `True`
+     (not a bound), and a package file `tokenize` refuses. `tools/` is 83% now,
+     the four tools that need no SDK are 97-99%, and what is left is
+     `sdk_check.py` at 76%: its input is a 30 MB checkout of the SDK, the suite
+     has a two-file stand-in for it, and the only thing that runs the rest is
+     `python3 tools/sdk_check.py all --sdk <sdk>/src` by hand (two functions are
+     never entered at all, the shim that loads the SDK's own pywrap fragment).
+
+135. **The gates' own silence, which nothing read (round 189).** The rule of
+     round 54 -- every `except` whose body only passes, returns, breaks or
+     continues is on a list, with a category that says why silence is right --
+     read `pyclassinformer/` and the file IDA loads. The five tools that say
+     everything about the package were not read at all, and six of their
+     handlers are silent: `tests/harness.py`'s "there was no state file to
+     remove", `inventory_check.py`'s "this file does not tokenize", and four in
+     `sdk_check.py` -- an SDK file that does not parse, an integer expression
+     the evaluator cannot read, a pywrap that does not parse, and, the one that
+     matters, a file of the *model* that does not parse: the check that says
+     every name the model exposes is in the SDK would have compared fewer names
+     and reported nothing. They are a second table in
+     `tests/test_silent_handlers.py`, with the same three rules (every one
+     listed, no entry stale, a known category), and a fourth that the walk finds
+     the six. What keeps the model one harmless is written down with it: the
+     suite imports every file of `tests/mock_ida/`, so a syntax error there
+     fails the suite before this check is reached.
+
+136. **`get_chooser_rows()`'s second parameter: a caption, or a chooser
+     object (round 189).** The defect row 9.37's probe hid was the arity of the
+     call (two arguments where `kernwin.hpp:7457-7462` has three), and the fix
+     made the *types* visible: the header names that parameter `const char
+     *chooser_caption`, while `get_func_colors.py:50` and `:59` pass what
+     `get_chooser_obj()` answered -- a `void *` object, per `kernwin.hpp:7438`.
+     IDAPython's wrapper decides which of the two it accepts, and the SDK tree
+     does not say: `py_kernwin.hpp` has no `get_chooser_rows`, `apidoc/
+     ida_kernwin.py` is a 624-line index rather than signatures, and only
+     `api_contents.brief` lists the name.  So the question is written down
+     instead of guessed at, as row **9.92** of `docs/real-ida-checks.md`, with a
+     seventh probe: it asks both forms in one session and prints what each
+     answered.  The model cannot settle it either, and that is recorded with the
+     row: `CHOOSER_ROWS` is keyed by the object the tests build, and the
+     `GCRF_ALL` path answers `True` with no rows for a key it does not hold, so
+     a mock run shows the row count and nothing more.  What the row would mean
+     if only the caption works is written down too: the colour detection of
+     every run has been falling back to the default colours, and the plugin has
+     been saying so once (`get_func_colors.py:22-35`).
 
 ## 5. The message channel (`print`)
 

@@ -1848,7 +1848,7 @@ holds it (item 102 of the API document).
 python3 tools/inventory_check.py            # the six walks, against the list
 python3 tools/inventory_check.py counts      # the table of §9 of docs/inventory.md
 python3 tools/rows_check.py check            # the rows of docs/real-ida-checks.md
-# and, inside a real IDA: File > Script file > tools/ida_probe.py -- the six open
+# and, inside a real IDA: File > Script file > tools/ida_probe.py -- the seven open
 # doubts of §6 of docs/inventory.md, as one script that prints its evidence
 ```
 
@@ -1856,7 +1856,7 @@ Which feature is proven by what is written down in one table: the sixteen
 features, the entry point of each, the tests behind it and the section of
 `docs/real-ida-checks.md` that would prove it on a real IDA are item **66** of
 `docs/ida-9.5-api-check.md`. Its last column is a list of questions, not of
-answers: of the 139 rows there, the ones rounds 114-118 answered are
+answers: of the 140 rows there, the ones rounds 114-118 answered are
 9.70-9.78, row 9.79 is the one round 121 added, 9.80 asks what a real IDA
 names a function it makes at an empty slot (round 133), 9.81 asks what
 `mkdir()` answers for a folder that is already there (round 135), 9.82 asks
@@ -1865,7 +1865,10 @@ how a demangler spells an operator's name (round 136), 9.83 asks what
 9.87 asks what `is_ident()` says about a control character (round 145),
 9.88 asks whether a class with two base classes shows its two vftables at
 offsets 0 and 8 and what a duplicate name is answered (round 146), and 9.90 asks
-which name a prefix guess picks when two prefixes fit (round 168).  The two
+which name a prefix guess picks when two prefixes fit (round 168), 9.91 asks
+what a live IDA hands back for a locator whose bytes cannot be read (round
+184), and 9.92 asks whether `get_chooser_rows()` takes a caption or the object
+`get_chooser_obj()` answered (round 189).  The two
 files that list these questions are held in agreement by
 `python3 tools/rows_check.py check`: the rows are contiguous and appear once,
 every `row N.M` the docs, the tests and the tools name exists in the checklist,
@@ -1927,7 +1930,7 @@ defines, and `MAX_BASE_CLASSES` -- the one bound no test had ever reached.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 133 things that comparison fixed. Round 112 also turned the
+each one — and the 136 things that comparison fixed. Round 112 also turned the
 sweep on `pyclassinformer_plugin.py` itself: the file IDA loads was outside it,
 so its calls and citations were the only ones nobody had compared, and the two
 names it had never mentioned (`detach_action_from_toolbar`, `unregister_timer`)
