@@ -941,6 +941,60 @@ class TestSkippedBaseClasses(unittest.TestCase):
         self.assertNotIn("skipped", out)
 
 
+class TestTheTwoOtherKindsOfInheritance(unittest.TestCase):
+    """Virtual and ambiguous inheritance, in the flag and in the summary (round 193).
+
+    `CHD_MULTINH` is the one the fixtures had: a class with two vftables.  The
+    other two bits of the hierarchy descriptor -- ``CHD_VIRTINH`` (0x02) and
+    ``CHD_AMBIGUOUS`` (0x04) -- are read at `msvc_rtti.py:2116-2119` and counted
+    into the summary's ``virtual_inheritance``/``ambiguous_inheritance``, and no
+    run had ever set either: the body of both ``if``s was the half of the branch
+    the coverage never took.  A class whose hierarchy says so now builds, and the
+    three bits together are one flag string.
+    """
+
+    def build(self, flags):
+        import fakepe
+        classes = [{"name": "Dog", "bases": ["Animal"], "chd_flags": flags,
+                    "vftables": [{"offset": 0, "methods": ["Dog::speak"]}]},
+                   {"name": "Animal", "vftables": [{"offset": 0,
+                                                    "methods": ["Animal::eat"]}]}]
+        img = fakepe.RTTIImage(x64=True)
+        img.build(classes)
+        return harness.quiet(harness.parse, img)
+
+    def test_a_virtual_base_is_flagged_and_counted(self):
+        import pyclassinformer.lib_classes_checker as libchk
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        result = self.build(0x02)
+        libchk.set_libflag(result)
+        row = [c for c in result.values() if c.name == "Dog"][0]
+        self.assertEqual("V", row.flags)
+        self.assertEqual("VIRTINH", row.flag_names)
+        summary = msvc_rtti.rtti_parser.summarize(result)
+        self.assertEqual(1, summary["virtual_inheritance"])
+        self.assertEqual(0, summary["multiple_inheritance"])
+        self.assertEqual(0, summary["ambiguous_inheritance"])
+
+    def test_an_ambiguous_base_is_flagged_and_counted(self):
+        import pyclassinformer.lib_classes_checker as libchk
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        result = self.build(0x04)
+        libchk.set_libflag(result)
+        row = [c for c in result.values() if c.name == "Dog"][0]
+        self.assertEqual("A", row.flags)
+        self.assertEqual("AMBIGUOUS", row.flag_names)
+        summary = msvc_rtti.rtti_parser.summarize(result)
+        self.assertEqual(1, summary["ambiguous_inheritance"])
+        self.assertEqual(0, summary["virtual_inheritance"])
+
+    def test_all_three_bits_are_one_flag_string(self):
+        result = self.build(0x07)
+        row = [c for c in result.values() if c.name == "Dog"][0]
+        self.assertEqual("MVA", row.flags)
+        self.assertEqual("MULTINH|VIRTINH|AMBIGUOUS", row.flag_names)
+
+
 class TestHierarchyFromTypes(unittest.TestCase):
     """A hierarchy the binary cannot give is taken from the types (a PDB).
 

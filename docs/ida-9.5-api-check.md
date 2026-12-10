@@ -56,7 +56,7 @@ with the numbers the table quotes:
 | `signatures` | every callable the mock defines (273) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (121) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 28 compared directly and **18 through their `idc` name** (§4.37), 224 not resolvable (173 names the Python layer never mentions, 39 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 121 module-level functions exists** (106 in the export list, 15 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (62, in 38 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (88) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1340 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **952 name a symbol their module exports**, 121 are the comment for the parameter the sentence names, 267 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **103 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1360 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **952 name a symbol their module exports**, 121 are the comment for the parameter the sentence names, 287 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **103 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
 | `form` | the options dialog's format string, compiled by the SDK's own `pywraps/py_kernwin_askform.py` -- imported under the mock `ida_*` modules -- against the string the mock's model of `CompileEx()` writes for the same text | **the two agree character for character** (§4.97); the SDK's string gives every field its own id (15 of 15), one `%/` and no colon in a label -- the three things round 149's text broke |
 | `controls` | the mock's two group controls (a radio group and a checkbox group) against the SDK's own classes in `pywraps/py_kernwin_askform.py`: six writes, and what each group, each item and the group's integer answer after every one of them | **the two answer the same** (§4.99) -- which they did not: a radio item kept a flag of its own in the mock, so `alldata.selected = False` was an answer the SDK does not have, and the dialog opened on "All data sections" for every run |
 
@@ -272,7 +272,7 @@ row 1.3 of `docs/real-ida-checks.md` (round 162).
    never observable. The mock now keeps it, and the tests assert the exact
    combination the official example uses.
 
-All six are covered by `tests/test_ida_9_5_api.py` (20 tests).
+All six are covered by `tests/test_ida_9_5_api.py` (21 tests).
 
 Round 60 compared the *port tool* (rounds 55-59) against the same headers and
 found four more (they are covered by `tests/test_port.py` and
@@ -5178,9 +5178,9 @@ them was a wrong *explanation* rather than a wrong call.
      `sentences.py`, which is the mode a person runs it in, `--verbose`,
      `inventory_check.py main ["counts", "--update"]`, `without_block()` on a
      document without the two markers, a parameter defaulted to `None` or `True`
-     (not a bound), and a package file `tokenize` refuses. `tools/` is 83% now,
-     the four tools that need no SDK are 97-99%, and what is left is
-     `sdk_check.py` at 76%: its input is a 30 MB checkout of the SDK, the suite
+     (not a bound), and a package file `tokenize` refuses. `tools/` is 85% now,
+     the four tools that need no SDK are 99%, and what is left is
+     `sdk_check.py` at 78%: its input is a 30 MB checkout of the SDK, the suite
      has a two-file stand-in for it, and the only thing that runs the rest is
      `python3 tools/sdk_check.py all --sdk <sdk>/src` by hand (two functions are
      never entered at all, the shim that loads the SDK's own pywrap fragment).
@@ -5431,6 +5431,45 @@ them was a wrong *explanation* rather than a wrong call.
      logs -- or a Python 3.12 to reproduce on.  Until then the honest state is
      "a timing-dependent ResourceWarning that one run of 3.12 saw", not "no
      unclosed file anywhere".
+
+     One more thing from round 193, recorded the same way because it is the same
+     kind of fact: one run of ``--shuffle --seed 9`` reported one failure, and
+     the output was filtered to the last line, so which test it was is not known.
+     What is known is that it is not the order: the loader's list is byte for
+     byte the same in every process (1836 tests, the same first name, the same
+     digest over all of them), so seed 9 draws one order and only one; that
+     order then passed nine times, a fourth hash seed does not change it (four
+     runs, ``PYTHONHASHSEED`` 0 to 3), and the suite has no ``subprocess``, no
+     thread and no clock in it.  The one difference of that run is that a second
+     copy of the suite was still finishing in the same sandbox, and the failure
+     has not been seen since.  "An unknown, one occurrence, under load" is the
+     honest state; a rerun that passes is not evidence that it is fixed.
+
+148. **The two shapes a chooser's callbacks are handed (round 193).**  Four
+     ``isinstance(n, list)`` unwraps -- three in the row callbacks of the result
+     list and one in the tree -- said that a row can arrive as a list.  The
+     wrapper says otherwise, in one place: it has two chooser classes and only
+     ``py_chooser_multi_t`` turns the selection into a list
+     (``PyW_SizeVecToPyList(*sel)``, py_kernwin_choose.hpp:752-753) for the six
+     callbacks that take a selection -- `OnInsertLine`, `OnDeleteLine`,
+     `OnEditLine`, `OnSelectLine`, `OnRefresh`, `OnSelectionChange` (:817-856).
+     The row callbacks live in the mixin both classes share, and each is called
+     with an integer: ``get_row()`` and ``get_ea()`` take ``size_t n`` (:55-70),
+     the colour is asked for with ``"i", int(n)`` (:484-485), the address with
+     ``PY_BV_SZ`` (:534).  So none of the four could run against IDA -- the
+     tests reached the list's three only by handing them a list the wrapper never
+     makes -- and they are gone; the one that stays is `OnSelectLine`'s, because a
+     multiple selection does arrive as a list and an older wrapper sent the row
+     itself.
+
+     The mock had the same mistake from the other side: `Refresh()` handed the
+     integer ``-1`` to every chooser, and a ``CH_MULTI`` one is refreshed through
+     ``refresh(sizevec_t *)``, whose callback gets the list (:847-850).  It now
+     passes the shape the wrapper passes, and `tests/test_ui.py` holds both
+     shapes.  Nothing a user sees changed -- what was removed is a branch, not an
+     answer -- but a test that asserts a shape IDA never sends keeps the mock
+     honest only until someone reads the wrapper, which is why the reading is
+     written down here.
 
 ## 5. The message channel (`print`)
 

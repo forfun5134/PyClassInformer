@@ -480,9 +480,13 @@ class mc_tree_t(ida_kernwin.Choose):
         return self.items[n][-1]
 
     def OnGetLineAttr(self, n):
-        """Color the rows of the classes that belong to a known library."""
-        if isinstance(n, list):
-            n = n[0]
+        """Color the rows of the classes that belong to a known library.
+
+        ``n`` is a row, not a list: the tree is ``TREE_FLAGS | CH_ATTRS`` and not
+        ``CH_MULTI``, so IDA hands one index -- and a row callback is handed one
+        whatever the chooser's selection mode is (py_kernwin_choose.hpp:484-485).
+        An unwrap here was two lines no run could reach (round 193).
+        """
         return (self.colors[n], 0)
 
     def OnInsertLine(self, sel):

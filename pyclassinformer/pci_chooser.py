@@ -356,29 +356,32 @@ class pci_chooser_t(ida_kernwin.Choose):
     def OnGetSize(self):
         return len(self.items)
 
+    # The row callbacks are handed a row, not a list.  The two chooser classes of
+    # the wrapper share them -- ``get_row()``/``get_ea()``/``get_line_attr()``
+    # take ``size_t n`` (py_kernwin_choose.hpp:55-70) and the calls are made with
+    # an integer (:484-485 for the colour, :534 for the address) -- while only the
+    # *selection* callbacks get the selection as a list, from
+    # ``py_chooser_multi_t::_call`` (:752-753).  Three ``isinstance(n, list)``
+    # unwraps here said otherwise and nothing could reach them (round 193).
+
     def OnGetLine(self, n):
-        if isinstance(n, list):
-            n = n[0]
         return self.items[n][:-2]
 
-    # for old versions of IDA
+    # for old versions of IDA -- which called this with a row: an older wrapper
+    # had one class for both kinds of chooser and passed ``int(n)``, while the
+    # 9.5 wrapper hands a multiple selection as the list of its rows
+    # (py_kernwin_choose.hpp:752-753, the ``enter()`` path at :835-839)
     def OnSelectLine(self, n):
-        # CH_MULTI passes a list.
-        # Change it to integer before passing to jumpto.
         if isinstance(n, list):
             n = n[0]
         _jump(self.items[n][-1])
         return (ida_kernwin.Choose.NOTHING_CHANGED, )
 
     def OnGetEA(self, n):
-        if isinstance(n, list):
-            n = n[0]
         return self.items[n][-1]
 
     def OnGetLineAttr(self, n):
         # change the line color if a class is a part of static linked libraries
-        if isinstance(n, list):
-            n = n[0]
         color = self.defcolor
         if self.items[n][-2] == self.libflag:
             color = self.libcolor

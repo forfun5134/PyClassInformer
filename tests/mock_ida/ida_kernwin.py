@@ -572,11 +572,17 @@ class Choose(object):
         "Causes the refresh callback to trigger" (py_kernwin_choose.py:232), and
         the chooser's standard Refresh action does the same thing -- a filter
         that changes the rows has to be able to say so (round 127).
+
+        The argument is the selection, and its shape is the wrapper's: a
+        ``CH_MULTI`` chooser is refreshed through ``refresh(sizevec_t *)``, whose
+        callback gets the list of the selected rows (py_kernwin_choose.hpp:847-850
+        and :752-753), and a single-selection one through ``refresh(ssize_t)``,
+        which gets the row (round 193: this passed the integer ``-1`` to both).
         """
         Choose.REFRESHED.append(self)
         callback = getattr(self, "OnRefresh", None)
         if callable(callback):
-            return callback(-1)
+            return callback([-1] if self.flags & CH_MULTI else -1)
         return True
 
     def OnInit(self):
