@@ -1,0 +1,35 @@
+name: tests
+on: [pull_request, push]
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          # the suite is unittest and the standard library only: no
+          # requirements file, no install step, nothing to cache
+          python-version: "3.12"
+      # the whole offline suite: tests/mock_ida is a model of the IDAPython
+      # 9.5 API, so no IDA and no third-party package is needed
+      - name: the suite
+        run: python3 tests/run_tests.py
+      # the same suite with an unclosed file turned into an error: a reader
+      # that leaves a handle behind locks the file on Windows, where IDA runs
+      # (round 181 fixed seventy-two of them)
+      - name: no unclosed file
+        run: python3 -W error::ResourceWarning tests/run_tests.py
+      # the four gates that need no SDK, a step each, so a red run names one
+      - name: the six walks of docs/inventory.md
+        run: python3 tools/inventory_check.py check
+      - name: the rows of docs/real-ida-checks.md
+        run: python3 tools/rows_check.py check
+      - name: every sentence a test reads
+        run: python3 tools/sentences.py --check
+      - name: the table of section 9
+        run: python3 tools/inventory_check.py counts
+      # what this job cannot run is the SDK comparison: it needs a checkout of
+      # github.com/HexRaysSA/ida-sdk, which is not vendored here, so
+      # `python3 tools/sdk_check.py --sdk <sdk>/src` stays a hand run (the
+      # documentation says so, and `tests/test_workflows.py` holds this file
+      # to the list of gates below)
