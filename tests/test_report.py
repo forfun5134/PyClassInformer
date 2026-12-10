@@ -1819,11 +1819,28 @@ class TestAHierarchyTheFileWillNotGive(unittest.TestCase):
 
 
 class TestReportWithoutRTTI(unittest.TestCase):
+    """A session where nothing has run, and an export with nothing to write.
+
+    Round 190: this test read ``LAST_RESULT`` without setting it up.  The memory
+    of "the last run of this database" belongs to the *session*
+    (`pci_report.py:76`), ``harness.reset_modules()`` is what empties it
+    (`harness.py:111-113`), and this class had no ``setUp`` at all -- so it passed
+    only in an order where no test before it had run the plugin, and a shuffled
+    run (seed 1) had one that did: ``export_last()`` found a report and wrote
+    `/tmp/never.json`.  Eight seeds are green now.
+    """
+
+    def setUp(self):
+        harness.reset_modules()
+        import pyclassinformer.pci_report as pci_report
+        self.pci_report = pci_report
 
     def test_export_returns_none(self):
-        import pyclassinformer.pci_report as pci_report
+        pci_report = self.pci_report
         self.assertIsNone(pci_report.export({}, path="/tmp/never.json"))
         self.assertIsNone(pci_report.export_last(path="/tmp/never.json"))
+        self.assertFalse(os.path.exists("/tmp/never.json"),
+                         "a session with no run must write no file")
 
 
 if __name__ == "__main__":

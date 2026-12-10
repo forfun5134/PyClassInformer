@@ -179,6 +179,49 @@ def tool_paths():
     return sorted(glob.glob(os.path.join(TOOLS_DIR, "*.py"))) + [HARNESS_FILE]
 
 
+TESTS_DIR = os.path.join(ROOT, "tests")
+MOCK_DIR = os.path.join(TESTS_DIR, "mock_ida")
+
+
+def test_paths():
+    """The test modules and the model: what the third walk reads (round 190)."""
+    return (sorted(path for path in glob.glob(os.path.join(TESTS_DIR, "*.py"))
+                   if os.path.basename(path) != "harness.py")
+            + sorted(glob.glob(os.path.join(MOCK_DIR, "*.py"))))
+
+
+def every_python_file():
+    """Every ``.py`` file of this repository, walk or no walk."""
+    return sorted(glob.glob(os.path.join(ROOT, "**", "*.py"), recursive=True))
+
+
+def read_paths():
+    """Every file the three walks above read."""
+    package = [os.path.join(PLUGIN_DIR, name)
+               for name in sorted(os.listdir(PLUGIN_DIR)) if name.endswith(".py")]
+    return sorted(set(package + [PLUGIN_FILE] + tool_paths() + test_paths()))
+
+
+#: The test modules' and the model's own handlers (round 190).  The two walks
+#: above read the plugin and the tools; the suite itself and the model it runs
+#: against were the last Python in the repository that nothing read, and four of
+#: their handlers say nothing.  ``(file, function)``: (number, category).
+SILENT_TESTS = {
+    # a member type handed in as something that has no ``size_bits`` (an int, a
+    # string): the member keeps the size it has, which is what the tests that do
+    # it are about -- the mock is not the place to fail on a type it cannot read
+    ("ida_typeinf.py", "tinfo_t.add_udm"): (1, FALLBACK),
+    ("ida_typeinf.py", "tinfo_t.set_udm_type"): (1, FALLBACK),
+    # a file of the package that does not parse is skipped by this reader; the
+    # suite *imports* every module, so a syntax error fails there first
+    ("test_apidocs.py", "TestMessages._printed_literals"): (1, FALLBACK),
+    # tearDown: the run already asserted, and a ``term()`` that raises while
+    # IDA shuts down must not turn a passing test into an error -- the teardown's
+    # own steps have their tests, which is where a raise belongs
+    ("test_the_sentences.py", "TestTheLoadSentences.tearDown"): (1, CLEANUP),
+}
+
+
 def _silent(body):
     """Is this handler body just ``pass``/``return``/``break``/``continue``?"""
     for stmt in body:
@@ -347,6 +390,60 @@ class TestTheToolsOwnSilentHandlers(unittest.TestCase):
         stray = sorted(key for key, (_, category) in SILENT_TOOLS.items()
                        if category not in CATEGORIES)
         self.assertEqual([], stray, "unknown category")
+
+
+class TestTheSuitesOwnSilentHandlers(unittest.TestCase):
+    """The last Python in the repository that no walk read (round 190).
+
+    The rule of round 54, then round 165 (the file IDA loads) and round 189 (the
+    tools), always walked one more folder than the round before.  What was left
+    was the suite itself and the model it runs against -- ``tests/*.py`` and
+    ``tests/mock_ida/*.py`` -- and four of their handlers say nothing: two in the
+    model (a member type with no ``size_bits``), one in a reader that skips a
+    file that does not parse, and one in a ``tearDown``.  The rules are the same,
+    and this class adds the one that keeps the story from repeating: every
+    ``.py`` file of the repository is read by one of the three walks, so a fifth
+    folder cannot be forgotten again.
+    """
+
+    def setUp(self):
+        self.found = scan(test_paths())
+
+    def test_the_walk_finds_the_four(self):
+        self.assertEqual(4, sum(self.found.values()), sorted(self.found))
+
+    def test_every_silent_handler_is_on_the_list(self):
+        missing = sorted(set(self.found) - set(SILENT_TESTS))
+        self.assertEqual([], missing,
+                         "silent handlers of a test or of the model that are not "
+                         "listed: " + repr(missing))
+
+    def test_the_list_does_not_go_stale(self):
+        stale = sorted(set(SILENT_TESTS) - set(self.found))
+        self.assertEqual([], stale,
+                         "listed handlers that are gone or now report: " + repr(stale))
+
+    def test_the_counts_are_the_counts(self):
+        wrong = [(key, SILENT_TESTS[key], self.found.get(key))
+                 for key in sorted(SILENT_TESTS)
+                 if SILENT_TESTS[key][0] != self.found.get(key)]
+        self.assertEqual([], wrong, "listed count != scanned count")
+
+    def test_every_entry_has_a_known_category(self):
+        stray = sorted(key for key, (_, category) in SILENT_TESTS.items()
+                       if category not in CATEGORIES)
+        self.assertEqual([], stray, "unknown category")
+
+    def test_no_python_file_of_the_repository_is_outside_the_three_walks(self):
+        """The rule that would have found this round's four, had it been there."""
+        walked = set(read_paths())
+        unread = [path for path in every_python_file() if path not in walked]
+        self.assertEqual([], unread,
+                         "files no walk reads: " + repr(unread))
+
+    def test_the_three_walks_do_not_read_the_same_file_twice(self):
+        paths = read_paths()
+        self.assertEqual(len(paths), len(set(paths)))
 
 
 if __name__ == "__main__":

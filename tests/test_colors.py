@@ -89,6 +89,60 @@ class TestDefaultColors(unittest.TestCase):
         self.assertEqual(lib, get_func_colors.DEFAULT_LIB_COLOR)
 
 
+class TestTheDefaultColoursWrittenTwice(unittest.TestCase):
+    """Round 190: the light-theme colours are named once and spelled five times.
+
+    `get_func_colors.py:11-12` names `DEFAULT_GEN_COLOR` and `DEFAULT_LIB_COLOR`,
+    and the signatures of the two result lists and of the Method Classifier write
+    the same two numbers again (`mc_tree.py:222`, `:559`,
+    `method_classifier.py:351`, `pci_chooser.py:272`, `:429`).  The values agree
+    today; nothing held them together, and the copies are the *light* theme ones
+    -- a caller in a dark session that says nothing gets them, which is why the
+    plugin's own callers always pass what `default_colors()` answered
+    (`pyclassinformer.py:135-142`).  This test is the holding-together: change one
+    and the other has to change too.
+    """
+
+    def setUp(self):
+        harness.reset_modules()
+        import pyclassinformer.get_func_colors as colors
+        self.colors = colors
+
+    def signatures(self):
+        import pyclassinformer.mc_tree as mc_tree
+        import pyclassinformer.method_classifier as method_classifier
+        import pyclassinformer.pci_chooser as pci_chooser
+        return (
+            mc_tree.mc_tree_t.__init__,
+            mc_tree.show_mc_tree_t,
+            method_classifier.method_classifier,
+            pci_chooser.pci_chooser_t.__init__,
+            pci_chooser.show_pci_chooser_t,
+        )
+
+    def test_the_five_signatures_default_to_the_named_colours(self):
+        import inspect
+        for function in self.signatures():
+            parameters = inspect.signature(function).parameters
+            self.assertIn("libcolor", parameters, function.__qualname__)
+            self.assertIn("defcolor", parameters, function.__qualname__)
+            self.assertEqual(self.colors.DEFAULT_LIB_COLOR,
+                             parameters["libcolor"].default,
+                             function.__qualname__)
+            self.assertEqual(self.colors.DEFAULT_GEN_COLOR,
+                             parameters["defcolor"].default,
+                             function.__qualname__)
+
+    def test_the_dark_colour_is_not_a_default_anywhere(self):
+        """It is chosen per session by ``default_colors()``, not in a signature."""
+        import inspect
+        for function in self.signatures():
+            parameters = inspect.signature(function).parameters
+            for name in ("libcolor", "defcolor"):
+                self.assertNotEqual(self.colors.DEFAULT_LIB_COLOR_DARK,
+                                    parameters[name].default, function.__qualname__)
+
+
 class TestGenLibColors(unittest.TestCase):
     """``get_gen_lib_func_colors()``: the chooser first, the defaults second."""
 

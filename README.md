@@ -617,7 +617,14 @@ that test with a category that says why silence is right there:
 A new silent handler fails the test until it is either given a message or put on
 the list, and the list fails the test when it goes stale. 97 handlers in 72
 functions are on the list today, in the package and in the file IDA loads; the test checks those two numbers against the
-scan, so this sentence cannot drift away from the code.
+scan, so this sentence cannot drift away from the code.  The same walk reads the
+rest of the repository, one folder per round: the tools that say everything
+about the package (six handlers, round 189) and the suite itself -- `tests/*.py`
+and the model it runs against (four, round 190) -- with the rule that *every*
+`.py` file of the repository is read by one of the three walks, so a silent
+`except` cannot hide in a folder nobody thought of. A silent handler in a test
+is the worst place for one: it is a test that can stop testing and go on
+passing.
 
 Handlers that used to be silent now speak, because what they hid was visible --
 two of them in `ida_compat.apply_struct()` in round 102, where the two
@@ -1872,8 +1879,10 @@ what a live IDA hands back for a locator whose bytes cannot be read (round
 files that list these questions are held in agreement by
 `python3 tools/rows_check.py check`: the rows are contiguous and appear once,
 every `row N.M` the docs, the tests and the tools name exists in the checklist,
-and every row of §6 of [`docs/inventory.md`](/docs/inventory.md) names one --
-round 168 found two that did not.
+every row of §6 of [`docs/inventory.md`](/docs/inventory.md) names one --
+round 168 found two that did not -- and every `@probe` function of the script
+is one the script's `PROBES` tuple runs, because a probe that is written and
+never run is a row whose evidence exists and nothing prints (round 190).
 
 It is standard library only and compares, in both directions: every IDAPython
 call in the plugin against the Python signature in the SDK's `apidoc/`,
@@ -1930,7 +1939,7 @@ defines, and `MAX_BASE_CLASSES` -- the one bound no test had ever reached.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 136 things that comparison fixed. Round 112 also turned the
+each one — and the 141 things that comparison fixed. Round 112 also turned the
 sweep on `pyclassinformer_plugin.py` itself: the file IDA loads was outside it,
 so its calls and citations were the only ones nobody had compared, and the two
 names it had never mentioned (`detach_action_from_toolbar`, `unregister_timer`)

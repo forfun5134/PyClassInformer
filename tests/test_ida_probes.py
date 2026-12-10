@@ -53,6 +53,32 @@ class TestTheProbeScript(unittest.TestCase):
             row = section.split(" ", 1)[0]
             self.assertIn("[row %s]" % row, section)
 
+    def test_every_probe_the_file_defines_is_one_the_file_runs(self):
+        """Round 190: the decorator and the tuple were held by nothing.
+
+        `rows_check.py` reads the decorators (the evidence of a row) and
+        `ida_probe.main()` runs `PROBES`; a function in the first and not the
+        second is a row whose evidence exists and never runs -- the same shape as
+        the defect round 189 found inside one probe, one level up.
+        """
+        import ast
+        path = os.path.join(ROOT, "tools", "ida_probe.py")
+        with open(path, encoding="utf-8") as handle:
+            tree = ast.parse(handle.read(), path)
+        defined = sorted(
+            node.name for node in ast.walk(tree)
+            if isinstance(node, ast.FunctionDef)
+            and any(isinstance(decorator, ast.Call)
+                    and getattr(decorator.func, "id", None) == "probe"
+                    for decorator in node.decorator_list))
+        self.assertEqual(defined,
+                         sorted(run.function.__name__ for run in ida_probe.PROBES))
+
+    def test_no_probe_row_is_run_twice(self):
+        rows = [getattr(run, "row", None) for run in ida_probe.PROBES]
+        self.assertNotIn(None, rows)
+        self.assertEqual(sorted(rows), sorted(set(rows)))
+
     def test_the_rows_are_the_doubts_the_inventory_names(self):
         with open(os.path.join(ROOT, "docs", "inventory.md"),
                   encoding="utf-8") as handle:
@@ -182,6 +208,42 @@ class TestTheBranchesNoRunHadEntered(unittest.TestCase):
             ida_kernwin.CHOSERS[:] = kept
         self.assertIn("[row 9.92] no Functions chooser in this session", out)
         self.assertIn('get_chooser_obj("Functions"): None', out)
+
+    def test_row_9_92_says_it_when_one_of_the_two_forms_raises(self):
+        """In a live IDA the wrong argument may raise instead of answering False.
+
+        The probe may not turn that into "the probe itself failed": a raise is an
+        answer to row 9.92, and the line it belongs to has to carry it.
+        """
+        import ida_kernwin
+        saved = ida_kernwin.get_chooser_rows
+
+        class Functions(object):
+            """The window, by its caption."""
+
+            title = "Functions"
+
+        chooser = Functions()
+        ida_kernwin.CHOSERS.append(chooser)
+        ida_kernwin.CHOOSER_ROWS[chooser] = [("Dog::speak",)]
+
+        def only_objects(cri, what, flags):
+            if isinstance(what, str):
+                raise TypeError("a chooser object was expected")
+            return saved(cri, what, flags)
+
+        ida_kernwin.get_chooser_rows = only_objects
+        try:
+            out, _ = self.run_probe(ida_probe.probe_chooser_argument)
+        finally:
+            ida_kernwin.get_chooser_rows = saved
+            ida_kernwin.CHOSERS.remove(chooser)
+            del ida_kernwin.CHOOSER_ROWS[chooser]
+        self.assertIn("[row 9.92] get_chooser_rows(the caption) answered: TypeError: "
+                      "a chooser object was expected, 0 row(s)", out)
+        self.assertIn("[row 9.92] get_chooser_rows(the object) answered: True, "
+                      "1 row(s)", out)
+        self.assertNotIn("the probe itself failed", out)
 
     def test_row_9_90_lists_the_mangled_names_of_the_functions(self):
         import image

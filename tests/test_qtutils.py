@@ -386,10 +386,25 @@ class TestTheToolbarHook(QtTestCase):
         self.assertEqual(calls, [(window, "Standard")])
 
     def test_a_failing_unhook_is_swallowed(self):
-        """``__del__`` runs while IDA shuts down: an exception there is noise."""
+        """``__del__`` runs while IDA shuts down: an exception there is noise.
+
+        Round 190 gave this test an assertion: it used to hold only that nothing
+        was raised, which a destructor that did nothing at all would also pass.
+        The destructor has to *try* the unhook, and a hook that could not be
+        removed is still installed -- it may not be claimed as gone.
+        """
         hook = self.make_hook()
-        hook.unhook = _raise
+        calls = []
+
+        def raising_unhook():
+            calls.append(True)
+            raise ValueError("boom")
+
+        hook.unhook = raising_unhook
         hook.__del__()               # must not raise
+        self.assertEqual([True], calls, "the destructor should try to unhook")
+        self.assertTrue(hook.hooked,
+                        "an unhook that raised must not be claimed as done")
 
     def test_a_failing_navband_window_is_swallowed(self):
         """A hook that raises would break IDA's own event loop."""

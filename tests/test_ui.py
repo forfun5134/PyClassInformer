@@ -1816,19 +1816,31 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         self.assertEqual(detaches, [])
 
     def test_a_destructor_does_not_raise(self):
-        """``__del__`` runs while IDA shuts down; `ida_kernwin` may be gone."""
-        plugin_mod = self.entry.plugin_mod
+        """``__del__`` runs while IDA shuts down; `ida_kernwin` may be gone.
 
-        def no_kernwin(entry):
+        Round 190 gave this test an assertion.  It held only that nothing was
+        raised, which a destructor that never called ``term()`` would pass too;
+        now the raising owner has to be *asked*, and the entries have to still be
+        there -- a teardown that stopped on its first question may not have taken
+        anything down on its way out.
+        """
+        import ida_kernwin
+        plugin_mod = self.entry.plugin_mod
+        asked = []
+
+        def no_kernwin(entry=None):
+            asked.append(entry)
             raise RuntimeError("ida_kernwin is gone")
 
         real = self.plugin._entry_owner
         self.plugin._entry_owner = no_kernwin
         try:
             plugin_mod.__del__()            # must not raise
-            self.assertTrue(True)
         finally:
             self.plugin._entry_owner = real
+        self.assertEqual(1, len(asked), "the destructor should ask for the teardown")
+        self.assertIn("pyclassinformer:execute", ida_kernwin.ACTIONS,
+                      "a teardown that raised must not have taken the entry down")
 
     def test_a_reload_installs_the_handlers_of_the_new_copy(self):
         """The entry must run the code that is loaded now, not the old object.

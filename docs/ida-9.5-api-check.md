@@ -5222,6 +5222,81 @@ them was a wrong *explanation* rather than a wrong call.
      if only the caption works is written down too: the colour detection of
      every run has been falling back to the default colours, and the plugin has
      been saying so once (`get_func_colors.py:22-35`).
+137. **A probe that no run runs (round 190).** `tools/ida_probe.py` has two
+     lists of the same seven questions: the decorators ``@probe("9.92")``, which
+     say what evidence a row of the checklist has, and the ``PROBES`` tuple,
+     which is what ``main()`` iterates.  Every gate read the first:
+     `rows_check.py` builds ``{row: function}`` from the decorators, and
+     `tests/test_ida_probes.py` counted the sections of the run against
+     ``len(PROBES)``, so a probe written and forgotten was counted by one and run
+     by the other, and nothing compared the two.  It is the same shape as the
+     defect round 189 found *inside* a probe -- a line no run enters -- one level
+     up, and it would have printed a report with a row's evidence missing.  The
+     fix is a fifth invariant of `rows_check.py`: every decorated function is in
+     ``PROBES``, every name in ``PROBES`` is a decorated function, none twice,
+     and a script with no tuple says that none of its probes runs.  The runtime
+     half is a test that walks the file's syntax tree and compares the function
+     names with ``run.function.__name__`` -- the wrapper now keeps
+     ``run.function`` beside ``run.row``, so a tuple can say what it runs.
+
+138. **The last Python in the repository that no walk read (round 190).** The
+     rule of round 54 (every silent ``except`` on a list, with a category) grew
+     one folder per round: the package (54), the file IDA loads (165), the tools
+     (189).  What was left was the suite itself -- ``tests/*.py`` and
+     ``tests/mock_ida/*.py``, 53 files -- and four of their handlers say
+     nothing: two in the model (``tinfo_t.add_udm`` and ``set_udm_type`` keep the
+     size a member already has when the type handed in has no ``size_bits``), a
+     reader in `test_apidocs.py` that skips a package file that does not parse
+     (the suite imports every module, so a syntax error fails there first), and
+     a ``tearDown`` in `test_the_sentences.py` (a ``term()`` that raises while
+     IDA shuts down must not turn a passing test into an error; the teardown's
+     own steps have their tests).  They are a third table with the same three
+     rules, and the rule that keeps the story from repeating: **every ``.py``
+     file of the repository is read by one of the three walks**, so a fifth
+     folder cannot be forgotten.  A silent ``except`` in a test is the worst
+     place for one -- it is a test that can stop testing and go on passing.
+
+139. **Three tests that asserted nothing (round 190).** Not a defect the walk
+     finds but the other end of the same question: the suite said "must not
+     raise" three times and stopped there.  ``test_qtutils``'s failing ``unhook``
+     held only that ``__del__`` was quiet, which a destructor that did nothing
+     would also pass -- it now holds that the unhook was *tried* and that a hook
+     it could not remove is still reported as installed; ``test_rows_check``'s
+     "the real probe script compiles" compiled a file whose probes might never
+     run, and now also holds that it runs them (item 137); and
+     ``test_ui``'s destructor replaced the entry owner with one that raises and
+     asserted ``True`` -- it now holds that the owner was *asked* and that the
+     menu entry is still registered, because a teardown that stopped on its
+     first question may not have taken anything down on its way out.
+
+140. **Two colours written twice (round 190).** ``DEFAULT_GEN_COLOR`` and
+     ``DEFAULT_LIB_COLOR`` are named once (`get_func_colors.py:11-12`) and
+     spelled again as decimal literals in five default arguments of four other
+     modules (`mc_tree.py:222`, `:559`, `method_classifier.py:351`,
+     `pci_chooser.py:272`, `:429`).  The copies agree, and the *reason* they are
+     copies is worth writing down: a signature cannot ask the session whether the
+     theme is dark, so the default is the **light** colour, chosen per session
+     only by ``default_colors()`` -- which is what the plugin's own callers pass
+     (`pyclassinformer.py:135-142`).  The modules are not imported into each
+     other for this (the load order IDA's ``require()`` chain gives them is not
+     worth a shared import for two numbers), so a test holds the five equal to
+     the names instead, and a second test holds that the dark colour is *not* a
+     default anywhere.
+141. **A test that passes only in the order it was written in -- again (round
+     190).** Round 188 fixed four of them; this round's additions changed the
+     draw of `--shuffle` and seed 1 failed on a fifth.
+     `TestReportWithoutRTTI.test_export_returns_none` reads `LAST_RESULT`, the
+     *session's* memory of the last run (`pci_report.py:76`), and it had no
+     `setUp` at all: `harness.reset_modules()` is what empties that memory
+     (`harness.py:111-113`), so the test was green only when no test before it
+     had run the plugin.  In the other order `export_last()` found a report,
+     exported it, and left `/tmp/never.json` behind -- a test that wrote a file
+     and asserted nothing about the state it depends on.  It now says that the
+     session is empty (one `reset_modules()`, the call the rest of the suite
+     makes) and asserts that no file appears.  Seeds 1 to 10 are green.  The
+     lesson is the one round 188 wrote down, in another place: a test that reads
+     state the harness keeps for the whole session has to *say* what that state
+     is, and the suite already had the one call that says it.
 
 ## 5. The message channel (`print`)
 
