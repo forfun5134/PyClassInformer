@@ -1812,12 +1812,15 @@ classes can be exercised on any machine:
 ```bash
 python3 tests/run_tests.py        # the whole suite, no IDA required
 python3 tests/run_tests.py -v
+python3 tests/run_tests.py --shuffle   # the same tests, in another order
 ```
 
 GitHub runs it for you (round 187): `.github/workflows/tests.yml` runs the suite
-on every push and pull request -- once as it is and once with an unclosed file
-turned into an error -- and then the four gates below that need no SDK, one step
-each.  The SDK comparison is not part of that job, because it needs a checkout of
+on every push and pull request -- once as it is, once with an unclosed file
+turned into an error, and once in another order (`--shuffle`, round 188: the
+file order had hidden four tests that only passed because of what the test
+before them left behind) -- and then the four gates below that need no SDK, one
+step each.  The SDK comparison is not part of that job, because it needs a checkout of
 the SDK; it stays the hand run this file describes.
 
 The other half of the check needs the SDK itself, and is a separate script (it
@@ -1924,7 +1927,7 @@ defines, and `MAX_BASE_CLASSES` -- the one bound no test had ever reached.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 131 things that comparison fixed. Round 112 also turned the
+each one — and the 133 things that comparison fixed. Round 112 also turned the
 sweep on `pyclassinformer_plugin.py` itself: the file IDA loads was outside it,
 so its calls and citations were the only ones nobody had compared, and the two
 names it had never mentioned (`detach_action_from_toolbar`, `unregister_timer`)

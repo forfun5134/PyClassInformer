@@ -1730,9 +1730,19 @@ class TestPluginEntry(unittest.TestCase):
         self.entry.term()
 
     def test_term_without_init_is_harmless(self):
-        """IDA deletes the plugin object even when the load failed."""
+        """IDA deletes the plugin object even when the load failed.
+
+        The absence of an exception was the whole test until round 188: it
+        says nothing about *what* ``term()`` did to a plugin that never
+        loaded, and a ``term()`` that unregistered half the menu and printed a
+        page of it would still not raise.
+        """
+        import ida_kernwin
+        before = dict(ida_kernwin.MENUS)
         plugin = self.plugin.PLUGIN_ENTRY()
-        plugin.term()                      # nothing was registered yet
+        _, out = harness.capture_stdout(plugin.term)   # nothing was registered yet
+        self.assertEqual("", out)
+        self.assertEqual(before, dict(ida_kernwin.MENUS))
 
     def test_menu_icon_is_updated_by_action_name(self):
         """update_action_icon() takes the action name, not the menu path."""
@@ -1744,10 +1754,13 @@ class TestPluginEntry(unittest.TestCase):
                                                        self.plugin.pci_plugin_t.act_icon)])
 
     def test_double_term_is_harmless(self):
+        """The second ``term()`` finds nothing left to remove, and says nothing
+        about it (round 188: the exception was the only assertion)."""
         plugin = self.plugin.PLUGIN_ENTRY()
         plugin.init()
-        plugin.term()
-        plugin.term()
+        harness.capture_stdout(plugin.term)
+        _, out = harness.capture_stdout(plugin.term)
+        self.assertEqual("", out)
 
     def test_a_second_load_of_the_actions_says_nothing(self):
         """The path a plugin reload takes: require (and reload) then register.

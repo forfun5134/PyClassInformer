@@ -179,12 +179,32 @@ def check(root):
     return problems
 
 
+def missing(root):
+    """The first of the two documents this reads that is not there, or ``None``.
+
+    Pointed at a folder that is not the repository -- the wrong ``--root``, or a
+    checkout where the document was not written yet -- the walk used to end in
+    the ``FileNotFoundError`` of the first ``open()``: a traceback with a line
+    number in this file, which says nothing about what is wrong.  It says which
+    file it wanted instead (round 188).
+    """
+    for name in (CHECKLIST, INVENTORY):
+        if not (root / name).is_file():
+            return name
+    return None
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("command", choices=("check",), nargs="?", default="check")
     parser.add_argument("--root", default=".")
     arguments = parser.parse_args(argv)
     root = pathlib.Path(arguments.root)
+    absent = missing(root)
+    if absent is not None:
+        print("rows_check.py: error: {} does not look like the repository root:"
+              " {} is not there".format(root, absent), file=sys.stderr)
+        return 2
     rows = checklist(root)
     problems = check(root)
     for problem in problems:

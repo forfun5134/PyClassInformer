@@ -19,6 +19,11 @@ jobs:
       # (round 181 fixed seventy-two of them)
       - name: no unclosed file
         run: python3 -W error::ResourceWarning tests/run_tests.py
+      # the same tests in an order the file order does not give: a test that
+      # only passes where another test left the world as it wants it fails
+      # here, and the file order hides that (round 188 found three)
+      - name: the suite in another order
+        run: python3 tests/run_tests.py --shuffle
       # the four gates that need no SDK, a step each, so a red run names one
       - name: the six walks of docs/inventory.md
         run: python3 tools/inventory_check.py check

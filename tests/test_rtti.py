@@ -1369,6 +1369,16 @@ class TestTheParsersOwnFallbacks(unittest.TestCase):
         import ida_idaapi
         import pyclassinformer.ida_compat as ida_compat
         import pyclassinformer.msvc_rtti as msvc_rtti
+        #: The pass that raises is the *second* one, the one that fixes the
+        #: member types up (``msvc_rtti.py:1831-1835``); the first pass
+        #: registers the structures with ``create_struct()``, which applies the
+        #: member types itself and therefore raises too -- leaving the
+        #: "layout only" fallback whose ``tid`` is ``BADADDR``.  Registering
+        #: them once here is what the file order used to leave behind, so the
+        #: test says what it means in any order (round 188, found by running
+        #: the suite shuffled).
+        harness.build(harness.SI_CLASSES, x64=True)
+        msvc_rtti.rtti_parser.prepare()
         saved = ida_compat.apply_member_types
 
         def boom(*args, **kwargs):

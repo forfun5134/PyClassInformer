@@ -56,7 +56,7 @@ with the numbers the table quotes:
 | `signatures` | every callable the mock defines (273) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (121) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 28 compared directly and **18 through their `idc` name** (§4.37), 224 not resolvable (173 names the Python layer never mentions, 39 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 121 module-level functions exists** (106 in the export list, 15 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (62, in 38 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (88) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1328 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **947 name a symbol their module exports**, 121 are the comment for the parameter the sentence names, 260 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **103 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1330 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **947 name a symbol their module exports**, 121 are the comment for the parameter the sentence names, 262 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **103 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
 | `form` | the options dialog's format string, compiled by the SDK's own `pywraps/py_kernwin_askform.py` -- imported under the mock `ida_*` modules -- against the string the mock's model of `CompileEx()` writes for the same text | **the two agree character for character** (§4.97); the SDK's string gives every field its own id (15 of 15), one `%/` and no colon in a label -- the three things round 149's text broke |
 | `controls` | the mock's two group controls (a radio group and a checkbox group) against the SDK's own classes in `pywraps/py_kernwin_askform.py`: six writes, and what each group, each item and the group's integer answer after every one of them | **the two answer the same** (§4.99) -- which they did not: a radio item kept a flag of its own in the mock, so `alldata.selected = False` was an answer the SDK does not have, and the dialog opened on "All data sections" for every run |
 
@@ -80,7 +80,7 @@ constants: 308 names in the model, 269 integers compared (4 through their OBSOLE
 coverage: 88 IDAPython names are called, 88 of them are named in the documentation, 0 are not
 signatures: 273 callables in the model: 28 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 224 not resolvable (173 names the Python layer never mentions, 39 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 121 module-level functions the model defines, 106 are in the export list, 15 only in the SDK's Python source, 0 nowhere: 
-citations: 1328 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 947 name a symbol their module exports, 121 are the comment for the parameter the sentence names, 260 point into code (behaviour, not a name); 103 quoted phrases, 103 of them in the cited file; 0 worth a look
+citations: 1330 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 947 name a symbol their module exports, 121 are the comment for the parameter the sentence names, 262 point into code (behaviour, not a name); 103 quoted phrases, 103 of them in the cited file; 0 worth a look
 form: 15 fields, 15 with an id of their own, 1 '%/', the model agrees with the SDK
 controls: 6 steps, 0 the mock and the SDK answer differently
 ```
@@ -2443,7 +2443,7 @@ them was a wrong *explanation* rather than a wrong call.
     | 12 | the exports: JSON, CSV, text | three menu entries and three in the list's right-click menu | ``test_report`` | 7.1-7.4 |
     | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (278) | 9.1-9.51, 9.52-9.74 open |
     | 14 | the seven menu entries, the hotkey and the toolbar | the menu bar menu, ``Alt+Shift+L``, the toolbar | ``test_ui``, ``test_qtutils`` | 9.70-9.78 |
-    | 15 | every sentence the plugin says | the Output window | ``test_the_sentences`` (26), ``test_sentences_tool`` (18), items 65 and 69 | 8.1-8.13 |
+    | 15 | every sentence the plugin says | the Output window | ``test_the_sentences`` (26), ``test_sentences_tool`` (22), items 65 and 69 | 8.1-8.13 |
     | 16 | the IDA 9.5 layer itself: the 9.5 calls, the older ones, ARM/ARM64 | all of the above | ``test_ida_9_5_api``, ``test_ida_compat``, ``test_apidocs``, ``test_sdk_check`` | every row of §1-§9 |
 
     What the table made clear, and what did not need a change:
@@ -5095,6 +5095,58 @@ them was a wrong *explanation* rather than a wrong call.
      SDK comparison is not claimed; the spelling job's three words each still
      have the comment that says why; and the two files use one version of each
      action (the spelling job's `checkout@v3` was a runner GitHub has retired).
+
+132. **The suite passed only in the order it is written in (round 188).** The
+     1731 tests were run in the order the files and the classes happen to be
+     written in, and nothing had ever run them in another one. A shuffled run
+     (`tests/run_tests.py --shuffle`, seed 7) failed in four places, for three
+     different reasons. `test_export_actions_are_available` read
+     `ida_kernwin.ACTIONS` without registering the three entries it looked for:
+     the mock keeps `ACTIONS` across a reset -- in IDA they belong to the
+     session, not to the database -- so the test passed wherever another test
+     had registered them first, and `test_unregistering_removes_them` leaves
+     them gone. `test_the_failure_names_the_frame_it_happened_in` (and its
+     neighbour in the same class) replaced `rtti_parser.run` and then called
+     into the plugin: the plugin's modules load each other with
+     `ida_idaapi.require()`, which *reloads* what it is given
+     (`py_idaapi.py:60`), and the reload re-creates the classes -- a module
+     imported for the first time *after* the patch replaces the class the patch
+     was applied to, so the replacement was silently ignored and the run
+     succeeded. `TestTheParsersOwnFallbacks` patched the member-type pass and
+     used the five RTTI structures the test written before it happened to have
+     registered in the database; after a test that left another layout there,
+     `create_struct()` takes its "conflict" branch and leaves `tid` at
+     `BADADDR`. Three fixes, each saying what it relies on: `reset_modules()`
+     loads every module of the package first, so the imports a test makes are
+     no-ops and what it replaces is what runs; the actions test registers its
+     three entries; and the fallbacks test registers the structures once before
+     it patches. The order is a gate now: `--shuffle` prints the seed it used
+     (`--seed N` reproduces it), `.github/workflows/tests.yml` runs the suite
+     that way after the two fixed-order runs, and five tests in
+     `tests/test_workflows.py` hold the runner and the step -- the same seed is
+     the same order, another seed is another one, no test is lost, the workflow
+     runs it, and a `--seed` that is not a number is one sentence and exit 2
+     rather than the `IndexError` of the line that reads it (the same defect as
+     item 133, in the script the whole suite runs through). What a shuffled run proves is that one order works, not
+     that every order does; the file order hid four tests for as long as it was
+     the only order, and it can hide the next one only until the next seed.
+
+133. **Three tools, pointed at a folder that is not the repository (round
+     188).** `rows_check.py`, `inventory_check.py` (both `check` and `counts`)
+     and `sentences.py` read the repository they are pointed at with `--root`,
+     and a root where the document was not written yet -- or the wrong root
+     typed by hand -- ended in the `FileNotFoundError` of the first `open()` or
+     `listdir()`: a Python traceback with a line of the tool in it, which says
+     nothing about the folder the person named. `sdk_check.py` had answered a
+     folder that is not the SDK with one sentence since it was written, and the
+     three read-only tools answer the same way now: the file it wanted, and
+     exit 2 (`rows_check.py: error: /tmp/x does not look like the repository
+     root: docs/real-ida-checks.md is not there`). Eleven tests hold the three
+     (`missing()` names the file, the command exits 2 with the sentence and no
+     traceback, and the default root of this repository is complete), and the
+     `check` of the inventory also names the package it walks and the plugin
+     file, which are read before the document is.
+
 
 ## 5. The message channel (`print`)
 

@@ -46,8 +46,52 @@ def redirect_state_files():
             pass                       # there was nothing there: the normal case
 
 
+#: every module of the package, so that a reset can load all of them (see
+#: :func:`reset_modules`)
+PACKAGE_MODULES = tuple(sorted(
+    name[:-3] for name in os.listdir(os.path.join(ROOT, "pyclassinformer"))
+    if name.endswith(".py")))
+
+#: The module-level records a reset does *not* empty, and the reason each one
+#: is not a thing a test can be left depending on.  :func:`reset_modules` is a
+#: hand-written list of every piece of state of the model and the package, so a
+#: record added tomorrow is silently not reset -- the suite then passes or fails
+#: by the order it runs in, and nobody sees it.  ``TestTheResetForgetsEverything``
+#: (``tests/test_the_tests.py``) walks the model and the package and requires
+#: every record to be reset, or to be here with a reason; the records below are
+#: the mock's *log* of what the code asked IDA, which the code under test never
+#: reads -- the test that asserts on one empties it first, and the same test
+#: checks that claim against the source (round 188).
+KEPT = {
+    "REFUSED_COMMENTS": "a log of the comments ida_bytes refused: the code never reads it, and the test that asserts it empties it first.",
+    "LOADED": "a log of what ida_idaapi.require() was given: nothing in the package reads it, and it only records a load that happened.",
+    "TOOLBARS": "IDA's toolbar entries as the mock holds them: only a test reads the dict, and it empties what it looks at first.",
+    "UPDATED_ICONS": "a log of update_action_icon() calls: the code never reads it, and each test that asserts on it empties it first.",
+    "ASKED_FILES": "a log of the file dialogs the code opened: the answer it got is what the code uses, and the test empties the log.",
+    "FILE_ANSWER": "the answer the next file dialog gives: the test sets it before asking, so a value left behind cannot be read.",
+    "_RAW_SIZES": "the table ida_typeinf maps the raw type codes with: a constant of the model, written once and never changed.",
+    "STRUCTS": "the structures of the database: structstore.reset() empties it with the other two, from reset_modules().",
+    "_BY_TID": "the tid-to-structure map of structstore: emptied by structstore.reset(), from reset_modules().",
+    "_NEXT_TID": "the next tid structstore hands out: put back by structstore.reset(), from reset_modules().",
+}
+
+
 def reset_modules():
     """Forget the state that IDAPython would keep between databases."""
+    #: Load every module of the package first.  The modules load each other
+    #: with ``ida_idaapi.require()`` (``msvc_rtti.py:25-28``), and ``require()``
+    #: *reloads* what it is given -- "if it does exist, 'reload()'s it"
+    #: (py_idaapi.py:60) -- which re-creates the classes of the module.  A test
+    #: that replaces a class attribute before that first import has happened
+    #: replaces an object the code under test no longer uses: the replacement
+    #: is silently ignored and the test passes only because the file order
+    #: happened to import the module first.  Loading them here means the
+    #: imports a test makes are no-ops, so what a test replaces is what runs
+    #: (round 188, found by running the suite shuffled).
+    import importlib
+    for _name in PACKAGE_MODULES:
+        importlib.import_module("pyclassinformer." + _name)
+
     import structstore
     import image
 
@@ -121,6 +165,20 @@ def reset_modules():
         del ida_idaapi.IDA_SDK_VERSION
 
     ida_compat.PREFER_LEGACY_STRUCT_API = None   # automatic (per IDA version)
+    #: ``_APPLIED``, ``_KEPT_TYPES`` and ``_UNTYPED``: the caches ``prepare()``
+    #: empties at the start of every parse.  A reset is a new database, and none
+    #: of the three outlives one (round 188 -- the walk in
+    #: ``tests/test_the_tests.py`` found them by name)
+    ida_compat.reset_cache()
+    msvc_rtti._TD_CACHE.clear()          # ea -> type descriptor, per parse
+    del msvc_rtti._CANCELLED_SAID[:]     # "the analysis did not finish": once
+    #: the filter and the "said once" records of the two action modules: like
+    #: the entries themselves, they belong to the session, and a reset starts
+    #: a new one (round 188)
+    pci_chooser.HIDE_LIBRARY["on"] = False
+    pci_chooser._FILTER_FAILED["said"] = False
+    pci_chooser._REGISTER_FAILED.clear()
+    pci_port._REGISTER_FAILED.clear()
     #: the mock keeps its ACTIONS across a reset (in IDA they belong to the
     #: session, not to a database), so the names this session registered stay
     #: too -- they are the same thing.  The *attachments* are dropped by the

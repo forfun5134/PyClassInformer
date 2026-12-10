@@ -27,6 +27,7 @@ import os
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
 
 
 def modules():
@@ -152,6 +153,142 @@ class TestTheSuiteItself(unittest.TestCase):
     def test_no_test_can_be_skipped(self):
         """A skip changes what the suite proves without changing its size."""
         self.assertEqual([], skips())
+
+
+WRITERS = ("append", "add", "update", "clear", "pop", "extend", "insert",
+           "remove", "discard", "setdefault")
+
+
+def mutated_names(path):
+    """The names of a file that something writes to after it is loaded.
+
+    ``X.append(...)``, ``X.update(...)``, ``X[k] = v``, ``del X[:]``: the four
+    shapes a record is changed with.  Read-only use of a table is not one, so a
+    constant of the model does not have to be reset (or excused).
+    """
+    names = set()
+    for node in ast.walk(ast.parse(read(path), path)):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) \
+                and node.func.attr in WRITERS \
+                and isinstance(node.func.value, ast.Name):
+            names.add(node.func.value.id)
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Subscript) and isinstance(target.value, ast.Name):
+                    names.add(target.value.id)
+        elif isinstance(node, ast.Delete):
+            for target in node.targets:
+                if isinstance(target, ast.Subscript) and isinstance(target.value, ast.Name):
+                    names.add(target.value.id)
+    return names
+
+
+def records(path):
+    """``[(name, line)]``: module- and class-level lists, dicts and sets of a file.
+
+    A record is what a reset has to forget: a ``[]``, ``{}``, ``set()`` or a
+    ``list()/dict()/set()/OrderedDict()`` call assigned to a name outside a
+    function, module level or class body -- ``Choose.REFRESHED`` is one.  What a
+    *function* assigns is a local, gone when it returns.  A constant string or an
+    integer is not a record (nothing accumulates in it), and a name that starts
+    with ``__`` belongs to the module itself.
+    """
+    found = []
+
+    def look(body):
+        for node in body:
+            if isinstance(node, ast.ClassDef) or isinstance(node, (ast.If, ast.Try)):
+                look(node.body)
+                for handler in getattr(node, "handlers", []):
+                    look(handler.body)
+                look(getattr(node, "orelse", []))
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue                      # a local, not a record
+            elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+                value = node.value
+                call = (value.func.id if isinstance(value, ast.Call)
+                        and isinstance(value.func, ast.Name) else "")
+                if not (isinstance(value, (ast.List, ast.Dict, ast.Set))
+                        or call in ("list", "dict", "set", "OrderedDict")):
+                    continue
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                for target in targets:
+                    if isinstance(target, ast.Name) and not target.id.startswith("__"):
+                        found.append((target.id, node.lineno))
+    look(ast.parse(read(path), path).body)
+    return found
+
+
+class TestTheResetForgetsEverything(unittest.TestCase):
+    """``reset_modules()`` is a hand-written list, and it has to be the whole list.
+
+    Every piece of state the model and the package keep between two tests is
+    cleared there by name, so a record added to one of them and not added there
+    is never cleared: a test then passes or fails by the order it runs in, and
+    the file order hides that for as long as nobody shuffles the suite (round
+    188 found four tests that had been passing that way).  The walk below reads
+    every module of the model and of the package, and requires each record to be
+    named in ``harness.py`` -- a reset, or a line of ``harness.KEPT`` that says
+    why it is not one -- and the second test holds the reasons to the source.
+    """
+
+    def setUp(self):
+        import harness
+        self.harness = harness
+        self.harness_text = read(os.path.join(HERE, "harness.py"))
+
+    def wanted(self):
+        """``[(module, name, line)]`` for every record of the model and package.
+
+        Only the ones something *writes to*: a table built once at import (the
+        bit widths of the members, the column titles) is a constant of the
+        module -- nothing accumulates in it, so no reset is missing.
+        """
+        found, mutated = [], set()
+        folders = [(os.path.join(HERE, "mock_ida"), "*.py"),
+                   (os.path.join(os.path.dirname(HERE), "pyclassinformer"), "*.py")]
+        paths = [path for folder, pattern in folders
+                 for path in sorted(glob.glob(os.path.join(folder, pattern)))]
+        for path in paths:
+            mutated.update(mutated_names(path))
+        for path in paths:
+            for name, line in records(path):
+                if name in mutated:
+                    found.append((os.path.basename(path), name, line))
+        return found
+
+    def test_every_record_is_reset_or_named_with_a_reason(self):
+        missing = ["%s:%d %s" % (module, line, name)
+                   for module, name, line in self.wanted()
+                   if name not in self.harness_text]
+        self.assertEqual([], missing,
+                         "a record that no reset and no `KEPT` line mentions: the"
+                         " suite can be left depending on it")
+
+    def test_every_kept_record_says_why_in_a_sentence(self):
+        for name, reason in self.harness.KEPT.items():
+            self.assertTrue(reason.endswith("."), name)
+            self.assertGreater(len(reason), 60, name)
+            self.assertIn(name, self.harness_text, name)
+
+    def test_a_kept_record_is_one_the_plugin_never_reads(self):
+        """The reason every entry gives: the *code* cannot see it.
+
+        A record the plugin read would be state a test could be left depending
+        on, whatever the reason said -- so the claim is read out of the source
+        instead: no module of the package, and not the plugin entry file, names
+        one of them.
+        """
+        import re
+        sources = [os.path.join(ROOT, "pyclassinformer_plugin.py")] + \
+            sorted(glob.glob(os.path.join(ROOT, "pyclassinformer", "*.py")))
+        reading = []
+        for path in sources:
+            text = read(path)
+            for name in self.harness.KEPT:
+                if re.search(r"\b%s\b" % re.escape(name), text):
+                    reading.append("%s reads %s" % (os.path.basename(path), name))
+        self.assertEqual([], reading)
 
 
 if __name__ == "__main__":

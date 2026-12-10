@@ -13,6 +13,8 @@ so this module has no YAML reader, and the shapes it needs (``run:`` lines, the
 action list, the ignore list) are regular expressions over the lines.
 """
 
+import contextlib
+import io
 import os
 import re
 import unittest
@@ -62,6 +64,64 @@ def commands(text):
         if match:
             found.append(match.group(1).strip())
     return found
+
+
+class TestTheOrderOfTheSuite(unittest.TestCase):
+    """``--shuffle``: the same tests in an order the file order does not give.
+
+    Round 188 ran the suite in a shuffled order for the first time, and four
+    tests failed: one read ``ida_kernwin.ACTIONS`` without registering the
+    entries it looked for, two replaced a class attribute that a later
+    ``ida_idaapi.require()`` reload replaced again, and one used the RTTI
+    structures the test written before it happened to have registered.  The
+    file order had hidden all four since they were written, so the order is a
+    gate now -- and the seed is printed, so a red run can be reproduced.
+    """
+
+    def setUp(self):
+        import run_tests
+        self.run_tests = run_tests
+
+    def test_the_same_seed_is_the_same_order(self):
+        tests = list(range(50))
+        self.assertEqual(self.run_tests.order(tests, 7),
+                         self.run_tests.order(tests, 7))
+
+    def test_another_seed_is_another_order(self):
+        tests = list(range(50))
+        self.assertNotEqual(self.run_tests.order(tests, 7),
+                            self.run_tests.order(tests, 8))
+
+    def test_the_order_keeps_every_test(self):
+        tests = list(range(50))
+        self.assertEqual(sorted(self.run_tests.order(tests, 7)), tests)
+
+    def test_a_seed_that_is_not_a_number_is_a_sentence(self):
+        """``--seed`` with nothing after it, or with a word, is exit 2.
+
+        The four read-only tools answer a wrong argument with one sentence;
+        this runner raised the ``IndexError`` of the line that reads the seed,
+        which is the same defect in the one script the whole suite runs through
+        (round 188).
+        """
+        for argv in (["--shuffle", "--seed"], ["--shuffle", "--seed", "seven"]):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                status = self.run_tests.main(argv)
+            self.assertEqual(2, status, argv)
+            self.assertIn("run_tests.py: error:", err.getvalue())
+            self.assertNotIn("Traceback", err.getvalue())
+
+    def test_the_workflow_runs_the_suite_in_another_order(self):
+        ran = [command for name in files() for command in commands(read(name))]
+        self.assertIn("python3 tests/run_tests.py --shuffle", ran,
+                      "no workflow runs the suite in another order")
+        with open(os.path.join(ROOT, "tests", "run_tests.py"),
+                  encoding="utf-8") as handle:
+            text = handle.read()
+        # the workflow names two options, and the runner has to have both
+        self.assertIn('"--shuffle"', text)
+        self.assertIn('"--seed"', text)
 
 
 class TestTheWorkflowsAreFilesSomethingReads(unittest.TestCase):

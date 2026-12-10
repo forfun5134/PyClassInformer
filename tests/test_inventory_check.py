@@ -524,6 +524,46 @@ class TestTheApiDocumentTable(unittest.TestCase):
             total, total - 1), self.item())
 
 
+class TestARootThatIsNotTheRepository(unittest.TestCase):
+    """Round 188: a wrong ``--root`` ended in a traceback, not in a sentence.
+
+    ``check`` listed ``pyclassinformer/`` and ``counts`` opened
+    ``docs/inventory.md``, and either let the ``FileNotFoundError`` out: the
+    person who typed the command saw a Python stack trace with a line of *this*
+    file in it, which says nothing about the folder they named.  It names the
+    file it wanted and exits 2, the way ``sdk_check.py`` has always answered a
+    folder that is not the SDK.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def test_counts_asks_for_the_document(self):
+        self.assertEqual(os.path.join("docs", "inventory.md"),
+                         inventory_check.missing(self.tmp, "counts"))
+
+    def test_check_asks_for_the_package_when_the_document_is_there(self):
+        os.makedirs(os.path.join(self.tmp, "docs"))
+        with open(os.path.join(self.tmp, "docs", "inventory.md"), "w",
+                  encoding="utf-8") as handle:
+            handle.write("")
+        self.assertEqual("pyclassinformer",
+                         inventory_check.missing(self.tmp, "check"))
+
+    def test_the_command_exits_two_with_a_sentence(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            status = inventory_check.main(["counts", "--root", self.tmp])
+        self.assertEqual(2, status)
+        self.assertIn("inventory_check.py: error:", err.getvalue())
+        self.assertIn("docs/inventory.md", err.getvalue())
+        self.assertNotIn("Traceback", err.getvalue())
+
+    def test_the_default_root_is_this_repository(self):
+        self.assertIsNone(inventory_check.missing(ROOT, "check"))
+
+
 class TestThisRepository(unittest.TestCase):
     """The real tree and the real document."""
 
