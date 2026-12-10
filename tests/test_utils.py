@@ -254,6 +254,22 @@ class TestIDACompat(unittest.TestCase):
         self.assertEqual(ida_compat.get_struct_tid(msvc_rtti.TD_NAME), info.tid)
         self.assertEqual(ida_compat.get_struct_tid("does_not_exist"), ida_compat.ida_idaapi.BADADDR)
 
+    def test_a_struct_info_says_what_it_is(self):
+        """``StructInfo.__repr__`` (``ida_compat.py:241``) had never been called.
+
+        Round 191 counted the definitions whose body no run has ever executed;
+        this was one of the ten.  Nothing in the package calls it -- Python does
+        it when a person prints an ``info`` while reading a traceback, which is
+        exactly the moment it has to be right.
+        """
+        import pyclassinformer.ida_compat as ida_compat
+        info = ida_compat.StructInfo("RTTITypeDescriptor", 16, {"a": 0},
+                                     tid=ida_compat.ida_idaapi.BADADDR,
+                                     backend="tinfo_t")
+        self.assertEqual("<StructInfo RTTITypeDescriptor size=16 tid=%s "
+                         "backend=tinfo_t>" % ida_compat.ida_idaapi.BADADDR,
+                         repr(info))
+
     def test_apply_struct_ignores_invalid_info(self):
         import pyclassinformer.ida_compat as ida_compat
         info = ida_compat.StructInfo("nope", 4, {"a": 0})
@@ -1507,6 +1523,21 @@ class TestWhatIsSaidOnce(unittest.TestCase):
             self.assertIn("x", said)
         finally:
             self.loader.get_path = saved
+
+    def test_a_said_once_can_be_counted(self):
+        """``SaidOnce.__len__`` (``ida_compat.py:94``) had never been called.
+
+        It is what ``len()`` of a "said once" bucket answers -- the package reads
+        the bucket with ``in`` only -- so a session cannot say how many lines it
+        has kept quiet without it.
+        """
+        said = self.compat.SaidOnce()
+        self.assertEqual(0, len(said))
+        said.add("x")
+        said.add("y")
+        self.assertEqual(2, len(said))
+        self.loader.IDB_PATH = "/tmp/two.i64"
+        self.assertEqual(0, len(said))
 
     def test_what_was_said_is_forgotten_when_the_database_changes(self):
         said = self.compat.SaidOnce()

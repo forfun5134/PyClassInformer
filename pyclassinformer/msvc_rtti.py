@@ -1636,11 +1636,14 @@ class RTTICompleteObjectLocator(RTTIStruc):
             result.append(" -> ".join([x.name + " " + x.pmd for x in path]))
         return ", ".join(result)
 
-    def get_refeas(self):
-        """Functions that reference the vftable (possible ctors/dtors)."""
-        if self.refeas:
-            return list(self.refeas)
-        return []
+    #: ``get_refeas()`` was here until round 191: a method that answered
+    #: ``list(self.refeas)``, called by no line of the package, no test and no
+    #: documentation -- ``rtti_parser.get_refeas()`` and
+    #: ``method_classifier.get_ref_funcs()`` are the two that answer that
+    #: question, and both read the COL's ``refeas`` instead.  The call-graph walk
+    #: could not see it (it matches a bare name, and three functions have that
+    #: one); the walk for definitions no measured line reaches did (§3 of
+    #: ``docs/inventory.md``)
 
 
 class SymbolVftable(object):

@@ -617,6 +617,81 @@ class TestARootThatIsNotTheRepository(unittest.TestCase):
         self.assertIsNone(inventory_check.missing(ROOT, "check"))
 
 
+class TestTheExecutedCommand(Walked):
+    """The one walk that needs a *run* (round 191).
+
+    The six static walks read the source; this one reads what the coverage of a
+    real run measured.  It found ten definitions whose body no line of any test
+    had ever executed -- one of them dead code (`RTTICompleteObjectLocator.
+    get_refeas`) and nine that a test now calls -- and it is a command with a
+    coverage file for its input, so it cannot go stale in silence.
+    """
+
+    def coverage(self, **files):
+        import json
+        return self.write("cov.json", json.dumps({"files": files}))
+
+    def test_a_definition_whose_body_never_ran_is_named(self):
+        self.module("""\
+            def never():
+                return 1
+            """)
+        path = self.coverage(**{"pyclassinformer/sample.py": {
+            "executed_lines": [], "missing_lines": [2]}})
+        self.assertEqual([("pyclassinformer/sample.py", 1, "never")],
+                         inventory_check.executed(self.root, path))
+
+    def test_a_definition_with_one_measured_line_is_not(self):
+        self.module("""\
+            def partly():
+                first = 1
+                return first
+            """)
+        path = self.coverage(**{"pyclassinformer/sample.py": {
+            "executed_lines": [2], "missing_lines": [3]}})
+        self.assertEqual([], inventory_check.executed(self.root, path))
+
+    def test_a_file_the_coverage_does_not_measure_is_left_alone(self):
+        self.module("""\
+            def never():
+                return 1
+            """)
+        path = self.coverage(**{"somewhere/else.py": {
+            "executed_lines": [], "missing_lines": [1, 2]}})
+        self.assertEqual([], inventory_check.executed(self.root, path))
+
+    def test_the_command_says_which_definition_and_exits_1(self):
+        self.module("""\
+            class chooser(object):
+                def never(self):
+                    return 1
+            """)
+        path = self.coverage(**{"pyclassinformer/sample.py": {
+            "executed_lines": [], "missing_lines": [3]}})
+        stream = io.StringIO()
+        with contextlib.redirect_stdout(stream):
+            status = inventory_check.main(["executed", "--root", self.root,
+                                           "--coverage", path])
+        self.assertEqual(1, status)
+        self.assertIn("chooser.never", stream.getvalue())
+
+    def test_the_command_without_a_coverage_file_is_an_error(self):
+        errors = io.StringIO()
+        with contextlib.redirect_stderr(errors):
+            status = inventory_check.main(["executed", "--root", self.root])
+        self.assertEqual(2, status)
+        self.assertIn("needs --coverage", errors.getvalue())
+
+    def test_a_coverage_file_that_is_not_there_is_an_error(self):
+        errors = io.StringIO()
+        with contextlib.redirect_stderr(errors):
+            status = inventory_check.main(["executed", "--root", self.root,
+                                           "--coverage",
+                                           os.path.join(self.root, "no.json")])
+        self.assertEqual(2, status)
+        self.assertIn("is not there", errors.getvalue())
+
+
 class TestThisRepository(unittest.TestCase):
     """The real tree and the real document."""
 

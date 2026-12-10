@@ -738,6 +738,18 @@ class TestNames(unittest.TestCase):
             msvc_rtti.fallback_type_name(".?AVFoo@Bar@@"), "Bar::Foo")
         self.assertEqual(msvc_rtti.fallback_type_name(".?AVAnimal@@"), "Animal")
 
+    def test_a_mangling_that_ends_with_one_at_sign(self):
+        """`?AVDog@` -- a nested or partially written name (round 191).
+
+        The two-at-sign spelling is the whole-name case and was tested; the one
+        at sign is what a name written by hand or cut by a database occasionally
+        has, and the branch that drops it (`msvc_rtti.py:930-931`) had never run.
+        """
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        self.assertEqual(msvc_rtti.fallback_type_name("?AVDog@"), "Dog")
+        self.assertEqual(msvc_rtti.fallback_type_name(".?AUDog@"), "Dog")
+        self.assertEqual(msvc_rtti.fallback_type_name("?AV"), "?AV")
+
     def test_strip(self):
         import pyclassinformer.msvc_rtti as msvc_rtti
         self.assertEqual(msvc_rtti.strip("class Foo `RTTI Type Descriptor'"), "Foo")
@@ -745,6 +757,19 @@ class TestNames(unittest.TestCase):
         self.assertEqual(msvc_rtti.strip("int `RTTI Type Descriptor'"), "int")
         self.assertEqual(msvc_rtti.strip("Foo"), "Foo")
         self.assertEqual(msvc_rtti.strip(None), None)
+
+
+class TestTheBaseStructure(unittest.TestCase):
+    """``RTTIStruc`` itself is a description, not a structure of a database.
+
+    ``get_members()`` is the one member every subclass fills in, and the base
+    answers `NotImplementedError` -- a line no run had executed (round 191).
+    """
+
+    def test_the_base_structure_refuses_to_describe_its_members(self):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        with self.assertRaises(NotImplementedError):
+            msvc_rtti.RTTIStruc.get_members()
 
 
 class TestPureVirtual(unittest.TestCase):
