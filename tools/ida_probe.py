@@ -62,8 +62,15 @@ def probe_chooser_rows():
     if chooser is None:
         _say("9.37", "no Functions chooser in this session; open it and run again")
         return
-    rows = ida_kernwin.get_chooser_rows(chooser, ida_kernwin.GCRF_ALL)
-    _say("9.37", "get_chooser_rows() answered: {}".format(rows))
+    # the out-parameter comes first -- "kernwin.hpp:7462 (out parameter first)",
+    # and the plugin's own calls pass it too (get_func_colors.py:50, :59).  This
+    # probe asked with two arguments until round 189: it raised TypeError the
+    # moment a Functions window was open, which is the one case the row exists
+    # for, and the early return above hid it from every run so far.
+    cri = ida_kernwin.chooser_row_info_vec_t()
+    answered = ida_kernwin.get_chooser_rows(cri, chooser, ida_kernwin.GCRF_ALL)
+    _say("9.37", "get_chooser_rows(GCRF_ALL) answered: {}".format(answered))
+    _say("9.37", "{} row(s) came back".format(cri.size()))
 
 
 @probe("9.39")
@@ -134,8 +141,33 @@ def probe_half_read_locator():
     _say("9.91", "and run the plugin: nothing may be reported for this vftable")
 
 
+@probe("9.92")
+def probe_chooser_argument():
+    """Is it the caption or the chooser object that `get_chooser_rows()` takes?"""
+    import ida_kernwin
+    chooser = ida_kernwin.get_chooser_obj("Functions")
+    _say("9.92", "get_chooser_obj(\"Functions\"): {!r}".format(chooser))
+    if chooser is None:
+        _say("9.92", "no Functions chooser in this session; open it and run again")
+        return
+    # kernwin.hpp:7457-7462 names the second parameter a caption string, and the
+    # plugin hands it the object get_chooser_obj() answered
+    # (get_func_colors.py:50, :59).  One of the two answers, and this is the only
+    # place that can ask IDA which (round 189).
+    for label, what in (("the caption", "Functions"), ("the object", chooser)):
+        cri = ida_kernwin.chooser_row_info_vec_t()
+        try:
+            answered = ida_kernwin.get_chooser_rows(cri, what, ida_kernwin.GCRF_ALL)
+        except Exception as error:
+            answered = "{}: {}".format(type(error).__name__, error)
+        _say("9.92", "get_chooser_rows({}) answered: {}, {} row(s)".format(
+            label, answered, cri.size()))
+    _say("9.92", "write down which of the two works: the plugin passes the object")
+
+
 PROBES = (probe_chooser_rows, probe_apply_tinfo, probe_dock_pos,
-          probe_reapply_structs, probe_prefix_guess, probe_half_read_locator)
+          probe_reapply_structs, probe_prefix_guess, probe_half_read_locator,
+          probe_chooser_argument)
 
 
 def main(argv=None):
@@ -143,7 +175,8 @@ def main(argv=None):
     print("nothing here asserts; paste each [row 9.x] block into its row")
     for run in PROBES:
         run()
-    print("\n== done: 6 rows.  Row 9.68 needs a database with the plugin's")
+    print("\n== done: {} rows.  Row 9.68 needs a database with the plugin's".format(
+        len(PROBES)))
     print("   widget docked; the rest need MSVC RTTI in the binary.")
     return 0
 

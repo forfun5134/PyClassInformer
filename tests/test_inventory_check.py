@@ -485,6 +485,59 @@ class TestTheBlock(Walked):
         self.assertEqual(0, value)
 
 
+class TestTheAnswersNoRunHadAskedFor(Walked):
+    """Four lines of the tool that no test entered (round 189).
+
+    A default of `None` or of `True` is not a bound (`_nothing()`), a document
+    without the two markers has no block to keep (`without_block()`), a file
+    that `tokenize` refuses is skipped by the comment walk rather than crashing
+    it, and `main(["counts"])` -- the command the workflow runs -- had only ever
+    been reached through `counts()` itself.
+    """
+
+    def test_a_default_of_none_or_true_is_not_a_bound(self):
+        self.module("""\
+            def one(x=None):
+                return x.go()
+
+            def two(y=True):
+                return y.go()
+
+            def three(z=7):
+                return z.go()
+            """)
+        self.assertEqual({("literals", "pyclassinformer/sample.py", "three", "z")},
+                         self.keys_of("literals"))
+
+    def test_a_document_without_the_markers_is_its_own_words(self):
+        text = "no markers here\n"
+        self.assertEqual(text, inventory_check.without_block(text))
+        marked = "a\n" + inventory_check.BEGIN + "block" + inventory_check.END + "\nb\n"
+        self.assertEqual("a\n\nb\n", inventory_check.without_block(marked))
+
+    def test_a_file_that_tokenize_refuses_does_not_stop_the_comment_walk(self):
+        """The admission in it is lost, and the walk says nothing about it.
+
+        That is what the tool does -- `ast` reads the file for the other walks
+        and fails first on a file that is broken the ordinary way -- and the
+        handler is listed as silent in `tests/test_silent_handlers.py` (round
+        189: the walk of the package's own handlers stopped at the package).
+        """
+        self.write("pyclassinformer/broken.py",
+                   "x = (1,\n# TODO: nothing closes the bracket\n")
+        self.assertEqual({}, inventory_check.walk_comments(self.root))
+
+    def test_the_counts_command_is_the_one_the_workflow_runs(self):
+        self.mark = self.write("docs/inventory.md",
+                               inventory_check.BEGIN + inventory_check.END)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            value = inventory_check.main(["counts", "--root", self.root,
+                                          "--update"])
+        self.assertEqual(0, value)
+        self.assertIn("rewrote the block", out.getvalue())
+
+
 class TestTheApiDocumentTable(unittest.TestCase):
     """Item 102 lists the walks and their numbers; the tool is the authority.
 

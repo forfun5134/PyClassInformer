@@ -22,6 +22,7 @@ run time; the mock harness is not involved and the test needs no IDA.
 """
 
 import ast
+import glob
 import os
 import re
 import unittest
@@ -143,7 +144,39 @@ PLUGIN_DIR = os.path.join(os.path.dirname(os.path.dirname(
 ROOT = os.path.dirname(PLUGIN_DIR)
 #: the file IDA loads, which is not in the package (round 165)
 PLUGIN_FILE = os.path.join(ROOT, "pyclassinformer_plugin.py")
+TOOLS_DIR = os.path.join(ROOT, "tools")
+HARNESS_FILE = os.path.join(ROOT, "tests", "harness.py")
 README = os.path.join(ROOT, "README.md")
+
+
+#: The tools' own handlers (round 189).  The walk above reads the package and
+#: the file IDA loads; the four gates that say what the package does were not
+#: read at all, and six of their handlers say nothing.  ``(file, function)``:
+#: (number of silent handlers, category).
+SILENT_TOOLS = {
+    # the two state files are removed before a test writes them; "there was
+    # nothing there" is the normal case, and the test that needs one asserts it
+    ("harness.py", "redirect_state_files"): (1, CLEANUP),
+    # a package file that `tokenize` refuses is skipped: `ast` reads the same
+    # file for the other walks and fails first on a file broken the ordinary way
+    ("inventory_check.py", "walk_comments"): (1, FALLBACK),
+    # an SDK file that does not parse is a file this tree cannot compare
+    ("sdk_check.py", "Sdk.lines"): (1, FALLBACK),
+    # an integer expression the evaluator cannot read answers None, and the
+    # constant it came from is counted as a value that is not a number
+    ("sdk_check.py", "_eval"): (1, FALLBACK),
+    # a file of the *model* that does not parse: the suite imports every one of
+    # them, so a syntax error there fails the suite before this check is reached
+    ("sdk_check.py", "_mock_name_sites"): (1, PROBE),
+    # a pywrap that does not parse: the names it would have added are counted in
+    # the "not resolvable" line instead of failing the walk
+    ("sdk_check.py", "python_names"): (1, FALLBACK),
+}
+
+
+def tool_paths():
+    """The tools, and the harness they share: what the second walk reads."""
+    return sorted(glob.glob(os.path.join(TOOLS_DIR, "*.py"))) + [HARNESS_FILE]
 
 
 def _silent(body):
@@ -276,6 +309,44 @@ class TestTheSilentHandlers(unittest.TestCase):
         missing = [category for category in CATEGORIES
                    if "| `{}` |".format(category) not in text]
         self.assertEqual([], missing, "category not in the README table")
+
+
+class TestTheToolsOwnSilentHandlers(unittest.TestCase):
+    """The gates' own handlers, which nothing read (round 189).
+
+    The file above holds the plugin to a list of every handler that says
+    nothing, and the tools that say *everything* about the plugin were not read
+    at all -- six of their handlers are silent, and one of them (`_mock_name_sites`)
+    skips a file of the model itself.  The rules are the same three: every one
+    is on the list, the list does not go stale, and the category is known.
+    """
+
+    def setUp(self):
+        self.found = scan(tool_paths())
+
+    def test_the_walk_finds_the_six(self):
+        self.assertEqual(6, sum(self.found.values()), sorted(self.found))
+
+    def test_every_silent_handler_is_on_the_list(self):
+        missing = sorted(set(self.found) - set(SILENT_TOOLS))
+        self.assertEqual([], missing,
+                         "silent handlers of a tool that are not listed: " + repr(missing))
+
+    def test_the_list_does_not_go_stale(self):
+        stale = sorted(set(SILENT_TOOLS) - set(self.found))
+        self.assertEqual([], stale,
+                         "listed handlers that are gone or now report: " + repr(stale))
+
+    def test_the_counts_are_the_counts(self):
+        wrong = [(key, SILENT_TOOLS[key], self.found.get(key))
+                 for key in sorted(SILENT_TOOLS)
+                 if SILENT_TOOLS[key][0] != self.found.get(key)]
+        self.assertEqual([], wrong, "listed count != scanned count")
+
+    def test_every_entry_has_a_known_category(self):
+        stray = sorted(key for key, (_, category) in SILENT_TOOLS.items()
+                       if category not in CATEGORIES)
+        self.assertEqual([], stray, "unknown category")
 
 
 if __name__ == "__main__":

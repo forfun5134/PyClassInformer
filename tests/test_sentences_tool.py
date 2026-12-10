@@ -214,6 +214,63 @@ class TestARootThatIsNotTheRepository(unittest.TestCase):
         self.assertIsNone(sentences.missing(ROOT))
 
 
+class TestTheTwoModesOfTheCommand(unittest.TestCase):
+    """``main()`` without ``--check``, and ``--verbose``: the tool's own output.
+
+    Round 189 measured what the tools do that no test runs, and the *default*
+    mode of this one was among them: every test called `check()` or `walk()`
+    directly, so the report `python3 tools/sentences.py` prints -- the mode a
+    person runs it in -- had never been produced by anything, nor had the
+    `--verbose` list of the sentences quoted whole.
+    """
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="pci_walk_")
+        self.addCleanup(shutil.rmtree, self.root, True)
+        os.makedirs(os.path.join(self.root, "pyclassinformer"))
+        os.makedirs(os.path.join(self.root, "tests"))
+        with open(os.path.join(self.root, "pyclassinformer_plugin.py"), "w",
+                  encoding="utf-8") as handle:
+            handle.write("def run():\n"
+                         "    print('[PyClassInformer] the alpha value was refused')\n"
+                         "    print('[PyClassInformer] the beta value was reset')\n")
+        with open(os.path.join(self.root, "tests", "test_one.py"), "w",
+                  encoding="utf-8") as handle:
+            handle.write("import unittest\n\n\nclass T(unittest.TestCase):\n"
+                         "    def test_it(self):\n"
+                         "        self.assertIn('the alpha value was refused', out)\n")
+
+    def output(self, argv):
+        stream = io.StringIO()
+        with contextlib.redirect_stdout(stream):
+            status = sentences.main(argv)
+        return status, stream.getvalue()
+
+    def test_the_default_mode_reports_and_says_zero(self):
+        """It is the mode a person runs; `--check` is the gate's."""
+        status, out = self.output(["--root", self.root])
+        self.assertEqual(0, status)
+        self.assertTrue(out.startswith("sentences: 2 in 1 files:"), out)
+        self.assertIn("the beta value was reset", out)   # what no test reads
+
+    def test_the_verbose_mode_lists_the_sentences_quoted_whole(self):
+        status, out = self.output(["--root", self.root, "--verbose"])
+        self.assertEqual(0, status)
+        #: ``  whole  <file>:<line> <text>``, the file padded to 32 columns
+        self.assertRegex(out, r"whole  pyclassinformer_plugin\.py\s+:2 ")
+        self.assertIn("[PyClassInformer] the alpha value was refused", out)
+
+    def test_check_is_the_gate_and_a_gap_is_one(self):
+        os.remove(os.path.join(self.root, "tests", "test_one.py"))
+        with open(os.path.join(self.root, "tests", "test_one.py"), "w",
+                  encoding="utf-8") as handle:
+            handle.write("import unittest\n\n\nclass T(unittest.TestCase):\n"
+                         "    def test_it(self):\n        self.assertTrue(True)\n")
+        status, out = self.output(["--root", self.root, "--check"])
+        self.assertEqual(1, status)
+        self.assertIn("has no words in any test and no reason", out)
+
+
 class TestThisRepository(unittest.TestCase):
     """The walk on the real tree, and the numbers the documentation quotes."""
 
