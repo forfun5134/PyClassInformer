@@ -850,6 +850,52 @@ def attach_to_menu_again(name, menu_path, menu_flags):
     return (detached, attached)
 
 
+def chcol(name, default=0):
+    """Resolve a ``CHCOL_*`` constant, which not every IDA spells in one place.
+
+    Some versions expose the chooser column types on ``ida_kernwin.Choose`` and
+    others on the ``ida_kernwin`` module, so a column flag has to be looked up
+    rather than frozen into the source: the value of the IDA the plugin was
+    written on is not the value of the IDA it runs on.
+
+    One definition for both choosers since round 194 -- the tree and the list
+    each had an identical copy, and the copy in the list pointed at the one in
+    the tree instead of using it.
+    """
+    import ida_kernwin
+    for obj in (getattr(ida_kernwin, "Choose", None), ida_kernwin):
+        if obj is None:
+            continue
+        value = getattr(obj, "CHCOL_" + name, None)
+        if value is not None:
+            return value
+    return default
+
+
+#: ``jump_to()`` that was refused, said once per database -- one record for
+#: every surface since round 194 (the tree and the list each had their own, so
+#: the sentence "said once" could be printed twice in one database)
+JUMP_SAID = SaidOnce()
+
+
+def jump_to_and_say(ea):
+    """Double-click a row: jump to ``ea``, say it once if IDA refuses.
+
+    ``jumpto()`` answers "success" (kernwin.hpp:5335) and the answer used to be
+    thrown away: the cursor did not move and nothing said why (round 90).  The
+    record is ``JUMP_SAID``, which is forgotten when another database is opened
+    (round 137), and there is one of it for the whole plugin: a refused jump is
+    one event, however many windows offer the row that asks for it.
+    """
+    if jump_to(ea):
+        return True
+    if "said" not in JUMP_SAID:
+        JUMP_SAID.add("said")
+        print("[PyClassInformer] Warning: could not jump to {:#x} (jumpto() answered "
+              "False). The cursor did not move.".format(ea))
+    return False
+
+
 def jump_to(ea):
     """Move the cursor to ``ea``; ``False`` when IDA would not go there.
 

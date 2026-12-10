@@ -21,25 +21,10 @@ CURRENT = {"chooser": None}
 #: shown every time the user right-clicks)
 _POPUP_WARNED = ida_compat.SaidOnce()
 
-#: the same for a double-click that cannot move the cursor (once per database:
-#: the row is clicked again and again, the sentence would be noise, and the next
-#: database says its own -- round 137)
-_JUMP_WARNED = ida_compat.SaidOnce()
 
 
-def _jump(ea):
-    """Double-click a row: jump to ``ea``, say it once if IDA refuses.
-
-    ``jumpto()`` answers "success" (kernwin.hpp:5335) and the answer used to be
-    thrown away: the cursor did not move and nothing said why (round 90).
-    """
-    if ida_compat.jump_to(ea):
-        return True
-    if "said" not in _JUMP_WARNED:
-        _JUMP_WARNED.add("said")
-        print("[PyClassInformer] Warning: could not jump to {:#x} (jumpto() answered "
-              "False). The cursor did not move.".format(ea))
-    return False
+#: the jump both windows use -- one record for the whole plugin since round 194
+_jump = ida_compat.jump_to_and_say
 
 
 #: The entries of the *window* rather than of the menu bar -- the same
@@ -258,13 +243,8 @@ def popup_entries():
     return entries
 
 
-def chcol(name):
-    """Resolve a CHCOL_* constant (see mc_tree.chcol)."""
-    for obj in (ida_kernwin.Choose, ida_kernwin):
-        value = getattr(obj, "CHCOL_" + name, None)
-        if value is not None:
-            return value
-    return 0
+#: the column types, resolved once for both choosers (round 194)
+chcol = ida_compat.chcol
 
 
 class pci_chooser_t(ida_kernwin.Choose):

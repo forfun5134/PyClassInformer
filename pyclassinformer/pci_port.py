@@ -115,6 +115,7 @@ ida_idaapi.require("pyclassinformer.msvc_rtti")
 ida_idaapi.require("pyclassinformer.pci_report")
 ida_idaapi.require("pyclassinformer.pci_annotate")
 import pyclassinformer.ida_compat as ida_compat
+import pyclassinformer.pci_config as pci_config
 import pyclassinformer.pci_utils as pci_utils
 import pyclassinformer.msvc_rtti as msvc_rtti
 import pyclassinformer.pci_report as pci_report
@@ -799,15 +800,10 @@ def build_document(result):
     return document_text(collect(result))
 
 
-def is_a_version(value):
-    """Is ``value`` a version number and not something that merely adds up to one?
-
-    ``True`` is an ``int`` in Python and equals 1, so ``"format_version": true``
-    would pass a plain ``isinstance()`` check and say version 1 -- the same trap
-    the row numbers below are guarded against (round 180).  A version is a
-    version, a flag is not.
-    """
-    return isinstance(value, int) and not isinstance(value, bool)
+#: the rule of a version number, written once for both files that carry one --
+#: the options file and the port file (round 194; the sentence that says so was
+#: in the port file's own tests a round earlier than this one)
+is_a_version = pci_config.is_a_version
 
 
 def document_problem(document):

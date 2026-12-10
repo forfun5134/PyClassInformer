@@ -142,13 +142,14 @@ def reset_modules():
     #: the last JSON this plugin wrote or read: the import dialog offers its name
     import pyclassinformer.pci_report as pci_report
     pci_report.LAST_PATH.update({"path": "", "time": None})
-    #: "the cursor did not move" is said once per session, so a reset forgets it
+    #: "the cursor did not move" is said once per database and for the whole
+    #: plugin (one record since round 194), so a reset forgets it
+    import pyclassinformer.ida_compat as ida_compat
     import pyclassinformer.mc_tree as mc_tree
     import pyclassinformer.dirtree_utils as dirtree_utils
     import ida_loader
-    pci_chooser._JUMP_WARNED.clear()
+    ida_compat.JUMP_SAID.clear()
     pci_chooser._POPUP_WARNED.clear()
-    mc_tree._JUMP_WARNED.clear()
     mc_tree._TREE_SAID.clear()
     dirtree_utils._MKDIR_SAID.clear()
     import pyclassinformer.get_func_colors as get_func_colors

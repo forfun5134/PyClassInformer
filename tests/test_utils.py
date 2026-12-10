@@ -1599,10 +1599,11 @@ class TestWhatIsSaidOnce(unittest.TestCase):
     def test_a_jump_that_cannot_move_is_said_in_the_next_database(self):
         import contextlib
         import io
+        import pyclassinformer.ida_compat as ida_compat
         import pyclassinformer.mc_tree as mc_tree
         saved = self.compat.jump_to
         self.compat.jump_to = lambda _ea: False
-        mc_tree._JUMP_WARNED.clear()
+        ida_compat.JUMP_SAID.clear()
         out = io.StringIO()
         try:
             with contextlib.redirect_stdout(out):
@@ -1612,7 +1613,7 @@ class TestWhatIsSaidOnce(unittest.TestCase):
                 self.assertFalse(mc_tree._jump(0x140003020))
         finally:
             self.compat.jump_to = saved
-            mc_tree._JUMP_WARNED.clear()
+            ida_compat.JUMP_SAID.clear()
         self.assertEqual(out.getvalue().count("could not jump to"), 2)
 
 
