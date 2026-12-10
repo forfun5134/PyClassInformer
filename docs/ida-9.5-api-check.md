@@ -76,7 +76,7 @@ calls: the prototype and the Python layer give the same shape for 31 of the 75 n
 calls: 88 called names: 83 in the export list, 5 only in the module's Python source, 0 unknown: 
 calls: 8 of the 88 called functions carry a deprecation note (8 only in fallbacks for older IDAs, 0 reached on this SDK):
 surface: 613 names the model exposes, 90 of them not in the SDK:
-constants: 308 names in the model, 269 integers compared (4 through their OBSOLETE_* original), 261 agree, 0 disagree, 8 not found in a header; 39 are not numbers, 0 of them where the SDK has one
+constants: 308 names in the model, 269 integers compared (4 through their OBSOLETE_* original), 261 agree, 0 disagree, 8 not found in a header, 0 of them unexplained; 39 are not numbers, 0 of them where the SDK has one
 coverage: 88 IDAPython names are called, 88 of them are named in the documentation, 0 are not
 signatures: 273 callables in the model: 28 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 224 not resolvable (173 names the Python layer never mentions, 39 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 121 module-level functions the model defines, 106 are in the export list, 15 only in the SDK's Python source, 0 nowhere: 
@@ -4997,6 +4997,24 @@ them was a wrong *explanation* rather than a wrong call.
      **none** of them silent.  What row 9.91 still asks is the question the
      model cannot answer -- whether a real IDA ever hands back a *half-read*
      locator, and what its six dwords are -- and that is what the probe prints.
+127. **The list that explained nothing, and the typo it let through (round
+     185).** `sdk_check.py constants` accounts for every uppercase name of the
+     model: a number that agrees, a number that disagrees, a number this SDK does
+     not have, or a value that is not a number.  The third group was printed as
+     one line of names -- eight of them -- and the check exited **0**.  A name in
+     that group is not necessarily the model's own: ``KIND_COD`` for
+     ``KIND_CODE`` is unresolvable in exactly the same way, so a misspelled IDA
+     constant could sit in the model with the gate green, and the eight that were
+     right looked no different from the one that would have been wrong.  Proved
+     before it was fixed: a ``KIND_DATAA`` added to the model was reported as "9
+     not found in a header" and the check still passed.  The eight are a table
+     now -- `UNRESOLVED`, each with its reason: ``BADADDR`` and ``BADIDX`` are
+     typed casts (`ea_t(-1)`, `uval_t(-1)`) the header reader does not evaluate,
+     the four ``KIND_*`` are the model's own item kinds, and
+     ``MOCK_EXECUTE_RESULT`` and ``WAIT_CALLS`` are the model's own knob and
+     counter.  A name off the table fails the check, an entry that resolves again
+     fails it too (a stale answer), and three tests hold the table, its reasons,
+     and both directions.
 
 ## 5. The message channel (`print`)
 
