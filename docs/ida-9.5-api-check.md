@@ -5418,6 +5418,20 @@ them was a wrong *explanation* rather than a wrong call.
      next reader of a one-line assertion deserves the two paragraphs of history
      that make it non-obvious.
 
+     One thing is *not* settled, and it is written down here rather than left in
+     a CI log: the workflow's second step ("no unclosed file", the same suite
+     with ``-W error::ResourceWarning``) failed once on this round's commit and
+     passed on a rerun of the same commit, on the same Python (3.12) -- so it is
+     intermittent, not a regression.  Locally (3.11) the step is green three
+     times over, including under an aggressive garbage collector
+     (`gc.set_threshold(1, 1, 1)`), and a syntax-tree walk of every ``.py`` in
+     the repository finds no unguarded ``open()``: the two the walk does find are
+     `open(...).close()` one-liners in the tests of this tool.  What would settle
+     it is the traceback of a failing run -- the sandbox cannot read the workflow
+     logs -- or a Python 3.12 to reproduce on.  Until then the honest state is
+     "a timing-dependent ResourceWarning that one run of 3.12 saw", not "no
+     unclosed file anywhere".
+
 ## 5. The message channel (`print`)
 
 The plugin writes every warning and note with `print()`. That is a deliberate
