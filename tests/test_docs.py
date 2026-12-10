@@ -190,6 +190,40 @@ class TestTheDocsAreWellFormed(unittest.TestCase):
                 links += 1
         self.assertGreater(links, 20, "the README links more than this")
 
+    def test_every_call_the_inventory_names_is_a_call_of_this_repository(self):
+        """Three names in the inventory were none of its code's (round 184).
+
+        ``get_version()``, ``menu_state()`` and ``_verdict()`` were cited with
+        the confidence of a line number beside them: two had been renamed and
+        one was never written.  The walk of item 89 checks ``module.name(`` in
+        the documents it lists; a bare ``name()`` was nobody's business until
+        this test.  Builtins and SDK names are not the question here -- the
+        inventory describes *this* code, so a call it writes must be one.
+        """
+        import ast
+        import builtins
+        defined = set(dir(builtins))
+        for folder in ("pyclassinformer", "tests", "tools"):
+            for base, _dirs, names in os.walk(os.path.join(ROOT, folder)):
+                for name in names:
+                    if not name.endswith(".py"):
+                        continue
+                    with open(os.path.join(base, name), encoding="utf-8") as handle:
+                        tree = ast.parse(handle.read())
+                    for node in ast.walk(tree):
+                        if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+                            defined.add(node.name)
+        with open(os.path.join(ROOT, "pyclassinformer_plugin.py"),
+                  encoding="utf-8") as handle:
+            for node in ast.walk(ast.parse(handle.read())):
+                if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+                    defined.add(node.name)
+        text = read(os.path.join(ROOT, "docs", "inventory.md"))
+        named = set(re.findall(r"``?([A-Za-z_]\w*)\(\)``?", text))
+        self.assertGreater(len(named), 40, "the inventory no longer names calls")
+        self.assertEqual([], sorted(name for name in named if name not in defined),
+                         "the inventory names a call this repository does not have")
+
     def test_every_image_is_shown_by_a_document(self):
         """A screenshot nothing links was never corrected, only abandoned.
 

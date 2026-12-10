@@ -1221,6 +1221,44 @@ class TestAStructureThatCouldNotBeRead(unittest.TestCase):
         finally:
             ida_bytes.get_32bit = real
 
+    def test_a_locator_that_cannot_be_read_is_not_reported_and_says_nothing(self):
+        """The last handler no test entered, and why its silence is the answer.
+
+        A vftable's locator is read before anything is decided about it, and
+        every one of the six reads is inside one ``except`` that returns: a
+        locator whose bytes are not there is not RTTI, and the scan asks about
+        many candidates, so a warning per candidate would be noise rather than
+        news (item 122 of the API check, row 9.91 of the checklist).  The
+        inventory said no test could enter it because "the mock's
+        ``get_32bit()`` never raises" -- but the test above has been raising it
+        since round 159, and the one class it costs is the whole point (round
+        184).
+        """
+        import ida_bytes
+        col = [c for c in self.result.values() if getattr(c, "has_rtti", False)][0]
+        target = col.ea + type(col).moff("signature")
+        real = ida_bytes.get_32bit
+
+        def get(addr):
+            if addr == target:
+                raise OSError("no bytes at {:#x}".format(addr))
+            return real(addr)
+
+        ida_bytes.get_32bit = get
+        try:
+            img, _expected = harness.build(harness.MI_CLASSES, x64=True)
+            result, out = harness.capture_stdout(harness.parse, img)
+        finally:
+            ida_bytes.get_32bit = real
+        # the class it named is gone from the report -- nothing is invented for it
+        self.assertEqual(
+            len([c for c in self.result.values() if getattr(c, "has_rtti", False)]) - 1,
+            len([c for c in result.values() if getattr(c, "has_rtti", False)]))
+        # ... and nothing is printed about it: a candidate that is not RTTI is
+        # the normal answer of this scan, not a failure to report
+        self.assertNotIn("could not be read", out)
+        self.assertNotIn("ignored", out)
+
     def test_a_hierarchy_descriptor_that_cannot_be_read_says_why(self):
         """The reason is known: the sentence must not say "unknown"."""
         result, out = self.parse_raising_at(self.derived.chdea)

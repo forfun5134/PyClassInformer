@@ -507,21 +507,26 @@ ACCOUNTED.update({
         "which is what decides the two tiers of a match (pci_port.py:321, "
         ":500, :1692).",
     ("strings", "pyclassinformer/pci_port.py", "'other_signature'"):
-        "The verdict of ``_verdict()`` (pci_port.py:1968-1972), the counter of "
-        "``_failed()`` and the key of ``refusal_sentence()``: one word for one "
-        "refusal, and the test that counts it holds all three.",
+        "The verdict of ``_rename_verdict()`` (pci_port.py:1977-1997), the "
+        "counter of ``_failed()`` and the key of ``refusal_sentence()``: one "
+        "word for one refusal, and the test that counts it holds all three "
+        "(round 184: this row named a ``_verdict`` that no module has).",
     ("strings", "pyclassinformer/pci_port.py", "'renamed'"):
         "The verdict, the counter and the label of ``COUNTER_TEXT`` "
         "(pci_port.py:2301) -- ``format_counters()`` prints the label, so the "
         "two are one word by test.",
     ("strings", "pyclassinformer_plugin.py", "'no qt'"):
-        "``menu_state()``'s answer for a session with no Qt, and the default of "
+        "``entries_not_drawn()``'s answer for a session with no Qt "
+        "(pyclassinformer_plugin.py:606-613), and the default of "
         "``say_the_entries_were_attached_again()``: the reload of a plugin in "
-        "idalib is the case both mean.",
+        "idalib is the case both mean (round 184: this row named a "
+        "``menu_state`` that no module has).",
     ("strings", "pyclassinformer_plugin.py", "'read'"):
-        "``menu_state()``'s answer for a menu it could read, and the key "
+        "``entries_not_drawn()``'s answer for a menu it could read "
+        "(pyclassinformer_plugin.py:600-617), and the key "
         "``pci_config._said_once(\"read\", path)`` uses -- the same word in "
-        "two vocabularies, and neither reads the other's set.",
+        "two vocabularies, and neither reads the other's set (round 184: "
+        "this row named a ``menu_state`` that no module has).",
 })
 
 def _reach(reason, pairs):

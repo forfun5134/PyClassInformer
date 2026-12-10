@@ -4413,7 +4413,7 @@ them was a wrong *explanation* rather than a wrong call.
      | `parameters` | 16: the arguments IDA's own interfaces hand over (dirtree, the action handlers, the form, the plugmod), and the stand-in's two signatures |
      | `comments` | 11 `#` comments that use the words an admission is made with -- three are admissions, five are the report saying a list may be long, three matched a placeholder or a plain fact |
      | `literals` | 8 integer default arguments that bound a run |
-     | `strings` | 9 string literals compared in two places or more: the vocabulary of `library_state()`, `menu_state()`, the port's verdicts |
+     | `strings` | 9 string literals compared in two places or more: the vocabulary of `library_state()`, `entries_not_drawn()`, the port's verdicts |
      | `reach` | 52 definitions no line of the package reads: 20 `chooser_t` callbacks, 3 dirtree callbacks, 4 `activate()`, 2 UI hooks, 7 protocol methods, 16 seams a test is the only caller of |
 
      Every hit needs a sentence saying why it is right or where the doubt is
@@ -4561,7 +4561,8 @@ them was a wrong *explanation* rather than a wrong call.
      not lose the others.
 
      What remains is one silent handler, and this round did not close it: it
-     *moved* it.  `RTTICompleteObjectLocator.__init__()` defaults every field
+     *moved* it.  (It was closed after all, and the reason given here for not
+     closing it was wrong: see item 126.)  `RTTICompleteObjectLocator.__init__()` defaults every field
      before it reads (`sig = 0`, `tdea = BADADDR`), so a locator whose bytes
      cannot be read is refused by the check after the read; the mock's
      `get_32bit()` never raises, because it reads a fake image that always has
@@ -4968,6 +4969,34 @@ them was a wrong *explanation* rather than a wrong call.
      holds the property the comparison was reaching for: of two reports of one
      result only the clock may differ, and the test makes the clock move rather
      than sleeping for it.
+125. **Three names the code does not have (round 184).** The inventory cited
+     ``get_version()`` -- "the plugin's", in the table of hard-coded numbers --
+     ``menu_state()`` twice in the table of words that travel, and ``_verdict()``
+     once, all with the confidence of a line number beside them.  No module has
+     any of the three: the plugin's version is printed by `_version()`, the menu
+     state is the answer of `entries_not_drawn()`, and the verdict is
+     `_rename_verdict()`'s (its row pointed at `pci_port.py:1968-1972`, which is
+     `_ida_owns_name()`'s body).  A reader who trusts a citation like that
+     learns nothing and cannot tell it from one that is right.  The three are
+     corrected, with the lines that hold the real functions, and
+     `test_every_call_the_inventory_names_is_a_call_of_this_repository` reads
+     every ``name()`` the inventory writes: either this repository defines it or
+     the test names it.  The walk of item 89 was the closest thing to this
+     check, and it only ever saw ``module.name(``.
+
+126. **The handler the document said could not be entered (round 184).** Item
+     106 ended with one silent handler and the sentence "the mock's
+     `get_32bit()` never raises, because it reads a fake image that always has
+     the bytes", so the only way in was said to be a real database (row 9.91).
+     That was wrong twice over: the mock's `get_32bit()` is a *name* a test can
+     replace, and the suite has replaced it since round 159 -- the two tests
+     beside the new one do exactly that to make a hierarchy descriptor
+     unreadable.  A test now raises it at a locator's `signature` field: the
+     class that locator named is gone from the report, nothing is printed, and
+     the count of `except` bodies no test enters drops from seven to six with
+     **none** of them silent.  What row 9.91 still asks is the question the
+     model cannot answer -- whether a real IDA ever hands back a *half-read*
+     locator, and what its six dwords are -- and that is what the probe prints.
 
 ## 5. The message channel (`print`)
 
@@ -5158,8 +5187,9 @@ is missing falls in four groups:
   took the six handlers *inside* that load out of this group by making their
   call raise in a test, so what is missing there now is the load and not the
   handlers (item 101).
-* **handlers whose failure the model cannot make.** 7 `except` bodies are
-  still never entered, 1 of them silent (10 and 4 before round 170, 15 and 9
+* **handlers whose failure the model cannot make.** 6 `except` bodies are
+  still never entered, none of them silent (7 and 1 before round 184, 10 and 4
+  before round 170, 15 and 9
   before round 169, 81 when
   round 157 began -- the round 158 text said 45 and 93, neither of which the
   walk reproduces; the definition is the one below).  Round 169 closed five of
