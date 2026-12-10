@@ -4862,6 +4862,59 @@ them was a wrong *explanation* rather than a wrong call.
      an `open()` that is neither a `with` item nor immediately `.close()`d.
      There are none left, and the run with `-W error::ResourceWarning` is clean.
 
+118. **A rule that could never match, and the check that asked the wrong
+     question (round 182).** `pyclassinformer/lib_classes.json` ships 486 exact
+     class names, one prefix (`std::`) and no regular expressions.  One of the
+     486 was `"_AFX_COLOR_STATE "` — with a space at the end, next to the entry
+     it was meant to be.  A class name comes from a mangled name and has no
+     space at either end, so that rule matched nothing: dead data in a file a
+     person edits by hand.
+
+     The check that exists for exactly this —
+     `test_the_shipped_rules_file_is_usable` — asked
+     `assertTrue(value.strip())`, which refuses an entry that is *all*
+     whitespace and accepts one that merely has some.  One word short, and the
+     padded rule lived in the file unnoticed.  Both are fixed: the entry is
+     gone, the assertion is `assertEqual(value, value.strip())`, and a test now
+     holds what the file is about — a rule with padding is a rule that can never
+     match (the checker matches whole names, so `"_AFX_COLOR_STATE "` answers
+     only for the string with the space, which no database produces).
+
+119. **The spelling job that failed on every push (round 182).** The repository
+     carries `.github/workflows/codespell.yml`, which runs codespell on every
+     push and pull request with `ignore_words_list: struc`.  Nothing in the
+     repository has ever run it — and codespell 2.4.3 on this tree exits **65**:
+     eleven findings, of which
+
+     * `ptd` is `ptr_type_data_t`, the local variable of `_ptr_to()`
+       (`ida_compat.py`), and `pTD` in `tests/fakepe.py` is the same word;
+     * `referers` is not a typo at all: it is the key of report version 1, which
+       the README and the tests quote *on purpose* when they say the misspelling
+       became `referrers`.
+
+     So the job has been red on every push since those words were written, and
+     the only thing that could have noticed is a person running codespell.  The
+     ignore list now names all three, with the reason for each in the workflow
+     itself, and `test_hygiene` holds the contract that can be held offline:
+     the list is exactly those three words, the job still runs on push and pull
+     request, and **every ignored word is still in the tree** — an exception for
+     a word nobody writes any more is a stale exception, which is how the
+     padded rule of item 118 survived too.  `codespell --ignore-words-list
+     struc,ptd,referers` now exits 0.
+120. **A paragraph written twice (round 182).** The prose of §8 of
+     `docs/inventory.md` is one paragraph per round, and round 181 wrote two:
+     the same story, once long and once short, side by side.  Nothing read it --
+     the number block below it is a walk's output and is compared, but the
+     prose above it was a person's account and was trusted.  The two are one
+     paragraph now, and `test_each_round_has_one_paragraph_of_the_prose` reads
+     §8 for a round named by two paragraphs, which is the same shape as the
+     duplicated key of round 82 and the stale number of round 181: a copy that
+     no gate compared with its original.  The same round had also added its
+     column to the table of §7 twice, once with the figure it had before the
+     round's last two tests (1688) and once with the figure it ended on (1692);
+     `test_the_table_of_rounds_has_one_column_per_round` now holds the header
+     and the width of every row.
+
 ## 5. The message channel (`print`)
 
 The plugin writes every warning and note with `print()`. That is a deliberate

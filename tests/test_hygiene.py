@@ -166,6 +166,25 @@ def unclosed_handles(source):
     return sorted(bad)
 
 
+#: the words the spelling job of the repository is told to ignore, and why each
+#: one is not a typo.  A word here that the tree no longer contains is a stale
+#: exception, and this list is compared with the workflow and with the tree
+#: (round 182: the job had been failing on every push since ``ptd`` and
+#: ``referers`` were written, and nothing in the repository ran it)
+IGNORED_SPELLINGS = {
+    "struc": "IDA's own spelling: idc.add_struc(), del_struc()",
+    "ptd": "ptr_type_data_t, the local of _ptr_to()",
+    "referers": "the key of report version 1, quoted on purpose",
+}
+
+
+def ignored_words(text):
+    """``[word]`` of ``ignore_words_list`` in the workflow ``text``."""
+    import re
+    match = re.search(r"ignore_words_list:\s*(\S+)", text)
+    return match.group(1).split(",") if match else []
+
+
 def nested_scopes(node):
     """Every def/class/lambda inside ``node``, at any depth."""
     found = []
@@ -360,6 +379,48 @@ class TestTheSourceItself(unittest.TestCase):
         self.assertEqual([1], unclosed_handles("text = open('a').read()\n"))
         self.assertEqual([], unclosed_handles("with open('a') as h:\n    t = h.read()\n"))
         self.assertEqual([], unclosed_handles("open('a', 'w').close()\n"))
+
+    def test_the_spelling_job_can_pass(self):
+        """The workflow is a claim about this tree, and nothing had checked it.
+
+        `.github/workflows/codespell.yml` runs codespell on every push.  The
+        ignore list it carries did not name ``ptd`` (``ptr_type_data_t`` in
+        `ida_compat.py`) or ``referers`` (the key the documentation quotes as
+        the old spelling), so every push of this repository failed the job --
+        for as long as those words have been written.  The list is a contract
+        with prose that a person printed once, so it is held here:
+        every word it ignores must still be in the tree, and every word of the
+        list must be one of the three this repository documents.
+        """
+        workflow = read(os.path.join(ROOT, ".github", "workflows",
+                                     "codespell.yml"))
+        words = ignored_words(workflow)
+        self.assertEqual(sorted(IGNORED_SPELLINGS), sorted(words))
+        self.assertIn("codespell", workflow)
+        for on in ("pull_request", "push"):
+            self.assertIn(on, workflow)
+        # an exception for a word the tree no longer has is a stale exception
+        sources = [os.path.join(ROOT, "README.md"), os.path.join(ROOT, "docs"),
+                   os.path.join(ROOT, "pyclassinformer"),
+                   os.path.join(ROOT, "tests"), os.path.join(ROOT, "tools")]
+        text = []
+        for path in sources:
+            if os.path.isfile(path):
+                text.append(read(path))
+                continue
+            for base, dirs, names in os.walk(path):
+                dirs[:] = [d for d in dirs if d not in (".git", "__pycache__")]
+                for name in names:
+                    if name.endswith((".py", ".md", ".json", ".yml")):
+                        text.append(read(os.path.join(base, name)))
+        everything = "\n".join(text)
+        for word, reason in IGNORED_SPELLINGS.items():
+            self.assertIn(word, everything, "%s: %s" % (word, reason))
+
+    def test_the_rule_still_sees_a_word_that_is_gone(self):
+        """The comparison above fails on a word the tree does not have."""
+        self.assertEqual(["struc"], ignored_words("with:\n  ignore_words_list: struc\n"))
+        self.assertEqual([], ignored_words("no list here\n"))
 
     def test_every_file_parses_as_python_38(self):
         """The README says "tested on Python 3.8"; this is the syntax half.

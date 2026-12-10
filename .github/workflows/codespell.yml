@@ -7,5 +7,11 @@ jobs:
       - uses: actions/checkout@v3
       - name: codespell
         uses: codespell-project/actions-codespell@v2
-        with: 
-            ignore_words_list: struc
+        with:
+          # struc: IDA's own spelling -- idc.add_struc(), del_struc()
+          # ptd:   ptr_type_data_t, the variable of _ptr_to() (ida_compat.py:344)
+          # referers: the key of report version 1, which the documentation quotes
+          #           on purpose when it says the misspelling became "referrers"
+          # (round 182: without the last two this job failed on every push, and
+          # nothing in the repository ran it)
+          ignore_words_list: struc,ptd,referers

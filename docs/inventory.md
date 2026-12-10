@@ -157,9 +157,9 @@ which of them are still open after round 165.
 
 ## 7. What this did to the numbers
 
-| Figure | Round 163 | Round 164 | Round 165 | Round 166 | Round 167 | Round 168 | Round 169 | Round 170 | Round 171 | Round 172 | Round 173 | Round 174 | Round 175 | Round 176 | Round 177 | Round 178 | Round 179 | Round 180 | Round 181 | Round 181 |
+| Figure | Round 163 | Round 164 | Round 165 | Round 166 | Round 167 | Round 168 | Round 169 | Round 170 | Round 171 | Round 172 | Round 173 | Round 174 | Round 175 | Round 176 | Round 177 | Round 178 | Round 179 | Round 180 | Round 181 | Round 182 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| tests | 1560 | 1565 | 1572 | 1606 | 1610 | 1621 | 1626 | 1629 | 1634 | 1637 | 1641 | 1643 | 1646 | 1650 | 1658 | 1667 | 1679 | 1687 | 1688 | 1692 |
+| tests | 1560 | 1565 | 1572 | 1606 | 1610 | 1621 | 1626 | 1629 | 1634 | 1637 | 1641 | 1643 | 1646 | 1650 | 1658 | 1667 | 1679 | 1687 | 1692 | 1697 |
 | statements / missed | 5806 / 181 | 5806 / 181 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5812 / 153 | 5814 / 148 | 5814 / 148 | 5814 / 148 |
 | branches / partial | 2338 / 175 | 2338 / 175 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 168 | 2340 / 168 | 2340 / 168 |
 | coverage | 95% | 95% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% |
@@ -240,20 +240,26 @@ load's name, `__del__` and the teardown's two as `cleanup`), and
 and the list ever differ -- so the list cannot shrink back to the package
 without saying so.
 
-Round 181 asked what counts as a test reading a sentence -- and docstrings did,
-which kept one line "read" for twenty rounds -- then found that the
-documentation's own copy of the nine checks' output had been three lines stale
-since round 175 (611 against 613) because the hand run was read through
-`tail -3`.  Two of those figures need no SDK and are now tests.  And a run with
-`-W error::ResourceWarning` printed seventy-two unclosed handles: one reader in
-`tools/sdk_check.py`, eight tests, and now a rule over every file.
+Round 182 ran the two things the repository ships and nothing here runs: the data
+file of known library classes, one of whose 486 exact rules is
+`"_AFX_COLOR_STATE "` -- a trailing space, next to the entry it was meant to be,
+so a rule that can never match, and the check for it asked only whether an entry
+was *all* whitespace, one word short of the question; and the spelling job in
+`.github/workflows/codespell.yml`, which has been failing on every push since
+`ptd` (``ptr_type_data_t``) and `referers` (the version-1 key the documentation
+quotes on purpose) were written.  Fixing the second found the third, here: round
+181 had left two paragraphs saying the same thing and a column of this table
+labelled twice, and nothing read either.
 
-Round 181 asked what counts as a test reading a sentence, and the answer was
-too generous: every string constant of `tests/` counted, docstrings included,
-so a paragraph about a sentence could keep it read.  One line -- the header
-of `report_menu_entries()` -- was living on a docstring and, once that was
-fixed, on twelve letters of an unrelated phrase.  The walk skips docstrings
-now and the line has a real assertion.
+Round 181 asked what counts as a test reading a sentence: a docstring did, so one
+line of `report_menu_entries()` had been "read" for twenty rounds by a paragraph
+about the bug that used to print it, and twelve letters of an unrelated phrase
+were the next best evidence.  The walk skips docstrings now and the line has a
+real assertion.  The same question turned up three more: the documentation's own
+copy of the checks' output had been three lines stale since round 175 (611
+against 613) because the hand run was read through `tail -3`; and
+`-W error::ResourceWarning` printed seventy-two unclosed handles.  Two of the
+stale figures need no SDK and are tests now, and every `open()` is closed.
 
 Round 180 asked the gate in front of the write: `document_problem()` has
 seventeen refusals and five had never been reached, and asking turned up the

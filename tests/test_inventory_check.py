@@ -540,6 +540,49 @@ class TestThisRepository(unittest.TestCase):
         value, out = self.quiet(inventory_check.counts)
         self.assertEqual(0, value, out)
 
+    def test_each_round_has_one_paragraph_of_the_prose(self):
+        """A round writes one paragraph after §7; round 181 wrote two.
+
+        Nothing read that prose, so a copy of a paragraph could sit beside the
+        paragraph it copies -- the same shape as the duplicated key of round 82
+        and the stale number of round 181, in the one part of the inventory that
+        is a person's account rather than a walk's output (round 182).
+        """
+        import re
+        with open(inventory_check.DOC, encoding="utf-8") as handle:
+            text = handle.read()
+        gate = text[text.index("## 8."):]
+        rounds = [int(number) for number in re.findall(r"^Round (\d+) ", gate, re.M)]
+        self.assertGreater(len(rounds), 10, "the prose no longer names its rounds")
+        # the order is not the point -- a paragraph is inserted where it belongs
+        # -- but a round named twice is a paragraph written twice
+        self.assertEqual(sorted(set(rounds), reverse=True), sorted(rounds, reverse=True),
+                         "a round is named by two paragraphs: %s"
+                         % ([n for n in set(rounds) if rounds.count(n) > 1],))
+
+    def test_the_table_of_rounds_has_one_column_per_round(self):
+        """The header of §7 had "Round 181" twice, and the stray column held a
+        figure from the middle of that round (1688, before its last two tests).
+
+        The count block below the table is a walk's output and is compared;
+        the table itself was read by nobody, so a column could be added with the
+        wrong label and a value from an afternoon (round 182).
+        """
+        import re
+        with open(inventory_check.DOC, encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+        start = next(i for i, line in enumerate(lines) if line.startswith("| Figure |"))
+        end = start
+        while end < len(lines) and lines[end].startswith("|"):
+            end += 1
+        table = lines[start:end]
+        labels = [cell.strip() for cell in table[0].split("|")[1:-1]]
+        rounds = [int(re.search(r"\d+", label).group()) for label in labels[1:]]
+        self.assertEqual(rounds, sorted(set(rounds)), "a round has two columns: %s" % (labels,))
+        self.assertGreater(rounds[-1], 170, "the table stopped growing")
+        widths = {len(line.split("|")) for line in table}
+        self.assertEqual(len(widths), 1, "a row of the table has a column fewer: %s" % (widths,))
+
     def test_every_removal_is_named_in_the_document(self):
         """The four arguments of round 166 are in §3 by name."""
         with open(inventory_check.DOC, encoding="utf-8") as handle:

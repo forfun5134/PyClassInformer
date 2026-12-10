@@ -1189,10 +1189,28 @@ class TestLibraryClasses(unittest.TestCase):
             self.assertIsInstance(values, list, key)
             for value in values:
                 self.assertIsInstance(value, str, key)
-                self.assertTrue(value.strip(), key)
+                # a rule with a space at either end can never match a class
+                # name: the shipped file had ``"_AFX_COLOR_STATE "`` and this
+                # only asked whether the entry was all whitespace (round 182)
+                self.assertEqual(value, value.strip(), key)
             self.assertEqual(len(values), len(set(values)), key)
         for pattern in data.get("regex", []):
             re.compile(pattern)               # a broken rule would never match
+
+    def test_a_rule_with_a_space_at_its_end_can_never_match(self):
+        """Why the check above is about padding and not only about emptiness.
+
+        A class name comes from a mangled name: it has no space at either end.
+        A rule written with one therefore matches nothing at all -- the shipped
+        file had ``"_AFX_COLOR_STATE "``, next to the entry it was meant to be,
+        and the check that was supposed to catch it asked only whether the rule
+        was all whitespace (round 182).
+        """
+        checker = self.libchk.lib_classes_checker_t(self._write(
+            {"=": ["_AFX_COLOR_STATE ", "CWinApp"], "startswith": [], "regex": []}))
+        self.assertFalse(checker.is_class_lib("_AFX_COLOR_STATE"))
+        self.assertTrue(checker.is_class_lib("_AFX_COLOR_STATE "))
+        self.assertTrue(checker.is_class_lib("CWinApp"))
 
     def test_the_default_rules_recognize_stl_and_mfc(self):
         checker = self.libchk.lib_classes_checker_t()
