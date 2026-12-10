@@ -51,6 +51,9 @@ def probe(row):
 def probe_two():
     \"\"\"Does `9.2` answer?\"\"\"
     print("[9.2] two")
+
+
+PROBES = (probe_two,)
 """
 
 INVENTORY = """\
@@ -166,10 +169,72 @@ class TestTheProbes(Walked):
         self.assertIn("tools/ida_probe.py probes row 9.9, which is not in the "
                       "checklist", self.problems())
 
-    def test_the_real_probe_script_compiles(self):
-        """It runs inside IDA, so a syntax error would be found by a person."""
+    def test_the_probes_the_script_is_told_to_run_are_the_ones_it_defines(self):
+        """Round 190: the decorator is read by four rules, ``PROBES`` by ``main()``.
+
+        Nothing held the two together.  A probe could be written, counted as the
+        evidence of its row, and never executed -- which is the same shape as the
+        defect row 9.37's probe had before round 189, one level up.
+        """
+        self.assertEqual([], rows_check.orphans(self.root))
+        self.assertEqual(["probe_two"], rows_check.listed(self.root))
+
+    def test_a_probe_that_is_not_in_the_tuple_is_a_complaint(self):
+        self.write(rows_check.PROBES, PROBES.replace("PROBES = (probe_two,)",
+                                                     "PROBES = ()"))
+        self.assertIn("tools/ida_probe.py defines probe_two() for row 9.2 and "
+                      "PROBES does not run it", self.problems())
+
+    def test_a_script_without_a_tuple_runs_nothing_and_says_so(self):
+        self.write(rows_check.PROBES, PROBES.replace("\n\nPROBES = (probe_two,)\n",
+                                                     "\n"))
+        self.assertIn("tools/ida_probe.py has no PROBES tuple, so none of its "
+                      "@probe functions runs (1 of them)", self.problems())
+
+    def test_a_name_in_the_tuple_that_is_not_a_probe_is_a_complaint(self):
+        self.write(rows_check.PROBES, PROBES.replace(
+            "PROBES = (probe_two,)", "PROBES = (probe_two, probe_nine)"))
+        self.assertIn("tools/ida_probe.py's PROBES names probe_nine(), which is "
+                      "not a @probe function", self.problems())
+
+    def test_a_probe_the_tuple_runs_twice_is_a_complaint(self):
+        self.write(rows_check.PROBES, PROBES.replace(
+            "PROBES = (probe_two,)", "PROBES = (probe_two, probe_two)"))
+        self.assertIn("tools/ida_probe.py's PROBES runs probe_two() twice",
+                      self.problems())
+
+    def test_a_script_that_is_not_there_runs_nothing(self):
+        os.remove(os.path.join(self.root, rows_check.PROBES))
+        self.assertIsNone(rows_check.listed(self.root))
+        self.assertEqual({}, rows_check.probes(self.root))
+        self.assertEqual([], rows_check.orphans(self.root))
+
+    def test_a_tuple_that_is_not_a_tuple_runs_nothing(self):
+        """``PROBES = probe_two`` is a name, not a list of them: nothing runs."""
+        self.write(rows_check.PROBES, PROBES.replace("PROBES = (probe_two,)",
+                                                     "PROBES = probe_two"))
+        self.assertEqual([], rows_check.listed(self.root))
+        self.assertIn("tools/ida_probe.py defines probe_two() for row 9.2 and "
+                      "PROBES does not run it", self.problems())
+
+    def test_a_script_with_no_probe_at_all_is_quiet(self):
+        self.write(rows_check.PROBES, "\"\"\"Nothing to run yet.\"\"\"\n\nSOMETHING = 1\n")
+        self.assertEqual([], rows_check.orphans(self.root))
+
+    def test_the_real_probe_script_compiles_and_runs_its_probes(self):
+        """It runs inside IDA, so a syntax error would be found by a person.
+
+        Round 190 added the second half: the file compiles *and* the tuple
+        ``main()`` iterates is the one its decorators define -- compiling a
+        script whose probes are never run was the shape this test could not see.
+        """
         with open(os.path.join(ROOT, rows_check.PROBES), encoding="utf-8") as handle:
-            compile(handle.read(), rows_check.PROBES, "exec")
+            source = handle.read()
+        code = compile(source, rows_check.PROBES, "exec")
+        self.assertEqual("<module>", code.co_name)
+        self.assertEqual([], rows_check.orphans(ROOT))
+        self.assertTrue(rows_check.listed(ROOT),
+                        "the script should run the probes it defines")
 
 
 class TestARootThatIsNotTheRepository(unittest.TestCase):

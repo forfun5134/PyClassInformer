@@ -42,7 +42,11 @@ def probe(row):
                 _say(row, "the probe itself failed in this session:")
                 traceback.print_exc()
             return None
+        #: what the row is and which function answers it, for a report that has
+        #: to name the probe it read (``run.row`` since round 175, ``function``
+        #: since round 190, when the tuple was checked against the decorators)
         run.row = row
+        run.function = function
         return run
     return wrap
 

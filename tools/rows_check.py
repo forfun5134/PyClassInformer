@@ -12,7 +12,7 @@ said "a real binary where two prefixes fit", which was not a row at all.  A
 question that no row asks is a question nobody will check, and the citation is
 the only link a reader has.
 
-The three invariants, and the reason for each:
+The invariants, and the reason for each:
 
 * the ids of the checklist are contiguous per section and appear once -- a row
   renumbered by hand changes the meaning of every citation of it;
@@ -23,11 +23,15 @@ The three invariants, and the reason for each:
   caught both of the round 167 slips;
 * every row §6 names has a probe in ``tools/ida_probe.py``, and every probe there
   is a row of the checklist -- a doubt is evidence somebody can collect, and the
-  probe is the script that collects it.
+  probe is the script that collects it;
+* every ``@probe`` function is in the script's ``PROBES`` tuple, and ``PROBES``
+  names nothing else -- round 190: the decorator is what the first four rules
+  read, and ``PROBES`` is what ``main()`` runs, so a probe could be written,
+  counted by this file and never executed by anything.
 
 Usage::
 
-    python3 tools/rows_check.py check        # exit code 1 on any of the three
+    python3 tools/rows_check.py check        # exit code 1 on any complaint
 """
 
 import argparse
@@ -133,6 +137,55 @@ def probes(root):
     return found
 
 
+def listed(root):
+    """``[name]``: the functions the script's ``PROBES`` tuple runs.
+
+    ``None`` when the file has no ``PROBES`` assignment at all -- a script whose
+    every probe is decorated and none is run is the case round 190 added.
+    """
+    path = pathlib.Path(root) / PROBES
+    if not path.exists():
+        return None
+    tree = ast.parse(path.read_text(encoding="utf-8"), PROBES)
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Assign):
+            continue
+        if not any(isinstance(target, ast.Name) and target.id == "PROBES"
+                   for target in node.targets):
+            continue
+        if not isinstance(node.value, (ast.Tuple, ast.List)):
+            return []
+        return [element.id for element in node.value.elts
+                if isinstance(element, ast.Name)]
+    return None
+
+
+def orphans(root):
+    """The probes that never run, and the names of ``PROBES`` that are not probes."""
+    decorated = probes(root)                     # {row id: function name}
+    runs = listed(root)
+    if not decorated:
+        return []
+    if runs is None:
+        return ["%s has no PROBES tuple, so none of its @probe functions runs "
+                "(%d of them)" % (PROBES, len(decorated))]
+    problems = []
+    for row, function in sorted(decorated.items()):
+        if function not in runs:
+            problems.append("%s defines %s() for row %s and PROBES does not run it"
+                            % (PROBES, function, row))
+    known = set(decorated.values())
+    seen = set()
+    for function in runs:
+        if function not in known:
+            problems.append("%s's PROBES names %s(), which is not a @probe function"
+                            % (PROBES, function))
+        elif function in seen:
+            problems.append("%s's PROBES runs %s() twice" % (PROBES, function))
+        seen.add(function)
+    return problems
+
+
 def unsettled(root):
     """``[doubt]``: a row of the inventory's §6 that names no row and no ``nothing``."""
     text = (pathlib.Path(root) / INVENTORY).read_text(encoding="utf-8")
@@ -176,6 +229,7 @@ def check(root):
             if number not in probed:
                 problems.append("§6's \"%s\" is row %s, and %s does not probe it"
                                 % (doubt, number, PROBES))
+    problems.extend(orphans(root))
     return problems
 
 
