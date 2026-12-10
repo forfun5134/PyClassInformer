@@ -92,15 +92,37 @@ import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-#: Files cited in the docs that belong to this repository, not to the SDK.
-LOCAL_FILES = {
-    "image.py", "harness.py", "fakepe.py", "structstore.py", "rtti_parser.py",
-    "pci_port.py", "pci_utils.py", "pci_report.py", "pci_annotate.py",
-    "pci_chooser.py", "pci_config.py", "pci_config_form.py", "qtutils.py",
-    "ida_compat.py", "mc_tree.py", "msvc_rtti.py", "dirtree_utils.py",
-    "method_classifier.py", "get_func_colors.py", "lib_classes_checker.py",
-    "pyclassinformer.py", "pyclassinformer_plugin.py",
-}
+def local_files(root=None):
+    """The ``.py`` files a document may cite that belong to this repository.
+
+    It was a hand-written set of twenty-two names until round 192, and a round
+    that cited a *test* -- ``test_utils.py:408-414`` in §5 of
+    `docs/inventory.md` -- was reported as "no such file in the SDK": the tool
+    builds the vocabulary of SDK names from the headers, and any other name with
+    a line number was assumed to be one.  The folders are the list instead, so a
+    test file, a tool and a new module are covered the day they appear::
+
+        pyclassinformer/*.py  tools/*.py  tests/*.py  pyclassinformer_plugin.py
+
+    ``tests/mock_ida/`` is deliberately **not** in it.  Its modules are *called*
+    ``idc.py``, ``ida_kernwin.py``, ``idautils.py``, and a document that writes
+    ``apidoc/ida_kernwin.py:236`` or ``python/idc.py:4130`` is citing the SDK's
+    Python layer -- which this tool does resolve, and which has to stay in the
+    SDK's half of the question.
+    """
+    names = {"pyclassinformer_plugin.py"}
+    for folder in ("pyclassinformer", "tools", "tests"):
+        directory = os.path.join(root or REPO, folder)
+        if not os.path.isdir(directory):
+            continue
+        for name in os.listdir(directory):
+            if name.endswith(".py"):
+                names.add(name)
+    return names
+
+
+#: kept as a name other rounds and tests read
+LOCAL_FILES = local_files()
 
 
 class Sdk(object):

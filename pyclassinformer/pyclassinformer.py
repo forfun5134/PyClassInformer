@@ -26,7 +26,7 @@ import pyclassinformer.pci_annotate as pci_annotate
 
 
 def _failure_site(tb=None):
-    """``msvc_rtti.py:1234 in parse()``: the innermost frame of the failure.
+    """``msvc_rtti.py:1895 in parse()``: the innermost frame of the failure.
 
     Python prints the traceback itself (``traceback.print_exc()``), and those
     lines carry no prefix: in a shared output window -- or in the IDALOG file

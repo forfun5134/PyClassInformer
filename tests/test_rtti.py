@@ -371,7 +371,7 @@ class TestTheStructuresThatRaise(unittest.TestCase):
     ``create_struct()`` is called through :mod:`pyclassinformer.ida_compat`, and
     an *exception* there is not the ``False`` of the rows above: the parser falls
     back to a layout computed from the member list and keeps going
-    (``msvc_rtti.py:980-986``).  Nothing tested that sentence, so nothing would
+    (``msvc_rtti.py:1009-1016``).  Nothing tested that sentence, so nothing would
     have noticed it going away.
     """
 
