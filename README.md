@@ -98,7 +98,7 @@ answers are not per database).
 
 ## Installation
 Put "pyclassinformer_plugin.py" and "pyclassinformer" folder including the files under it into the "plugins" folder of IDA's user directory ($IDAUSR).  
-If you use IDA 8.5 or later and want to manage this plugin with a directory, make a directory like "pci_plugin" in "plugins", copy "ida-plugin.json" into it as well as the files and the folders above.
+If you use IDA 8.5 or later and want to manage this plugin with a directory, make a directory like "pci_plugin" in "plugins", copy "ida-plugin.json" into it as well as the files and the folders above.  The manifest names "pyclassinformer_plugin.py" as its entry point and carries the same version the plugin reports; a test keeps the two in step.
 
 **Updating an old copy.** Replace *both* `pyclassinformer_plugin.py` and the
 whole `pyclassinformer` folder: the plugin's modules are loaded from that folder,
@@ -1918,7 +1918,7 @@ defines, and `MAX_BASE_CLASSES` -- the one bound no test had ever reached.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list and the official examples), with the file and line that documents
-each one — and the 120 things that comparison fixed. Round 112 also turned the
+each one — and the 124 things that comparison fixed. Round 112 also turned the
 sweep on `pyclassinformer_plugin.py` itself: the file IDA loads was outside it,
 so its calls and citations were the only ones nobody had compared, and the two
 names it had never mentioned (`detach_action_from_toolbar`, `unregister_timer`)

@@ -165,6 +165,49 @@ class TestTheDocsAreWellFormed(unittest.TestCase):
             label = line[2:].split("  ")[0].rstrip()
             self.assertLessEqual(len(label), 42, line)
 
+    def test_every_local_link_points_at_a_file_that_is_there(self):
+        """A document that links to a file nobody has is a broken picture.
+
+        The links are the images, the three documents and the icon -- and the
+        case matters: ``/images/Result.png`` is the same file on macOS and no
+        file at all on Linux, which is where the plugin is also run (round 183).
+        """
+        links = 0
+        for name in ("README.md", os.path.join("docs", "inventory.md"),
+                     os.path.join("docs", "ida-9.5-api-check.md"),
+                     os.path.join("docs", "real-ida-checks.md"),
+                     os.path.join("tests", "README.md")):
+            path = os.path.join(ROOT, name)
+            text = read(path)
+            for target in re.findall(r"\]\(([^)\s]+)\)", text):
+                if target.startswith(("http://", "https://", "mailto:", "#")):
+                    continue
+                full = os.path.normpath(os.path.join(ROOT, target.lstrip("/")))
+                self.assertTrue(os.path.isfile(full), (name, target))
+                # the same name, letter for letter, in its folder
+                self.assertIn(os.path.basename(full), os.listdir(os.path.dirname(full)),
+                              (name, target))
+                links += 1
+        self.assertGreater(links, 20, "the README links more than this")
+
+    def test_every_image_is_shown_by_a_document(self):
+        """A screenshot nothing links was never corrected, only abandoned.
+
+        ``images/config.png`` was the options form with six of its thirteen
+        boxes and the labels of the round that added them; the README stopped
+        linking it when the form grew, and the file stayed (round 183).
+        """
+        shown = set()
+        for name in ("README.md", os.path.join("docs", "inventory.md"),
+                     os.path.join("docs", "ida-9.5-api-check.md"),
+                     os.path.join("docs", "real-ida-checks.md")):
+            for target in re.findall(r"\]\(([^)\s]+)\)", read(os.path.join(ROOT, name))):
+                shown.add(os.path.basename(target.split("#")[0]))
+        images = os.listdir(os.path.join(ROOT, "images"))
+        self.assertGreater(len(images), 5, "the README shows its screenshots")
+        self.assertEqual([], sorted(name for name in images if name not in shown),
+                         "an image no document shows")
+
     def test_the_columns_of_the_csv_are_the_ones_the_readme_lists(self):
         import harness
         harness.reset_modules()      # also puts the plugin package on sys.path

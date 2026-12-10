@@ -2128,10 +2128,29 @@ class TestTheExportedFolder(unittest.TestCase):
         self.assertIn("(it is not a file of an export folder)", out)
 
     def test_a_record_without_a_folder_says_so(self):
-        self.write('{"format": "pyclassinformer-export", "last_dir": 5}')
+        self.write('{"format": "pyclassinformer-export", "format_version": 1, '
+                   '"last_dir": 5}')
         value, out = harness.capture_stdout(self.config.export_dir, self.path)
         self.assertEqual("", value)
         self.assertIn("(it holds no folder)", out)
+
+    def test_a_record_of_another_version_is_refused(self):
+        """The record declares a version; the reader used to ignore it.
+
+        A newer plugin on the same folder writes what a newer version means
+        (round 183).
+        """
+        self.write('{"format": "pyclassinformer-export", "format_version": 2, '
+                   '"last_dir": "/tmp"}')
+        value, out = harness.capture_stdout(self.config.export_dir, self.path)
+        self.assertEqual("", value)
+        self.assertIn("(it is format_version 2, and this plugin reads 1)", out)
+
+    def test_a_record_without_a_version_is_refused(self):
+        self.write('{"format": "pyclassinformer-export", "last_dir": "/tmp"}')
+        value, out = harness.capture_stdout(self.config.export_dir, self.path)
+        self.assertEqual("", value)
+        self.assertIn("(it has no format_version)", out)
 
     def test_a_folder_that_is_gone_is_silent(self):
         """The record is right and the disk changed: nothing to warn about."""
@@ -2512,10 +2531,43 @@ class TestTheSavedOptions(unittest.TestCase):
                       out)
 
     def test_a_file_without_options_says_so(self):
-        self.write('{"format": "pyclassinformer-options"}')
+        self.write('{"format": "pyclassinformer-options", "format_version": 1}')
         value, out = harness.capture_stdout(self.config.saved, self.path)
         self.assertIsNone(value)
         self.assertIn("(it holds no options)", out)
+
+    def test_a_file_of_another_version_is_refused(self):
+        """Both files declare a version, and both readers ignored it.
+
+        Two machines, one plugin folder, one of them updated: the newer copy
+        wrote ``pci_options.json`` with a version this copy does not know, and
+        this copy applied it to its own option names as if they still meant the
+        same thing (round 183).
+        """
+        self.write('{"format": "pyclassinformer-options", "format_version": 2, '
+                   '"options": {"verbose": true}}')
+        value, out = harness.capture_stdout(self.config.saved, self.path)
+        self.assertIsNone(value)
+        self.assertIn("(it is format_version 2, and this plugin reads 1)", out)
+        self.assertEqual(1, out.count("Warning:"))
+
+    def test_a_file_without_a_version_is_refused(self):
+        self.write('{"format": "pyclassinformer-options", "options": {"verbose": true}}')
+        value, out = harness.capture_stdout(self.config.saved, self.path)
+        self.assertIsNone(value)
+        self.assertIn("(it has no format_version)", out)
+
+    def test_a_flag_is_not_a_version(self):
+        """``True`` is an ``int`` and equals 1: the trap of round 180.
+
+        A file that says ``"format_version": true`` says no version at all, and
+        is refused rather than read as version 1.
+        """
+        self.write('{"format": "pyclassinformer-options", "format_version": true, '
+                   '"options": {"verbose": true}}')
+        value, out = harness.capture_stdout(self.config.saved, self.path)
+        self.assertIsNone(value)
+        self.assertIn("(it has no format_version)", out)
 
     def test_a_file_that_cannot_be_written_says_so(self):
         """A read-only plugin folder must not look like a saved setting."""

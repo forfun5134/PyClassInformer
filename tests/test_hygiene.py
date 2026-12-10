@@ -11,6 +11,7 @@ lines is seen as well as a one-line one.
 """
 
 import ast
+import json
 import os
 import unittest
 
@@ -294,6 +295,69 @@ def plugin_sources():
     paths += [os.path.join(package, name) for name in sorted(os.listdir(package))
               if name.endswith(".py")]
     return [(os.path.relpath(path, ROOT), read(path)) for path in paths]
+
+
+class TestTheManifest(unittest.TestCase):
+    """``ida-plugin.json``: the file that says how IDA 8.5+ should load this.
+
+    The README's installation section tells a user to copy it beside the plugin,
+    and nothing in the repository read it: not its syntax, not the name it
+    gives, not the file it points at, not the version it declares -- a version
+    the plugin already prints and writes into every report (round 183).
+    """
+
+    def setUp(self):
+        self.root = ROOT
+        self.manifest = json.loads(read(os.path.join(ROOT, "ida-plugin.json")))
+
+    @staticmethod
+    def _module_constant(name, path):
+        """The value of a module-level ``name = "..."`` without importing it."""
+        import ast
+        for node in ast.parse(read(path)).body:
+            if isinstance(node, ast.Assign) and len(node.targets) == 1:
+                target = node.targets[0]
+                if isinstance(target, ast.Name) and target.id == name:
+                    return ast.literal_eval(node.value)
+        raise AssertionError("%s is not in %s" % (name, path))
+
+    def test_it_is_a_descriptor_of_version_one(self):
+        self.assertEqual(1, self.manifest["IDAMetadataDescriptorVersion"])
+        self.assertEqual(sorted(self.manifest), ["IDAMetadataDescriptorVersion", "plugin"])
+        self.assertEqual(sorted(self.manifest["plugin"]),
+                         ["entryPoint", "name", "version"])
+
+    def test_the_name_is_the_one_the_plugin_prints(self):
+        """``wanted_name`` is what every menu entry and every report says."""
+        import ast
+        plugin = os.path.join(ROOT, "pyclassinformer_plugin.py")
+        wanted = None
+        for node in ast.walk(ast.parse(read(plugin))):
+            if isinstance(node, ast.Assign) and len(node.targets) == 1:
+                target = node.targets[0]
+                if isinstance(target, ast.Name) and target.id == "wanted_name":
+                    wanted = ast.literal_eval(node.value)
+        self.assertIsNotNone(wanted, "the plugin no longer names itself")
+        self.assertEqual(wanted, self.manifest["plugin"]["name"])
+
+    def test_the_entry_point_is_a_file_that_defines_the_entry(self):
+        """A name with the wrong case is no file at all on Linux."""
+        entry = self.manifest["plugin"]["entryPoint"]
+        self.assertIn(entry, os.listdir(ROOT))
+        text = read(os.path.join(ROOT, entry))
+        self.assertIn("def PLUGIN_ENTRY(", text)
+        self.assertNotIn(os.sep, entry, "a nested entry point is not what IDA copies")
+
+    def test_the_version_is_the_one_the_reports_carry(self):
+        """Two numbers for one plugin: the manifest must not invent its own."""
+        version = self._module_constant(
+            "PLUGIN_VERSION", os.path.join(ROOT, "pyclassinformer", "pci_report.py"))
+        self.assertEqual(version, self.manifest["plugin"]["version"])
+        # and the installation section names both files, so a reader can find them
+        readme = read(os.path.join(ROOT, "README.md"))
+        section = readme[readme.index("## Installation"):readme.index("**Updating an old copy.**")]
+        self.assertIn("ida-plugin.json", section)
+        self.assertIn(self.manifest["plugin"]["entryPoint"], section)
 
 
 class TestTheSourceItself(unittest.TestCase):
