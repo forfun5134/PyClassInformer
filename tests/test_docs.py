@@ -473,6 +473,35 @@ class TestTheNumbersThisDocumentQuotes(unittest.TestCase):
         self.assertIn("docs/inventory.md", self.document())
 
 
+class TestTheUnresolvableParagraph(unittest.TestCase):
+    """The paragraph that says what the unresolvable callables are.
+
+    Round 186: it quoted **214** / **151** / **63** from the round that wrote it
+    while the block ten lines above it said 224 / 173 / 39 / 12.  The §1 table
+    rows are compared with the block (`counts`'s prose check); this paragraph,
+    in §4, was compared with nothing.
+    """
+
+    def document(self):
+        with open(os.path.join(ROOT, "docs", "ida-9.5-api-check.md"),
+                  encoding="utf-8") as handle:
+            return handle.read()
+
+    def test_the_figures_are_the_ones_the_block_quotes(self):
+        doc = self.document()
+        block = re.search(r"^signatures: \d+ callables.*$", doc, re.M)
+        self.assertIsNotNone(block, "the block no longer quotes the signatures line")
+        figures = set(re.findall(r"\b(\d+)\b", block.group(0)))
+        head = doc.split("still unresolvable are not one thing", 1)[0]
+        paragraph = head.rsplit("\n\n", 1)[-1]
+        bolded = re.findall(r"\*\*(\d+)\*\*", paragraph)
+        self.assertTrue(bolded, "the paragraph quotes no figure at all")
+        for figure in bolded:
+            self.assertIn(figure, figures,
+                          "the paragraph says %s, the block says %s"
+                          % (figure, ", ".join(sorted(figures))))
+
+
 class TestTheTestReadme(unittest.TestCase):
     """``tests/README.md`` describes the suite, so it has to know all of it.
 

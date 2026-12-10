@@ -81,6 +81,7 @@ status is 1 when a check finds a problem, 0 otherwise.
 
 import argparse
 import ast
+import collections
 import contextlib
 import glob
 import io
@@ -910,52 +911,194 @@ def deprecated_verdicts(deprecated):
 # --------------------------------------------------------------------------
 # surface
 # --------------------------------------------------------------------------
-def _mock_names():
-    """(name, where) for every module, function, class, member and constant."""
-    names = set()
+def _walk_names(body, module, owner, out):
+    """Every name a module body (or a class body) defines, at any depth.
+
+    ``if``/``try`` matter: the model puts a class under a ``try`` when the
+    import it needs may be missing.  A ``def`` inside a ``def`` is not walked --
+    a name that only exists while a call runs is not part of the model's
+    surface.
+    """
+    for node in body:
+        if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+            out.setdefault(node.name, (module, owner))
+            if isinstance(node, ast.ClassDef):
+                _walk_names(node.body, module, owner + node.name + ".", out)
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id.isupper():
+                    out.setdefault(target.id, (module, owner))
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) \
+                and node.target.id.isupper():
+            out.setdefault(node.target.id, (module, owner))
+        elif isinstance(node, (ast.If, ast.Try, ast.With, ast.For, ast.While)):
+            for field in ("body", "orelse", "finalbody"):
+                _walk_names(getattr(node, field, None) or [], module, owner, out)
+            for handler in getattr(node, "handlers", None) or []:
+                _walk_names(handler.body, module, owner, out)
+
+
+def _mock_name_sites():
+    """``name -> (module, owner)`` for every name the model defines.
+
+    The owner is the class a member belongs to (``Form.``), so a report can say
+    *where* in the model a name lives.  The first site wins, so a name two
+    classes both define is reported under one of them -- the model's names are a
+    set, and a second ``_children`` is the same name as the first.
+    """
+    sites = {}
     for path in mock_sources():
         module = os.path.basename(path)[:-3]
-        names.add(module)
+        sites.setdefault(module, (module, ""))
         try:
             tree = ast.parse(read_text(path))
         except SyntaxError:
             continue
-        for node in tree.body:
-            if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
-                names.add(node.name)
-            elif isinstance(node, ast.Assign):
-                for target in node.targets:
-                    if isinstance(target, ast.Name) and target.id.isupper():
-                        names.add(target.id)
-            if isinstance(node, ast.ClassDef):
-                for sub in node.body:
-                    if isinstance(sub, ast.FunctionDef):
-                        names.add(sub.name)
-                    elif isinstance(sub, ast.Assign):
-                        for target in sub.targets:
-                            if isinstance(target, ast.Name) and target.id.isupper():
-                                names.add(target.id)
-    return names
+        _walk_names(tree.body, module, "", sites)
+    return sites
 
 
-def check_surface(sdk):
+def _mock_names():
+    """Every module, function, class, member and constant the model defines.
+
+    The walk used to read the module body and one level of a class body, which
+    hid three names -- ``Form.FormChangeCb``, ``Form.RadGroupControl`` and
+    ``Form.ChkGroupControl``, classes inside a class -- from every check that
+    asks about the model's names: the same typo in one of them (a name IDA has,
+    misspelt) left the report at 613 names and exit 0 (round 186).
+    """
+    return set(_mock_name_sites())
+
+
+#: A name the model exposes, the SDK does not have, and no rule below explains,
+#: with the reason it is allowed to be there.  Two names so far, both set rather
+#: than written to: ``IDB_PATH`` is the path the tests move the session to, and
+#: ``NAME_CHARS`` is a *rule* the model applies (which characters a name may
+#: hold), not a constant IDA has.
+SURFACE_EXPLAINED = {
+    "IDB_PATH": "a knob of the model's own: the path the tests move the session "
+                "to (`tests/harness.py`)",
+    "NAME_CHARS": "a rule of the model's own: the characters it allows in a name",
+}
+
+
+def _written_names():
+    """``name -> [file]`` for the names something *writes to*, not only reads.
+
+    A name IDA has is a value; a name the model keeps for its own bookkeeping is
+    written to -- appended to, updated, counted up.  The file is part of the
+    answer, so the report can point at the write.  The evidence holds only those
+    *container* writes: a bare ``NAME =`` is what every constant's own definition
+    looks like, and ``module.NAME = f`` is how a test swaps a function out --
+    neither says the name is a record (round 186).
+    """
+    patterns = (r"\b([A-Za-z_]\w*)\s*\.\s*(?:append|extend|update|clear|pop|"
+                r"remove|add|discard|setdefault|insert)\b",
+                r"\b([A-Za-z_]\w*)\s*\[[^\]]*\]\s*=[^=]",
+                r"\b([A-Za-z_]\w*)\s*(?:\+=|-=|\|=)",
+                r"setattr\([^,]+,\s*[\"']([A-Za-z_]\w*)[\"']")
+    written = {}
+    for path in glob.glob(os.path.join(REPO, "tests", "**", "*.py"), recursive=True) \
+            + mock_sources():
+        text = read_text(path)
+        for pattern in patterns:
+            for name in re.findall(pattern, text):
+                written.setdefault(name, set()).add(os.path.relpath(path, REPO))
+    return {name: sorted(files) for name, files in written.items()}
+
+
+#: What a name of the model is, when the SDK does not have it.  The order the
+#: rules are tried in is the order of this tuple.
+SURFACE_RULES = (
+    ("private", "the model's own, spelled with the leading underscore its "
+                "copies of IDA's names do not use"),
+    ("double", "the double's own machinery, named ``MOCK_`` so it cannot be "
+               "taken for IDA's"),
+    ("module", "a module of the model, not a module of IDA"),
+    ("database", "a member of the model's own database, not a name IDA has"),
+    ("written", "a record the model keeps, written at"),
+)
+
+
+def surface_rule(name, site, written):
+    """``(rule, why)`` for a model-only name, or ``(None, None)`` for a defect."""
+    if name in SURFACE_EXPLAINED:
+        return "table", SURFACE_EXPLAINED[name]
+    module = (site or ("", ""))[0]
+    if name.startswith("_"):
+        return "private", SURFACE_RULES[0][1]
+    if name.startswith("MOCK_"):
+        return "double", SURFACE_RULES[1][1]
+    if site and module == name and not (site[1] or ""):
+        return "module", SURFACE_RULES[2][1]
+    if module in ("image", "structstore"):
+        return "database", SURFACE_RULES[3][1]
+    if name in written:
+        return "written", "%s `%s`" % (SURFACE_RULES[4][1],
+                                       "`, `".join(written[name][:2]))
+    return None, None
+
+
+#: A header comment mentions a name without declaring it, and a comment is
+#: exactly where a *near* miss of a real name is written down ("same as
+#: get_32bit"): a name the model invents was "in the SDK" if any comment said
+#: it.  The search reads the code, not the prose around it.
+COMMENT_BLOCK = re.compile(r"/\*.*?\*/", re.S)
+COMMENT_LINE = re.compile(r"//[^\n]*")
+
+
+def without_comments(text):
+    """``text`` with its C comments removed, so a mention is not a definition."""
+    return COMMENT_LINE.sub(" ", COMMENT_BLOCK.sub(" ", text))
+
+
+def check_surface(sdk, verbose=False, strict=True):
+    """Every name the model exposes, against the SDK's own names.
+
+    A mock name the SDK does not have is either the model's own (its records,
+    its database, a private helper) or a defect -- a name the plugin will look
+    for on a real IDA and not find.  The check used to print all of them on one
+    line and return 0, so the list that explained nothing looked like the list
+    that explained everything, and it grew from 84 to 90 names over rounds 137
+    to 154 with no gate noticing (round 186).
+    """
     exported = sdk.brief()
-    header_text = "\n".join(sdk.lines(p) and "\n".join(sdk.lines(p)) or "" for p in sdk.headers())
+    header_text = without_comments(
+        "\n".join("\n".join(sdk.lines(p) or []) for p in sdk.headers()))
     python_text = ""
     for base, _dirs, files in os.walk(os.path.join(sdk.idapython)):
         for filename in files:
             if filename.endswith(".py"):
                 python_text += read_text(os.path.join(base, filename))
+    sites = _mock_name_sites()
+    written = _written_names()
     missing = []
-    for name in sorted(_mock_names()):
+    for name in sorted(sites):
         if name in exported or re.search(r"\b" + re.escape(name) + r"\b", header_text) \
                 or re.search(r"\b" + re.escape(name) + r"\b", python_text):
             continue
         missing.append(name)
-    print("surface: %d names the model exposes, %d of them not in the SDK:"
-          % (len(_mock_names()), len(missing)))
-    print("  " + ", ".join(missing))
-    return 0
+    reasons = {name: surface_rule(name, sites[name], written) for name in missing}
+    unaccounted = [name for name in missing if reasons[name][0] is None]
+    # a name the table explains but the SDK has now is a stale answer
+    stale = sorted(name for name in SURFACE_EXPLAINED if name not in set(missing)) \
+        if strict else []
+    tally = collections.Counter(reasons[name][0] for name in missing)
+    print("surface: %d names the model exposes, %d of them not in the SDK, %d of "
+          "them unexplained (%s)"
+          % (len(sites), len(missing), len(unaccounted),
+             ", ".join("%d %s" % (tally[rule], rule)
+                       for rule, _why in SURFACE_RULES + (("table", ""),)
+                       if tally[rule]) or "none to explain"))
+    for name in missing if verbose else unaccounted:
+        rule, why = reasons[name]
+        module, owner = sites[name]
+        print("  %-24s %s%s %s" % (name, module + ".py" if module else "?",
+                                   ("." + owner.rstrip(".")) if owner else "",
+                                   why if rule else "NOT ACCOUNTED FOR"))
+    for name in stale:
+        print("  %-24s the table explains it, but the SDK has it now" % name)
+    return 1 if unaccounted or stale else 0
 
 
 # --------------------------------------------------------------------------
@@ -2151,7 +2294,7 @@ def _runners():
     return (
         ("arguments", lambda sdk, v: check_arguments(sdk, v)),
         ("calls", lambda sdk, v: check_calls(sdk, v)),
-        ("surface", lambda sdk, v: check_surface(sdk)),
+        ("surface", lambda sdk, v: check_surface(sdk, v)),
         ("constants", lambda sdk, v: check_constants(sdk)),
         ("coverage", lambda sdk, v: check_coverage(sdk, v)),
         ("signatures", lambda sdk, v: check_signatures(sdk, v)),

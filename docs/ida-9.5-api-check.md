@@ -51,7 +51,7 @@ with the numbers the table quotes:
 | Check | What it compares | Result on this tree |
 | --- | --- | --- |
 | `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` *and* in `pyclassinformer_plugin.py`, the file IDA loads (330 call sites; round 112 widened the sweep to it) against the Python signature in `apidoc/`, `pywraps/` and `python/` (877 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name against the export list, the module's header *and* its Python source (§4.36), and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**; **96 of the 333 call sites are compared** with a documented signature and **131 with the C++ prototype** in the module's header, a leading return buffer taken off the parameters first (§4.76); 79 call this repository's own module (not IDAPython), 27 construct an SDK type, and **0** have neither (§4.35); the cross-check of the one rule the comparison needs is printed with it, and it is blunt: the prototype and the Python layer agree on the shape of **31 of the 75** names both describe (§4.76); **0 of the 88 called names unknown** (83 in the export list, 5 only in the module's Python source, which the export list does not list at all, §4.36), **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
-| `surface` | every name the mock exposes (613) against the headers, the Python layer and the export list | **90 not in the SDK**, all visibly model-only (§4.17; the newest are the two group controls `ida_kernwin._MOCK_Radio` and `._MOCK_Check` and what holds their value, `._MOCK_Group`, of round 154 (§99); then `ida_kernwin.Form.MOCK_check_form`, `._MOCK_check_group`, `._MOCK_title`, `.MOCK_compile`, `.MOCK_ids` and `._MOCK_spans`, the form-text rules of rounds 150 and 151 (§95, §96), then `ida_loader.IDB_PATH`, the path the tests move the session to of round 137 (§82), then `ida_kernwin.Choose.REFRESHED`, the refresh record of round 127 (§73), then `ida_kernwin.Form.DISABLED`, the greying-out record of round 126 (§72), then `ida_kernwin.MENUS`, the menu registry of round 116 (§62), then `ida_kernwin.TIMERS` and `ida_kernwin.HEADLESS`, the timer registry of round 112 (§58), `idc.REFUSED_MEMBERS` (§50), the jump lists `ida_kernwin.JUMPED`, `JUMP_CALLS` and `REFUSED_JUMPS` (§49), then `image.name_kind` (§4.42), `image.owner_of_name`, `image.delete_name` and `ida_name._free_variation`, §4.39) |
+| `surface` | every name the mock exposes (616) against the headers, the Python layer and the export list | **90 not in the SDK, 0 of them unexplained** (26 private, 5 `MOCK_`, 1 module, 27 database, 29 written, 2 in the table), each with the evidence printed (§4.17, §128; the newest are the two group controls `ida_kernwin._MOCK_Radio` and `._MOCK_Check` and what holds their value, `._MOCK_Group`, of round 154 (§99); then `ida_kernwin.Form.MOCK_check_form`, `._MOCK_check_group`, `._MOCK_title`, `.MOCK_compile`, `.MOCK_ids` and `._MOCK_spans`, the form-text rules of rounds 150 and 151 (§95, §96), then `ida_loader.IDB_PATH`, the path the tests move the session to of round 137 (§82), then `ida_kernwin.Choose.REFRESHED`, the refresh record of round 127 (§73), then `ida_kernwin.Form.DISABLED`, the greying-out record of round 126 (§72), then `ida_kernwin.MENUS`, the menu registry of round 116 (§62), then `ida_kernwin.TIMERS` and `ida_kernwin.HEADLESS`, the timer registry of round 112 (§58), `idc.REFUSED_MEMBERS` (§50), the jump lists `ida_kernwin.JUMPED`, `JUMP_CALLS` and `REFUSED_JUMPS` (§49), then `image.name_kind` (§4.42), `image.owner_of_name`, `image.delete_name` and `ida_name._free_variation`, §4.39) |
 | `constants` | every integer constant of the mock (269) against every `#define`, `enum` and `const` of the headers and the `pywraps/` layer -- and every uppercase name of the model that is *not* an integer (39 of them) against the same table, because a name the SDK numbers and the model does not is a defect (§4.100) | **261 compared** (4 of them through their `OBSOLETE_*` original), **0 disagree**, 8 have no integer form in the SDK, and of the **39** values that are not numbers **0** share a name with one -- the 308 uppercase names of the model are all accounted for |
 | `signatures` | every callable the mock defines (273) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (121) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 28 compared directly and **18 through their `idc` name** (§4.37), 224 not resolvable (173 names the Python layer never mentions, 39 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 121 module-level functions exists** (106 in the export list, 15 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (62, in 38 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
@@ -75,7 +75,7 @@ calls: 333 call sites: 96 compared with a documented signature, 131 compared wit
 calls: the prototype and the Python layer give the same shape for 31 of the 75 names both describe; the rest are the binding doing more than dropping a return buffer (varargs, output parameters, an overload)
 calls: 88 called names: 83 in the export list, 5 only in the module's Python source, 0 unknown: 
 calls: 8 of the 88 called functions carry a deprecation note (8 only in fallbacks for older IDAs, 0 reached on this SDK):
-surface: 613 names the model exposes, 90 of them not in the SDK:
+surface: 616 names the model exposes, 90 of them not in the SDK, 0 of them unexplained (26 private, 5 double, 1 module, 27 database, 29 written, 2 table)
 constants: 308 names in the model, 269 integers compared (4 through their OBSOLETE_* original), 261 agree, 0 disagree, 8 not found in a header, 0 of them unexplained; 39 are not numbers, 0 of them where the SDK has one
 coverage: 88 IDAPython names are called, 88 of them are named in the documentation, 0 are not
 signatures: 273 callables in the model: 28 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 224 not resolvable (173 names the Python layer never mentions, 39 Python protocol methods, 12 a name that belongs elsewhere)
@@ -775,11 +775,12 @@ them was a wrong *explanation* rather than a wrong call.
     modules. That is why the compared count is 25 and not the 46 the loose rule
     printed; the tightening is worth more than the number it cost.
 
-    The **214** still unresolvable are not one thing, and the tool says which
-    now: **151** are names the Python layer never mentions (`ida_bytes.get_full_flags`,
+    The **224** still unresolvable are not one thing, and the tool says which
+    now: **173** are names the Python layer never mentions (`ida_bytes.get_full_flags`,
     `ida_bytes.get_word`, the `is_*` predicates, … -- the accessor family that
-    only the headers document, §1), and **63** are model-only helpers (private
-    `_kind`, dunders, the model's own classes) or names another class documents.
+    only the headers document, §1), and **51** are model-only helpers (private
+    `_kind`, dunders, the model's own classes -- 39 of them Python protocol
+    methods) or names another class documents (12).
     The first group is the honest remainder of this check: their Python arity
     exists nowhere in the SDK, and comparing them against the C++ parameter
     counts would be a guess dressed as a check (§7).
@@ -5015,6 +5016,50 @@ them was a wrong *explanation* rather than a wrong call.
      counter.  A name off the table fails the check, an entry that resolves again
      fails it too (a stale answer), and three tests hold the table, its reasons,
      and both directions.
+
+128. **The walk that could not see a class inside a class, and the list that
+     explained nothing (round 186).** `sdk_check.py surface` asks the question
+     `constants` does not: which names does the *model* have that the SDK has
+     never had.  Two things were wrong with the answer.  The walk read the
+     module body and *one* level of a class body, so `ida_kernwin.Form.
+     FormChangeCb`, `.RadGroupControl` and `.ChkGroupControl` -- classes inside
+     a class -- were never compared at all: renaming `RadGroupControl` to
+     `RadGroupContorl` in the model left the report at "613 names, 90 not in the
+     SDK" and exit 0, because the misspelt name was not in the list to begin
+     with.  And the 90 names it did print were one comma-joined line with no
+     reason and no exit code of their own -- the list had grown from 84 to 90
+     over rounds 137 to 154 with no gate noticing, and a name the plugin invents
+     (`ida_bytes.get_32_bit`, proved the same way, "91 not in the SDK", exit 0)
+     joined it as the 91st item of a line that always passes.  The walk descends
+     now (through `if`/`try` and class bodies, not into function bodies), which
+     makes it **616** names, and every missing name is classified by a stated
+     rule with its evidence printed: **private** (a leading underscore -- the
+     model's own copies of IDA's rules), the double's **`MOCK_`** names, a
+     **module** of the model (`image`, `structstore`), a member of the model's
+     own **database**, or a **record something writes to** (the write is named:
+     `MESSAGES` is appended to in `tests/harness.py`).  Two names are a table
+     with a reason -- `IDB_PATH`, the path the tests move the session to, and
+     `NAME_CHARS`, a rule rather than a constant -- and nothing is explained for
+     free: a bare `NAME =` is what a constant's own definition looks like, and
+     `module.NAME = f` is how a test swaps a function out, so neither counts as
+     evidence that the name is a record.  The header search reads code, not
+     comments now: a comment is where a near miss gets written down ("there is no
+     `get_32_bit` here; the name is `get_32bit`"), so a mention used to make a
+     name the model invented look like one the SDK has.  The summary is "90 of
+     them not in the SDK, 0 of them unexplained (26 private, 5 double, 1 module,
+     27 database, 29 written, 2 table)", an unexplained name or a stale table
+     entry exits 1, and eight tests hold the walk, every rule, the comment rule,
+     both directions and the real model.
+
+129. **A paragraph whose numbers were five rounds old (round 186).** The answer
+     to item 31 -- what the callables the check cannot resolve are made of --
+     quoted **214**, **151** and **63**: the figures of the round that wrote it.
+     The block near the top of this document said 224, 173, 39 and 12, and
+     `counts` compares the §1 table rows with that block and nothing else: this
+     paragraph sits in §4, ten lines below the block, and no gate read it.  The
+     figures are the block's now, and
+     `tests/test_docs.py::TestTheUnresolvableParagraph` checks that every number
+     the paragraph bolds is a number the block's `signatures` line prints.
 
 ## 5. The message channel (`print`)
 
