@@ -140,7 +140,7 @@ class TestANameThatIsNotANumber(unittest.TestCase):
             f.write(text)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            status = sdk_check.check_constants(self.sdk)
+            status = sdk_check.check_constants(self.sdk, strict=False)
         return status, out.getvalue()
 
     def test_the_two_scalars_agree(self):
@@ -161,6 +161,39 @@ class TestANameThatIsNotANumber(unittest.TestCase):
         status, out = self.run_check("MESSAGES = []\nCHOSERS = {}\n")
         self.assertEqual(0, status)
         self.assertIn("2 are not numbers, 0 of them where the SDK has one", out)
+
+    def test_a_name_no_header_has_and_the_table_does_not_is_a_defect(self):
+        """A misspelled IDA constant looks exactly like the model's own names.
+
+        ``KIND_COD`` instead of ``KIND_CODE`` is unresolvable the same way, so
+        the check that "every uppercase name is accounted for" used to print it
+        and exit 0 -- a typo could sit in the model with the gate green (round
+        185).  The names that cannot be resolved are a table with a reason each,
+        and one that is not on it fails the check.
+        """
+        status, out = self.run_check("NOTHING_CHANGED = 0\nKIND_COD = 3\n")
+        self.assertEqual(1, status)
+        self.assertIn("1 not found in a header, 1 of them unexplained", out)
+        self.assertIn("KIND_COD", out)
+        self.assertIn("NOT ACCOUNTED FOR", out)
+
+    def test_a_name_the_table_explains_is_not_a_defect(self):
+        status, out = self.run_check("NOTHING_CHANGED = 0\nKIND_CODE = 3\n")
+        self.assertEqual(0, status)
+        self.assertIn("0 of them unexplained", out)
+        self.assertIn(sdk_check.UNRESOLVED["KIND_CODE"], out)
+
+    def test_the_table_names_constants_the_model_has(self):
+        """An entry for a name that no longer exists is an answer to nothing."""
+        # this class reads a throwaway mock; this test asks about the real one
+        mock_sources, sdk_check.mock_sources = sdk_check.mock_sources, self.saved
+        try:
+            names = set(sdk_check._mock_constants())
+        finally:
+            sdk_check.mock_sources = mock_sources
+        self.assertEqual([], sorted(set(sdk_check.UNRESOLVED) - names))
+        for name, reason in sdk_check.UNRESOLVED.items():
+            self.assertGreater(len(reason), 20, name)
 
     def test_what_each_kind_of_value_is_called(self):
         kinds = {}

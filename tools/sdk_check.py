@@ -1155,7 +1155,28 @@ def _header_constants(sdk):
     return values
 
 
-def check_constants(sdk):
+#: The model's uppercase names that no header gives a number to, and why each is
+#: allowed to be there.  Two are IDA's, written in the header as a typed cast
+#: this reader does not evaluate; the other six are the model's own switch
+#: values, which IDA never had.  Without this table an unresolvable name was
+#: only *printed*: a misspelled IDA constant (``KIND_COD``) is unresolvable in
+#: exactly the way the model's own names are, so the check that "every uppercase
+#: name is accounted for" passed with a typo in it -- while the list that
+#: explained nothing looked the same as the list that explained everything
+#: (round 185).
+UNRESOLVED = {
+    "BADADDR": "pro.h:523 writes it as `ea_t(-1)`, a typed cast this reader does not evaluate",
+    "BADIDX": "dirtree.hpp:52 writes it as `uval_t(-1)`, a typed cast",
+    "KIND_CODE": "the model's own item kind (image.py), not IDA's",
+    "KIND_DATA": "the model's own item kind (image.py), not IDA's",
+    "KIND_STRUCT": "the model's own item kind (image.py), not IDA's",
+    "KIND_UNKNOWN": "the model's own item kind (image.py), not IDA's",
+    "MOCK_EXECUTE_RESULT": "the model's own knob: what Form.Execute() answers",
+    "WAIT_CALLS": "the model's own counter: how often the analysis wait was asked",
+}
+
+
+def check_constants(sdk, verbose=False, strict=True):
     """The model's numbers against the headers', and its non-numbers listed.
 
     A name that is not a number cannot be compared with one -- but it can be
@@ -1192,18 +1213,26 @@ def check_constants(sdk):
             key = "OBSOLETE_" + name
         if key in header:
             typed.append((name, where, kind, header[key]))
+    names = {name for name, _where in unknown}
+    unaccounted = sorted(name for name, _where in unknown if name not in UNRESOLVED)
+    # a name the table explains but no header lacks any more is a stale answer
+    stale = sorted(name for name in UNRESOLVED if name not in names) if strict else []
     print("constants: %d names in the model, %d integers compared (%d through "
           "their OBSOLETE_* original), %d agree, %d disagree, %d not found in a "
-          "header; %d are not numbers, %d of them where the SDK has one"
+          "header, %d of them unexplained; %d are not numbers, %d of them where "
+          "the SDK has one"
           % (len(mock) + len(other), len(mock), aliased, agree, len(disagree),
-             len(unknown), len(other), len(typed)))
-    if unknown:
-        print("  unresolvable: %s" % ", ".join(n for n, _ in unknown))
+             len(unknown), len(unaccounted), len(other), len(typed)))
+    for name, where in unknown:
+        print("  %-24s %s %s" % (name, where,
+                                 UNRESOLVED.get(name, "NOT ACCOUNTED FOR")))
+    for name in stale:
+        print("  %-24s the table explains it, but no header lacks it now" % name)
     for name, where, ours, theirs in disagree:
         print("  %-24s %s model %#x, header %#x" % (name, where, ours, theirs))
     for name, where, kind, theirs in typed:
         print("  %-24s %s model is %s, header %#x" % (name, where, kind, theirs))
-    return 1 if disagree or typed else 0
+    return 1 if disagree or typed or unaccounted or stale else 0
 
 
 # --------------------------------------------------------------------------
