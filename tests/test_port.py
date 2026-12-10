@@ -760,6 +760,18 @@ class TestAReportAsTheSource(unittest.TestCase):
         self.assertEqual(why_not, "")
         return document
 
+    def test_the_tool_name_the_reader_wants_is_the_one_the_writer_writes(self):
+        """One string, two modules: the reader refuses what the writer wrote.
+
+        ``pci_report.build_json()`` writes ``"tool": "PyClassInformer"`` and
+        ``pci_port.document_from_report()`` refuses anything else
+        (``REPORT_TOOL``).  The conversion tests would fail if either changed,
+        but only as "the report was refused" -- this says which two spellings
+        are the same promise (round 196).
+        """
+        _result, report = self.report_of()
+        self.assertEqual(self.port.REPORT_TOOL, report["tool"])
+
     def test_a_converted_file_carries_the_signature(self):
         """The signature is read off the name, so a report has it too (round 122).
 

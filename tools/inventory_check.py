@@ -22,9 +22,11 @@ answers written down:
     XXX, "guess", "probably", "may be", "workaround", "untested".
 
 ``literals``
-    every integer *default argument* that bounds something, which is the shape
-    the hard-coded numbers of §5 all have.  ``-1``/``0``/``1`` (none, off, on)
-    and the colour defaults (``0xffffffe9`` and up) are not bounds.
+    every integer *default argument* that bounds something -- the shape most of
+    the hard-coded numbers of §5 have -- and, since round 196, every integer an
+    ``if``/``while``/``assert`` **compares** something with, which is where a
+    bound decides a branch.  ``-1``/``0``/``1`` (none, off, on) and the colour
+    defaults (``0xffffffe9`` and up) are not bounds.
 
 ``strings``
     every string literal that is *compared* in two places or more.  One
@@ -210,12 +212,27 @@ def walk_comments(root):
     return found
 
 
+def _is_a_bound(value):
+    """Is this a number the walk reports: not a state, not a colour?"""
+    return (isinstance(value, int) and not isinstance(value, bool)
+            and value not in NOT_A_BOUND and value < FIRST_COLOUR)
+
+
 def walk_literals(root):
-    """``{key: line}``: integer default arguments, which are bounds."""
+    """``{key: line}``: the numbers that bound something.
+
+    Two shapes: an integer default argument (a caller may pass another value,
+    and the default is the bound), and an integer a comparison holds something
+    to (the bound is decided inside the function).  The second shape was outside
+    every walk until round 196: ``len(signature) > 3`` and ``msize == 4`` are
+    bounds and facts that a reader greps for and no table asked about, exactly
+    like the module constants round 195 found.
+    """
     found = {}
     for path in sources(root):
         with open(path, encoding="utf-8") as handle:
-            tree = ast.parse(handle.read(), path)
+            text = handle.read()
+        tree = ast.parse(text, path)
         names = owner_names(tree)
         for node in _functions(tree):
             arguments = node.args
@@ -227,13 +244,20 @@ def walk_literals(root):
             for argument, default in pairs:
                 if not isinstance(default, ast.Constant):
                     continue
-                value = default.value
-                if not isinstance(value, int) or isinstance(value, bool):
-                    continue
-                if value in NOT_A_BOUND or value >= FIRST_COLOUR:
+                if not _is_a_bound(default.value):
                     continue
                 found[("literals", relative(root, path), names.get(node, ""),
-                       argument.arg)] = default.lineno
+                       "argument " + argument.arg)] = default.lineno
+            for compare in ast.walk(node):
+                if not isinstance(compare, ast.Compare):
+                    continue
+                if not any(isinstance(side, ast.Constant) and _is_a_bound(side.value)
+                           for side in compare.comparators):
+                    continue
+                segment = ast.get_source_segment(text, compare) or "a comparison"
+                key = ("literals", relative(root, path), names.get(node, ""),
+                       " ".join(segment.split()))
+                found.setdefault(key, compare.lineno)
     return found
 
 
@@ -417,31 +441,86 @@ ACCOUNTED.update(_actions(
 ACCOUNTED.update({
     # --- the literals ---------------------------------------------------
     ("literals", "pyclassinformer/pci_utils.py", "get_vtbl_methods",
-     "max_entries"):
+     "argument max_entries"):
         "The slots read from one vftable; at the bound the walk stops and the "
         "report line says \"cut at 8192 slots\".",
-    ("literals", "pyclassinformer/pci_utils.py", "utils.get_strlit", "max_len"):
+    ("literals", "pyclassinformer/pci_utils.py", "utils.get_strlit", "argument max_len"):
         "The bytes of one mangled class name; at the bound the string is not "
         "returned and the warning says how long it was.",
-    ("literals", "pyclassinformer/pci_utils.py", "utils.get_strlen", "max_len"):
+    ("literals", "pyclassinformer/pci_utils.py", "utils.get_strlen", "argument max_len"):
         "The same bound for the length, and the same warning.",
-    ("literals", "pyclassinformer/qtutils.py", "get_widget", "max_try"):
+    ("literals", "pyclassinformer/qtutils.py", "get_widget", "argument max_try"):
         "How many parents are walked up a widget; at the bound the caller gets "
         "``None``, which \"the widget is not there\" already means.",
-    ("literals", "pyclassinformer/qtutils.py", "get_qmain_window", "max_try"):
+    ("literals", "pyclassinformer/qtutils.py", "get_qmain_window", "argument max_try"):
         "The same walk to the main window, with the same answer at the bound.",
-    ("literals", "pyclassinformer/pci_port.py", "describe_unmatched", "limit"):
+    ("literals", "pyclassinformer/pci_port.py", "describe_unmatched", "argument limit"):
         "How many unmatched names one sentence lists; at the bound the line "
         "says how many are left out (``and N more``).",
     ("literals", "pyclassinformer/qtutils.py",
-     "dark_mode_checker_t._is_dark_mode", "threshold"):
+     "dark_mode_checker_t._is_dark_mode", "argument threshold"):
         "A brightness threshold, not a bound on anything the database says: a "
         "colour whose three channels are all below it is the dark one.",
     ("literals", "pyclassinformer_plugin.py", "pci_plugin_t.put_the_entries_back",
-     "attempts"):
+     "argument attempts"):
         "How often the entries of a load that IDA did not draw are put back; a "
         "pass that leaves the same count ends the loop early, and a step that "
         "raises is said once.",
+})
+
+ACCOUNTED.update({
+    # --- the numbers a comparison holds something to (round 196) ---------
+    ("literals", "pyclassinformer/ida_compat.py", "_create_struct_typeinf",
+     "msize == 4"):
+        "A 4-byte member is an ``int`` and a wider one a ``__int64``: ``msize`` "
+        "comes from the same table ``compute_layout()`` reads, so the 4 is a "
+        "reading of that table and not a second decision.",
+    ("literals", "pyclassinformer/msvc_rtti.py", "fallback_type_name",
+     "len(s) > 3"):
+        "The shortest mangled name that still has one: ``?A`` (the kind) plus a "
+        "character, so ``.?AVX`` is the first worth stripping and anything "
+        "shorter is left as it is rather than turned into an empty name.",
+    ("literals", "pyclassinformer/pci_port.py", "format_counters",
+     "len(entry) > 2"):
+        "A counter row is ``(key, singular, many)``: three parts is the shape "
+        "this module writes, and a two-part row has one spelling for both "
+        "counts rather than a missing one.",
+    ("literals", "pyclassinformer/pci_port.py", "slot_signature",
+     "len(signature) > 3"):
+        "``@Z`` is the terminator alone and says nothing about the method, "
+        "while the shortest real signature (``@UEAAXXZ``) is eight: the 3 is "
+        "the boundary the comment above the line explains, and the empty "
+        "answer means \"cannot tell\".",
+    ("literals", "pyclassinformer/pci_utils.py", "get_offset_ptr",
+     "off_size == 2"):
+        "``off_size`` is ``1 << (bitness + 1)``, so 2 is a 16-bit segment and "
+        "its offset is a word -- the width is read off the segment and not "
+        "chosen here (segment.hpp:228-232: 0=16bit, 1=32bit, 2=64bit).",
+    ("literals", "pyclassinformer/pci_utils.py", "get_offset_ptr",
+     "off_size == 4"):
+        "The same reading for a 32-bit segment: four bytes, ``get_dword()``.",
+    ("literals", "pyclassinformer/pci_utils.py", "get_offset_ptr",
+     "off_size == 8"):
+        "The same reading for a 64-bit segment: eight bytes, ``get_qword()``.",
+    ("literals", "pyclassinformer/pci_utils.py", "utils.__init__",
+     "seg0.bitness == 2"):
+        "The SDK's own ``is_64bit`` is exactly this test -- ``return bitness_ "
+        "== 2`` (segment.hpp:232) -- so the 2 is the header's numbering "
+        "(0=16bit, 1=32bit, 2=64bit, :228-232) and not a count of bytes.",
+    ("literals", "pyclassinformer/pci_utils.py", "utils.get_col_bases",
+     "len(col_offs) < 2"):
+        "One vftable means single inheritance with one subobject: every path "
+        "of the base-class array is that one base's, which is why it is "
+        "appended before the ``mdisp`` test can speak.",
+    ("literals", "pyclassinformer/qtutils.py", "_import_qt",
+     "ida_sdk_version() < 920"):
+        "IDA 9.2 is where PySide6 arrived, so it decides which binding is "
+        "tried first; §5 has the row, because the same number is the one the "
+        "ImportError fallback is ordered by.",
+    ("literals", "pyclassinformer/qtutils.py", "get_qver", "len(parts) < 2"):
+        "A Qt version has at least two numbers and Qt's ``qVersion`` may "
+        "write one (\"5\"), so the second is padded with 0 instead of raising "
+        "an ``IndexError`` on the tuple this function promises.",
 })
 
 ACCOUNTED.update({

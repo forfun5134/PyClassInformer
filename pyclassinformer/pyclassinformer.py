@@ -172,7 +172,7 @@ def run_pci(config=None, icon=-1, export=None):
     # comment the vftables, the ctors/dtors (they show up in the pseudocode)
     # and the RTTI structures.  This runs after the renaming above so that the
     # comments contain the final function names.
-    if getattr(config, "annotate", False):
+    if getattr(config, "annotate", True):
         try:
             counters = pci_annotate.annotate(result)
             text = pci_annotate.format_counters(counters)
