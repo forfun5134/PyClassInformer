@@ -697,6 +697,175 @@ class TestTitles(unittest.TestCase):
         self.assertEqual(tree_title, "[MethodClassifier] 4 vftables")
 
 
+class TestThePathsNoRunHadTaken(unittest.TestCase):
+    """Eight definitions whose body no run had ever executed (round 191).
+
+    Counting them was a new walk: the coverage JSON of the package says which
+    lines ran, and the syntax tree says which definition each line belongs to,
+    so "a definition with no line that ran" is a fact, not a guess.  Ten
+    definitions were in it.  One was dead (`RTTICompleteObjectLocator.get_refeas`,
+    removed); the rest are here -- the tree's own index, the chooser's list
+    arguments and its `OnClose()`, the two `update()`s IDA calls, and the
+    classifier's fallback for data that has no `refeas`.
+    """
+
+    def setUp(self):
+        harness.reset_modules()
+        import pyclassinformer.mc_tree as mc_tree
+        import pyclassinformer.pci_chooser as pci_chooser
+        self.mc_tree = mc_tree
+        self.pci_chooser = pci_chooser
+
+    # -- the tree's index, which no test builds ---------------------------
+    def test_a_dirspec_answers_the_inode_of_an_entry_it_added(self):
+        spec = self.mc_tree.my_dirspec_t(None)
+        self.assertEqual(0, spec.add_entry("/classes/", "Dog"))
+        self.assertEqual(1, spec.add_entry("/classes/", "Animal"))
+        self.assertEqual(2, spec.n_inodes())
+        self.assertEqual(0, spec.get_inode("/classes/", "Dog"))
+        self.assertEqual("Animal", spec.get_name(1))
+        import ida_dirtree
+        self.assertEqual(ida_dirtree.direntry_t.BADIDX,
+                         spec.get_inode("/classes/", "Cat"))
+
+    def test_an_entry_asked_for_twice_is_not_added_twice(self):
+        """The second answer is ``-1``: "it is already there"."""
+        spec = self.mc_tree.my_dirspec_t(None)
+        spec.add_entry("/classes/", "Dog")
+        self.assertEqual(-1, spec.add_entry("/classes/", "Dog"))
+        self.assertEqual(1, spec.n_inodes())
+
+    def test_a_moved_entry_is_found_under_its_new_folder(self):
+        """``update_parent_dir()`` rewrites both halves of the index."""
+        spec = self.mc_tree.my_dirspec_t(None)
+        spec.add_entry("/classes/", "Dog")
+        spec.update_parent_dir(0, "/classes/Animal/")
+        import ida_dirtree
+        self.assertEqual(ida_dirtree.direntry_t.BADIDX,
+                         spec.get_inode("/classes/", "Dog"))
+        self.assertEqual(0, spec.get_inode("/classes/Animal/", "Dog"))
+        self.assertEqual(("/classes/Animal/", "Dog"), spec.get_name_idx(0))
+
+    def test_a_folder_that_did_not_change_is_left_alone(self):
+        spec = self.mc_tree.my_dirspec_t(None)
+        spec.add_entry("/classes/", "Dog")
+        spec.update_parent_dir(0, "/classes/")
+        self.assertEqual(0, spec.get_inode("/classes/", "Dog"))
+
+    def test_an_inode_that_is_not_there_has_no_name(self):
+        spec = self.mc_tree.my_dirspec_t(None)
+        self.assertIsNone(spec.get_name_idx(-1))
+        self.assertIsNone(spec.get_name_idx(7))
+
+    def test_renaming_an_inode_asks_the_base_class(self):
+        """``dirspec_t.rename_inode`` is what the tree IDA draws calls."""
+        spec = self.mc_tree.my_dirspec_t(None)
+        self.assertTrue(spec.rename_inode(0, "Cat"))
+
+    def test_a_row_without_a_name_is_named_after_its_address(self):
+        import ida_name
+        saved = ida_name.get_short_name
+        ida_name.get_short_name = lambda ea: ""
+        try:
+            self.assertEqual("sub_401000", self.mc_tree.item_name(0x401000))
+        finally:
+            ida_name.get_short_name = saved
+
+    # -- the chooser's list arguments and its closing ---------------------
+    def rows(self):
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        result = harness.quiet(harness.parse, img)
+        return self.pci_chooser.show_pci_chooser_t(result), result
+
+    def test_a_callback_that_is_handed_a_list_reads_the_first_row(self):
+        """``CH_MULTI`` passes a list; the three callbacks unwrap it.
+
+        The answers have to be the same ones the integer form gives, or a
+        multiple selection would draw different rows than a single one.
+        """
+        chooser, _result = self.rows()
+        self.assertEqual(chooser.OnGetLine(0), chooser.OnGetLine([0]))
+        self.assertEqual(chooser.OnGetEA(0), chooser.OnGetEA([0]))
+        self.assertEqual(chooser.OnGetLineAttr(0), chooser.OnGetLineAttr([0]))
+        saved = self.mc_tree.ida_compat.jump_to
+        try:
+            jumped = []
+            self.pci_chooser.ida_compat.jump_to = lambda ea: jumped.append(ea) or True
+            self.assertEqual(chooser.OnSelectLine(0), chooser.OnSelectLine([0]))
+            self.assertEqual([chooser.OnGetEA(0)] * 2, jumped)
+        finally:
+            self.pci_chooser.ida_compat.jump_to = saved
+
+    def test_a_closed_list_is_forgotten(self):
+        """``OnClose()`` takes the list out of the session's record -- if it is
+        still the one the record names."""
+        chooser, _result = self.rows()
+        self.assertIs(chooser, self.pci_chooser.CURRENT["chooser"])
+        chooser.OnClose()
+        self.assertIsNone(self.pci_chooser.CURRENT["chooser"])
+
+    def test_closing_a_list_that_is_not_the_recorded_one_leaves_it(self):
+        """The record names the list of *this* database: closing another one
+        (or a copy of the same list) must not forget it."""
+        chooser, _result = self.rows()
+        other = self.pci_chooser.pci_chooser_t("[PyClassInformer] 0 vftables", {})
+        self.pci_chooser.CURRENT["chooser"] = chooser
+        other.OnClose()
+        self.assertIs(chooser, self.pci_chooser.CURRENT["chooser"])
+
+    def test_a_row_that_is_missing_from_the_tree_has_no_directory(self):
+        """``mc_tree_t.OnSelectionChange`` skips an inode the tree does not have.
+
+        Unpacking the ``None`` ``get_name_idx()`` answers would be a
+        ``TypeError`` inside a UI callback (round 163).
+        """
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        result = harness.quiet(harness.parse, img)
+        tree = harness.quiet(self.mc_tree.show_mc_tree_t, result, {})
+        asked = []
+        tree.dirspec.get_name_idx = lambda inode: asked.append(inode) or None
+        tree.OnSelectionChange(0)             # must not raise
+        self.assertEqual([0], asked)
+
+    # -- the classifier's fallback for data without `refeas` --------------
+    def test_the_classifier_reads_the_xrefs_when_the_data_has_none(self):
+        """A caller that passes data from an older version has no ``refeas``.
+
+        ``method_classifier.get_ref_funcs()`` then asks the database for the data
+        references to the vftable -- the branch (`method_classifier.py:94-102`)
+        that no run had ever executed: the two call sites and the one test that
+        read it all pass a parse result, whose ``refeas`` is there.
+        """
+        import idautils
+        import pyclassinformer.method_classifier as mc
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        result = harness.quiet(harness.parse, img)
+        vftable = sorted(result)[0]
+        col = result[vftable]
+        wanted = sorted(col.refeas)
+        self.assertTrue(wanted, "the fixture should have constructors")
+        # a duplicate, and a reference into no function: both are dropped
+        xrefs = wanted + wanted[:1] + [vftable]
+        saved = idautils.DataRefsTo
+        try:
+            idautils.DataRefsTo = lambda ea, flags=0: iter(xrefs)
+            col.refeas = []                   # what an older version passes
+            self.assertEqual(wanted, mc.get_ref_funcs(result, vftable))
+            idautils.DataRefsTo = lambda ea, flags=0: iter([vftable])
+            self.assertEqual([], mc.get_ref_funcs(result, vftable))
+        finally:
+            idautils.DataRefsTo = saved
+            harness.reset_modules()
+
+    def test_data_that_still_has_its_refeas_is_answered_from_them(self):
+        import pyclassinformer.method_classifier as mc
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        result = harness.quiet(harness.parse, img)
+        vftable = sorted(result)[0]
+        col = result[vftable]
+        self.assertEqual(list(col.refeas), mc.get_ref_funcs(result, vftable))
+
+
 class TestExportActions(unittest.TestCase):
     """The export actions of the result list: registered, in the menu, and
     removed when the plugin is unloaded."""
@@ -1249,6 +1418,48 @@ class TestWhereTheEntriesAre(unittest.TestCase):
     def tearDown(self):
         self.entry.term()
         harness.reset_modules()
+
+    def test_the_hotkey_entry_runs_the_plugin_it_belongs_to(self):
+        """``exec_pci_action.activate``/``update`` (round 191).
+
+        IDA calls both when the menu entry or ``Alt+Shift+L`` is used; no run had
+        ever executed either body, so the way an entry asks its plugin to run was
+        unproven.  ``activate`` holds a *weak* reference: a plugin that IDA has
+        already collected is a ``None``, and that must not be an error.
+        """
+        import ida_kernwin
+        ran = []
+
+        class Plugin(object):
+            class plugin_mod(object):
+                @staticmethod
+                def run(arg):
+                    ran.append(arg)
+
+        plugin = Plugin()                     # the caller keeps it alive
+        action = self.entry.exec_pci_action(plugin)
+        self.assertEqual(ida_kernwin.AST_ENABLE_ALWAYS, action.update(None))
+        action.activate(None)                 # the context is not read
+        self.assertEqual([None], ran)
+
+    def test_an_entry_whose_plugin_is_gone_does_nothing(self):
+        import gc
+
+        class Plugin(object):
+            """A plugin IDA has already collected."""
+        plugin = Plugin()
+        action = self.entry.exec_pci_action(plugin)
+        del plugin
+        gc.collect()
+        self.assertIsNone(action.v())
+        action.activate(None)                 # must not raise
+
+    def test_the_export_entry_is_always_enabled(self):
+        """``export_action_t.update`` -- the third ``update()`` no run had taken."""
+        import ida_kernwin
+        import pyclassinformer.pci_chooser as pci_chooser
+        action = pci_chooser.export_action_t("json")
+        self.assertEqual(ida_kernwin.AST_ENABLE_ALWAYS, action.update(None))
 
     def test_the_context_menu_offers_the_import_first(self):
         import pyclassinformer.pci_chooser as pci_chooser

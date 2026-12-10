@@ -1818,6 +1818,49 @@ class TestAHierarchyTheFileWillNotGive(unittest.TestCase):
         self.assertEqual(row[keys.index("hierarchy")], "Derived: Base1")
 
 
+class TestTheAnswersOnlyOneKindOfDatabaseGives(unittest.TestCase):
+    """Three report paths no run had taken (round 191).
+
+    The architecture of a database that is not x86 (IDA names the processor, and
+    the report says what IDA said), the file name of a database that has no input
+    file, and ``vftable_to_dict()`` asked without the utils of a run -- the
+    default it documents.  None of their bodies had ever executed.
+    """
+
+    def setUp(self):
+        harness.reset_modules()
+        self.img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        self.result = harness.quiet(harness.parse, self.img)
+        import pyclassinformer.pci_report as pci_report
+        self.report = pci_report
+
+    def test_a_processor_that_is_not_x86_is_named_as_ida_names_it(self):
+        import image as image_module
+        image_module.IMAGE.procname = "mipsr"
+        try:
+            self.assertEqual("mipsr", self.report.architecture())
+        finally:
+            image_module.IMAGE.procname = "metapc"
+        self.assertEqual("x64", self.report.architecture())
+
+    def test_a_database_with_no_input_file_is_named_rtti(self):
+        saved = self.report.input_file_name
+        self.report.input_file_name = lambda: ""
+        try:
+            self.assertEqual("rtti_pci.json", self.report._default_name("json"))
+        finally:
+            self.report.input_file_name = saved
+        # with an input file: its own name, without the folder and the suffix
+        self.assertEqual("test_x64_pci.csv", self.report._default_name("csv"))
+
+    def test_a_vftable_row_can_be_built_without_the_utils_of_a_run(self):
+        vftable = sorted(self.result)[0]
+        row = self.report.vftable_to_dict(self.result[vftable], vftable,
+                                          self.result)
+        self.assertEqual(vftable, row["vftable"])
+        self.assertEqual(self.result[vftable].name, row["class"])
+
+
 class TestReportWithoutRTTI(unittest.TestCase):
     """A session where nothing has run, and an export with nothing to write.
 

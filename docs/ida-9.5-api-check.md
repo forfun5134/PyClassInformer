@@ -2435,7 +2435,7 @@ them was a wrong *explanation* rather than a wrong call.
     | 4 | vftables only a symbol names (a PDB, no RTTI) | ``pdbsyms`` | ``test_symbols`` | 3.1-3.2, 5.1-5.8 |
     | 5 | the hierarchy the database's types know | a PDB that brings types | ``test_inheritance`` | 4.1-4.4 |
     | 6 | the result list (columns, rows, double-click jump, right-click menu) | the run opens ``[PyClassInformer] N vftables`` | ``test_ui.TestChooser`` and the list tests | 6.1, 6.5, 9.31 |
-    | 7 | the Output dump, the summary, the verbose dump | ``rtti``, ``summary``, ``verbose`` | ``test_report`` (119) | 8.1-8.6, 8.10-8.11 |
+    | 7 | the Output dump, the summary, the verbose dump | ``rtti``, ``summary``, ``verbose`` | ``test_report`` (122) | 8.1-8.6, 8.10-8.11 |
     | 8 | comments on the vftables, the ctors/dtors and the structures | ``annotate`` | ``test_annotation`` (90) | 2.3, 8.13, 9.9-9.10, 9.35 |
     | 9 | renaming the virtual methods and the possible ctors/dtors | ``rnvm``, ``rncd`` | ``test_ui.TestMethodClassifier`` | 6.8, 9.4, 9.26-9.28 |
     | 10 | the class folders of *Functions*/*Names*, and the tree window | ``exana``, ``mvvm``, ``mvcd`` | ``test_ui`` (the folder and tree classes) | 6.2-6.3, 6.6-6.7 |
@@ -3823,9 +3823,9 @@ them was a wrong *explanation* rather than a wrong call.
       added later is covered the day it is added), and asks for the name where
       the document put it: an attribute of that module, or a method of a class
       the module defines -- the document writes ``pci_chooser.OnPopup()`` for a
-      method, which is where a reader would look for it.  It is 98 names over 16
-      modules today (17 in the README, 69 in this document, 3 in
-      `docs/real-ida-checks.md`, 9 in `docs/inventory.md`), and the failure
+      method, which is where a reader would look for it.  It is 101 names over 16
+      modules today (17 in the README, 71 in this document, 3 in
+      `docs/real-ida-checks.md`, 10 in `docs/inventory.md`), and the failure
       names the line:
       "ida-9.5-api-check.md:1610 names pyclassinformer.run(), which
       pyclassinformer/pyclassinformer.py does not have".  Those five numbers are
@@ -5297,6 +5297,45 @@ them was a wrong *explanation* rather than a wrong call.
      lesson is the one round 188 wrote down, in another place: a test that reads
      state the harness keeps for the whole session has to *say* what that state
      is, and the suite already had the one call that says it.
+
+142. **Ten definitions no run had executed (round 191).** The call-graph walk of
+     §9.6 of `docs/inventory.md` answers "who reads this name", and that is the
+     wrong question for a method whose name another function also has -- which is
+     exactly how `RTTICompleteObjectLocator.get_refeas()` survived every round
+     since 163.  The right question is "did any measured line ever execute this
+     body", and it can be answered exactly: a syntax tree says which statements
+     belong to which definition, the coverage JSON of a full `tests/run_tests.py`
+     says which lines ran, and a definition whose every statement line is
+     unmeasured is one no run has taken -- docstring, branches, return value and
+     arguments all unproven at once.  The answer was **ten**:
+     `ida_compat.SaidOnce.__len__`, `ida_compat.StructInfo.__repr__`,
+     `mc_tree.my_dirspec_t.update_parent_dir`, `mc_tree.my_dirspec_t.rename_inode`,
+     `msvc_rtti.RTTIStruc.get_members`, `msvc_rtti.RTTICompleteObjectLocator.get_refeas`,
+     `pci_chooser.export_action_t.update`, `pci_chooser.pci_chooser_t.OnClose`,
+     and the plugin's `exec_pci_action.activate`/`.update`.  One of the ten was
+     dead code and is gone (§3 of `docs/inventory.md`, and the removal is a row
+     of the script's `FIXED` list); nine were right, ten tests call them now, and
+     the measurement itself is a command -- `python3 tools/inventory_check.py
+     executed --coverage /tmp/cov.json` -- whose tests build a throwaway tree and
+     a coverage file, so the rule is held by the suite rather than by a number a
+     later round would have to re-take by hand.  On this tree it answers `0`.
+143. **The paths around them (round 191).**  The same round took thirteen more
+     paths no run had taken, each of them a place where an answer is a *policy*
+     rather than a computation: `pci_report.architecture()` answers the
+     processor's own name for anything that is not x86/x64 (IDA's `mipsr` is not
+     this tool's business to map), `_default_name()` falls back to
+     `rtti_pci.<fmt>` for a database with no input file, and `vftable_to_dict()`
+     builds a row without the utils of a run -- which is *why* round 166 could
+     remove `_addr(ea, u)`: `hex()` writes the same number for both widths.  The
+     chooser's `CH_MULTI` list form gets the same three callbacks, so
+     `OnGetLine`/`OnGetEA`/`OnGetLineAttr`/`OnSelectLine` unwrap a list to its
+     first row and answer exactly what the integer form answers (a multiple
+     selection draws no different rows); `item_name()` falls back to `sub_%X`
+     when the database has no name for the address; and
+     `method_classifier.get_ref_funcs()` has an xref branch for data produced by
+     an older version -- it drops a duplicate and a reference that lands in no
+     function.  None of these is a doubt: they are the answers of a tool that
+     has to work on a database it did not build.
 
 ## 5. The message channel (`print`)
 

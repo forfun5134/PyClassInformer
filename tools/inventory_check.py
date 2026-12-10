@@ -54,6 +54,7 @@ The numbers are printed, and compared with the block in §9 of the document:
 
 import argparse
 import ast
+import json
 import os
 import sys
 import tokenize
@@ -666,6 +667,9 @@ FIXED = (
     ("pyclassinformer/lib_classes_checker.py",
      "does_class_match_regex_ptns(name, ptns)", "the patterns are compiled once "
      "in ``__init__()``; the argument was the former per-call API's"),
+    ("pyclassinformer/msvc_rtti.py",
+     "RTTICompleteObjectLocator.get_refeas()", "a COL's ``refeas`` is read by "
+     "two other functions, and both answer the question; no line named this one"),
 )
 
 
@@ -792,6 +796,54 @@ def counts(root=None, update=False):
     return 1
 
 
+def executed(root, coverage):
+    """``[(file, line, name)]``: definitions whose every statement is unmeasured.
+
+    Round 191 measured this once by hand -- the coverage JSON says which lines
+    ran, the syntax tree says which definition a line belongs to -- and the
+    answer was ten, one of them dead code and nine that a test had never called.
+    A definition with no line that ever executes is the strongest form of "no
+    run has taken this path": the docstring, the branches, the return value and
+    the arguments are all unproven at once, and the reach walk (§9.6) cannot see
+    it when the name is one that another function also has.
+
+    The measurement needs the coverage of a real run, so it is a command of its
+    own rather than one of the six static walks::
+
+        python3 -m coverage run --branch --source=pyclassinformer,pyclassinformer_plugin \
+            --data-file=/tmp/cov.dat tests/run_tests.py
+        python3 -m coverage json --data-file=/tmp/cov.dat -o /tmp/cov.json
+        python3 tools/inventory_check.py executed --coverage /tmp/cov.json
+
+    A file is matched by its base name: coverage writes the paths it was given,
+    and the two commands can be run from different folders.
+    """
+    with open(coverage, encoding="utf-8") as handle:
+        data = json.load(handle)
+    missed = {}
+    for name, entry in (data.get("files") or {}).items():
+        missed[os.path.basename(name)] = set(entry.get("missing_lines") or ())
+    found = []
+    for path in sources(root or REPO):
+        name = os.path.basename(path)
+        if name not in missed:              # not measured: not this command's business
+            continue
+        with open(path, encoding="utf-8") as handle:
+            tree = ast.parse(handle.read(), path)
+        owners = owner_names(tree)
+        for node in ast.walk(tree):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            lines = {stmt.lineno for stmt in ast.walk(node)
+                     if isinstance(stmt, ast.stmt)
+                     and not isinstance(stmt, ast.Expr)
+                     and stmt.lineno != node.lineno}
+            if lines and lines <= missed[name]:
+                found.append((relative(root, path), node.lineno,
+                              owners.get(node, node.name)))
+    return sorted(found)
+
+
 def missing(root, command):
     """The first file this command reads that is not there, or ``None``.
 
@@ -810,16 +862,45 @@ def missing(root, command):
     return None
 
 
+def reached(root, coverage):
+    """The ``executed`` command: name the definitions no measured line reaches.
+
+    Exit 1 when there is one, and say which -- a definition whose body never
+    runs is either dead code (§3 of the document) or a test nobody wrote, and
+    both are worth a round.  Exit 2 for the two ways the command can be pointed
+    at nothing: no ``--coverage``, or a file that is not there.
+    """
+    if not coverage:
+        print("inventory_check.py: error: executed needs --coverage <file>",
+              file=sys.stderr)
+        return 2
+    if not os.path.isfile(coverage):
+        print("inventory_check.py: error: {} is not there".format(coverage),
+              file=sys.stderr)
+        return 2
+    found = executed(root, coverage)
+    for where, line, name in found:
+        print("  ? {}:{} {} -- no line of its body was measured".format(
+            where, line, name))
+    print("executed: {} definitions, {} with no measured line".format(
+        len(set((where, name) for where, _line, name in found)), len(found)))
+    return 1 if found else 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("command", nargs="?", default="check",
-                        choices=("check", "counts"))
+                        choices=("check", "counts", "executed"))
     parser.add_argument("--update", action="store_true",
                         help="rewrite the block of docs/inventory.md")
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--root", default=None,
                         help="read another checkout (the tests use this)")
+    parser.add_argument("--coverage", default=None,
+                        help="the coverage JSON the executed command reads")
     arguments = parser.parse_args(argv)
+    if arguments.command == "executed":
+        return reached(arguments.root, arguments.coverage)
     absent = missing(arguments.root, arguments.command)
     if absent is not None:
         print("inventory_check.py: error: {} does not look like the repository"
