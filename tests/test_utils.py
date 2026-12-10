@@ -954,6 +954,21 @@ class TestOptions(unittest.TestCase):
             self.assertIn(not getattr(self.config.pci_config, name), seen[name],
                           "no test sets %s to its non-default value" % name)
 
+    def test_the_options_are_the_parameters(self):
+        """``OPTIONS`` and the constructor are two lists of the same options.
+
+        ``save()``, ``saved()`` and the dialog's fill loop walk ``OPTIONS``; the
+        constructor, the README table and the tests that walk the options use
+        the signature.  A name added to one and not the other is an option that
+        is never written to ``pci_options.json`` and never filled in the dialog,
+        and nothing compared the two lists (round 187).  ``dirtree`` is a class
+        attribute and not an option: it says whether this IDA has the API, and
+        ``show()`` reads it from the saved answers (round 154).
+        """
+        self.assertEqual(sorted(self.config.OPTIONS), sorted(self._option_names()))
+        self.assertNotIn("dirtree", self.config.OPTIONS)
+        self.assertFalse(callable(getattr(self.config.OPTIONS, "append", None)))
+
     def test_the_dialog_form_has_no_dead_state(self):
         form = self.form_mod.pci_form_t(dirtree=True)
         self.assertFalse(hasattr(form, "invert"))
@@ -1048,6 +1063,14 @@ class TestTheFormText(unittest.TestCase):
                                             "search_area"])
         self.assertEqual(len(controls["acts"].names), 13)
         self.assertEqual(controls["acts"].names[0], "report_only")
+        # ... and it is *the* group: the thirteen checkboxes and the second
+        # radio are the fourteen options, no more and no less (round 187 --
+        # the list of ids and ``OPTIONS`` were two lists that could drift, one
+        # of them without a reader, and this is the test that binds them)
+        import pyclassinformer.pci_config as pci_config
+        self.assertEqual(sorted(controls["acts"].names),
+                         sorted(set(pci_config.OPTIONS) - {"alldata"}))
+        self.assertEqual(tuple(controls["search_area"].names), ("rdata", "alldata"))
 
     def test_the_compiled_text_is_what_ida_parses(self):
         """The string IDA gets, not the one Python writes: one ``%/``, ids that

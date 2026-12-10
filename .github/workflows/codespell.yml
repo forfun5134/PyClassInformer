@@ -4,7 +4,9 @@ jobs:
   codespell:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v3
+      # v4: v3 runs on the Node 16 runner, which GitHub retired; the tests job
+      # uses the same version, and tests/test_workflows.py says the two agree
+      - uses: actions/checkout@v4
       - name: codespell
         uses: codespell-project/actions-codespell@v2
         with:

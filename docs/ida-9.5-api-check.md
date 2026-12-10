@@ -5061,6 +5061,41 @@ them was a wrong *explanation* rather than a wrong call.
      `tests/test_docs.py::TestTheUnresolvableParagraph` checks that every number
      the paragraph bolds is a number the block's `signatures` line prints.
 
+130. **Two lists of the same option (round 187).** The options travel through
+     four lists that had to agree and were compared by nothing. `OPTIONS` is
+     what `save()` writes and what the dialog's fill loop walks; the class
+     `__init__` is what the README table, the "every option has a test that
+     leaves its default" walk and `show()`'s call are derived from; and the
+     dialog's ids are a third list, thirteen checkboxes in `ChkGroupControl`
+     plus the two radios of `search_area`, which is the fourteen options and
+     not thirteen.  The form's ids were pinned by a length and a first name, and
+     `OPTIONS` by nothing at all -- a name added to the constructor and not to
+     the tuple is an option that is never written to `pci_options.json` and
+     never filled in the dialog, and the suite stayed green when one was added
+     to prove it (the tests that noticed were about the README and about tests
+     setting every option, not about the two lists).  Three claims are pinned
+     now: the checkbox ids are `OPTIONS` without `alldata`; the radio group is
+     `("rdata", "alldata")`; and `OPTIONS` is the set of the constructor's
+     parameters, with `dirtree` not among them (it says whether this IDA has
+     `ida_dirtree`, and `show()` reads it from the saved answers).  This is the
+     list of names that the inventory used to defer, and it is closed.
+131. **The file that says what will run, and nothing read it (round 187).**
+     The repository had one workflow, `codespell.yml`, and its ignore list was
+     wrong until round 182 read it by hand; nothing ran the 1730 tests, the six
+     walks, the rows check or the sentences check on a push at all, and no test
+     read a workflow file.  `.github/workflows/tests.yml` runs the suite -- once
+     as it is and once with `-W error::ResourceWarning` -- and then the four
+     gates that need no SDK, one step each, so a red run names a gate.  The SDK
+     comparison is deliberately not there: it needs a 30 MB checkout that is not
+     vendored, and a job that half-runs it would be a gate that says green when
+     it did not run.  `tests/test_workflows.py` holds both files: every file has
+     a name, a trigger and jobs; every `run:` is `python3` and a script that is
+     in the repository (past the option in front of it); nothing installs or
+     downloads anything; the list of gates is the documented list, in order; the
+     SDK comparison is not claimed; the spelling job's three words each still
+     have the comment that says why; and the two files use one version of each
+     action (the spelling job's `checkout@v3` was a runner GitHub has retired).
+
 ## 5. The message channel (`print`)
 
 The plugin writes every warning and note with `print()`. That is a deliberate
