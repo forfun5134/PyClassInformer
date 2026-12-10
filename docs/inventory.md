@@ -38,9 +38,10 @@ documented type or says in its docstring why the empty answer is the right one.
 ## 2. Where the code (or the model) answered the wrong thing
 
 Four sites returned a value no SDK line documents, one model constant said
-something the SDK does not, two measured a string the way the SDK does not, and
-one accepted a flag as a version.  All eight are fixed; the tests name the SDK
-line, or the rule the code states itself.
+something the SDK does not, two measured a string the way the SDK does not, one
+accepted a flag as a version, and one promised a save it had not checked.  All
+of them are fixed; the tests name the SDK line, or the rule the code states
+itself.
 
 | Site | What was wrong | SDK | Fixed by |
 | --- | --- | --- | --- |
@@ -51,6 +52,8 @@ line, or the rule the code states itself.
 | `tests/fakepe.py` type-descriptor allocation | sized `header + len(mangled) + 1` -- characters -- and then wrote `mangled.encode("utf-8")` -- bytes, so a name outside ASCII was written past the block it had reserved and read back cut (`.?AV日本語ク` for `.?AV日本語クラス@@`) | a type descriptor's name is a `char[]` and `write_string()` measures bytes | `+ len(mangled.encode("utf-8"))`, and `test_outside_ascii` |
 | `pci_port.MAX_NAME_LENGTH` | compared with `len(name)`, a count of *characters*, while `MAXNAMELEN` bounds a `char` array: a 300-character Chinese name is 900 bytes and no `char[512]` holds it | `MAXNAMELEN` 512 "with the trailing zero" (`name.hpp:26`) | `name_too_long()`, and the refusal sentence says bytes |
 | `pci_port.document_problem()` / `document_from_report()` version | both took any `int` as a version, so `"format_version": true` passed as version 1 -- `True == 1` and `True > FORMAT_VERSION` is false.  The row numbers are guarded with `isinstance(..., bool)` for exactly this reason, "a flag is not an address"; the version was not | `FORMAT_VERSION` is a number this module writes and compares (`pci_port.py`, `pci_report.py`) | `is_a_version()`, and `test_port_file_checks` |
+
+| `ida_compat.apply_member_types()` | it ended with `_save_tinfo(tif, info.name); return True`: the answer of the save was dropped, so a type IDA refused to keep read like a kept one (round 195) | `set_named_type()` answers a `tinfo_code_t` (`typeinf.hpp:4073`), and `_save_tinfo()` already turns that into a bool | it returns what the save answered, and `test_ida_compat.py` `test_a_save_that_is_refused_is_what_the_answer_says` makes the save refuse.  Every caller ignores the answer on purpose: no offset, name or report depends on how a structure is rendered, which is what the docstring promises |
 
 The mock divergence is the one that mattered beyond the test: `constants` in
 `tools/sdk_check.py` compared integers and skipped every other uppercase name of
@@ -167,6 +170,13 @@ the plugin do.  The column says what happens *at* the bound.
 | `920` | `qtutils._import_qt()` (`qtutils.py:65`) | not a bound: IDA **9.2** is the version that began shipping PySide6, so it decides which binding is tried first | the other binding is still tried as a fallback, so a wrong guess costs one failed import | `test_qtutils.py:124` (`(919, "pyqt5")`, `(920, "pyside6")`) |
 | `128` | `qtutils.dark_mode_checker_t._is_dark_mode(threshold=128)` (`qtutils.py:290`) | the luminance below which every channel of a widget's background counts as dark | a widget at exactly `0x808080` is *not* dark (`:301`); the caller may pass its own threshold | `test_qtutils.py:289-301` (black, white, each primary, `0x7f7f7f`, `0x808080`) |
 | `0xffffff`, `>> 16`, `& 0xff` | `qtutils.py:299-302` | not a bound: the byte order of a Qt `QRgb` (`0xAARRGGBB`, alpha dropped) | -- a fact of Qt's packing, quoted in the method's docstring (`:290-296`) | the same `test_qtutils.py` cases: a wrong byte order would call red dark and blue light |
+| `1` | `pci_config.EXPORT_VERSION` (`:42`) | not a bound: the version of the record that remembers the export folder (`remember_export()`, `:275`) | a record of another version, or none, is not read: the dialog starts where IDA puts it and one warning names the version (`:246`) | `test_utils.py` `test_a_record_of_another_version_is_refused`, `test_a_record_without_a_version_is_refused`, `test_the_record_says_what_it_is` |
+| `3` | `pci_annotate.MAX_ROLES` (`:52`) | how many roles one function comment lists, before the rest is only a count | the rest is folded into "and N more" (`:530-532`), so a shared MFC/STL method cannot write hundreds of class names into one comment | `test_annotation.py:1072` -- six classes on one method answer three and "and 3 more" |
+| `7` | `pyclassinformer_plugin.ENTRY_COUNT` (`:120`) | how many menu entries one load registers: its own, the three port ones and the three export ones | the banner and the report compare the entries that are there with it (`:344`, `:700`), so a module that will not import is *missing* and not invisible | `test_ui.py` `test_entries_that_cannot_be_put_back_are_said_to_be_missing` ("Only 6 of the 7 entries ...") |
+| `1000`, `10` | `pyclassinformer_plugin.WATCH_INTERVAL_MS` (`:412`), `WATCH_LOOKS` (`:416`) | how often, and how many times, the watch looks for the entries of a load | ten seconds, then it unregisters itself; the callback answers the interval ``register_timer()`` asked for (`kernwin.hpp:5583-5584`), so both ends of the timer say the same number | `test_ui.py` `test_the_watch_gives_up_after_its_looks`, `test_the_watch_asks_to_be_woken_once_a_second` (round 195: no sentence had this number) |
+| `0`-`3` | `ida_compat.MEMBER_DWORD`, `.MEMBER_PTR`, `.MEMBER_PTR_FULL`, `.MEMBER_STRLIT` (`:102-110`) | not a bound: the four kinds a member description can carry -- a dword, a pointer to a type still to come, a pointer to a known type, a string literal | `compute_layout()` and `apply_member_types()` switch on them; a fifth kind nobody taught them would render as a dword, so the four are named here rather than left to `grep` | `test_ida_compat.py` (both fixes-up), `test_ida_9_5_api.py:43-45` |
+| the `CHD_*` and `BCD_*` bits | `msvc_rtti.py:39-55` | not bounds: the attribute bits of MSVC's ``rtti.h`` -- `RTTIClassHierarchyDescriptor::attribute` and `RTTIBaseClassDescriptor::attributes` -- quoted with their meanings in the comments above them | a bit read the wrong way would call a base class private that is public; the values are read from the header and never chosen here, which is why `TestTheNamedNumbers` leaves the two families out of its walk | `test_facts.py:76` (`BCD_HASPCHD`), `test_report.py:190` (`CHD_FLAGS`) |
+
 The literals that stay literals are the ones that are *facts* of the format, not
 bounds: `".text"`, `".data"`, `".rdata"` (the PE segment names, `pci_utils.py`
 `segment_view`), `"??_7"` (the vftable symbol, `msvc_rtti.VFTABLE_SYMBOL`),
@@ -217,21 +227,21 @@ which of them are still open after round 165.
 
 ## 7. What this did to the numbers
 
-| Figure | Round 163 | Round 164 | Round 165 | Round 166 | Round 167 | Round 168 | Round 169 | Round 170 | Round 171 | Round 172 | Round 173 | Round 174 | Round 175 | Round 176 | Round 177 | Round 178 | Round 179 | Round 180 | Round 181 | Round 182 | Round 183 | Round 184 | Round 185 | Round 186 | Round 187 | Round 188 | Round 189 | Round 190 | Round 191 | Round 192 | Round 193 | Round 194 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| tests | 1560 | 1565 | 1572 | 1606 | 1610 | 1621 | 1626 | 1629 | 1634 | 1637 | 1641 | 1643 | 1646 | 1650 | 1658 | 1667 | 1679 | 1687 | 1692 | 1697 | 1709 | 1711 | 1714 | 1723 | 1731 | 1750 | 1771 | 1791 | 1820 | 1825 | 1836 | 1838 |
-| statements / missed | 5806 / 181 | 5806 / 181 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5812 / 153 | 5814 / 148 | 5814 / 148 | 5814 / 148 | 5823 / 148 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5819 / 109 | 5819 / 109 | 5811 / 100 | 5804 / 99 |
-| branches / partial | 2338 / 175 | 2338 / 175 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 168 | 2340 / 168 | 2340 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2342 / 156 | 2342 / 156 | 2334 / 145 | 2328 / 142 |
-| coverage | 95% | 95% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 97% | 97% | 97% | 97% |
-| `except` handlers never entered (of them silent) | 21 (15) | 21 (15) | 15 (9) | 15 (9) | 15 (9) | 15 (9) | 10 (4) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) |
-| silent handlers on the list | 92 | 92 | 98 | 98 | 98 | 98 | 98 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 |
-| findings of the walks (of them accounted for) | -- | -- | -- | 56 (56) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 113 (113) |
-| citations into the SDK, resolved | 1254 | 1257 | 1257 | 1283 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1324 | 1324 | 1324 | 1324 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1330 | 1335 | 1335 | 1335 | 1340 (267 into code) | 1361 (288 into code) | 1364 (289 into code) |
-| uppercase names of the model accounted for | 269 integers | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) |
-| names of the model against the SDK (not in it / unexplained) | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) |
-| rows of `docs/real-ida-checks.md` (of them cited) | -- | -- | 137 (23) | 137 (23) | 137 (23) | 138 (27) | 138 (27) | 138 (27) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 140 (29) | 140 (29) | 140 (29) | 140 (29) | 140 (29) | 140 (30) |
-| open doubts with a probe in `tools/ida_probe.py` | -- | -- | -- | -- | -- | -- | -- | -- | 0 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 7 | 7 | 7 | 7 | 7 | 7 |
-| definitions whose body no measured line reaches (of them removed) | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | 0 (1) | 0 (0) | 0 (0) | 0 (0) |
+| Figure | Round 163 | Round 164 | Round 165 | Round 166 | Round 167 | Round 168 | Round 169 | Round 170 | Round 171 | Round 172 | Round 173 | Round 174 | Round 175 | Round 176 | Round 177 | Round 178 | Round 179 | Round 180 | Round 181 | Round 182 | Round 183 | Round 184 | Round 185 | Round 186 | Round 187 | Round 188 | Round 189 | Round 190 | Round 191 | Round 192 | Round 193 | Round 194 | Round 195 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| tests | 1560 | 1565 | 1572 | 1606 | 1610 | 1621 | 1626 | 1629 | 1634 | 1637 | 1641 | 1643 | 1646 | 1650 | 1658 | 1667 | 1679 | 1687 | 1692 | 1697 | 1709 | 1711 | 1714 | 1723 | 1731 | 1750 | 1771 | 1791 | 1820 | 1825 | 1836 | 1838 | 1845 |
+| statements / missed | 5806 / 181 | 5806 / 181 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5812 / 153 | 5814 / 148 | 5814 / 148 | 5814 / 148 | 5823 / 148 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5819 / 109 | 5819 / 109 | 5811 / 100 | 5804 / 99 | 5803 / 99 |
+| branches / partial | 2338 / 175 | 2338 / 175 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 168 | 2340 / 168 | 2340 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2342 / 156 | 2342 / 156 | 2334 / 145 | 2328 / 142 | 2328 / 142 |
+| coverage | 95% | 95% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 97% | 97% | 97% | 97% | 97% |
+| `except` handlers never entered (of them silent) | 21 (15) | 21 (15) | 15 (9) | 15 (9) | 15 (9) | 15 (9) | 10 (4) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) |
+| silent handlers on the list | 92 | 92 | 98 | 98 | 98 | 98 | 98 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 |
+| findings of the walks (of them accounted for) | -- | -- | -- | 56 (56) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 113 (113) | 113 (113) |
+| citations into the SDK, resolved | 1254 | 1257 | 1257 | 1283 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1324 | 1324 | 1324 | 1324 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1330 | 1335 | 1335 | 1335 | 1340 (267 into code) | 1361 (288 into code) | 1364 (289 into code) | 1374 (289 into code) |
+| uppercase names of the model accounted for | 269 integers | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) |
+| names of the model against the SDK (not in it / unexplained) | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) |
+| rows of `docs/real-ida-checks.md` (of them cited) | -- | -- | 137 (23) | 137 (23) | 137 (23) | 138 (27) | 138 (27) | 138 (27) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 140 (29) | 140 (29) | 140 (29) | 140 (29) | 140 (29) | 140 (30) | 140 (30) |
+| open doubts with a probe in `tools/ida_probe.py` | -- | -- | -- | -- | -- | -- | -- | -- | 0 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 7 | 7 | 7 | 7 | 7 | 7 | 7 |
+| definitions whose body no measured line reaches (of them removed) | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | 0 (1) | 0 (0) | 0 (0) | 0 (0) | 0 (0) |
 
 Round 163's nine tests are the two of the hygiene rule, the three of
 `MAX_BASE_CLASSES` and the four of the tree's callbacks; the fifteen statements
@@ -297,6 +307,24 @@ answering `False` after `find_udm()` named the index).  Seven statements stopped
 being missed; eight were deleted with the four dead unwraps (§10) -- two in
 `mc_tree_t.OnGetLineAttr`, six in the three row callbacks of the result list --
 and eleven half-taken branches stopped being half-taken and none appeared.
+
+Round 195's seven are the walks' own answer to "what is left": one in
+`tests/test_ida_compat.py` (a save of the member types that is refused, which
+the function used to call a success), three in `tests/test_hygiene.py` (the
+named numbers: the walk finds them, a flag and a colour stay out of it, and
+every name it finds is in §5), one in `tests/test_rtti.py` (every structure that
+inherits `RTTIStruc` fills in `get_members()`, so the base's `NotImplementedError`
+cannot be reached by a sixth), one in `tests/test_ui.py` (the watch registers
+with `WATCH_INTERVAL_MS` and answers it back) and one in `tests/test_utils.py`
+(the tree's separator is `/` whatever the host calls one).  The changes to
+`tests/test_ida_probes.py` are not new tests but the end of a leak: row 9.37's
+window stayed in the model's `CHOSERS`, so a shuffle that drew row 9.92 after it
+read the wrong window (seed 11); `the_functions_window()` parks the registry for
+the length of a test.  One statement
+stopped existing -- `return True` became `return _save_tinfo(...)`, the whole
+point of the round -- and the missed count did not move, because the line that
+replaces it is on a path the tests already walked: 5804/99 became 5803/99.  The
+citations grew by ten as §5 learned the numbers that had no sentence.
 
 ## 8. What the gate now holds
 
@@ -746,7 +774,7 @@ round; they are the script's, not a reader's.
 | ``SaidOnce.__len__`` | ``ida_compat.py:94`` | Python calls it, not a line of the code: ``in`` and ``len()`` (SaidOnce), ``repr()`` (the two views), the timer registry (``_entry_watch_t.__call__``) and the garbage collector (the two ``__del__``). |
 | ``has_module`` | ``ida_compat.py:183`` | The seam a script asks whether an IDAPython module is there, so that it can take the other path itself; `test_ida_compat` is its caller here. |
 | ``StructInfo.__repr__`` | ``ida_compat.py:241`` | Python calls it, not a line of the code: ``in`` and ``len()`` (SaidOnce), ``repr()`` (the two views), the timer registry (``_entry_watch_t.__call__``) and the garbage collector (the two ``__del__``). |
-| ``get_struct_tid`` | ``ida_compat.py:1321`` | The one answer to "which type id has this structure", so that two callers cannot disagree about it; the tests are the caller in this package. |
+| ``get_struct_tid`` | ``ida_compat.py:1326`` | The one answer to "which type id has this structure", so that two callers cannot disagree about it; the tests are the caller in this package. |
 | ``my_dirspec_t.get_inode`` | ``mc_tree.py:132`` | A ``dirtree_t`` callback: the tree IDA built calls it by name (dirtree.hpp:314 is the class), and the table above says what the empty answer means. |
 | ``my_dirspec_t.get_attrs`` | ``mc_tree.py:141`` | A ``dirtree_t`` callback: the tree IDA built calls it by name (dirtree.hpp:314 is the class), and the table above says what the empty answer means. |
 | ``my_dirspec_t.unlink_inode`` | ``mc_tree.py:154`` | A ``dirtree_t`` callback: the tree IDA built calls it by name (dirtree.hpp:314 is the class), and the table above says what the empty answer means. |

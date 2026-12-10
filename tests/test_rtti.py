@@ -772,6 +772,35 @@ class TestTheBaseStructure(unittest.TestCase):
             msvc_rtti.RTTIStruc.get_members()
 
 
+    def test_every_structure_says_what_its_members_are(self):
+        """The base answers ``NotImplementedError``; every subclass must not.
+
+        A subclass that forgot ``get_members()`` would look complete -- it has
+        a name and a size -- and fail only when ``ensure_registered()`` reached
+        the base, once per parse, in the field.  Five structures inherit from
+        ``RTTIStruc``; each one has to describe its own members.
+        """
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        structures = [obj for obj in vars(msvc_rtti).values()
+                      if isinstance(obj, type)
+                      and issubclass(obj, msvc_rtti.RTTIStruc)
+                      and obj is not msvc_rtti.RTTIStruc]
+        self.assertEqual(
+            sorted(cls.__name__ for cls in structures),
+            ["RTTIBaseClassArray", "RTTIBaseClassDescriptor",
+             "RTTIClassHierarchyDescriptor", "RTTICompleteObjectLocator",
+             "RTTITypeDescriptor"])
+        for cls in structures:
+            self.assertIsInstance(cls.__dict__.get("get_members"), classmethod,
+                                  "%s does not fill in get_members()"
+                                  % cls.__name__)
+            members = cls.get_members()
+            self.assertTrue(members, cls.__name__)
+            for member in members:
+                self.assertIn("name", member, cls.__name__)
+                self.assertIn("kind", member, cls.__name__)
+
+
 class TestPureVirtual(unittest.TestCase):
 
     def test_purecall_detected(self):
