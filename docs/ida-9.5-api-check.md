@@ -50,13 +50,13 @@ with the numbers the table quotes:
 
 | Check | What it compares | Result on this tree |
 | --- | --- | --- |
-| `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` *and* in `pyclassinformer_plugin.py`, the file IDA loads (330 call sites; round 112 widened the sweep to it) against the Python signature in `apidoc/`, `pywraps/` and `python/` (877 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name against the export list, the module's header *and* its Python source (§4.36), and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**; **96 of the 333 call sites are compared** with a documented signature and **131 with the C++ prototype** in the module's header, a leading return buffer taken off the parameters first (§4.76); 79 call this repository's own module (not IDAPython), 27 construct an SDK type, and **0** have neither (§4.35); the cross-check of the one rule the comparison needs is printed with it, and it is blunt: the prototype and the Python layer agree on the shape of **31 of the 75** names both describe (§4.76); **0 of the 88 called names unknown** (83 in the export list, 5 only in the module's Python source, which the export list does not list at all, §4.36), **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
+| `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` *and* in `pyclassinformer_plugin.py`, the file IDA loads (329 call sites; round 112 widened the sweep to it) against the Python signature in `apidoc/`, `pywraps/` and `python/` (877 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name against the export list, the module's header *and* its Python source (§4.36), and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**; **96 of the 333 call sites are compared** with a documented signature and **131 with the C++ prototype** in the module's header, a leading return buffer taken off the parameters first (§4.76); 79 call this repository's own module (not IDAPython), 27 construct an SDK type, and **0** have neither (§4.35); the cross-check of the one rule the comparison needs is printed with it, and it is blunt: the prototype and the Python layer agree on the shape of **31 of the 75** names both describe (§4.76); **0 of the 88 called names unknown** (83 in the export list, 5 only in the module's Python source, which the export list does not list at all, §4.36), **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
 | `surface` | every name the mock exposes (616) against the headers, the Python layer and the export list | **90 not in the SDK, 0 of them unexplained** (26 private, 5 `MOCK_`, 1 module, 27 database, 29 written, 2 in the table), each with the evidence printed (§4.17, §128; the newest are the two group controls `ida_kernwin._MOCK_Radio` and `._MOCK_Check` and what holds their value, `._MOCK_Group`, of round 154 (§99); then `ida_kernwin.Form.MOCK_check_form`, `._MOCK_check_group`, `._MOCK_title`, `.MOCK_compile`, `.MOCK_ids` and `._MOCK_spans`, the form-text rules of rounds 150 and 151 (§95, §96), then `ida_loader.IDB_PATH`, the path the tests move the session to of round 137 (§82), then `ida_kernwin.Choose.REFRESHED`, the refresh record of round 127 (§73), then `ida_kernwin.Form.DISABLED`, the greying-out record of round 126 (§72), then `ida_kernwin.MENUS`, the menu registry of round 116 (§62), then `ida_kernwin.TIMERS` and `ida_kernwin.HEADLESS`, the timer registry of round 112 (§58), `idc.REFUSED_MEMBERS` (§50), the jump lists `ida_kernwin.JUMPED`, `JUMP_CALLS` and `REFUSED_JUMPS` (§49), then `image.name_kind` (§4.42), `image.owner_of_name`, `image.delete_name` and `ida_name._free_variation`, §4.39) |
 | `constants` | every integer constant of the mock (269) against every `#define`, `enum` and `const` of the headers and the `pywraps/` layer -- and every uppercase name of the model that is *not* an integer (39 of them) against the same table, because a name the SDK numbers and the model does not is a defect (§4.100) | **261 compared** (4 of them through their `OBSOLETE_*` original), **0 disagree**, 8 have no integer form in the SDK, and of the **39** values that are not numbers **0** share a name with one -- the 308 uppercase names of the model are all accounted for |
 | `signatures` | every callable the mock defines (273) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (121) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 28 compared directly and **18 through their `idc` name** (§4.37), 224 not resolvable (173 names the Python layer never mentions, 39 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 121 module-level functions exists** (106 in the export list, 15 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (62, in 38 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (88) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1361 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **952 name a symbol their module exports**, 121 are the comment for the parameter the sentence names, 288 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **103 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1364 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **953 name a symbol their module exports**, 122 are the comment for the parameter the sentence names, 289 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **103 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
 | `form` | the options dialog's format string, compiled by the SDK's own `pywraps/py_kernwin_askform.py` -- imported under the mock `ida_*` modules -- against the string the mock's model of `CompileEx()` writes for the same text | **the two agree character for character** (§4.97); the SDK's string gives every field its own id (15 of 15), one `%/` and no colon in a label -- the three things round 149's text broke |
 | `controls` | the mock's two group controls (a radio group and a checkbox group) against the SDK's own classes in `pywraps/py_kernwin_askform.py`: six writes, and what each group, each item and the group's integer answer after every one of them | **the two answer the same** (§4.99) -- which they did not: a radio item kept a flag of its own in the mock, so `alldata.selected = False` was an answer the SDK does not have, and the dialog opened on "All data sections" for every run |
 
@@ -71,7 +71,7 @@ citations to 827 without the rows following).  Neither can go stale now without 
 <!-- sdk_check:begin -- written by `sdk_check.py ... counts --update`, checked by `sdk_check.py ...` -->
 ```text
 arguments: 62 parameters of the model are never read, 62 of them are on the §4.30 list, 0 are not
-calls: 333 call sites: 96 compared with a documented signature, 131 compared with the header declaration, 0 problems; 79 call this repository's own module (not IDAPython), 27 construct an SDK type, 0 have neither (0 names)
+calls: 329 call sites: 96 compared with a documented signature, 131 compared with the header declaration, 0 problems; 75 call this repository's own module (not IDAPython), 27 construct an SDK type, 0 have neither (0 names)
 calls: the prototype and the Python layer give the same shape for 31 of the 75 names both describe; the rest are the binding doing more than dropping a return buffer (varargs, output parameters, an overload)
 calls: 88 called names: 83 in the export list, 5 only in the module's Python source, 0 unknown: 
 calls: 8 of the 88 called functions carry a deprecation note (8 only in fallbacks for older IDAs, 0 reached on this SDK):
@@ -80,7 +80,7 @@ constants: 308 names in the model, 269 integers compared (4 through their OBSOLE
 coverage: 88 IDAPython names are called, 88 of them are named in the documentation, 0 are not
 signatures: 273 callables in the model: 28 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 224 not resolvable (173 names the Python layer never mentions, 39 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 121 module-level functions the model defines, 106 are in the export list, 15 only in the SDK's Python source, 0 nowhere: 
-citations: 1335 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 952 name a symbol their module exports, 121 are the comment for the parameter the sentence names, 267 point into code (behaviour, not a name); 103 quoted phrases, 103 of them in the cited file; 0 worth a look
+citations: 1364 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 953 name a symbol their module exports, 122 are the comment for the parameter the sentence names, 289 point into code (behaviour, not a name); 103 quoted phrases, 103 of them in the cited file; 0 worth a look
 form: 15 fields, 15 with an id of their own, 1 '%/', the model agrees with the SDK
 controls: 6 steps, 0 the mock and the SDK answer differently
 ```
@@ -719,7 +719,7 @@ them was a wrong *explanation* rather than a wrong call.
 | `ida_kernwin.Choose.__init__(popup_names)` | The model's choosers are initialised by the plugin's subclass. | harmless |
 | `ida_kernwin.Choose.Show(modal)` | The model runs `OnGetSize`/`OnGetLine` directly instead of opening a dialog. | harmless |
 | `ida_kernwin._MOCK_Radio.selected(value)` | The SDK's own setter ignores its argument: writing a radio item *selects* it (py_kernwin_askform.py:387-393). The model has to ignore it too, or the dialog's `alldata.selected = False` would be an answer the SDK has no room for (§99, round 154). | harmless -- the model is more faithful for it |
-| `ida_dirtree.dirspec_t.rename_inode(inode, newname)` | The plugin's own `dirspec_t` (`mc_tree.py:118`) overrides it; the mock base answers `True`. | harmless |
+| `ida_dirtree.dirspec_t.rename_inode(inode, newname)` | The plugin's own `dirspec_t` (`mc_tree.py:97`) overrides it; the mock base answers `True`. | harmless |
 | `ida_dirtree._StdDirtree.chdir(path)` | This fake keeps folders in `self.folders` and finds them by `_path()`, so no working directory is needed. | harmless inside the fake; a test of `chdir()` itself would be blind |
 | `ida_dirtree._StdDirtree.link(inode)` | Same fake: an entry's folder comes from `_path()`, not from `cwd`. | harmless inside the fake |
 | `ida_bytes.get_bytes(gmb_flags)` | The fixture image is fully readable, so `GMB_READALL`'s "`None` if not all bytes could be read" cannot happen here. | blind spot for the failure mode; every caller checks the length it got back |
@@ -2038,8 +2038,8 @@ them was a wrong *explanation* rather than a wrong call.
       entries, whether or not they were the ones that were gone.  The repair
       uses `_put_back_export_actions()` and `_put_back_port_actions()`, plain
       imports of modules the load has already reloaded, with the set
-      (`register_export_actions(register=True, only={...})`, pci_chooser.py:85;
-      the port twin at pci_port.py:2568).
+      (`register_export_actions(register=True, only={...})`, pci_chooser.py:70;
+      the port twin at pci_port.py:2564).
     * a step that raises is said once per distinct failure, not once per pass,
       and it stops neither the other steps nor the next pass.
     * `pci_plugmod_t.__del__` no longer raises.  It runs while IDA shuts down,
@@ -2676,7 +2676,7 @@ them was a wrong *explanation* rather than a wrong call.
 
     On this tree, verbatim::
 
-        sentences: 140 in 15 files: 98 quoted whole, 25 partly, 17 with no twelve letters in a test (10 of them skeletons)
+        sentences: 139 in 15 files: 97 quoted whole, 25 partly, 17 with no twelve letters in a test (10 of them skeletons)
 
     The 25 *partly* sentences are printed one per line with the window that is
     in a test (``'ParsingtheRT'``, ``'thiscannotbe'``, ...), so a reader can see
@@ -3823,9 +3823,9 @@ them was a wrong *explanation* rather than a wrong call.
       added later is covered the day it is added), and asks for the name where
       the document put it: an attribute of that module, or a method of a class
       the module defines -- the document writes ``pci_chooser.OnPopup()`` for a
-      method, which is where a reader would look for it.  It is 104 names over 16
-      modules today (17 in the README, 72 in this document, 3 in
-      `docs/real-ida-checks.md`, 12 in `docs/inventory.md`), and the failure
+      method, which is where a reader would look for it.  It is 108 names over 16
+      modules today (17 in the README, 73 in this document, 3 in
+      `docs/real-ida-checks.md`, 15 in `docs/inventory.md`), and the failure
       names the line:
       "ida-9.5-api-check.md:1610 names pyclassinformer.run(), which
       pyclassinformer/pyclassinformer.py does not have".  Those five numbers are
@@ -4412,7 +4412,7 @@ them was a wrong *explanation* rather than a wrong call.
      | --- | --- |
      | `bodies` | 12: three callback bodies of the tree, eight constant properties of the symbol-only stand-in, and the chooser's `OnInit()` |
      | `parameters` | 16: the arguments IDA's own interfaces hand over (dirtree, the action handlers, the form, the plugmod), and the stand-in's two signatures |
-     | `comments` | 11 `#` comments that use the words an admission is made with -- three are admissions, five are the report saying a list may be long, three matched a placeholder or a plain fact |
+     | `comments` | 16 `#` comments that use the words an admission is made with -- eight are admissions, five are the report saying a list may be long, three matched a placeholder or a plain fact (round 194 added `might`, `i think` and `sometimes` to the words, which is where the last five come from) |
      | `literals` | 8 integer default arguments that bound a run |
      | `strings` | 9 string literals compared in two places or more: the vocabulary of `library_state()`, `entries_not_drawn()`, the port's verdicts |
      | `reach` | 52 definitions no line of the package reads: 20 `chooser_t` callbacks, 3 dirtree callbacks, 4 `activate()`, 2 UI hooks, 7 protocol methods, 16 seams a test is the only caller of |
@@ -4424,7 +4424,7 @@ them was a wrong *explanation* rather than a wrong call.
 
      ```text
        ? pyclassinformer/qtutils.py get_qver -- not on the list
-     inventory: 108 findings, 107 accounted, 1 unaccounted, 0 stale, ...
+     inventory: 113 findings, 112 accounted, 1 unaccounted, 0 stale, ...
      ```
 
      That line is the round's control: a `pass` body added to the tree in a
@@ -4977,7 +4977,7 @@ them was a wrong *explanation* rather than a wrong call.
      once, all with the confidence of a line number beside them.  No module has
      any of the three: the plugin's version is printed by `_version()`, the menu
      state is the answer of `entries_not_drawn()`, and the verdict is
-     `_rename_verdict()`'s (its row pointed at `pci_port.py:1968-1972`, which is
+     `_rename_verdict()`'s (its row pointed at `pci_port.py:1964-1972`, which is
      `_ida_owns_name()`'s body).  A reader who trusts a citation like that
      learns nothing and cannot tell it from one that is right.  The three are
      corrected, with the lines that hold the real functions, and
@@ -5273,7 +5273,7 @@ them was a wrong *explanation* rather than a wrong call.
      ``DEFAULT_LIB_COLOR`` are named once (`get_func_colors.py:11-12`) and
      spelled again as decimal literals in five default arguments of four other
      modules (`mc_tree.py:222`, `:559`, `method_classifier.py:351`,
-     `pci_chooser.py:272`, `:429`).  The copies agree, and the *reason* they are
+     `pci_chooser.py:252`, `:429`).  The copies agree, and the *reason* they are
      copies is worth writing down: a signature cannot ask the session whether the
      theme is dark, so the default is the **light** colour, chosen per session
      only by ``default_colors()`` -- which is what the plugin's own callers pass
@@ -5471,6 +5471,39 @@ them was a wrong *explanation* rather than a wrong call.
      honest only until someone reads the wrapper, which is why the reading is
      written down here.
 
+149. **Three helpers that were written twice (round 194).**  A census of names
+     defined in more than one module found five identical bodies; two were
+     trivia (`OnGetEA` answers the same thing in both choosers, `update()` is
+     `AST_ENABLE_ALWAYS`, `_count()` is one line) and three were the same
+     function twice -- and each time the duplication had let a sentence that
+     says "once" or "one place" become false.
+
+     * `chcol()` -- `CHCOL_PLAIN` is a `#define` of the header (kernwin.hpp:3287)
+       and the Python layer *copies* the constants onto `Choose`
+       (py_kernwin_choose.py:79), so a lookup that tries both spellings is the
+       version-independent way to write a column flag.  The tree had one, and the
+       list had a copy whose docstring said "see mc_tree.chcol".  It is
+       `ida_compat.chcol()` now, and both modules name it.
+     * `jump_to_and_say()` -- `jumpto()` answers "success" (kernwin.hpp:5335) and
+       the refusal was said once *per module*: the tree and the list each kept a
+       record, so one database could print the same sentence twice, which is what
+       `docs/real-ida-checks.md` row 9.56 promised it would not ("once, however
+       often the row is clicked").  One record for the plugin now, and a test
+       clicks a refused row in both windows to hold it.
+     * `is_a_version()` -- no SDK involved: the rule that `True` is not a version
+       number (round 180) was written in the options file and again in the port
+       file, while `tests/test_port_file_checks.py` said it was "the one place
+       that rule is written".  One definition in `pci_config`, named by `pci_port`,
+       and the test that says so now checks the identity.
+
+     The general lesson is the shape of the mistake and not the three functions:
+     a duplicate is survivable while nobody reads it as a promise, and the
+     promises here were in a test docstring, a document row and a comment on the
+     very line.  What finds the next one is a walk, so the census is written down
+     in §11 of [`docs/inventory.md`](/docs/inventory.md) with the command that
+     reproduces it -- four of the five are still there because they cost nothing,
+     and this item is the answer for them.
+
 ## 5. The message channel (`print`)
 
 The plugin writes every warning and note with `print()`. That is a deliberate
@@ -5650,9 +5683,9 @@ is missing falls in four groups:
   refuse.  The model answers the calls it has, not the ones it does not, so
   these lines are the ones a real 9.5 would run first.
 * **what only a window answers.** A chooser's `OnClose()`
-  (`pci_chooser.py:424`), a menu's title
+  (`pci_chooser.py:404`), a menu's title
   (`qtutils.py:161`), and the tree's `OnInsertLine`,
-  `OnDeleteLine` and `OnEditLine` (`mc_tree.py:469`) are called
+  `OnDeleteLine` and `OnEditLine` (`mc_tree.py:448`) are called
   by Qt or by IDA's own tree, not by the suite.
 * **what only a plugin load answers.** The load IDA itself performs --
   `init()`, then `finish_the_load()`, then the watch ticking until the entries
@@ -5685,7 +5718,7 @@ as above, the count fell from 81 to 21.  Round
 `set_type_comment()` (`:301`, `:315`, `:325`), and the name fallbacks --
 `hierarchy_summary()` and `hierarchy_order()` (`pci_report.py:205`, `:228`),
 `subobject_name()` and `hierarchy_names()` (`pci_annotate.py:149`, `:128`),
-`base_names()` (`pci_port.py:617`) and `get_moff_by_name()` (`pci_utils.py:598`).
+`base_names()` (`pci_port.py:618`) and `get_moff_by_name()` (`pci_utils.py:598`).
 
 Round 158 took the rest of what a `raise` can reach: the string and byte reads of
 `get_strlit()` (`pci_utils.py:501`, `:527`), the offset fallback of
@@ -5695,7 +5728,7 @@ Round 158 took the rest of what a `raise` can reach: the string and byte reads o
 `class_name_from_vftable_symbol()`, `symbol_vftables()` and `in_ranges()`
 (`msvc_rtti.py:167`, `:905`, `:952`, `:458`, `:849`, `:871`), the annotation's
 own walks (`pci_annotate.py:420`, `:444`, `:474`), the port's comment write
-(`pci_port.py:1834`), the list's export entry (`pci_chooser.py:136`), the menu
+(`pci_port.py:1830`), the list's export entry (`pci_chooser.py:136`), the menu
 walk (`qtutils.py:161`), the colours (`get_func_colors.py:148`, `:150`, `:159`,
 `:163`), the per-database context (`pci_utils.py:416`) and the version and module
 probes of the compatibility layer (`ida_compat.py:139`, `:188`).

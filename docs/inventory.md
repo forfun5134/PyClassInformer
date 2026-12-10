@@ -24,11 +24,11 @@ offline suite can settle them.
 
 | Site | What IDA asks | Why nothing happens |
 | --- | --- | --- | --- |
-| `mc_tree.my_dirspec_t.get_attrs()` (`mc_tree.py:162`) | "print additional attributes of the entry. for example, is union? is mapped?" (`dirtree.hpp:146`), as a `qstring` | A folder is a class name and a row is a method name; neither has an attribute the name does not already say.  The answer is `""` -- the *type* the method returns -- and it was an empty `pass` (`None`) until this round (§2) |
-| `mc_tree.my_dirspec_t.unlink_inode()` (`mc_tree.py:175`) | "event: unlinked an inode" (`dirtree.hpp:156`) | The SDK's own body is empty -- the only method of the class that has a default -- and this dirspec owns no resource: `inodes` is the line index (an inode *is* its position), `name_index` maps a path to it, and a parse builds a new tree rather than removing entries from this one |
-| `mc_tree.mc_tree_t.OnInsertLine()` (`mc_tree.py:488`), `OnDeleteLine()` (`:501`) | "User asked to insert an element" (`py_kernwin_choose.py:333`) and "User deleted an element" (`:342`), answered `(changed, selection)` (`plugins/idapython/examples/ui/tabular_views/custom/choose.py:105-119`) | The rows are the parsed methods and the next parse decides what is there; the chooser sets no `CH_CAN_INS`/`CH_CAN_DEL`, so IDA does not offer the keys.  The answer is the documented "as it was": `(Choose.NOTHING_CHANGED, sel)` |
-| `mc_tree.mc_tree_t.OnEditLine()` (`mc_tree.py:509`) | F2 on a cell, because the chooser sets `CH_RENAME_IS_EDIT` ("triggering a 'edit/rename' (i.e., F2 shortcut) on a cell, should call the edit() callback for the corresponding row", `kernwin.hpp:3251`) | This one *is* reachable, and it changes nothing: a name of this tree comes from the binary.  The answer is the same documented pair, not `None` |
-| `mc_tree.mc_tree_t.OnRefresh()` (`mc_tree.py:541`) | "The chooser needs to be refreshed." (`py_kernwin_choose.py:387`), not fired: nothing in the plugin asks | `None` is the SDK's own answer -- `return None # call standard refresh` (`choose.py:121-123` of the same example) -- and the rows are built once, in `__init__()` |
+| `mc_tree.my_dirspec_t.get_attrs()` (`mc_tree.py:141`) | "print additional attributes of the entry. for example, is union? is mapped?" (`dirtree.hpp:146`), as a `qstring` | A folder is a class name and a row is a method name; neither has an attribute the name does not already say.  The answer is `""` -- the *type* the method returns -- and it was an empty `pass` (`None`) until this round (§2) |
+| `mc_tree.my_dirspec_t.unlink_inode()` (`mc_tree.py:154`) | "event: unlinked an inode" (`dirtree.hpp:156`) | The SDK's own body is empty -- the only method of the class that has a default -- and this dirspec owns no resource: `inodes` is the line index (an inode *is* its position), `name_index` maps a path to it, and a parse builds a new tree rather than removing entries from this one |
+| `mc_tree.mc_tree_t.OnInsertLine()` (`mc_tree.py:467`), `OnDeleteLine()` (`:501`) | "User asked to insert an element" (`py_kernwin_choose.py:333`) and "User deleted an element" (`:342`), answered `(changed, selection)` (`plugins/idapython/examples/ui/tabular_views/custom/choose.py:105-119`) | The rows are the parsed methods and the next parse decides what is there; the chooser sets no `CH_CAN_INS`/`CH_CAN_DEL`, so IDA does not offer the keys.  The answer is the documented "as it was": `(Choose.NOTHING_CHANGED, sel)` |
+| `mc_tree.mc_tree_t.OnEditLine()` (`mc_tree.py:488`) | F2 on a cell, because the chooser sets `CH_RENAME_IS_EDIT` ("triggering a 'edit/rename' (i.e., F2 shortcut) on a cell, should call the edit() callback for the corresponding row", `kernwin.hpp:3251`) | This one *is* reachable, and it changes nothing: a name of this tree comes from the binary.  The answer is the same documented pair, not `None` |
+| `mc_tree.mc_tree_t.OnRefresh()` (`mc_tree.py:520`) | "The chooser needs to be refreshed." (`py_kernwin_choose.py:387`), not fired: nothing in the plugin asks | `None` is the SDK's own answer -- `return None # call standard refresh` (`choose.py:121-123` of the same example) -- and the rows are built once, in `__init__()` |
 | `SymbolVftable`'s constant properties (`msvc_rtti.py:1699-1737`) | nothing: this is the "vftable of which only a symbol knows the class (no RTTI for it)" object, and the list, the reports and the comments have to render it next to a real locator | Every one of them answers "not there": `flags`/`flag_names` `""`, `nb_bases` `0`, `bases` `[]`, `paths` `{}`, `bcaea` `BADADDR`.  They exist so that one renderer handles both kinds of row -- `has_rtti = False` (`:1665`) is what tells the surfaces to skip the RTTI lines -- and the class docstring (`:1646-1658`) says so above them |
 
 The three chooser callbacks and the two dirspec callbacks are the whole of
@@ -44,7 +44,7 @@ line, or the rule the code states itself.
 
 | Site | What was wrong | SDK | Fixed by |
 | --- | --- | --- | --- |
-| `tests/mock_ida/ida_kernwin.py` `Choose.NOTHING_CHANGED`/`ALL_CHANGED` | They were `(0,)` and `(1,)` -- the *tuples the examples return* -- so the plugin's own `(Choose.NOTHING_CHANGED, )` (`mc_tree.py:477`, `pci_chooser.py:371`) was a tuple inside a tuple and no test could tell it from the right answer.  `SELECTION_CHANGED` was missing | `NOTHING_CHANGED 0`, `ALL_CHANGED 1`, `SELECTION_CHANGED 2` (`py_kernwin_choose.py:101-104`) | the three scalars, and `test_ui.py` asserts them |
+| `tests/mock_ida/ida_kernwin.py` `Choose.NOTHING_CHANGED`/`ALL_CHANGED` | They were `(0,)` and `(1,)` -- the *tuples the examples return* -- so the plugin's own `(Choose.NOTHING_CHANGED, )` (`mc_tree.py:456`, `pci_chooser.py:351`) was a tuple inside a tuple and no test could tell it from the right answer.  `SELECTION_CHANGED` was missing | `NOTHING_CHANGED 0`, `ALL_CHANGED 1`, `SELECTION_CHANGED 2` (`py_kernwin_choose.py:101-104`) | the three scalars, and `test_ui.py` asserts them |
 | `mc_tree.my_dirspec_t.get_attrs()` | `None`, not a string | `qstring get_attrs(inode_t)` (`dirtree.hpp:146`) | `return ""` |
 | `mc_tree.mc_tree_t.OnInsertLine/OnDeleteLine/OnEditLine` | `None`, not the documented pair; `OnEditLine` can be reached through `CH_RENAME_IS_EDIT` | `(Choose.ALL_CHANGED, n)` / `(Choose.NOTHING_CHANGED, )` (`choose.py:105-128`) | `(Choose.NOTHING_CHANGED, sel)` |
 | `mc_tree.mc_tree_t.OnSelectionChange()` | unpacked `dirspec.get_name_idx()`, which answers `None` for an inode that is not an entry: a `TypeError` inside a UI callback | `get_name()` "return false if the entry does not exist" (`dirtree.hpp:133-137`) -- the Python side answers `None` | the guard, and a test that a selection with no entry changes nothing |
@@ -162,7 +162,7 @@ the plugin do.  The column says what happens *at* the bound.
 | `4` | the base-class array's stride (`msvc_rtti.py:1210`, `:1323`) and the COL `offset` fallback (`pci_utils.py:696`) | the size of an **RVA**: a base-class-array entry is a 4-byte relative address in both bitnesses -- that is why the stride is 4 and not `u.PTR_SIZE` -- and `RTTICompleteObjectLocator::offset` is 4 bytes into the struct | an 8-byte stride on x64 would read the array two entries at a time and invent base classes that are not there | `test_rtti.py:531` -- a class with two vftables answers `[0, 8]`, which is the stride of two 4-byte entries seen through `u.x64` |
 | `3` | `pci_utils.py:559` (`(colptr & 3) == 0`) | the two low bits a vftable's `pmeta` pointer must not have, because it points at a structure | a candidate whose pointer is not dword aligned is refused as a vftable, not read | `test_utils.py:408-414` (`is_vtable()` refuses the COL pointer and the next slot) |
 | `0xffffffff`, `0x80000000` | `pci_utils.to_signed32()` (`pci_utils.py:563-564`) | not a bound: an RVA is a **signed** 32-bit offset from the image base, so a value with the high bit set is a negative displacement | without the sign extension every such reference would land past 4 GB and be dropped | `test_utils.py` `to_signed32(0x80000000) == -0x80000000` |
-| `5` | `MAX_WARNINGS` in two modules (`pci_port.py:152`, `method_classifier.py:203`) | how many failures of one kind a run *prints*, before the rest is a count | the rest is said once as "and N more" (`pci_port.py:2313`, `method_classifier.py:392-396`); nothing is hidden | `test_port.py:2157` counts the lines it prints; `test_ui.py:3116` drives the classifier's counter |
+| `5` | `MAX_WARNINGS` in two modules (`pci_port.py:153`, `method_classifier.py:203`) | how many failures of one kind a run *prints*, before the rest is a count | the rest is said once as "and N more" (`pci_port.py:2309`, `method_classifier.py:392-396`); nothing is hidden | `test_port.py:2157` counts the lines it prints; `test_ui.py:3116` drives the classifier's counter |
 | `78` | the rule above a class's dump (`msvc_rtti.py:2292`, `:2294`, `:2311`) | presentation: three copies of one width, in the tree dump's header | nothing -- the width is cosmetic and no reader depends on it | no test reads it (a test that did would freeze a cosmetic choice) |
 | `920` | `qtutils._import_qt()` (`qtutils.py:65`) | not a bound: IDA **9.2** is the version that began shipping PySide6, so it decides which binding is tried first | the other binding is still tried as a fallback, so a wrong guess costs one failed import | `test_qtutils.py:124` (`(919, "pyqt5")`, `(920, "pyside6")`) |
 | `128` | `qtutils.dark_mode_checker_t._is_dark_mode(threshold=128)` (`qtutils.py:290`) | the luminance below which every channel of a widget's background counts as dark | a widget at exactly `0x808080` is *not* dark (`:301`); the caller may pass its own threshold | `test_qtutils.py:289-301` (black, white, each primary, `0x7f7f7f`, `0x808080`) |
@@ -172,7 +172,7 @@ bounds: `".text"`, `".data"`, `".rdata"` (the PE segment names, `pci_utils.py`
 `segment_view`), `"??_7"` (the vftable symbol, `msvc_rtti.VFTABLE_SYMBOL`),
 `"??_R0"`/`"??_R1"`/`"??_R2"`/`"??_R3"`/`"??_R4"` (the RTTI symbols), the
 `"??0"`/`"??1"`/`"??_G"`/`"??_E"`/`"??_D"` prefixes the port reads a
-constructor/destructor from (`pci_port.py:355`), and `"Functions"` -- IDA's own
+constructor/destructor from (`pci_port.py:356`), and `"Functions"` -- IDA's own
 window title, which `get_func_colors.get_chooser_data()` defaults to and the dock
 call in `pyclassinformer.py:165` names.
 
@@ -186,7 +186,7 @@ presentation, and three are policies of the two reports.
 A third kind is a *copy of a name*: `DEFAULT_GEN_COLOR` and
 `DEFAULT_LIB_COLOR` (`get_func_colors.py:11-12`) are written a second time, as
 decimal literals, in five default arguments of four other modules
-(`mc_tree.py:222`, `:559`, `method_classifier.py:351`, `pci_chooser.py:272`,
+(`mc_tree.py:222`, `:559`, `method_classifier.py:351`, `pci_chooser.py:252`,
 `:429`).  The copies agree, and they are the light-theme values on purpose: a
 signature cannot ask the session whether the theme is dark, so the per-session
 choice belongs to `default_colors()` alone, and the plugin's own callers pass
@@ -217,21 +217,21 @@ which of them are still open after round 165.
 
 ## 7. What this did to the numbers
 
-| Figure | Round 163 | Round 164 | Round 165 | Round 166 | Round 167 | Round 168 | Round 169 | Round 170 | Round 171 | Round 172 | Round 173 | Round 174 | Round 175 | Round 176 | Round 177 | Round 178 | Round 179 | Round 180 | Round 181 | Round 182 | Round 183 | Round 184 | Round 185 | Round 186 | Round 187 | Round 188 | Round 189 | Round 190 | Round 191 | Round 192 | Round 193 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| tests | 1560 | 1565 | 1572 | 1606 | 1610 | 1621 | 1626 | 1629 | 1634 | 1637 | 1641 | 1643 | 1646 | 1650 | 1658 | 1667 | 1679 | 1687 | 1692 | 1697 | 1709 | 1711 | 1714 | 1723 | 1731 | 1750 | 1771 | 1791 | 1820 | 1825 | 1836 |
-| statements / missed | 5806 / 181 | 5806 / 181 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5812 / 153 | 5814 / 148 | 5814 / 148 | 5814 / 148 | 5823 / 148 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5819 / 109 | 5819 / 109 | 5811 / 100 |
-| branches / partial | 2338 / 175 | 2338 / 175 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 168 | 2340 / 168 | 2340 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2342 / 156 | 2342 / 156 | 2334 / 145 |
-| coverage | 95% | 95% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 97% | 97% | 97% |
-| `except` handlers never entered (of them silent) | 21 (15) | 21 (15) | 15 (9) | 15 (9) | 15 (9) | 15 (9) | 10 (4) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) |
-| silent handlers on the list | 92 | 92 | 98 | 98 | 98 | 98 | 98 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 |
-| findings of the walks (of them accounted for) | -- | -- | -- | 56 (56) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) |
-| citations into the SDK, resolved | 1254 | 1257 | 1257 | 1283 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1324 | 1324 | 1324 | 1324 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1330 | 1335 | 1335 | 1335 | 1340 (267 into code) | 1361 (288 into code) |
-| uppercase names of the model accounted for | 269 integers | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) |
-| names of the model against the SDK (not in it / unexplained) | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) |
-| rows of `docs/real-ida-checks.md` (of them cited) | -- | -- | 137 (23) | 137 (23) | 137 (23) | 138 (27) | 138 (27) | 138 (27) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 140 (29) | 140 (29) | 140 (29) | 140 (29) | 140 (29) |
-| open doubts with a probe in `tools/ida_probe.py` | -- | -- | -- | -- | -- | -- | -- | -- | 0 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 7 | 7 | 7 | 7 | 7 |
-| definitions whose body no measured line reaches (of them removed) | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | 0 (1) | 0 (0) | 0 (0) |
+| Figure | Round 163 | Round 164 | Round 165 | Round 166 | Round 167 | Round 168 | Round 169 | Round 170 | Round 171 | Round 172 | Round 173 | Round 174 | Round 175 | Round 176 | Round 177 | Round 178 | Round 179 | Round 180 | Round 181 | Round 182 | Round 183 | Round 184 | Round 185 | Round 186 | Round 187 | Round 188 | Round 189 | Round 190 | Round 191 | Round 192 | Round 193 | Round 194 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| tests | 1560 | 1565 | 1572 | 1606 | 1610 | 1621 | 1626 | 1629 | 1634 | 1637 | 1641 | 1643 | 1646 | 1650 | 1658 | 1667 | 1679 | 1687 | 1692 | 1697 | 1709 | 1711 | 1714 | 1723 | 1731 | 1750 | 1771 | 1791 | 1820 | 1825 | 1836 | 1838 |
+| statements / missed | 5806 / 181 | 5806 / 181 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5812 / 153 | 5814 / 148 | 5814 / 148 | 5814 / 148 | 5823 / 148 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5819 / 109 | 5819 / 109 | 5811 / 100 | 5804 / 99 |
+| branches / partial | 2338 / 175 | 2338 / 175 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 168 | 2340 / 168 | 2340 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2342 / 156 | 2342 / 156 | 2334 / 145 | 2328 / 142 |
+| coverage | 95% | 95% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 97% | 97% | 97% | 97% |
+| `except` handlers never entered (of them silent) | 21 (15) | 21 (15) | 15 (9) | 15 (9) | 15 (9) | 15 (9) | 10 (4) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) |
+| silent handlers on the list | 92 | 92 | 98 | 98 | 98 | 98 | 98 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 |
+| findings of the walks (of them accounted for) | -- | -- | -- | 56 (56) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 113 (113) |
+| citations into the SDK, resolved | 1254 | 1257 | 1257 | 1283 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1324 | 1324 | 1324 | 1324 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1330 | 1335 | 1335 | 1335 | 1340 (267 into code) | 1361 (288 into code) | 1364 (289 into code) |
+| uppercase names of the model accounted for | 269 integers | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) |
+| names of the model against the SDK (not in it / unexplained) | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) |
+| rows of `docs/real-ida-checks.md` (of them cited) | -- | -- | 137 (23) | 137 (23) | 137 (23) | 138 (27) | 138 (27) | 138 (27) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 140 (29) | 140 (29) | 140 (29) | 140 (29) | 140 (29) | 140 (30) |
+| open doubts with a probe in `tools/ida_probe.py` | -- | -- | -- | -- | -- | -- | -- | -- | 0 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 7 | 7 | 7 | 7 | 7 | 7 |
+| definitions whose body no measured line reaches (of them removed) | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | 0 (1) | 0 (0) | 0 (0) | 0 (0) |
 
 Round 163's nine tests are the two of the hygiene rule, the three of
 `MAX_BASE_CLASSES` and the four of the tree's callbacks; the fifteen statements
@@ -273,6 +273,18 @@ that stopped before their own question under the model), three in
 skip, and `main counts --update`), and five in `tests/test_silent_handlers.py`
 (the tools' own six silent handlers).  Nothing in `pyclassinformer/` changed, so
 the package figures stand still again: what moved is in `tools/`.
+
+Round 194's two are a jump clicked in both windows (one refused address, and the
+second window must not say it again) and the identity of the one version rule;
+what the round really did was a census of the *code*, not of the coverage: five
+functions had an identical body in two modules, and three of them were the same
+function twice (§11).  Merging them cost seven statements and six branches, and
+took three half-taken branches with it (two of them the `return True` of a
+`jump_to()` that the other copy could also take); the ten tests of round 193 and
+the two of this one are the 1838.  The walks grew by five findings for the same
+reason a duplicate is a finding: `might`, `i think` and `sometimes` are how five
+comments admit that the parser is guessing about the file in front of it, and
+they were not words the walk knew.
 
 Round 193's ten are three in `tests/test_rtti.py` (the two flags no image of
 the corpus sets -- `CHD_VIRTINH` and `CHD_AMBIGUOUS` -- and the three together),
@@ -644,9 +656,9 @@ round; they are the script's, not a reader's.
 
 | Finding | Where | Why it is the right answer |
 | --- | --- | --- |
-| ``my_dirspec_t.get_attrs`` | ``mc_tree.py:162`` | A folder is a class name and a row is a method name, so the answer is the empty ``qstring`` the SDK declares (dirtree.hpp:146). |
-| ``my_dirspec_t.unlink_inode`` | ``mc_tree.py:175`` | The SDK's own body marks the parameter unused -- ``{ qnotused(inode); }`` (dirtree.hpp:156) -- and this dirspec owns no resource: an inode *is* its position in ``inodes``. |
-| ``mc_tree_t.OnRefresh`` | ``mc_tree.py:545`` | ``None`` is the SDK's own answer -- ``return None # call standard refresh`` (choose.py:121-123) -- and the rows are built once, in ``__init__()``. |
+| ``my_dirspec_t.get_attrs`` | ``mc_tree.py:141`` | A folder is a class name and a row is a method name, so the answer is the empty ``qstring`` the SDK declares (dirtree.hpp:146). |
+| ``my_dirspec_t.unlink_inode`` | ``mc_tree.py:154`` | The SDK's own body marks the parameter unused -- ``{ qnotused(inode); }`` (dirtree.hpp:156) -- and this dirspec owns no resource: an inode *is* its position in ``inodes``. |
+| ``mc_tree_t.OnRefresh`` | ``mc_tree.py:524`` | ``None`` is the SDK's own answer -- ``return None # call standard refresh`` (choose.py:121-123) -- and the rows are built once, in ``__init__()``. |
 | ``SymbolVftable.flags`` | ``msvc_rtti.py:1705`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
 | ``SymbolVftable.flag_names`` | ``msvc_rtti.py:1709`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
 | ``SymbolVftable.nb_bases`` | ``msvc_rtti.py:1713`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
@@ -655,25 +667,25 @@ round; they are the script's, not a reader's.
 | ``SymbolVftable.paths`` | ``msvc_rtti.py:1730`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
 | ``SymbolVftable.get_paths_by_offset`` | ``msvc_rtti.py:1737`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
 | ``SymbolVftable.get_hierarchy_order`` | ``msvc_rtti.py:1740`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
-| ``pci_chooser_t.OnInit`` | ``pci_chooser.py:353`` | The SDK's own example returns ``True`` from ``OnInit()`` (examples/ui/tabular_views/custom/choose.py:80-82): the callback is optional and this list is complete as soon as it is built. |
+| ``pci_chooser_t.OnInit`` | ``pci_chooser.py:333`` | The SDK's own example returns ``True`` from ``OnInit()`` (examples/ui/tabular_views/custom/choose.py:80-82): the callback is optional and this list is complete as soon as it is built. |
 
 ### 9.2 The parameters nobody reads
 
 | Finding | Where | Why it is the right answer |
 | --- | --- | --- |
-| ``my_dirspec_t.get_name`` ``flags`` | ``mc_tree.py:150`` | The flags are the dirtree API's ``name_flags`` (dirtree.hpp:131-132, the declaration at :134-137) and the name does not depend on them. |
-| ``my_dirspec_t.get_attrs`` ``inode`` | ``mc_tree.py:162`` | The dirtree API passes the inode (dirtree.hpp:146); the attributes of a folder do not depend on which entry is asked about. |
-| ``my_dirspec_t.unlink_inode`` ``inode`` | ``mc_tree.py:175`` | The dirtree API passes the inode (dirtree.hpp:156); nothing is freed here, so which one it is cannot matter. |
-| ``mc_tree_t.OnRefresh`` ``sel`` | ``mc_tree.py:545`` | The chooser API passes the selection (py_kernwin_choose.py:385) and this list is rebuilt from the parse, not from the selection. |
+| ``my_dirspec_t.get_name`` ``flags`` | ``mc_tree.py:129`` | The flags are the dirtree API's ``name_flags`` (dirtree.hpp:131-132, the declaration at :134-137) and the name does not depend on them. |
+| ``my_dirspec_t.get_attrs`` ``inode`` | ``mc_tree.py:141`` | The dirtree API passes the inode (dirtree.hpp:146); the attributes of a folder do not depend on which entry is asked about. |
+| ``my_dirspec_t.unlink_inode`` ``inode`` | ``mc_tree.py:154`` | The dirtree API passes the inode (dirtree.hpp:156); nothing is freed here, so which one it is cannot matter. |
+| ``mc_tree_t.OnRefresh`` ``sel`` | ``mc_tree.py:524`` | The chooser API passes the selection (py_kernwin_choose.py:385) and this list is rebuilt from the parse, not from the selection. |
 | ``SymbolVftable.get_paths_by_offset`` ``offset`` | ``msvc_rtti.py:1737`` | The real locator reads the offset; a vftable that only a symbol names has no base class array to read it from, and the signature is the one the renderers call. |
 | ``SymbolVftable.get_owner_name`` ``vftables`` | ``msvc_rtti.py:1743`` | The real locator is handed the vftable list to choose from; here the symbol already names the owning class, so there is nothing to choose. |
-| ``filter_action_t.activate`` ``ctx`` | ``pci_chooser.py:71`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
-| ``filter_action_t.update`` ``ctx`` | ``pci_chooser.py:80`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
-| ``export_action_t.activate`` ``ctx`` | ``pci_chooser.py:129`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
-| ``export_action_t.update`` ``ctx`` | ``pci_chooser.py:151`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
+| ``filter_action_t.activate`` ``ctx`` | ``pci_chooser.py:56`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
+| ``filter_action_t.update`` ``ctx`` | ``pci_chooser.py:65`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
+| ``export_action_t.activate`` ``ctx`` | ``pci_chooser.py:114`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
+| ``export_action_t.update`` ``ctx`` | ``pci_chooser.py:136`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
 | ``pci_form_t.OnFormChange`` ``fid`` | ``pci_config_form.py:59`` | The form API passes the field id; the two rules of this form -- the answers of the last run, and what "report only" hides -- do not depend on which field changed. |
-| ``port_action_t.activate`` ``ctx`` | ``pci_port.py:2555`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
-| ``port_action_t.update`` ``ctx`` | ``pci_port.py:2564`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
+| ``port_action_t.activate`` ``ctx`` | ``pci_port.py:2551`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
+| ``port_action_t.update`` ``ctx`` | ``pci_port.py:2560`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
 | ``pci_plugin_t.exec_pci_action.activate`` ``ctx`` | ``pyclassinformer_plugin.py:565`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
 | ``pci_plugin_t.exec_pci_action.update`` ``ctx`` | ``pyclassinformer_plugin.py:570`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
 | ``pci_plugmod_t.run`` ``arg`` | ``pyclassinformer_plugin.py:1093`` | ``plugmod_t.run()`` is IDA's plugin entry (py_idaapi.py:470) and this plugin takes no argument: the options come from its dialog. |
@@ -682,23 +694,28 @@ round; they are the script's, not a reader's.
 
 | Finding | Where | Why it is the right answer |
 | --- | --- | --- |
+| ``The version might have a bug`` | ``get_func_colors.py:55`` | The comment records a behaviour of IDA 9.3 seen from outside -- `get_chooser_rows()` with `GCRF_ALL` crashing on some chooser states -- and the code guards against it rather than reproducing it: an empty first row means "do not ask for all rows".  Whether 9.3 crashes, and whether row 0 is empty when it does, is not written down anywhere in the SDK; the guard costs one extra call on a chooser whose first row is empty and is kept for every version, which is the safe direction. |
+| ``sometimes, a function is not form`` | ``method_classifier.py:167`` | A vftable slot can hold an address IDA has no function at -- a pure virtual placeholder, a jump into the middle of one, a slot the linker left empty -- so the code asks `ida_funcs.add_func()` and skips the slot, with a sentence, when that is refused (round 43).  "Sometimes" is the whole claim, and a test builds a slot that is not a function. |
 | ``-- a prefix is a guess,`` | ``method_classifier.py:246`` | A prefix of a mangled name is matched as a guess: the class is named after the longest prefix a symbol has, and a real binary where two prefixes fit is what settles it -- the doubt §6 states, and no row of real-ida-checks.md can ask it yet. |
 | ``the count above may be *long*:`` | ``msvc_rtti.py:243`` | The slot count of a vftable whose end the walk could not find may be long; the count is not hidden -- ``walk_stopped`` and ``structure_check_failed`` travel with the row and say so. |
 | ``vftable ends, so the slots of`` | ``msvc_rtti.py:244`` | The same admission in its second line: the slots of the next structure may be in the list, which is what the report says. |
+| ``Sometimes, mdisp value is not included`` | ``msvc_rtti.py:1217`` | The vftable's COL offset and the base class array's `mdisp` disagree for single inheritance and for multiple inheritance with one vftable; ``fix_offset()`` states both cases and reads the offset from the array, which is what a class with virtual bases shows in a real binary.  Row 9.90 is where a real database settles it. |
+| ``sometimes, a class has two or`` | ``msvc_rtti.py:1279`` | The same disagreement at the other end: a class with two vftables and virtual inheritance can have one path at two locator offsets, and the code keeps the path on both vftables rather than dropping the second.  A synthetic image cannot build that (it needs virtual inheritance *and* two vftables on one COL), so this sentence is the documentation and row 9.90 the measurement. |
 | ``XXXXX::xxx (0,-1,0) -> XXXXX::yyy (0,4,4)`` | ``msvc_rtti.py:1282`` | ``xxx``/``yyy`` are placeholders in an example of two subobject offsets, not an admission: XXX matched a name here. |
 | ``may be this is a bug`` | ``msvc_rtti.py:1967`` | IDA accepts a structure type and does not apply it: the parse waits, applies the structs again and reports nothing, and row 9.89 is where a real run says which of the two passes is refused. |
-| ``window shows, which may be a`` | ``pci_chooser.py:291`` | The list may show a subset of the rows after a filter; that is what the filter does, and the chooser's own size callback answers the filtered count. |
-| ``what a name this tool composes`` | ``pci_port.py:446`` | "May be made of" is the set a name this tool composes is allowed to use (``is_identifier()``), not a doubt about it. |
-| ``may belong to the next structure.`` | ``pci_port.py:1072`` | "A vftable's slots may belong to the next structure" is a fact about a vftable whose end the walk could not find, and the row carries ``walk_stopped`` for it. |
-| ``slots), but one of its base`` | ``pci_port.py:1459`` | "One of its base classes may be a sub-class the older name does not know" is why the port asks the class name before the slot count; the two tiers are the answer. |
+| ``window shows, which may be a`` | ``pci_chooser.py:271`` | The list may show a subset of the rows after a filter; that is what the filter does, and the chooser's own size callback answers the filtered count. |
+| ``what a name this tool composes`` | ``pci_port.py:447`` | "May be made of" is the set a name this tool composes is allowed to use (``is_identifier()``), not a doubt about it. |
+| ``may belong to the next structure.`` | ``pci_port.py:1068`` | "A vftable's slots may belong to the next structure" is a fact about a vftable whose end the walk could not find, and the row carries ``walk_stopped`` for it. |
+| ``slots), but one of its base`` | ``pci_port.py:1455`` | "One of its base classes may be a sub-class the older name does not know" is why the port asks the class name before the slot count; the two tiers are the answer. |
 | ````structure_check_failed`` says that the method lists`` | ``pci_report.py:53`` | The report says itself that a method list may be too long: the key is in every row that walked past a vftable's end. |
 | ``says which, so the row itself`` | ``pci_utils.py:365`` | The same key, read the other way: the row cannot say its list may be long without it, so the sentence is the answer and not a doubt. |
+| ``the Functions subview freezes. I think`` | ``pyclassinformer.py:149`` | A report from using the plugin, not a claim about the SDK: on IDA 9.0 a tree widget docked straight into the Functions tab froze the tab behind it, so the load creates the widget floating and docks it afterwards, each step guarded on its own.  `set_dock_pos()` answers "success" (kernwin.hpp:5493) and the answer is read (round 141); a version that does not freeze loses one call, a version that does is not frozen.  Row 9.81 is the load that would see either. |
 
 ### 9.4 The literals that bound a run
 
 | Finding | Where | Why it is the right answer |
 | --- | --- | --- |
-| ``describe_unmatched`` ``limit`` | ``pci_port.py:1748`` | How many unmatched names one sentence lists; at the bound the line says how many are left out (``and N more``). |
+| ``describe_unmatched`` ``limit`` | ``pci_port.py:1744`` | How many unmatched names one sentence lists; at the bound the line says how many are left out (``and N more``). |
 | ``get_vtbl_methods`` ``max_entries`` | ``pci_utils.py:272`` | The slots read from one vftable; at the bound the walk stops and the report line says "cut at 8192 slots". |
 | ``utils.get_strlit`` ``max_len`` | ``pci_utils.py:489`` | The bytes of one mangled class name; at the bound the string is not returned and the warning says how long it was. |
 | ``utils.get_strlen`` ``max_len`` | ``pci_utils.py:529`` | The same bound for the length, and the same warning. |
@@ -712,12 +729,12 @@ round; they are the script's, not a reader's.
 | Finding | Where | Why it is the right answer |
 | --- | --- | --- |
 | ``'said'`` | ``get_func_colors.py:30`` | The key each module's own ``SaidOnce`` holds -- every one of the five is that module's set, so the word cannot collide across modules, and the test of the one-line warning is what holds each end. |
-| ``'lib'`` | ``mc_tree.py:318`` | ``library_state()`` answers it (msvc_rtti.py:778-780) and the summary, the tree and the report read the same word back; ``test_rtti`` and ``test_report`` hold both ends. |
+| ``'lib'`` | ``mc_tree.py:297`` | ``library_state()`` answers it (msvc_rtti.py:778-780) and the summary, the tree and the report read the same word back; ``test_rtti`` and ``test_report`` hold both ends. |
 | ``'user'`` | ``msvc_rtti.py:228`` | ``library_state()`` answers it (msvc_rtti.py:780) and ``ida_compat`` asks the same word of a name's source (ida_compat.py:535): two vocabularies that share it, kept apart by which function answers. |
 | ``'limit'`` | ``msvc_rtti.py:589`` | The reason ``walk_stopped()`` records when the slot walk hit ``max_entries``, and the key of the counter ``{"no_code": n, "limit": n}`` (msvc_rtti.py:732-742) that ``structure_check_failed`` is built from. |
-| ``'class'`` | ``pci_port.py:335`` | ``class_path_kind()``'s answer for a name path that names a class, which is what decides the two tiers of a match (pci_port.py:321, :500, :1692). |
-| ``'other_signature'`` | ``pci_port.py:2103`` | The verdict of ``_rename_verdict()`` (pci_port.py:1977-1997), the counter of ``_failed()`` and the key of ``refusal_sentence()``: one word for one refusal, and the test that counts it holds all three (round 184: this row named a ``_verdict`` that no module has). |
-| ``'renamed'`` | ``pci_port.py:2253`` | The verdict, the counter and the label of ``COUNTER_TEXT`` (pci_port.py:2301) -- ``format_counters()`` prints the label, so the two are one word by test. |
+| ``'class'`` | ``pci_port.py:336`` | ``class_path_kind()``'s answer for a name path that names a class, which is what decides the two tiers of a match (pci_port.py:322, :500, :1692). |
+| ``'other_signature'`` | ``pci_port.py:2099`` | The verdict of ``_rename_verdict()`` (pci_port.py:1973-1997), the counter of ``_failed()`` and the key of ``refusal_sentence()``: one word for one refusal, and the test that counts it holds all three (round 184: this row named a ``_verdict`` that no module has). |
+| ``'renamed'`` | ``pci_port.py:2249`` | The verdict, the counter and the label of ``COUNTER_TEXT`` (pci_port.py:2301) -- ``format_counters()`` prints the label, so the two are one word by test. |
 | ``'no qt'`` | ``pyclassinformer_plugin.py:364`` | ``entries_not_drawn()``'s answer for a session with no Qt (pyclassinformer_plugin.py:606-613), and the default of ``say_the_entries_were_attached_again()``: the reload of a plugin in idalib is the case both mean (round 184: this row named a ``menu_state`` that no module has). |
 | ``'read'`` | ``pyclassinformer_plugin.py:799`` | ``entries_not_drawn()``'s answer for a menu it could read (pyclassinformer_plugin.py:600-617), and the key ``pci_config._said_once("read", path)`` uses -- the same word in two vocabularies, and neither reads the other's set (round 184: this row named a ``menu_state`` that no module has). |
 
@@ -729,37 +746,37 @@ round; they are the script's, not a reader's.
 | ``SaidOnce.__len__`` | ``ida_compat.py:94`` | Python calls it, not a line of the code: ``in`` and ``len()`` (SaidOnce), ``repr()`` (the two views), the timer registry (``_entry_watch_t.__call__``) and the garbage collector (the two ``__del__``). |
 | ``has_module`` | ``ida_compat.py:183`` | The seam a script asks whether an IDAPython module is there, so that it can take the other path itself; `test_ida_compat` is its caller here. |
 | ``StructInfo.__repr__`` | ``ida_compat.py:241`` | Python calls it, not a line of the code: ``in`` and ``len()`` (SaidOnce), ``repr()`` (the two views), the timer registry (``_entry_watch_t.__call__``) and the garbage collector (the two ``__del__``). |
-| ``get_struct_tid`` | ``ida_compat.py:1275`` | The one answer to "which type id has this structure", so that two callers cannot disagree about it; the tests are the caller in this package. |
-| ``my_dirspec_t.get_inode`` | ``mc_tree.py:153`` | A ``dirtree_t`` callback: the tree IDA built calls it by name (dirtree.hpp:314 is the class), and the table above says what the empty answer means. |
-| ``my_dirspec_t.get_attrs`` | ``mc_tree.py:162`` | A ``dirtree_t`` callback: the tree IDA built calls it by name (dirtree.hpp:314 is the class), and the table above says what the empty answer means. |
-| ``my_dirspec_t.unlink_inode`` | ``mc_tree.py:175`` | A ``dirtree_t`` callback: the tree IDA built calls it by name (dirtree.hpp:314 is the class), and the table above says what the empty answer means. |
-| ``mc_tree_t.OnInit`` | ``mc_tree.py:459`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
-| ``mc_tree_t.OnGetSize`` | ``mc_tree.py:463`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
-| ``mc_tree_t.OnGetLine`` | ``mc_tree.py:466`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
-| ``mc_tree_t.OnSelectLine`` | ``mc_tree.py:470`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
-| ``mc_tree_t.OnGetEA`` | ``mc_tree.py:479`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
-| ``mc_tree_t.OnGetLineAttr`` | ``mc_tree.py:482`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
-| ``mc_tree_t.OnInsertLine`` | ``mc_tree.py:492`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
-| ``mc_tree_t.OnDeleteLine`` | ``mc_tree.py:505`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
-| ``mc_tree_t.OnEditLine`` | ``mc_tree.py:513`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
-| ``mc_tree_t.OnSelectionChange`` | ``mc_tree.py:525`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
-| ``mc_tree_t.OnRefresh`` | ``mc_tree.py:545`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
-| ``mc_tree_t.OnGetDirTree`` | ``mc_tree.py:555`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``get_struct_tid`` | ``ida_compat.py:1321`` | The one answer to "which type id has this structure", so that two callers cannot disagree about it; the tests are the caller in this package. |
+| ``my_dirspec_t.get_inode`` | ``mc_tree.py:132`` | A ``dirtree_t`` callback: the tree IDA built calls it by name (dirtree.hpp:314 is the class), and the table above says what the empty answer means. |
+| ``my_dirspec_t.get_attrs`` | ``mc_tree.py:141`` | A ``dirtree_t`` callback: the tree IDA built calls it by name (dirtree.hpp:314 is the class), and the table above says what the empty answer means. |
+| ``my_dirspec_t.unlink_inode`` | ``mc_tree.py:154`` | A ``dirtree_t`` callback: the tree IDA built calls it by name (dirtree.hpp:314 is the class), and the table above says what the empty answer means. |
+| ``mc_tree_t.OnInit`` | ``mc_tree.py:438`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``mc_tree_t.OnGetSize`` | ``mc_tree.py:442`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``mc_tree_t.OnGetLine`` | ``mc_tree.py:445`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``mc_tree_t.OnSelectLine`` | ``mc_tree.py:449`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``mc_tree_t.OnGetEA`` | ``mc_tree.py:458`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``mc_tree_t.OnGetLineAttr`` | ``mc_tree.py:461`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``mc_tree_t.OnInsertLine`` | ``mc_tree.py:471`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``mc_tree_t.OnDeleteLine`` | ``mc_tree.py:484`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``mc_tree_t.OnEditLine`` | ``mc_tree.py:492`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``mc_tree_t.OnSelectionChange`` | ``mc_tree.py:504`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``mc_tree_t.OnRefresh`` | ``mc_tree.py:524`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``mc_tree_t.OnGetDirTree`` | ``mc_tree.py:534`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
 | ``find_symbol_vftables`` | ``msvc_rtti.py:875`` | The seam `test_symbols` drives the whole PDB-only path through: a vftable that only a symbol names has no RTTI to find it by. |
-| ``filter_action_t.activate`` | ``pci_chooser.py:71`` | ``action_handler_t.activate()`` is called by IDA when the action is invoked (kernwin.hpp:5030), and the context it is handed is the one the table above says is not read. |
-| ``export_action_t.activate`` | ``pci_chooser.py:129`` | ``action_handler_t.activate()`` is called by IDA when the action is invoked (kernwin.hpp:5030), and the context it is handed is the one the table above says is not read. |
-| ``pci_chooser_t.get_hierarychy`` | ``pci_chooser.py:344`` | One of the two helpers that carry their historical spelling so that a caller written against an older release still works; `test_backwards_compatible_helpers` covers both. |
-| ``pci_chooser_t.get_hierarychy_order`` | ``pci_chooser.py:347`` | The second of the two historical spellings, covered by the same test as the first. |
-| ``pci_chooser_t.OnInit`` | ``pci_chooser.py:353`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
-| ``pci_chooser_t.OnGetSize`` | ``pci_chooser.py:356`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
-| ``pci_chooser_t.OnGetLine`` | ``pci_chooser.py:367`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
-| ``pci_chooser_t.OnSelectLine`` | ``pci_chooser.py:374`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
-| ``pci_chooser_t.OnGetEA`` | ``pci_chooser.py:380`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
-| ``pci_chooser_t.OnGetLineAttr`` | ``pci_chooser.py:383`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
-| ``pci_chooser_t.OnPopup`` | ``pci_chooser.py:390`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
-| ``pci_chooser_t.OnClose`` | ``pci_chooser.py:427`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
-| ``build_document`` | ``pci_port.py:797`` | A documented seam: the port file of a result as JSON text, which a script can write without the dialog; `test_port` is its caller. |
-| ``port_action_t.activate`` | ``pci_port.py:2555`` | ``action_handler_t.activate()`` is called by IDA when the action is invoked (kernwin.hpp:5030), and the context it is handed is the one the table above says is not read. |
+| ``filter_action_t.activate`` | ``pci_chooser.py:56`` | ``action_handler_t.activate()`` is called by IDA when the action is invoked (kernwin.hpp:5030), and the context it is handed is the one the table above says is not read. |
+| ``export_action_t.activate`` | ``pci_chooser.py:114`` | ``action_handler_t.activate()`` is called by IDA when the action is invoked (kernwin.hpp:5030), and the context it is handed is the one the table above says is not read. |
+| ``pci_chooser_t.get_hierarychy`` | ``pci_chooser.py:324`` | One of the two helpers that carry their historical spelling so that a caller written against an older release still works; `test_backwards_compatible_helpers` covers both. |
+| ``pci_chooser_t.get_hierarychy_order`` | ``pci_chooser.py:327`` | The second of the two historical spellings, covered by the same test as the first. |
+| ``pci_chooser_t.OnInit`` | ``pci_chooser.py:333`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``pci_chooser_t.OnGetSize`` | ``pci_chooser.py:336`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``pci_chooser_t.OnGetLine`` | ``pci_chooser.py:347`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``pci_chooser_t.OnSelectLine`` | ``pci_chooser.py:354`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``pci_chooser_t.OnGetEA`` | ``pci_chooser.py:360`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``pci_chooser_t.OnGetLineAttr`` | ``pci_chooser.py:363`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``pci_chooser_t.OnPopup`` | ``pci_chooser.py:370`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``pci_chooser_t.OnClose`` | ``pci_chooser.py:407`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``build_document`` | ``pci_port.py:798`` | A documented seam: the port file of a result as JSON text, which a script can write without the dialog; `test_port` is its caller. |
+| ``port_action_t.activate`` | ``pci_port.py:2551`` | ``action_handler_t.activate()`` is called by IDA when the action is invoked (kernwin.hpp:5030), and the context it is handed is the one the table above says is not read. |
 | ``segment_view.as_tuple`` | ``pci_utils.py:49`` | The tuple a caller unpacks when it wants the four numbers of a segment without the object; `test_search_area` is its caller. |
 | ``segment_view.__repr__`` | ``pci_utils.py:53`` | Python calls it, not a line of the code: ``in`` and ``len()`` (SaidOnce), ``repr()`` (the two views), the timer registry (``_entry_watch_t.__call__``) and the garbage collector (the two ``__del__``). |
 | ``utils.get_strlen`` | ``pci_utils.py:529`` | The length of a string without reading it, which is what the report does; `test_utils` is the caller here. |
@@ -781,7 +798,7 @@ round; they are the script's, not a reader's.
 ```text
 bodies: 12 findings, 12 on the list, 0 unaccounted
 parameters: 16 findings, 16 on the list, 0 unaccounted
-comments: 11 findings, 11 on the list, 0 unaccounted
+comments: 16 findings, 16 on the list, 0 unaccounted
 literals: 8 findings, 8 on the list, 0 unaccounted
 strings: 9 findings, 9 on the list, 0 unaccounted
 reach: 52 findings, 52 on the list, 0 unaccounted
@@ -853,20 +870,20 @@ build:
 | --- | --- |
 | `ida_compat.py:705` | the entry an earlier load still had on the menu |
 | `ida_compat.py:843` | a detach that worked and an attach that did not |
-| `ida_compat.py:903` | the structure a second parse deletes |
-| `ida_compat.py:1060` | a structure of the same name that does *not* match, which is why it is deleted rather than reused |
+| `ida_compat.py:949` | the structure a second parse deletes |
+| `ida_compat.py:1106` | a structure of the same name that does *not* match, which is why it is deleted rather than reused |
 | `msvc_rtti.py:2116` | `CHD_VIRTINH`: a class with a virtual base |
 | `msvc_rtti.py:2118` | `CHD_AMBIGUOUS`: a base reachable twice |
 | `pci_utils.py:129` | an attribute `udm_t` will not take |
 | `pci_utils.py:162` | `get_udt_details()` saying no after `find_udm()` named the index |
 | `pci_utils.py:166` | the copy of the member the kernel did not fill in |
-| `mc_tree.py:538` | the row IDA moved to another folder |
-| `mc_tree.py:482` | the unwrap of `OnGetLineAttr`, which went with the lines it was made of |  `mc_tree_t`
+| `mc_tree.py:517` | the row IDA moved to another folder |
+| `mc_tree.py:461` | the unwrap of `OnGetLineAttr`, which went with the lines it was made of |  `mc_tree_t`
 builds its chooser as `TREE_FLAGS | CH_ATTRS` and *not* `CH_MULTI`, so the row
 it is asked about is an integer: the `isinstance(n, list)` unwrap of
 `OnGetLineAttr` was two lines nothing could reach, and they went with the branch
 they made -- the three callbacks of the *list* keep theirs, because that chooser
-is multi-select (`pci_chooser.py:370`).
+is multi-select (`pci_chooser.py:350`).
 
 What is left is of two kinds, and neither is an unknown:
 
@@ -905,3 +922,47 @@ EOF
 of §9 do not see it -- and the argument above is the whole of it: the four sites
 named are what the rest look like, and the list itself is printable from the
 same JSON (`files[..]["missing_branches"]`), one `[from, to]` per arc.
+
+## 11. The names defined in two modules
+
+A duplicate is not a bug in itself -- `OnGetEA` answers the same thing in both
+choosers because it is the same question -- but a *function* written twice is a
+promise written twice, and the promises in this tree had drifted from the code.
+The census is the syntax tree, not a reading:
+
+```bash
+python3 - <<'EOF'
+import ast, glob, hashlib, collections
+bodies = collections.defaultdict(list)
+for path in sorted(glob.glob("pyclassinformer/*.py")) + ["pyclassinformer_plugin.py"]:
+    for node in ast.walk(ast.parse(open(path, encoding="utf-8").read())):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            body = node.body
+            if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
+                body = body[1:]                     # the docstring is not the body
+            key = (node.name, hashlib.sha1("".join(ast.dump(b) for b in body).encode()).hexdigest())
+            bodies[key].append(path)
+for (name, _digest), paths in sorted(bodies.items()):
+    if len({p for p in paths}) > 1:
+        print(name, paths)
+EOF
+```
+
+On this tree it prints three names: `OnGetEA` (`mc_tree.py` and
+`pci_chooser.py`), `_count` (`pci_annotate.py` and `pci_port.py`) and `update`
+(`pci_chooser.py`, `pci_port.py` and the plugin).  Before round 194 it printed
+six, and the three that went are the three that cost something -- each was the
+same *function* twice, not the same answer to the same question:
+
+| Duplicate | What it cost | Where it is now |
+| --- | --- | --- |
+| the two `_jump` bodies | each copy had its own "said once" record, so one database could print the refused-jump warning twice -- the tree and the list would each say it once, which is not "once" (row 9.56 of `docs/real-ida-checks.md` promises once) | `ida_compat.jump_to_and_say()`, one `JUMP_SAID` record for both windows |
+| the two `chcol` bodies | the list's copy said "see `mc_tree.chcol`" instead of using it, so a fix to one was a fix to half the columns | `ida_compat.chcol()`; both choosers name it |
+| the two `is_a_version` bodies | `tests/test_port_file_checks.py` said "the one place that rule is written" a round before this one, and the rule was in two files | `pci_config.is_a_version()`; `pci_port` names it |
+| `OnGetEA()`, `update()`, `_count()` | nothing: the same answer to the same question | left alone, and this table is the sentence §4 asks for |
+
+The lesson is in the shape of the three that *did* cost something: in every case
+a sentence somewhere already said the code had one copy -- "said once", "see
+mc_tree.chcol", "the one place that rule is written".  A duplicate survives as
+long as nobody reads the promise, so the promise is what to check a duplicate
+against, and the walk above is how to find the next one.

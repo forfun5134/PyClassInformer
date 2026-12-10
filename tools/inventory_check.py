@@ -70,9 +70,12 @@ KINDS = ("bodies", "parameters", "comments", "literals", "strings", "reach")
 #: a string compared this many times is a word that travels between functions
 TRAVELLING = 2
 
-#: the words an admission is made with, as ``str.lower()`` finds them
+#: the words an admission is made with, as ``str.lower()`` finds them.  Round
+#: 194 added three: ``might``, ``i think`` and ``sometimes`` are how five of the
+#: comments in the parser admit the same thing the other words do -- that the
+#: code is guessing about the file in front of it
 ADMITS = ("todo", "fixme", "hack", "xxx", "guess", "probably", "may be",
-          "workaround", "untested")
+          "workaround", "untested", "might", "i think", "sometimes")
 
 #: integers that are a state and not a bound: none, off, on
 NOT_A_BOUND = (-1, 0, 1)
@@ -452,6 +455,43 @@ ACCOUNTED.update({
         "IDA accepts a structure type and does not apply it: the parse waits, "
         "applies the structs again and reports nothing, and row 9.89 is where "
         "a real run says which of the two passes is refused.",
+    # round 194 added three words to ADMITS (``might``, ``i think``,
+    # ``sometimes``) and these five are what they found
+    ("comments", "pyclassinformer/get_func_colors.py", "The version might have a bug"):
+        "The comment records a behaviour of IDA 9.3 seen from outside -- "
+        "`get_chooser_rows()` with `GCRF_ALL` crashing on some chooser states -- "
+        "and the code guards against it rather than reproducing it: an empty "
+        "first row means \"do not ask for all rows\".  Whether 9.3 crashes, and "
+        "whether row 0 is empty when it does, is not written down anywhere in "
+        "the SDK; the guard costs one extra call on a chooser whose first row "
+        "is empty and is kept for every version, which is the safe direction.",
+    ("comments", "pyclassinformer/method_classifier.py", "sometimes, a function is not form"):
+        "A vftable slot can hold an address IDA has no function at -- a pure "
+        "virtual placeholder, a jump into the middle of one, a slot the linker "
+        "left empty -- so the code asks `ida_funcs.add_func()` and skips the "
+        "slot, with a sentence, when that is refused (round 43).  \"Sometimes\" "
+        "is the whole claim, and a test builds a slot that is not a function.",
+    ("comments", "pyclassinformer/msvc_rtti.py", "Sometimes, mdisp value is not included"):
+        "The vftable's COL offset and the base class array's `mdisp` disagree "
+        "for single inheritance and for multiple inheritance with one vftable; "
+        "``fix_offset()`` states both cases and reads the offset from the array, "
+        "which is what a class with virtual bases shows in a real binary.  Row "
+        "9.90 is where a real database settles it.",
+    ("comments", "pyclassinformer/msvc_rtti.py", "sometimes, a class has two or"):
+        "The same disagreement at the other end: a class with two vftables and "
+        "virtual inheritance can have one path at two locator offsets, and the "
+        "code keeps the path on both vftables rather than dropping the second.  "
+        "A synthetic image cannot build that (it needs virtual inheritance *and* "
+        "two vftables on one COL), so this sentence is the documentation and "
+        "row 9.90 the measurement.",
+    ("comments", "pyclassinformer/pyclassinformer.py", "the Functions subview freezes. I think"):
+        "A report from using the plugin, not a claim about the SDK: on IDA 9.0 "
+        "a tree widget docked straight into the Functions tab froze the tab "
+        "behind it, so the load creates the widget floating and docks it "
+        "afterwards, each step guarded on its own.  `set_dock_pos()` answers "
+        "\"success\" (kernwin.hpp:5493) and the answer is read (round 141); a "
+        "version that does not freeze loses one call, a version that does is "
+        "not frozen.  Row 9.81 is the load that would see either.",
     ("comments", "pyclassinformer/msvc_rtti.py", "the count above may be *long*:"):
         "The slot count of a vftable whose end the walk could not find may be "
         "long; the count is not hidden -- ``walk_stopped`` and "
@@ -506,10 +546,10 @@ ACCOUNTED.update({
         "vocabularies that share it, kept apart by which function answers.",
     ("strings", "pyclassinformer/pci_port.py", "'class'"):
         "``class_path_kind()``'s answer for a name path that names a class, "
-        "which is what decides the two tiers of a match (pci_port.py:321, "
+        "which is what decides the two tiers of a match (pci_port.py:322, "
         ":500, :1692).",
     ("strings", "pyclassinformer/pci_port.py", "'other_signature'"):
-        "The verdict of ``_rename_verdict()`` (pci_port.py:1977-1997), the "
+        "The verdict of ``_rename_verdict()`` (pci_port.py:1973-1997), the "
         "counter of ``_failed()`` and the key of ``refusal_sentence()``: one "
         "word for one refusal, and the test that counts it holds all three "
         "(round 184: this row named a ``_verdict`` that no module has).",

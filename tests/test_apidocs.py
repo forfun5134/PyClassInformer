@@ -367,10 +367,18 @@ class TestDocumentedConstants(unittest.TestCase):
             self.assertTrue(hasattr(ida_kernwin, name), name)
 
     def test_column_types_are_resolved_through_the_helper(self):
-        """CHCOL_* values differ between IDA versions: always use chcol()."""
+        """CHCOL_* values differ between IDA versions: always use chcol().
+
+        One definition, in the compatibility layer, and the two choosers name it
+        (round 194): the list had a copy whose docstring pointed at the tree's.
+        """
         import ida_kernwin
+        import pyclassinformer.ida_compat as ida_compat
         import pyclassinformer.mc_tree as mc_tree
         import pyclassinformer.pci_chooser as pci_chooser
+        self.assertEqual(ida_compat.chcol("EA"), ida_kernwin.Choose.CHCOL_EA)
+        self.assertEqual(ida_compat.chcol("FNAME"), ida_kernwin.Choose.CHCOL_FNAME)
+        self.assertEqual(ida_compat.chcol("NO_SUCH_TYPE", 7), 7)
         self.assertEqual(mc_tree.chcol("EA"), ida_kernwin.Choose.CHCOL_EA)
         self.assertEqual(pci_chooser.chcol("FNAME"), ida_kernwin.Choose.CHCOL_FNAME)
         for filename, path, source in plugin_sources():

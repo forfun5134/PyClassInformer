@@ -13,7 +13,9 @@ because "True is an int in Python and a flag is not an address" -- but the two
 *version* checks had no such guard, so a document saying
 `"format_version": true` was accepted as version 1, in `document_problem()` and
 in `document_from_report()` both.  `is_a_version()` is now the one place that
-rule is written, and both read it.
+rule is written, and both read it -- the options file's own function, named by
+the port file (round 194: this paragraph was a round early, the rule was written
+twice until then).
 
 The last test here is a gate rather than a case: it counts the refusal
 sentences in the source and requires the table to reach every one of them, so a
@@ -134,6 +136,15 @@ class AVersionIsNotAFlag(unittest.TestCase):
         for value, expected in ((1, True), (0, True), (True, False), (False, False),
                                 (1.0, False), ("1", False), (None, False)):
             self.assertEqual(expected, pci_port.is_a_version(value), repr(value))
+
+    def test_the_two_files_share_the_one_rule(self):
+        """The same function object, not two spellings of the same sentence.
+
+        Round 180 wrote the rule twice (the options file and the port file) and
+        the paragraph above claimed one place; round 194 made the claim true.
+        """
+        import pyclassinformer.pci_config as pci_config
+        self.assertIs(pci_port.is_a_version, pci_config.is_a_version)
 
 
 class TheTableIsTheFunction(unittest.TestCase):

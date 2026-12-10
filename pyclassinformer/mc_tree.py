@@ -15,39 +15,18 @@ import pyclassinformer.ida_compat as ida_compat
 import pyclassinformer.msvc_rtti as msvc_rtti
 import pyclassinformer.pci_utils as pci_utils
 
-#: whether a double-click that could not move the cursor has been said (once per
-#: database: the same row is clicked again and again, and the next database says
-#: its own, round 137)
-_JUMP_WARNED = ida_compat.SaidOnce()
 
 #: the answers of the tree itself -- a folder the cursor could not enter, an
 #: entry it would not take -- said once per answer and per database (round 138)
 _TREE_SAID = ida_compat.SaidOnce()
 
 
-def _jump(ea):
-    """Double-click a row: jump to ``ea``, say it once if IDA refuses.
-
-    ``jumpto()`` answers "success" (kernwin.hpp:5335) and the answer used to be
-    thrown away: the cursor did not move and nothing said why (round 90).
-    """
-    if ida_compat.jump_to(ea):
-        return True
-    if "said" not in _JUMP_WARNED:
-        _JUMP_WARNED.add("said")
-        print("[PyClassInformer] Warning: could not jump to {:#x} (jumpto() answered "
-              "False). The cursor did not move.".format(ea))
-    return False
+#: the jump both windows use -- one record for the whole plugin since round 194
+_jump = ida_compat.jump_to_and_say
 
 
-def chcol(name):
-    """Resolve a CHCOL_* constant, which some IDA versions expose on
-    ida_kernwin.Choose and others on the ida_kernwin module."""
-    for obj in (ida_kernwin.Choose, ida_kernwin):
-        value = getattr(obj, "CHCOL_" + name, None)
-        if value is not None:
-            return value
-    return 0
+#: the column types, resolved once for both choosers (round 194)
+chcol = ida_compat.chcol
 
 
 COLUMNS = [

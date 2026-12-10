@@ -128,22 +128,51 @@ class TestChooser(unittest.TestCase):
         cursor nowhere and said nothing about it (round 90).
         """
         import ida_kernwin
-        import pyclassinformer.pci_chooser as pci_chooser
+        import pyclassinformer.ida_compat as ida_compat
         chooser = [c for c in ida_kernwin.CHOSERS if c.title.startswith("[PyClassInformer]")][0]
         ea = chooser.OnGetEA(0)
         ida_kernwin.REFUSED_JUMPS.add(ea)
-        pci_chooser._JUMP_WARNED.clear()
+        ida_compat.JUMP_SAID.clear()
         try:
             _, first = harness.capture_stdout(chooser.OnSelectLine, [0])
             _, second = harness.capture_stdout(chooser.OnSelectLine, [0])
         finally:
             ida_kernwin.REFUSED_JUMPS.discard(ea)
-            pci_chooser._JUMP_WARNED.clear()
+            ida_compat.JUMP_SAID.clear()
         self.assertEqual(first.count("[PyClassInformer] Warning:"), 1)
         self.assertIn("could not jump to {:#x}".format(ea), first)
         self.assertIn("jumpto() answered False", first)
         self.assertIn("The cursor did not move", first)
         self.assertEqual(second, "")       # the same row, clicked again
+
+    def test_the_tree_and_the_list_say_a_refused_jump_once_between_them(self):
+        """One record for the whole plugin: the sentence is about IDA, not a window.
+
+        ``docs/real-ida-checks.md`` row 9.56 promises the warning "once, however
+        often the row is clicked" -- and until round 194 that was true per window:
+        the tree and the list each kept their own record, so one database could
+        say it twice.  Both read ``ida_compat.JUMP_SAID`` now.
+        """
+        import ida_kernwin
+        import pyclassinformer.ida_compat as ida_compat
+        import pyclassinformer.mc_tree as mc_tree
+        chooser = [c for c in ida_kernwin.CHOSERS if c.title.startswith("[PyClassInformer]")][0]
+        tree = harness.quiet(mc_tree.show_mc_tree_t, chooser.data, {})
+        ea = chooser.OnGetEA(0)
+        index = [i for i in range(tree.OnGetSize()) if tree.OnGetEA(i) == ea][0]
+        ida_kernwin.REFUSED_JUMPS.add(ea)
+        ida_compat.JUMP_SAID.clear()
+        try:
+            _, first = harness.capture_stdout(chooser.OnSelectLine, [0])
+            _, second = harness.capture_stdout(tree.OnSelectLine, index)
+        finally:
+            ida_kernwin.REFUSED_JUMPS.discard(ea)
+            ida_compat.JUMP_SAID.clear()
+        self.assertEqual(first.count("could not jump"), 1)
+        self.assertEqual(second, "")       # the other window is not a second event
+        # the name of the function and not its identity: a reload of either
+        # module makes a new object, and the name is what says there is no copy
+        self.assertEqual(mc_tree._jump.__name__, "jump_to_and_say")
 
     def test_library_coloring(self):
         import ida_kernwin
