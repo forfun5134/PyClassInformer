@@ -39,9 +39,9 @@ documented type or says in its docstring why the empty answer is the right one.
 
 Four sites returned a value no SDK line documents, one model constant said
 something the SDK does not, two measured a string the way the SDK does not, one
-accepted a flag as a version, and one promised a save it had not checked.  All
-of them are fixed; the tests name the SDK line, or the rule the code states
-itself.
+accepted a flag as a version, one promised a save it had not checked, and one
+defaulted an option to the opposite of its default.  All of them are fixed; the
+tests name the SDK line, or the rule the code states itself.
 
 | Site | What was wrong | SDK | Fixed by |
 | --- | --- | --- | --- |
@@ -54,6 +54,8 @@ itself.
 | `pci_port.document_problem()` / `document_from_report()` version | both took any `int` as a version, so `"format_version": true` passed as version 1 -- `True == 1` and `True > FORMAT_VERSION` is false.  The row numbers are guarded with `isinstance(..., bool)` for exactly this reason, "a flag is not an address"; the version was not | `FORMAT_VERSION` is a number this module writes and compares (`pci_port.py`, `pci_report.py`) | `is_a_version()`, and `test_port_file_checks` |
 
 | `ida_compat.apply_member_types()` | it ended with `_save_tinfo(tif, info.name); return True`: the answer of the save was dropped, so a type IDA refused to keep read like a kept one (round 195) | `set_named_type()` answers a `tinfo_code_t` (`typeinf.hpp:4073`), and `_save_tinfo()` already turns that into a bool | it returns what the save answered, and `test_ida_compat.py` `test_a_save_that_is_refused_is_what_the_answer_says` makes the save refuse.  Every caller ignores the answer on purpose: no offset, name or report depends on how a structure is rendered, which is what the docstring promises |
+
+| `pyclassinformer.run_pci()`'s fallbacks | nine `getattr(config, "name", <default>)` calls, and one of them -- `annotate` -- defaulted to `False` while `pci_config.annotate` is `True`: a caller handing the function a plain object got no comments, and nothing said why (round 196) | the option's own default is written once, in the `pci_config` class (`pci_config.py:87-150`), which is what `pci_config()` builds and what the dialog shows | the fallback is `True`, and `tests/test_hygiene.py` `TestTheOptionFallbacks` compares every fallback in the package with the class: a second answer to "what is it when nobody says" now fails the suite |
 
 The mock divergence is the one that mattered beyond the test: `constants` in
 `tools/sdk_check.py` compared integers and skipped every other uppercase name of
@@ -186,6 +188,20 @@ constructor/destructor from (`pci_port.py:356`), and `"Functions"` -- IDA's own
 window title, which `get_func_colors.get_chooser_data()` defaults to and the dock
 call in `pyclassinformer.py:165` names.
 
+Round 196 finished the class the table could not see.  Round 195 gave a
+*module-level* number a sentence (its walk, `TestTheNamedNumbers`, holds every
+one of them to this file), and round 192 read the literals written inside a
+function -- but a number a **comparison** holds something to was read by
+neither: `len(signature) > 3`, `msize == 4`, `off_size == 8`,
+`seg0.bitness == 2` and seven more.  The `literals` walk reports them now, keyed
+by the comparison's own text, and each has its sentence in §9.4.  None of the
+eleven was wrong: eight are widths and bitness values read off the headers
+(the SDK's ``is_64bit`` is literally ``bitness_ == 2``, segment.hpp:232), two are the
+shortest name a mangled string or a signature can still say something with, and
+one is a version's two parts.  What was missing was not an answer but the
+question -- and the price of a class no walk asks about is that the next one is
+written without anyone noticing.
+
 Round 192 walked every integer literal of the package that is not `0`, `1`, `2`
 or `-1` -- 111 of them, in nine files -- and read each: the ones above are the
 eight that had no account before (the widths of the result list's columns are
@@ -227,21 +243,21 @@ which of them are still open after round 165.
 
 ## 7. What this did to the numbers
 
-| Figure | Round 163 | Round 164 | Round 165 | Round 166 | Round 167 | Round 168 | Round 169 | Round 170 | Round 171 | Round 172 | Round 173 | Round 174 | Round 175 | Round 176 | Round 177 | Round 178 | Round 179 | Round 180 | Round 181 | Round 182 | Round 183 | Round 184 | Round 185 | Round 186 | Round 187 | Round 188 | Round 189 | Round 190 | Round 191 | Round 192 | Round 193 | Round 194 | Round 195 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| tests | 1560 | 1565 | 1572 | 1606 | 1610 | 1621 | 1626 | 1629 | 1634 | 1637 | 1641 | 1643 | 1646 | 1650 | 1658 | 1667 | 1679 | 1687 | 1692 | 1697 | 1709 | 1711 | 1714 | 1723 | 1731 | 1750 | 1771 | 1791 | 1820 | 1825 | 1836 | 1838 | 1845 |
-| statements / missed | 5806 / 181 | 5806 / 181 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5812 / 153 | 5814 / 148 | 5814 / 148 | 5814 / 148 | 5823 / 148 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5819 / 109 | 5819 / 109 | 5811 / 100 | 5804 / 99 | 5803 / 99 |
-| branches / partial | 2338 / 175 | 2338 / 175 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 168 | 2340 / 168 | 2340 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2342 / 156 | 2342 / 156 | 2334 / 145 | 2328 / 142 | 2328 / 142 |
-| coverage | 95% | 95% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 97% | 97% | 97% | 97% | 97% |
-| `except` handlers never entered (of them silent) | 21 (15) | 21 (15) | 15 (9) | 15 (9) | 15 (9) | 15 (9) | 10 (4) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) |
-| silent handlers on the list | 92 | 92 | 98 | 98 | 98 | 98 | 98 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 |
-| findings of the walks (of them accounted for) | -- | -- | -- | 56 (56) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 113 (113) | 113 (113) |
-| citations into the SDK, resolved | 1254 | 1257 | 1257 | 1283 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1324 | 1324 | 1324 | 1324 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1330 | 1335 | 1335 | 1335 | 1340 (267 into code) | 1361 (288 into code) | 1364 (289 into code) | 1374 (289 into code) |
-| uppercase names of the model accounted for | 269 integers | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) |
-| names of the model against the SDK (not in it / unexplained) | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) |
-| rows of `docs/real-ida-checks.md` (of them cited) | -- | -- | 137 (23) | 137 (23) | 137 (23) | 138 (27) | 138 (27) | 138 (27) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 140 (29) | 140 (29) | 140 (29) | 140 (29) | 140 (29) | 140 (30) | 140 (30) |
-| open doubts with a probe in `tools/ida_probe.py` | -- | -- | -- | -- | -- | -- | -- | -- | 0 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 7 | 7 | 7 | 7 | 7 | 7 | 7 |
-| definitions whose body no measured line reaches (of them removed) | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | 0 (1) | 0 (0) | 0 (0) | 0 (0) | 0 (0) |
+| Figure | Round 163 | Round 164 | Round 165 | Round 166 | Round 167 | Round 168 | Round 169 | Round 170 | Round 171 | Round 172 | Round 173 | Round 174 | Round 175 | Round 176 | Round 177 | Round 178 | Round 179 | Round 180 | Round 181 | Round 182 | Round 183 | Round 184 | Round 185 | Round 186 | Round 187 | Round 188 | Round 189 | Round 190 | Round 191 | Round 192 | Round 193 | Round 194 | Round 195 | Round 196 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| tests | 1560 | 1565 | 1572 | 1606 | 1610 | 1621 | 1626 | 1629 | 1634 | 1637 | 1641 | 1643 | 1646 | 1650 | 1658 | 1667 | 1679 | 1687 | 1692 | 1697 | 1709 | 1711 | 1714 | 1723 | 1731 | 1750 | 1771 | 1791 | 1820 | 1825 | 1836 | 1838 | 1845 | 1850 |
+| statements / missed | 5806 / 181 | 5806 / 181 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5812 / 153 | 5814 / 148 | 5814 / 148 | 5814 / 148 | 5823 / 148 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5819 / 109 | 5819 / 109 | 5811 / 100 | 5804 / 99 | 5803 / 99 | 5803 / 99 |
+| branches / partial | 2338 / 175 | 2338 / 175 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 168 | 2340 / 168 | 2340 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2342 / 156 | 2342 / 156 | 2334 / 145 | 2328 / 142 | 2328 / 142 | 2328 / 142 |
+| coverage | 95% | 95% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 97% | 97% | 97% | 97% | 97% | 97% |
+| `except` handlers never entered (of them silent) | 21 (15) | 21 (15) | 15 (9) | 15 (9) | 15 (9) | 15 (9) | 10 (4) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) |
+| silent handlers on the list | 92 | 92 | 98 | 98 | 98 | 98 | 98 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 |
+| findings of the walks (of them accounted for) | -- | -- | -- | 56 (56) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 113 (113) | 113 (113) | 124 (124) |
+| citations into the SDK, resolved | 1254 | 1257 | 1257 | 1283 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1324 | 1324 | 1324 | 1324 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1330 | 1335 | 1335 | 1335 | 1340 (267 into code) | 1361 (288 into code) | 1364 (289 into code) | 1374 (289 into code) | 1380 (289 into code) |
+| uppercase names of the model accounted for | 269 integers | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) |
+| names of the model against the SDK (not in it / unexplained) | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) |
+| rows of `docs/real-ida-checks.md` (of them cited) | -- | -- | 137 (23) | 137 (23) | 137 (23) | 138 (27) | 138 (27) | 138 (27) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 140 (29) | 140 (29) | 140 (29) | 140 (29) | 140 (29) | 140 (30) | 140 (30) | 140 (30) |
+| open doubts with a probe in `tools/ida_probe.py` | -- | -- | -- | -- | -- | -- | -- | -- | 0 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 |
+| definitions whose body no measured line reaches (of them removed) | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | 0 (1) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) |
 
 Round 163's nine tests are the two of the hygiene rule, the three of
 `MAX_BASE_CLASSES` and the four of the tree's callbacks; the fifteen statements
@@ -325,6 +341,20 @@ stopped existing -- `return True` became `return _save_tinfo(...)`, the whole
 point of the round -- and the missed count did not move, because the line that
 replaces it is on a path the tests already walked: 5804/99 became 5803/99.  The
 citations grew by ten as §5 learned the numbers that had no sentence.
+
+Round 196 changed no test of the parser or the UI: its five are
+`tests/test_hygiene.py` `TestTheOptionFallbacks` (the walk of the fallbacks, one
+that disagrees, one that is not a fallback, and the rule itself) and
+`tests/test_port.py` `test_the_tool_name_the_reader_wants_is_the_one_the_writer_writes`
+-- the name `pci_report` writes and `pci_port` refuses anything but, which the
+conversion tests held only as "the report was refused".  What moved is
+the walks: `literals` went from 8 to 19, because the walk now reads the integer a
+comparison holds something to as well as the integer a default argument
+carries -- eleven new sentences in §9.4, no finding that was wrong, and one class
+of line that no gate asked about before.  `docs/ida-9.5-api-check.md` grew by one
+item and item 102's table and §9's counts were rewritten by
+`inventory_check.py counts --update`; the citations grew by six as the new
+sentences learned the header lines they name.
 
 ## 8. What the gate now holds
 
@@ -743,14 +773,25 @@ round; they are the script's, not a reader's.
 
 | Finding | Where | Why it is the right answer |
 | --- | --- | --- |
-| ``describe_unmatched`` ``limit`` | ``pci_port.py:1744`` | How many unmatched names one sentence lists; at the bound the line says how many are left out (``and N more``). |
-| ``get_vtbl_methods`` ``max_entries`` | ``pci_utils.py:272`` | The slots read from one vftable; at the bound the walk stops and the report line says "cut at 8192 slots". |
-| ``utils.get_strlit`` ``max_len`` | ``pci_utils.py:489`` | The bytes of one mangled class name; at the bound the string is not returned and the warning says how long it was. |
-| ``utils.get_strlen`` ``max_len`` | ``pci_utils.py:529`` | The same bound for the length, and the same warning. |
-| ``get_widget`` ``max_try`` | ``qtutils.py:90`` | How many parents are walked up a widget; at the bound the caller gets ``None``, which "the widget is not there" already means. |
-| ``get_qmain_window`` ``max_try`` | ``qtutils.py:111`` | The same walk to the main window, with the same answer at the bound. |
-| ``dark_mode_checker_t._is_dark_mode`` ``threshold`` | ``qtutils.py:290`` | A brightness threshold, not a bound on anything the database says: a colour whose three channels are all below it is the dark one. |
-| ``pci_plugin_t.put_the_entries_back`` ``attempts`` | ``pyclassinformer_plugin.py:619`` | How often the entries of a load that IDA did not draw are put back; a pass that leaves the same count ends the loop early, and a step that raises is said once. |
+| ``_create_struct_typeinf`` ``msize == 4`` | ``ida_compat.py:1042`` | A 4-byte member is an ``int`` and a wider one a ``__int64``: ``msize`` comes from the same table ``compute_layout()`` reads, so the 4 is a reading of that table and not a second decision. |
+| ``fallback_type_name`` ``len(s) > 3`` | ``msvc_rtti.py:926`` | The shortest mangled name that still has one: ``?A`` (the kind) plus a character, so ``.?AVX`` is the first worth stripping and anything shorter is left as it is rather than turned into an empty name. |
+| ``slot_signature`` ``len(signature) > 3`` | ``pci_port.py:563`` | ``@Z`` is the terminator alone and says nothing about the method, while the shortest real signature (``@UEAAXXZ``) is eight: the 3 is the boundary the comment above the line explains, and the empty answer means "cannot tell". |
+| ``describe_unmatched`` ``argument limit`` | ``pci_port.py:1744`` | How many unmatched names one sentence lists; at the bound the line says how many are left out (``and N more``). |
+| ``format_counters`` ``len(entry) > 2`` | ``pci_port.py:2344`` | A counter row is ``(key, singular, many)``: three parts is the shape this module writes, and a two-part row has one spelling for both counts rather than a missing one. |
+| ``get_offset_ptr`` ``off_size == 8`` | ``pci_utils.py:187`` | The same reading for a 64-bit segment: eight bytes, ``get_qword()``. |
+| ``get_offset_ptr`` ``off_size == 4`` | ``pci_utils.py:189`` | The same reading for a 32-bit segment: four bytes, ``get_dword()``. |
+| ``get_offset_ptr`` ``off_size == 2`` | ``pci_utils.py:191`` | ``off_size`` is ``1 << (bitness + 1)``, so 2 is a 16-bit segment and its offset is a word -- the width is read off the segment and not chosen here (segment.hpp:228-232: 0=16bit, 1=32bit, 2=64bit). |
+| ``get_vtbl_methods`` ``argument max_entries`` | ``pci_utils.py:272`` | The slots read from one vftable; at the bound the walk stops and the report line says "cut at 8192 slots". |
+| ``utils.__init__`` ``seg0.bitness == 2`` | ``pci_utils.py:399`` | The SDK's own ``is_64bit`` is exactly this test -- ``return bitness_ == 2`` (segment.hpp:232) -- so the 2 is the header's numbering (0=16bit, 1=32bit, 2=64bit, :228-232) and not a count of bytes. |
+| ``utils.get_strlit`` ``argument max_len`` | ``pci_utils.py:489`` | The bytes of one mangled class name; at the bound the string is not returned and the warning says how long it was. |
+| ``utils.get_strlen`` ``argument max_len`` | ``pci_utils.py:529`` | The same bound for the length, and the same warning. |
+| ``utils.get_col_bases`` ``len(col_offs) < 2`` | ``pci_utils.py:725`` | One vftable means single inheritance with one subobject: every path of the base-class array is that one base's, which is why it is appended before the ``mdisp`` test can speak. |
+| ``_import_qt`` ``ida_sdk_version() < 920`` | ``qtutils.py:65`` | IDA 9.2 is where PySide6 arrived, so it decides which binding is tried first; §5 has the row, because the same number is the one the ImportError fallback is ordered by. |
+| ``get_qver`` ``len(parts) < 2`` | ``qtutils.py:85`` | A Qt version has at least two numbers and Qt's ``qVersion`` may write one ("5"), so the second is padded with 0 instead of raising an ``IndexError`` on the tuple this function promises. |
+| ``get_widget`` ``argument max_try`` | ``qtutils.py:90`` | How many parents are walked up a widget; at the bound the caller gets ``None``, which "the widget is not there" already means. |
+| ``get_qmain_window`` ``argument max_try`` | ``qtutils.py:111`` | The same walk to the main window, with the same answer at the bound. |
+| ``dark_mode_checker_t._is_dark_mode`` ``argument threshold`` | ``qtutils.py:290`` | A brightness threshold, not a bound on anything the database says: a colour whose three channels are all below it is the dark one. |
+| ``pci_plugin_t.put_the_entries_back`` ``argument attempts`` | ``pyclassinformer_plugin.py:619`` | How often the entries of a load that IDA did not draw are put back; a pass that leaves the same count ends the loop early, and a step that raises is said once. |
 
 ### 9.5 The words that travel between functions
 
@@ -827,7 +868,7 @@ round; they are the script's, not a reader's.
 bodies: 12 findings, 12 on the list, 0 unaccounted
 parameters: 16 findings, 16 on the list, 0 unaccounted
 comments: 16 findings, 16 on the list, 0 unaccounted
-literals: 8 findings, 8 on the list, 0 unaccounted
+literals: 19 findings, 19 on the list, 0 unaccounted
 strings: 9 findings, 9 on the list, 0 unaccounted
 reach: 52 findings, 52 on the list, 0 unaccounted
 ```

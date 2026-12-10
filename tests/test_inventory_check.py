@@ -204,7 +204,7 @@ class TestTheLiteralWalk(Walked):
                 return addr[:max_len]
             """)
         self.assertEqual({("literals", "pyclassinformer/sample.py", "read",
-                           "max_len")}, self.keys_of("literals"))
+                           "argument max_len")}, self.keys_of("literals"))
 
     def test_none_off_and_on_are_not_bounds(self):
         self.module("""\
@@ -506,7 +506,8 @@ class TestTheAnswersNoRunHadAskedFor(Walked):
             def three(z=7):
                 return z.go()
             """)
-        self.assertEqual({("literals", "pyclassinformer/sample.py", "three", "z")},
+        self.assertEqual({("literals", "pyclassinformer/sample.py", "three",
+                           "argument z")},
                          self.keys_of("literals"))
 
     def test_a_document_without_the_markers_is_its_own_words(self):

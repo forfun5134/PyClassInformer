@@ -315,10 +315,11 @@ def named_numbers(sources):
 
     A number written inside a function is either a local step or one of the
     bounds the ``literals`` walk of ``tools/inventory_check.py`` already
-    reports (it reads *default arguments*).  A number with a name is the other
-    shape: a module-level ``NAME = 240`` that a reader will find by grepping and
-    that no walk asked about -- until round 195, where four of them
-    (``MAX_ROLES``, ``ENTRY_COUNT``, ``WATCH_INTERVAL_MS``, ``WATCH_LOOKS``)
+    reports (it reads *default arguments*, and since round 196 the integer a
+    comparison holds something to).  A number with a name is the other shape: a
+    module-level ``NAME = 240`` that a reader will find by grepping and that no
+    walk asked about -- until round 195, where five of them (``MAX_ROLES``,
+    ``EXPORT_VERSION``, ``ENTRY_COUNT``, ``WATCH_INTERVAL_MS``, ``WATCH_LOOKS``)
     had no sentence in the inventory at all.
 
     The flag families and the colours are left out: their values are read from
@@ -348,7 +349,7 @@ class TestTheNamedNumbers(unittest.TestCase):
     """Every number with a name is in the inventory's §5, or the rule is thin.
 
     §5 was written by hand and the walk behind it reads default arguments only,
-    so a module constant could be added and documented nowhere: the four
+    so a module constant could be added and documented nowhere: the five
     ``MAX_ROLES``-class names above were.  This is the rule that closes it --
     the same shape as ``TestTheManifest``, which holds the manifest's version to
     the constant the plugin prints.
@@ -381,6 +382,116 @@ class TestTheNamedNumbers(unittest.TestCase):
                    if name not in self.inventory]
         self.assertEqual([], missing,
                          "these numbers have no sentence in docs/inventory.md")
+
+
+#: the file whose class holds the default of every option
+OPTION_FILE = "pyclassinformer/pci_config.py"
+
+
+def option_defaults(sources):
+    """``{name: value}`` from the ``pci_config`` class: what an option is when
+    nobody says otherwise."""
+    import ast
+    for path, text in sources:
+        if not path.endswith(OPTION_FILE.replace("/", os.sep)) \
+                and not path.endswith("pci_config.py"):
+            continue
+        for node in ast.parse(text).body:
+            if not isinstance(node, ast.ClassDef) or node.name != "pci_config":
+                continue
+            defaults = {}
+            for child in node.body:
+                if not isinstance(child, ast.Assign) or len(child.targets) != 1:
+                    continue
+                target = child.targets[0]
+                if not isinstance(target, ast.Name):
+                    continue
+                if isinstance(child.value, ast.Constant) and isinstance(
+                        child.value.value, bool):
+                    defaults[target.id] = child.value.value
+            return defaults
+    raise AssertionError("%s has no pci_config class" % OPTION_FILE)
+
+
+def option_fallbacks(sources):
+    """``[(path, line, name, value)]`` for every ``getattr(config, "x", <literal>)``.
+
+    A caller that hands ``run_pci()`` a config object without an option gets the
+    fallback, and the fallback is a *second* answer to "what is the default".
+    Nine of them are written in the package; the tenth read of an option
+    (``pci_config.save()``) takes the name from the loop, so it is not a
+    literal and not one of these -- it is the loop over ``OPTIONS``, which the
+    options tests already hold to the class.
+    """
+    import ast
+    found = []
+    for path, text in sources:
+        for node in ast.walk(ast.parse(text)):
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                    and node.func.id == "getattr" and len(node.args) == 3):
+                continue
+            subject, name, fallback = node.args
+            if not (isinstance(subject, ast.Name) and subject.id == "config"):
+                continue
+            if not isinstance(name, ast.Constant) or not isinstance(name.value, str):
+                continue
+            if not isinstance(fallback, ast.Constant):
+                continue
+            found.append((path, node.lineno, name.value, fallback.value))
+    return found
+
+
+def disagreeing_fallbacks(sources, defaults):
+    """``[(path, line, name, value, default)]`` where the two answers differ."""
+    return [(path, line, name, value, defaults[name])
+            for path, line, name, value in option_fallbacks(sources)
+            if name in defaults and value != defaults[name]]
+
+
+class TestTheOptionFallbacks(unittest.TestCase):
+    """A fallback that disagrees with the option it is a fallback for.
+
+    ``getattr(config, "annotate", False)`` ran the annotations only when the
+    config said so, while ``pci_config.annotate`` is ``True``: a caller passing
+    a plain object lost the comments and nothing said so (round 196 -- the one
+    fallback of the nine that did not match its class).  The rule is the one
+    ``TestTheManifest`` uses for a version: one answer, written once, compared
+    with the other copy.
+    """
+
+    def setUp(self):
+        self.sources = plugin_sources()
+        self.defaults = option_defaults(self.sources)
+
+    def test_the_walk_finds_the_fallbacks(self):
+        found = option_fallbacks(self.sources)
+        names = [name for _path, _line, name, _value in found]
+        self.assertGreaterEqual(len(found), 9)
+        for name in ("annotate", "rtti", "summary", "verbose", "pdbsyms",
+                     "report_only", "export_report", "remember"):
+            self.assertIn(name, names)
+
+    def test_a_fallback_that_disagrees_is_flagged(self):
+        source = [("sample.py", "value = getattr(config, \"annotate\", False)\n")]
+        found = disagreeing_fallbacks(source, {"annotate": True})
+        self.assertEqual([("sample.py", 1, "annotate", False, True)], found)
+
+    def test_a_plain_value_is_not_a_fallback(self):
+        """``getattr(x, "y")`` and a computed default answer nothing to this."""
+        source = [("sample.py", "getattr(config, \"rtti\")\n"
+                                "getattr(config, name, False)\n"
+                                "getattr(config, \"rtti\", other)\n")]
+        self.assertEqual([], option_fallbacks(source))
+
+    def test_every_fallback_is_the_default_of_its_option(self):
+        missing = sorted(name for _path, _line, name, _value
+                         in option_fallbacks(self.sources)
+                         if name not in self.defaults)
+        self.assertEqual([], missing, "these are not options of pci_config")
+        disagreements = disagreeing_fallbacks(self.sources, self.defaults)
+        self.assertEqual([], ["%s:%d %s is %r here and %r in %s"
+                              % (path, line, name, value, default, OPTION_FILE)
+                              for path, line, name, value, default in disagreements])
 
 
 class TestTheManifest(unittest.TestCase):
