@@ -1131,6 +1131,33 @@ class TestTheTypeSystemThatRaises(CompatTestCase):
         finally:
             ida_typeinf.tinfo_t.set_udm_type = saved
 
+    def test_a_save_that_is_refused_is_what_the_answer_says(self):
+        """The fix-up is cosmetic, but the answer is not a guess.
+
+        ``apply_member_types()`` ends by saving the type.  Until round 195 it
+        answered ``True`` whatever that save said, so a refused save -- the
+        members typed on a copy IDA then threw away -- read like a kept one.
+        Nothing in the package reports it (no offset, name or report depends on
+        the rendering of a structure), but the answer says what happened.
+        """
+        import ida_typeinf
+        info, out = self.create("PciSaveRefused")
+        self.assertTrue(info.applied, out)
+        saved = ida_typeinf.tinfo_t.set_named_type
+
+        def set_named_type(self, til, name, *rest):
+            return 1  # not TERR_OK: IDA did not keep the type
+
+        ida_typeinf.tinfo_t.set_named_type = set_named_type
+        try:
+            self.assertFalse(self.ida_compat.apply_member_types(
+                info, self.members, True))
+        finally:
+            ida_typeinf.tinfo_t.set_named_type = saved
+        # and with the save back, the same call answers True
+        self.assertTrue(self.ida_compat.apply_member_types(
+            info, self.members, True))
+
     def test_a_named_type_lookup_that_raises_answers_through_the_type_id(self):
         import ida_typeinf
         info, out = self.create("PciLookupById")

@@ -112,6 +112,36 @@ class TestTheBranchesNoRunHadEntered(unittest.TestCase):
             probe()
         return stream.getvalue(), errors.getvalue()
 
+    @contextlib.contextmanager
+    def the_functions_window(self, rows=()):
+        """The session holds *this* Functions window and no other.
+
+        ``get_chooser_obj()`` answers the first chooser whose title matches, so
+        a test that appended its own window and left it in the registry decided
+        what the *next* test saw: with rounds 189 and 195 in one shuffle order,
+        row 9.37's window was still there when row 9.92 asked, and the probe
+        read two rows where the test had put one (a failure no plain run could
+        show).  Each test now parks the registry for the length of its block and
+        puts it back in place -- the list object itself, because the tests that
+        hold a window keep their reference.
+        """
+        import ida_kernwin
+
+        class Functions(object):
+            """The window the plugin reads its colours from, by its caption."""
+
+            title = "Functions"
+
+        chooser = Functions()
+        kept = list(ida_kernwin.CHOSERS)
+        ida_kernwin.CHOSERS[:] = [chooser]
+        ida_kernwin.CHOOSER_ROWS[chooser] = list(rows)
+        try:
+            yield chooser
+        finally:
+            ida_kernwin.CHOSERS[:] = kept
+            del ida_kernwin.CHOOSER_ROWS[chooser]
+
     def test_a_probe_that_fails_is_said_and_the_next_one_still_runs(self):
         ran = []
 
@@ -137,18 +167,9 @@ class TestTheBranchesNoRunHadEntered(unittest.TestCase):
         self.assertEqual(["after"], ran)
 
     def test_row_9_37_reads_the_rows_when_the_window_is_open(self):
-        import ida_kernwin
         harness.build(harness.SI_CLASSES, x64=True)
-
-        class Functions(object):
-            """The window the plugin reads its colours from, by its caption."""
-
-            title = "Functions"
-
-        chooser = Functions()
-        ida_kernwin.CHOSERS.append(chooser)
-        ida_kernwin.CHOOSER_ROWS[chooser] = [("Dog::speak",), ("Animal::speak",)]
-        out, _ = self.run_probe(ida_probe.probe_chooser_rows)
+        with self.the_functions_window([("Dog::speak",), ("Animal::speak",)]):
+            out, _ = self.run_probe(ida_probe.probe_chooser_rows)
         self.assertIn("[row 9.37] get_chooser_rows(GCRF_ALL) answered: True", out)
         self.assertIn("[row 9.37] 2 row(s) came back", out)
         self.assertNotIn("no Functions chooser", out)
@@ -171,22 +192,9 @@ class TestTheBranchesNoRunHadEntered(unittest.TestCase):
         answer: this test only holds that the probe asks *both* forms and prints
         what each said.  Which one a live IDA accepts is row 9.92's question.
         """
-        import ida_kernwin
         harness.build(harness.SI_CLASSES, x64=True)
-
-        class Functions(object):
-            """The window the plugin reads its colours from, by its caption."""
-
-            title = "Functions"
-
-        chooser = Functions()
-        ida_kernwin.CHOSERS.append(chooser)
-        ida_kernwin.CHOOSER_ROWS[chooser] = [("Dog::speak",), ("Animal::speak",)]
-        try:
+        with self.the_functions_window([("Dog::speak",), ("Animal::speak",)]):
             out, _ = self.run_probe(ida_probe.probe_chooser_argument)
-        finally:
-            ida_kernwin.CHOSERS.remove(chooser)
-            del ida_kernwin.CHOOSER_ROWS[chooser]
         self.assertNotIn("no Functions chooser", out)
         # the model answers True for the caption too -- its GCRF_ALL path fills
         # ``cri`` with the rows it has for that key, and it has none -- so the
@@ -218,15 +226,6 @@ class TestTheBranchesNoRunHadEntered(unittest.TestCase):
         import ida_kernwin
         saved = ida_kernwin.get_chooser_rows
 
-        class Functions(object):
-            """The window, by its caption."""
-
-            title = "Functions"
-
-        chooser = Functions()
-        ida_kernwin.CHOSERS.append(chooser)
-        ida_kernwin.CHOOSER_ROWS[chooser] = [("Dog::speak",)]
-
         def only_objects(cri, what, flags):
             if isinstance(what, str):
                 raise TypeError("a chooser object was expected")
@@ -234,11 +233,10 @@ class TestTheBranchesNoRunHadEntered(unittest.TestCase):
 
         ida_kernwin.get_chooser_rows = only_objects
         try:
-            out, _ = self.run_probe(ida_probe.probe_chooser_argument)
+            with self.the_functions_window([("Dog::speak",)]):
+                out, _ = self.run_probe(ida_probe.probe_chooser_argument)
         finally:
             ida_kernwin.get_chooser_rows = saved
-            ida_kernwin.CHOSERS.remove(chooser)
-            del ida_kernwin.CHOOSER_ROWS[chooser]
         self.assertIn("[row 9.92] get_chooser_rows(the caption) answered: TypeError: "
                       "a chooser object was expected, 0 row(s)", out)
         self.assertIn("[row 9.92] get_chooser_rows(the object) answered: True, "

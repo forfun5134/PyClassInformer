@@ -297,6 +297,92 @@ def plugin_sources():
     return [(os.path.relpath(path, ROOT), read(path)) for path in paths]
 
 
+#: the module-level numbers that are a *reading* of a header and not a choice
+#: of this code: the bit flags of MSVC's ``rtti.h`` -- the flags of a
+#: class-hierarchy descriptor and of a base-class descriptor.  §5 of the
+#: inventory quotes each family once, with the header it comes from.
+#: (``ida_compat.MEMBER_*`` is not on this list: those four are the kinds of
+#: member this code knows how to describe, so a fifth is a thing to notice.)
+FLAG_PREFIXES = ("CHD_", "BCD_")
+
+#: a colour is an `0xAARRGGBB` packing, not a bound: the tool's ``literals``
+#: walk already leaves the colour defaults alone for the same reason
+FIRST_COLOUR = 0xff000000
+
+
+def named_numbers(sources):
+    """``[(path, name, value)]`` for every module-level integer constant.
+
+    A number written inside a function is either a local step or one of the
+    bounds the ``literals`` walk of ``tools/inventory_check.py`` already
+    reports (it reads *default arguments*).  A number with a name is the other
+    shape: a module-level ``NAME = 240`` that a reader will find by grepping and
+    that no walk asked about -- until round 195, where four of them
+    (``MAX_ROLES``, ``ENTRY_COUNT``, ``WATCH_INTERVAL_MS``, ``WATCH_LOOKS``)
+    had no sentence in the inventory at all.
+
+    The flag families and the colours are left out: their values are read from
+    the headers, not chosen here, and §5 says so in one row each.
+    """
+    found = []
+    for path, text in sources:
+        for node in ast.parse(text).body:
+            if not isinstance(node, ast.Assign) or len(node.targets) != 1:
+                continue
+            target = node.targets[0]
+            if not isinstance(target, ast.Name):
+                continue
+            value = node.value
+            if not isinstance(value, ast.Constant):
+                continue
+            number = value.value
+            if not isinstance(number, int) or isinstance(number, bool):
+                continue
+            if number >= FIRST_COLOUR or target.id.startswith(FLAG_PREFIXES):
+                continue
+            found.append((path, target.id, number))
+    return found
+
+
+class TestTheNamedNumbers(unittest.TestCase):
+    """Every number with a name is in the inventory's §5, or the rule is thin.
+
+    §5 was written by hand and the walk behind it reads default arguments only,
+    so a module constant could be added and documented nowhere: the four
+    ``MAX_ROLES``-class names above were.  This is the rule that closes it --
+    the same shape as ``TestTheManifest``, which holds the manifest's version to
+    the constant the plugin prints.
+    """
+
+    def setUp(self):
+        self.sources = plugin_sources()
+        self.inventory = read(os.path.join(ROOT, "docs", "inventory.md"))
+        self.numbers = named_numbers(self.sources)
+
+    def test_the_walk_finds_the_numbers_with_names(self):
+        names = [name for _path, name, _value in self.numbers]
+        for name in ("MAX_FOLDER_NAME", "MAX_BASE_CLASSES", "MAX_NAME_LENGTH",
+                     "MAX_WARNINGS", "MAX_ROLES", "ENTRY_COUNT",
+                     "WATCH_INTERVAL_MS", "WATCH_LOOKS", "FORMAT_VERSION",
+                     "EXPORT_VERSION"):
+            self.assertIn(name, names)
+
+    def test_a_flag_and_a_colour_are_not_named_numbers(self):
+        source = [("sample.py", "MEMBER_PTR = 1\nCHD_MULTINH = 2\n"
+                                "DEFAULT_GEN_COLOR = 4294967295\n"
+                                "MAX_ROLES = 3\n")]
+        self.assertEqual([("sample.py", "MEMBER_PTR", 1),
+                          ("sample.py", "MAX_ROLES", 3)],
+                         named_numbers(source))
+
+    def test_every_named_number_is_in_the_inventory(self):
+        missing = ["%s (%s = %d)" % (name, path, value)
+                   for path, name, value in self.numbers
+                   if name not in self.inventory]
+        self.assertEqual([], missing,
+                         "these numbers have no sentence in docs/inventory.md")
+
+
 class TestTheManifest(unittest.TestCase):
     """``ida-plugin.json``: the file that says how IDA 8.5+ should load this.
 

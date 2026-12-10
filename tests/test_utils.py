@@ -1386,6 +1386,25 @@ class TestEnsureDir(unittest.TestCase):
         self.assertEqual(dirtree_utils.ensure_dir(tree, "/classes//A//"),
                          "/classes/A/")
 
+    def test_a_backslash_is_a_character_and_not_a_separator(self):
+        """The tree's separator is ``/`` whatever the host calls it.
+
+        ``dirtree.hpp`` is a namespace of its own, not a filesystem: the path
+        parser splits on ``/`` -- "nullptr or \"/\" means root" is how
+        ``fold_common_prefix()`` documents it (``dirtree.hpp:533-535``), and the
+        folded separator ``DIRTREE_FOLDED_SEP`` is explicitly *not* split
+        (``dirtree.hpp:532``) --
+        so ``os.sep`` plays no part on any platform.  A backslash is a
+        character, and ``mc_tree.sanitize_name()`` folds it before a name ever
+        reaches here, so a class name cannot open a level of its own.
+        """
+        import pyclassinformer.dirtree_utils as dirtree_utils
+        tree = self._tree()
+        path = dirtree_utils.ensure_dir(tree, "classes\\A\\methods")
+        self.assertEqual(path, "/classes\\A\\methods/")
+        self.assertIn("/classes\\A\\methods", tree.dirs)
+        self.assertNotIn("/classes", tree.dirs)
+
     def test_the_root_needs_nothing(self):
         import pyclassinformer.dirtree_utils as dirtree_utils
         tree = self._tree()

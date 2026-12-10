@@ -1193,7 +1193,13 @@ def apply_member_types(info, members, x64):
 
     This is a cosmetic step: PyClassInformer computes the byte offsets of the
     members in Python, so a failure here only affects how the structure is
-    rendered in the listing.
+    rendered in the listing.  The answer is the one ``_save_tinfo()`` gave --
+    ``False`` when the members were set on the type but IDA refused to keep
+    them -- so that a caller *can* tell a kept fix-up from a lost one; every
+    caller in this package ignores it, because no offset, name or report
+    depends on it (round 195: the function used to answer ``True`` whatever
+    the save said, so the one thing it promised was the one thing it did not
+    check).
 
     Call it again after all RTTI structures have been created; the structures
     reference each other (COL -> CHD -> BCA -> BCD -> TD), so forward
@@ -1211,8 +1217,7 @@ def apply_member_types(info, members, x64):
         _set_member_type(tif, m["name"], m.get("target"), x64,
                          array=m.get("array", False),
                          full_ptr=(m["kind"] == MEMBER_PTR_FULL))
-    _save_tinfo(tif, info.name)
-    return True
+    return _save_tinfo(tif, info.name)
 
 
 #: ea -> (size, tid) of the structures that were already applied

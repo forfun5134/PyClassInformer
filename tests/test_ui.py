@@ -1933,6 +1933,24 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         harness.tick_timers(1)
         self.assertEqual(dict(ida_kernwin.TIMERS), {})
 
+    def test_the_watch_asks_to_be_woken_once_a_second(self):
+        """The interval is the constant, and the callback agrees with it.
+
+        ``WATCH_INTERVAL_MS`` was the one named number of the plugin with no
+        sentence anywhere (round 195): the timer was registered with it and
+        nothing compared the two.  A timer's callback answers the interval it
+        wants next (``kernwin.hpp:5583-5584``), so the registration and every look
+        after it have to answer the same number.
+        """
+        import ida_kernwin
+        self.assertEqual([self.plugin.WATCH_INTERVAL_MS],
+                         list(ida_kernwin.TIMERS.values()))
+        timer = list(ida_kernwin.TIMERS)[0]
+        self.assertEqual(self.plugin.WATCH_INTERVAL_MS, timer.interval)
+        # one look, with every entry in place: it asks to be called again
+        self.assertEqual(self.plugin.WATCH_INTERVAL_MS, timer.callback())
+        self.assertEqual(1000, self.plugin.WATCH_INTERVAL_MS)
+
     def test_a_watch_of_an_older_load_leaves_a_newer_one_alone(self):
         """A tick can land after a newer load has registered the entries.
 
