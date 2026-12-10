@@ -160,6 +160,13 @@ class TestChooser(unittest.TestCase):
     def test_export_actions_are_available(self):
         import ida_kernwin
         import pyclassinformer.pci_chooser as pci_chooser
+        #: ACTIONS is the session's, not the database's: the mock keeps it
+        #: across a reset (harness.py:124) and a test that unregisters the
+        #: entries leaves it empty, so the three are registered here instead of
+        #: being assumed.  Without this the test passed only where an earlier
+        #: test had registered them (round 188, found by running the suite
+        #: shuffled).
+        pci_chooser.register_export_actions(register=True)
         for name, _, _ in pci_chooser.EXPORT_ACTIONS:
             self.assertIn(name, ida_kernwin.ACTIONS)
         chooser = [c for c in ida_kernwin.CHOSERS if c.title.startswith("[PyClassInformer]")][0]

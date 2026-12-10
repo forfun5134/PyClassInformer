@@ -308,6 +308,21 @@ def check(root=REPO):
     return status
 
 
+def missing(root):
+    """The first place this walk reads that is not there, or ``None``.
+
+    Pointed at a folder that is not the repository -- the wrong ``--root``, or
+    a checkout that is not complete -- the walk used to end in the
+    ``FileNotFoundError`` of the first ``open()`` or ``listdir()``: a traceback
+    with a line number in this file, which says nothing about what is wrong.
+    It names what it wanted instead (round 188).
+    """
+    for name in ("pyclassinformer_plugin.py", "pyclassinformer", "tests"):
+        if not os.path.exists(os.path.join(root, name)):
+            return name
+    return None
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--root", default=REPO,
@@ -317,6 +332,11 @@ def main(argv=None):
     parser.add_argument("--verbose", action="store_true",
                         help="also list the sentences quoted whole")
     args = parser.parse_args(argv)
+    absent = missing(args.root)
+    if absent is not None:
+        print("sentences.py: error: {} does not look like the repository root:"
+              " {} is not there".format(args.root, absent), file=sys.stderr)
+        return 2
     if args.check:
         return check(args.root)
     lines, _numbers = report(args.root, args.verbose)

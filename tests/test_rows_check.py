@@ -12,7 +12,10 @@ The walk reads the repository it is pointed at, so the fixtures here are small
 stand-ins: a checklist with four rows and an inventory with one table.
 """
 
+import contextlib
+import io
 import os
+import pathlib
 import shutil
 import sys
 import tempfile
@@ -167,6 +170,39 @@ class TestTheProbes(Walked):
         """It runs inside IDA, so a syntax error would be found by a person."""
         with open(os.path.join(ROOT, rows_check.PROBES), encoding="utf-8") as handle:
             compile(handle.read(), rows_check.PROBES, "exec")
+
+
+class TestARootThatIsNotTheRepository(unittest.TestCase):
+    """Round 188: a wrong ``--root`` ended in a traceback, not in a sentence.
+
+    The walk opened ``docs/real-ida-checks.md`` and let the
+    ``FileNotFoundError`` out: the person who typed the command saw a Python
+    stack trace with a line of *this* file in it, which says nothing about the
+    folder they named.  It names the file it wanted and exits 2, the way
+    ``sdk_check.py`` has always answered a folder that is not the SDK.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.root = pathlib.Path(self.tmp)
+
+    def test_the_file_it_wanted_is_named(self):
+        self.assertEqual(rows_check.CHECKLIST, rows_check.missing(self.root))
+
+    def test_the_command_exits_two_with_a_sentence(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            status = rows_check.main(["check", "--root", self.tmp])
+        self.assertEqual(2, status)
+        self.assertIn("rows_check.py: error:", err.getvalue())
+        self.assertIn(rows_check.CHECKLIST, err.getvalue())
+        self.assertNotIn("Traceback", err.getvalue())
+
+    def test_a_checklist_without_the_inventory_asks_for_the_inventory(self):
+        (self.root / "docs").mkdir()
+        (self.root / "docs" / "real-ida-checks.md").write_text("", encoding="utf-8")
+        self.assertEqual(rows_check.INVENTORY, rows_check.missing(self.root))
 
 
 class TestThisRepository(unittest.TestCase):

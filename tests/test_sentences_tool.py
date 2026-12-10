@@ -13,6 +13,8 @@ stand-ins: a package with one module that prints, and a ``tests/`` directory wit
 the strings a test would assert.
 """
 
+import contextlib
+import io
 import os
 import shutil
 import sys
@@ -172,6 +174,44 @@ class TestAStandInRepository(unittest.TestCase):
             self.assertEqual(1, sentences.check(root))
         finally:
             sentences.NOT_SENTENCES = before
+
+
+class TestARootThatIsNotTheRepository(unittest.TestCase):
+    """Round 188: a wrong ``--root`` ended in a traceback, not in a sentence.
+
+    The walk listed ``pyclassinformer/`` and ``tests/``, and let the
+    ``FileNotFoundError`` out: the person who typed the command saw a Python
+    stack trace with a line of *this* file in it, which says nothing about the
+    folder they named.  It names what it wanted and exits 2, the way
+    ``sdk_check.py`` has always answered a folder that is not the SDK.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def test_the_plugin_file_is_the_first_thing_it_asks_for(self):
+        self.assertEqual("pyclassinformer_plugin.py", sentences.missing(self.tmp))
+
+    def test_the_package_and_the_tests_are_asked_for_in_turn(self):
+        with open(os.path.join(self.tmp, "pyclassinformer_plugin.py"), "w",
+                  encoding="utf-8") as handle:
+            handle.write("")
+        self.assertEqual("pyclassinformer", sentences.missing(self.tmp))
+        os.makedirs(os.path.join(self.tmp, "pyclassinformer"))
+        self.assertEqual("tests", sentences.missing(self.tmp))
+
+    def test_the_command_exits_two_with_a_sentence(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            status = sentences.main(["--check", "--root", self.tmp])
+        self.assertEqual(2, status)
+        self.assertIn("sentences.py: error:", err.getvalue())
+        self.assertIn("pyclassinformer_plugin.py", err.getvalue())
+        self.assertNotIn("Traceback", err.getvalue())
+
+    def test_the_default_root_is_this_repository(self):
+        self.assertIsNone(sentences.missing(ROOT))
 
 
 class TestThisRepository(unittest.TestCase):

@@ -55,6 +55,7 @@ The numbers are printed, and compared with the block in §9 of the document:
 import argparse
 import ast
 import os
+import sys
 import tokenize
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -791,6 +792,24 @@ def counts(root=None, update=False):
     return 1
 
 
+def missing(root, command):
+    """The first file this command reads that is not there, or ``None``.
+
+    Pointed at a folder that is not the repository -- the wrong ``--root``, or
+    a checkout where the document has not been written -- both commands used to
+    end in the ``FileNotFoundError`` of the first ``open()`/``listdir()``: a
+    traceback with a line number in this file, which says nothing about what is
+    wrong.  It names the file it wanted instead (round 188).
+    """
+    wanted = [os.path.join("docs", "inventory.md")]
+    if command == "check":
+        wanted.extend([os.path.join("pyclassinformer"), "pyclassinformer_plugin.py"])
+    for name in wanted:
+        if not os.path.exists(os.path.join(root or REPO, name)):
+            return name
+    return None
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("command", nargs="?", default="check",
@@ -801,6 +820,12 @@ def main(argv=None):
     parser.add_argument("--root", default=None,
                         help="read another checkout (the tests use this)")
     arguments = parser.parse_args(argv)
+    absent = missing(arguments.root, arguments.command)
+    if absent is not None:
+        print("inventory_check.py: error: {} does not look like the repository"
+              " root: {} is not there".format(arguments.root or REPO, absent),
+              file=sys.stderr)
+        return 2
     if arguments.command == "counts":
         return counts(arguments.root, arguments.update)
     return check(arguments.root, arguments.verbose)
