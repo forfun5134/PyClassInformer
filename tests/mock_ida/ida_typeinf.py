@@ -506,7 +506,17 @@ def get_named_type_tid(name):
     return structstore.get_tid(name)
 
 
-def apply_tinfo(ea, tif, flags=0):
+def apply_tinfo(ea, tif, flags):
+    """``apply_tinfo(ea, tif, flags)`` -- the three arguments the SDK has.
+
+    ``flags`` used to default to 0 here, and no prototype gives it a default:
+    ``bool ida_export apply_tinfo(ea_t ea, const tinfo_t &tif, uint32 flags)``
+    (typeinf.hpp:2795-2798) has three required parameters, and every use in the
+    SDK's own examples passes the third (``apply_tinfo(ea, tif,
+    TINFO_DEFINITE)``).  A model that takes two would let a test pass a call
+    that raises ``TypeMismatchError`` in IDA -- round 216 reads the declarations
+    now and found it.
+    """
     if tif is None:
         return False
     tid = tif.get_tid()
@@ -515,5 +525,13 @@ def apply_tinfo(ea, tif, flags=0):
     return image.IMAGE.apply_struct(ea, tif.get_size() or 1, tid)
 
 
-def parse_decls(til, decls, printer=None, hti_flags=0):
+def parse_decls(til, decls, printer, hti_flags):
+    """``parse_decls(til, input, printer, hti_flags)`` -- four required parameters.
+
+    ``int ida_export parse_decls(til_t *til, const char *input, printer_t
+    *printer, int hti_flags)`` (typeinf.hpp:2248-2252): the printer is required
+    even when it is ``None``, which is what the header's own docstring says
+    (``use msg or nullptr or your own callback``).  The model's two defaults
+    were the third finding of round 216.
+    """
     return 0
