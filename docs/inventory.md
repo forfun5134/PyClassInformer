@@ -233,6 +233,16 @@ has said since round 192: they are three limits (the slots of a vtable, the byte
 of a name, and the bytes of a name again for its length), and one name for them
 would say the last two are the first.
 
+Round 199 compared the table's first column with the code, which nothing had
+done: `TestTheNamedNumbers` (round 195) holds each constant's *name* to this
+file, and its value was a hand copy.  Fourteen rows are compared as sets now --
+including `0`-`3` against the four `MEMBER_*` kinds and `1000`, `10` against the
+two timer constants -- and the seven that are not are literals inside a function
+(the stride's `4`, the `78`-column rule, the `0xffffff` packing, `920`,
+`to_signed32()`'s pair, the `CHD_*`/`BCD_*` families), which is what the rows say
+they are.  The citation in each row is read too: `:84` next to
+`mc_tree.MAX_FOLDER_NAME` must be the line that has the name in it.
+
 ## 6. Doubtful, and what would settle it
 
 These are the places where the plugin does something defensible that no test can
@@ -255,21 +265,21 @@ which of them are still open after round 165.
 
 ## 7. What this did to the numbers
 
-| Figure | Round 163 | Round 164 | Round 165 | Round 166 | Round 167 | Round 168 | Round 169 | Round 170 | Round 171 | Round 172 | Round 173 | Round 174 | Round 175 | Round 176 | Round 177 | Round 178 | Round 179 | Round 180 | Round 181 | Round 182 | Round 183 | Round 184 | Round 185 | Round 186 | Round 187 | Round 188 | Round 189 | Round 190 | Round 191 | Round 192 | Round 193 | Round 194 | Round 195 | Round 196 | Round 197 | Round 198 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| tests | 1560 | 1565 | 1572 | 1606 | 1610 | 1621 | 1626 | 1629 | 1634 | 1637 | 1641 | 1643 | 1646 | 1650 | 1658 | 1667 | 1679 | 1687 | 1692 | 1697 | 1709 | 1711 | 1714 | 1723 | 1731 | 1750 | 1771 | 1791 | 1820 | 1825 | 1836 | 1838 | 1845 | 1850 | 1861 | 1873 |
-| statements / missed | 5806 / 181 | 5806 / 181 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5812 / 153 | 5814 / 148 | 5814 / 148 | 5814 / 148 | 5823 / 148 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5819 / 109 | 5819 / 109 | 5811 / 100 | 5804 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 |
-| branches / partial | 2338 / 175 | 2338 / 175 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 168 | 2340 / 168 | 2340 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2342 / 156 | 2342 / 156 | 2334 / 145 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 |
-| coverage | 95% | 95% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% |
-| `except` handlers never entered (of them silent) | 21 (15) | 21 (15) | 15 (9) | 15 (9) | 15 (9) | 15 (9) | 10 (4) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) |
-| silent handlers on the list | 92 | 92 | 98 | 98 | 98 | 98 | 98 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 |
-| findings of the walks (of them accounted for) | -- | -- | -- | 56 (56) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 113 (113) | 113 (113) | 124 (124) | 124 (124) | 124 (124) |
-| citations into the SDK, resolved | 1254 | 1257 | 1257 | 1283 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1324 | 1324 | 1324 | 1324 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1330 | 1335 | 1335 | 1335 | 1340 (267 into code) | 1361 (288 into code) | 1364 (289 into code) | 1374 (289 into code) | 1380 (289 into code) | 1380 (289 into code) | 1380 (289 into code) |
-| uppercase names of the model accounted for | 269 integers | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) |
-| names of the model against the SDK (not in it / unexplained) | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) |
-| rows of `docs/real-ida-checks.md` (of them cited) | -- | -- | 137 (23) | 137 (23) | 137 (23) | 138 (27) | 138 (27) | 138 (27) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 140 (29) | 140 (29) | 140 (29) | 140 (29) | 140 (29) | 140 (30) | 140 (30) | 140 (30) | 140 (30) | 140 (30) |
-| open doubts with a probe in `tools/ida_probe.py` | -- | -- | -- | -- | -- | -- | -- | -- | 0 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 |
-| definitions whose body no measured line reaches (of them removed) | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | 0 (1) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) |
+| Figure | Round 163 | Round 164 | Round 165 | Round 166 | Round 167 | Round 168 | Round 169 | Round 170 | Round 171 | Round 172 | Round 173 | Round 174 | Round 175 | Round 176 | Round 177 | Round 178 | Round 179 | Round 180 | Round 181 | Round 182 | Round 183 | Round 184 | Round 185 | Round 186 | Round 187 | Round 188 | Round 189 | Round 190 | Round 191 | Round 192 | Round 193 | Round 194 | Round 195 | Round 196 | Round 197 | Round 198 | Round 199 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| tests | 1560 | 1565 | 1572 | 1606 | 1610 | 1621 | 1626 | 1629 | 1634 | 1637 | 1641 | 1643 | 1646 | 1650 | 1658 | 1667 | 1679 | 1687 | 1692 | 1697 | 1709 | 1711 | 1714 | 1723 | 1731 | 1750 | 1771 | 1791 | 1820 | 1825 | 1836 | 1838 | 1845 | 1850 | 1861 | 1873 | 1880 |
+| statements / missed | 5806 / 181 | 5806 / 181 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5812 / 153 | 5814 / 148 | 5814 / 148 | 5814 / 148 | 5823 / 148 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5819 / 109 | 5819 / 109 | 5811 / 100 | 5804 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 |
+| branches / partial | 2338 / 175 | 2338 / 175 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 168 | 2340 / 168 | 2340 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2342 / 156 | 2342 / 156 | 2334 / 145 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 |
+| coverage | 95% | 95% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% |
+| `except` handlers never entered (of them silent) | 21 (15) | 21 (15) | 15 (9) | 15 (9) | 15 (9) | 15 (9) | 10 (4) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) |
+| silent handlers on the list | 92 | 92 | 98 | 98 | 98 | 98 | 98 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 |
+| findings of the walks (of them accounted for) | -- | -- | -- | 56 (56) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 113 (113) | 113 (113) | 124 (124) | 124 (124) | 124 (124) | 124 (124) |
+| citations into the SDK, resolved | 1254 | 1257 | 1257 | 1283 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1324 | 1324 | 1324 | 1324 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1330 | 1335 | 1335 | 1335 | 1340 (267 into code) | 1361 (288 into code) | 1364 (289 into code) | 1374 (289 into code) | 1380 (289 into code) | 1380 (289 into code) | 1380 (289 into code) | 1380 (289 into code) |
+| uppercase names of the model accounted for | 269 integers | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) |
+| names of the model against the SDK (not in it / unexplained) | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) |
+| rows of `docs/real-ida-checks.md` (of them cited) | -- | -- | 137 (23) | 137 (23) | 137 (23) | 138 (27) | 138 (27) | 138 (27) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 140 (29) | 140 (29) | 140 (29) | 140 (29) | 140 (29) | 140 (30) | 140 (30) | 140 (30) | 140 (30) | 140 (30) | 140 (30) |
+| open doubts with a probe in `tools/ida_probe.py` | -- | -- | -- | -- | -- | -- | -- | -- | 0 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 |
+| definitions whose body no measured line reaches (of them removed) | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | 0 (1) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) |
 
 Round 163's nine tests are the two of the hygiene rule, the three of
 `MAX_BASE_CLASSES` and the four of the tree's callbacks; the fifteen statements
@@ -401,6 +411,18 @@ three duplicates and their files, the README's copies, and
 `docs/real-ida-checks.md`'s six against §6's seven.  Twelve tests are new, which
 is 1861 became 1873, and no statement of the package changed, so §10's table and
 §7's coverage line are round 197's run.
+
+Round 199 found the last place a number is written twice with nothing comparing
+the two: §5's own table.  Its first column is a hand copy of seventeen numbers,
+and round 195's rule only asks whether the *name* is in the document.  Fourteen
+of the rows are compared with the code now -- as sets, so `0`-`3` is the four
+`MEMBER_*` kinds and `1000`, `10` are the two timer constants -- and each row's
+``(`:84`)`` is held to the line that has the name in it.  The other
+citations into this repository (296 of them in four documents) are held inside
+their files, which the header citations have had since round 66 and these had
+never.  Seven tests are new, which is 1873 became 1880; the walks, the counts
+and the coverage are round 197's run, because no statement of the package
+changed.
 
 ## 8. What the gate now holds
 
