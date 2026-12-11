@@ -59,7 +59,7 @@ with the numbers the table quotes:
 | `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1381 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **967 name a symbol their module exports**, 125 are the comment for the parameter the sentence names, 289 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **103 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
 | `form` | the options dialog's format string, compiled by the SDK's own `pywraps/py_kernwin_askform.py` -- imported under the mock `ida_*` modules -- against the string the mock's model of `CompileEx()` writes for the same text | **the two agree character for character** (§4.97); the SDK's string gives every field its own id (15 of 15), one `%/` and no colon in a label -- the three things round 149's text broke |
 | `controls` | the mock's two group controls (a radio group and a checkbox group) against the SDK's own classes in `pywraps/py_kernwin_askform.py`: six writes, and what each group, each item and the group's integer answer after every one of them | **the two answer the same** (§4.99) -- which they did not: a radio item kept a flag of its own in the mock, so `alldata.selected = False` was an answer the SDK does not have, and the dialog opened on "All data sections" for every run |
-| `answers` | every `ida_xxx.name(...)`/`idc.name(...)` call of a function whose header documents what it returns, and every `alias.name(...)` call of this repository's own modules whose function returns a value at all, written as the whole of an expression statement -- an answer nobody reads -- against the two lists of decisions, `UNREAD` and `UNREAD_LOCAL`: what the plugin does when an answer is ``False`` must be either visible in the code or written down | **31 dropped answers of IDA's over 7 calls, 17 of the package's own over 9 functions, all 16 keys with a reason, 0 without** (§158, §159): `add_func()` twice (the effect is the answer: `get_func_start()` says whether the function is there), the toolbar pair (cosmetic, item 47), the teardown's `unregister_action()`/`detach_action_from_menu()`/`unregister_timer()`, and `msg()` -- whose header documents the number of bytes it wrote, which is not an answer at all; of the package's own, `apply_struct()` (the answers are kept in `_UNTYPED`), `apply_member_types()` (cosmetic by its own docstring), `ensure_dir()` (called for its side effect once), `show_pci_chooser_t()` (the window keeps the reference), `pci_config.save()` and `remember_export()` (both print their own warning), `pci_report.export()` and `export_last()` (the sentence is inside them) and `run_pci()` (its return is a compatibility path); an entry whose call starts reading its answer fails the check, in both lists, so neither can outlive its reason |
+| `answers` | every `ida_xxx.name(...)`/`idc.name(...)` call of a function whose header documents what it returns, every `alias.name(...)` call of this repository's own modules whose function returns a value at all, and every `self.method()`/`cls.method()` a class makes of its own methods, written as the whole of an expression statement -- an answer nobody reads -- against the three lists of decisions, `UNREAD`, `UNREAD_LOCAL` and `UNREAD_METHOD`: what the plugin does when an answer is ``False`` must be either visible in the code or written down | **31 dropped answers of IDA's over 7 calls, 17 of the package's own over 9 functions and 13 of its methods over 2, all 18 keys with a reason, 0 without** (§158, §159, §160): `add_func()` twice (the effect is the answer: `get_func_start()` says whether the function is there), the toolbar pair (cosmetic, item 47), the teardown's `unregister_action()`/`detach_action_from_menu()`/`unregister_timer()`, and `msg()` -- whose header documents the number of bytes it wrote, which is not an answer at all; of the package's own, `apply_struct()` (the answers are kept in `_UNTYPED`), `apply_member_types()` (cosmetic by its own docstring), `ensure_dir()`, `show_pci_chooser_t()` (the window keeps the reference), `pci_config.save()` and `remember_export()` (both print their own warning), `pci_report.export()` and `export_last()` (the sentence is inside them) and `run_pci()` (a compatibility path); of the methods, `mc_tree_t.add_item()` -- its two answers each print one line per answer and per database -- and `pci_plugin_t.make_the_menu()` -- the answer is recorded in `_MENU_ANSWER` and said when the menu is refused; an entry whose call starts reading its answer fails the check, in all three lists, so none of them can outlive its reason |
 
 The block below is what the ten checks print on this tree, verbatim; the column
 above is the same numbers in prose.  `counts` compares the block line by line and
@@ -79,7 +79,7 @@ calls: 8 of the 88 called functions carry a deprecation note (8 only in fallback
 surface: 616 names the model exposes, 90 of them not in the SDK, 0 of them unexplained (26 private, 5 double, 1 module, 27 database, 29 written, 2 table)
 constants: 308 names in the model, 269 integers compared (4 through their OBSOLETE_* original), 261 agree, 0 disagree, 8 not found in a header, 0 of them unexplained; 39 are not numbers, 0 of them where the SDK has one
 coverage: 88 IDAPython names are called, 88 of them are named in the documentation, 0 are not
-answers: 31 dropped answers of IDA's over 7 calls, 17 of the package's own over 9; 16 of the 16 keys have a reason, 0 do not; 0 entries no longer apply
+answers: 31 dropped answers of IDA's over 7 calls, 17 of the package's own over 9 functions and 13 of its methods over 2; 18 of the 18 keys have a reason, 0 do not; 0 entries no longer apply
 signatures: 273 callables in the model: 28 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 224 not resolvable (173 names the Python layer never mentions, 39 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 121 module-level functions the model defines, 106 are in the export list, 15 only in the SDK's Python source, 0 nowhere: 
 citations: 1381 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 967 name a symbol their module exports, 125 are the comment for the parameter the sentence names, 289 point into code (behaviour, not a name); 103 quoted phrases, 103 of them in the cited file; 0 worth a look
@@ -5984,6 +5984,31 @@ them was a wrong *explanation* rather than a wrong call.
      reason, and an import inside a block being read).  The block below §1 keeps
      its 14 lines -- the `answers` line changed, it did not grow -- and the row
      of the table now says both halves.
+
+160. **The third shape of call: the methods (round 205).** Rounds 203 and 204 read
+     the IDA calls and the calls into this package's modules; `self.method()` --
+     a class calling one of its own methods -- was the last shape the walk did
+     not look at, and it is where a failure has the shortest distance to hide:
+     the caller is inside the class that documented the answer.
+
+     The walk resolves the name against the class the call sits in, so
+     `self.Refresh()` (`Choose`'s), `self.hook()` (another module's class) and a
+     name the file does not define are none of its business.  What is left is
+     **13 dropped answers over 2 methods**, and both were already decisions:
+     `mc_tree_t.add_item()` reads both of its answers -- a folder the cursor
+     cannot enter and an entry that cannot be linked each say one line per
+     answer and per database (round 138) -- and `pci_plugin_t.make_the_menu()`
+     records the first answer of the session in `_MENU_ANSWER` for the report
+     and prints the line when the menu is refused.
+
+     The list is `UNREAD_METHOD`, keyed `Class.method`, with the two-way rule the
+     other two have.  With it the rule now covers every call the plugin can
+     write: into IDA, into this package's modules, and into its own classes.
+
+     The numbers: 1904 tests became 1907, three of them new, all in
+     `TestTheAnswersNobodyReads` (a method with no reason, one with a reason,
+     and a method this class does not define being ignored).  The `answers` line
+     of the block below §1 changed; it did not grow.
 
 ## 5. The message channel (`print`)
 
