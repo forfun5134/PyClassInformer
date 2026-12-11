@@ -1479,6 +1479,174 @@ class TestTheClassesTheKernelCallsInto(unittest.TestCase):
         self.assertIn("0 classes derive from an IDA class", out)
 
 
+class TestTheShapeOfACallback(unittest.TestCase):
+    """``overrides``' second half: the number of arguments IDA hands a callback.
+
+    Round 206 compared the classes the kernel calls into by *name*; a name is
+    half of a callback, and the other half is its shape -- IDA passes what the
+    declaration says, and a method that wants one argument more raises a
+    ``TypeError`` inside IDA's own loop.  Three sources can say what the shape
+    is, and the fixture has one of each: a Python stub, a C++ declaration, and
+    an example.
+    """
+
+    HEADER = ("struct idaapi widget_t\n"
+              "{\n"
+              "  virtual bool draw(int what) = 0;\n"
+              "};\n"
+              "\n"
+              "struct plain_t\n"
+              "{\n"
+              "  virtual bool act(int x) = 0;\n"
+              "  virtual int rest() { return 0; }\n"
+              "};\n")
+
+    BRIEF = ("ida_kernwin.widget_t\n"
+             "ida_kernwin.widget_t.draw\n"
+             "ida_kernwin.plain_t\n"
+             "ida_kernwin.plain_t.act\n"
+             "ida_kernwin.plain_t.rest\n"
+             "ida_kernwin.hook_t\n"
+             "ida_kernwin.hook_t.ready\n")
+
+    STUB = ("class widget_t(object):\n"
+            "    def draw(self, what):\n"
+            "        pass\n")
+
+    EXAMPLE = ("import ida_kernwin\n"
+               "class hooks_t(ida_kernwin.hook_t):\n"
+               "    def ready(self):\n"
+               "        pass\n")
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.include = os.path.join(self.root, "include")
+        os.makedirs(self.include)
+        with open(os.path.join(self.include, "kernwin.hpp"), "w") as handle:
+            handle.write(self.HEADER)
+        idapython = os.path.join(self.root, "plugins", "idapython")
+        os.makedirs(os.path.join(idapython, "pywraps"))
+        os.makedirs(os.path.join(idapython, "examples"))
+        with open(os.path.join(idapython, "api_contents.brief"), "w") as handle:
+            handle.write(self.BRIEF)
+        with open(os.path.join(idapython, "pywraps", "py_kernwin_widget.py"),
+                  "w") as handle:
+            handle.write(self.STUB)
+        with open(os.path.join(idapython, "examples", "hooks.py"), "w") as handle:
+            handle.write(self.EXAMPLE)
+        self.sdk = sdk_check.Sdk(self.root)
+        self.source_root = tempfile.mkdtemp()
+        self.source = os.path.join(self.source_root, "plugin.py")
+        self.saved_sources = sdk_check.plugin_sources
+        sdk_check.plugin_sources = lambda: [self.source]
+        self.saved_own = dict(sdk_check.OWN)
+        sdk_check.OWN.clear()
+
+    def tearDown(self):
+        sdk_check.plugin_sources = self.saved_sources
+        sdk_check.OWN.clear()
+        sdk_check.OWN.update(self.saved_own)
+        shutil.rmtree(self.root)
+        shutil.rmtree(self.source_root)
+
+    def run_check(self, text):
+        with open(self.source, "w", encoding="utf-8") as handle:
+            handle.write(textwrap.dedent(text))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            status = sdk_check.check_overrides(self.sdk)
+        return status, out.getvalue()
+
+    def test_the_python_stub_is_the_first_shape_read(self):
+        self.assertEqual((1, 1), sdk_check.callback_shape(
+            self.sdk, sdk_check.harvest_signatures(self.sdk),
+            "widget_t", "draw")[0])
+
+    def test_a_callback_that_takes_the_argument_fits(self):
+        status, out = self.run_check(
+            "import ida_kernwin\n"
+            "class mine(ida_kernwin.widget_t):\n"
+            "    def draw(self, what):\n"
+            "        return True\n")
+        self.assertEqual(0, status)
+        self.assertIn("1 a Python signature", out)
+
+    def test_a_callback_that_wants_a_default_the_sdk_does_not_have_is_too_narrow(self):
+        """``draw(self)`` cannot be handed the ``what`` IDA passes."""
+        status, out = self.run_check(
+            "import ida_kernwin\n"
+            "class mine(ida_kernwin.widget_t):\n"
+            "    def draw(self):\n"
+            "        return True\n")
+        self.assertEqual(1, status)
+        self.assertIn("narrow", out)
+        self.assertIn("mine.draw", out)
+
+    def test_a_callback_that_requires_more_than_ida_hands_it_fails(self):
+        """``act(self, x)`` where the declaration has no parameter at all."""
+        status, out = self.run_check(
+            "import ida_kernwin\n"
+            "class mine(ida_kernwin.plain_t):\n"
+            "    def act(self, x, y):\n"
+            "        return True\n")
+        self.assertEqual(1, status)
+        self.assertIn("stricter", out)
+
+    def test_the_cpp_declaration_is_the_second_shape_read(self):
+        """`plain_t` has no Python stub: the header declares it (round 207)."""
+        self.assertEqual({(1, 1)},
+                         {(parameters, required) for parameters, required, _v, _l
+                          in sdk_check.class_declarations(self.sdk, "plain_t")["act"]})
+        status, out = self.run_check(
+            "import ida_kernwin\n"
+            "class mine(ida_kernwin.plain_t):\n"
+            "    def act(self, x):\n"
+            "        return True\n"
+            "    def rest(self):\n"
+            "        return 0\n")
+        self.assertEqual(0, status)
+        self.assertIn("2 the C++ declaration", out)
+
+    def test_the_examples_are_the_third_shape_read(self):
+        """`hook_t` is declared nowhere; the SDK's own example implements it."""
+        status, out = self.run_check(
+            "import ida_kernwin\n"
+            "class mine(ida_kernwin.hook_t):\n"
+            "    def ready(self):\n"
+            "        return True\n")
+        self.assertEqual(0, status)
+        self.assertIn("1 the SDK's own examples", out)
+
+    def test_a_callback_accepting_more_than_ida_passes_is_harmless(self):
+        """The direction is the opposite of a model *function*'s (round 207)."""
+        status, out = self.run_check(
+            "import ida_kernwin\n"
+            "class mine(ida_kernwin.plain_t):\n"
+            "    def act(self, x, extra=None):\n"
+            "        return True\n"
+            "    def rest(self, extra=None):\n"
+            "        return 0\n")
+        self.assertEqual(0, status)
+        self.assertIn("0 differently shaped", out)
+
+    def test_a_callback_no_source_describes_is_a_finding(self):
+        """Nothing says what `rest` takes if the class has no declaration."""
+        os.remove(os.path.join(self.include, "kernwin.hpp"))
+        status, out = self.run_check(
+            "import ida_kernwin\n"
+            "class mine(ida_kernwin.plain_t):\n"
+            "    def act(self, x):\n"
+            "        return True\n")
+        self.assertEqual(1, status)
+        self.assertIn("declares in no place", out)
+
+    def test_the_pywraps_classes_are_harvested(self):
+        """`Choose` is a plain Python class in `pywraps/py_kernwin_choose.py`."""
+        signatures = sdk_check.harvest_signatures(self.sdk)
+        self.assertEqual((["what"], 1),
+                         signatures["py_kernwin_widget.widget_t.draw"][:2])
+
+
 class TestTheNumbersTheDocumentationQuotes(unittest.TestCase):
     """`counts` (§4.33): the doc holds the checks' own output, verbatim.
 

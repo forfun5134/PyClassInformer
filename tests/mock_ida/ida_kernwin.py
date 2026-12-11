@@ -855,13 +855,19 @@ class Form(object):
             return parts[2]
         return None
 
-    def __init__(self, *args, **kwargs):
-        self.args = args
-        self.controls = args[1] if len(args) > 1 and isinstance(args[1], dict) else {}
+    def __init__(self, form, controls):
+        """``Form(form, controls)``: the two the SDK's own constructor takes.
+
+        It used to be ``*args, **kwargs``, so ``Form()`` with no argument was a
+        form here and a ``TypeError`` in IDA -- the shape the `signatures` check
+        found once it began reading the SDK's Python *classes* (round 207).
+        """
+        self.args = (form, controls)
+        self.controls = controls if isinstance(controls, dict) else {}
         #: name -> control, filled by ``Compile()`` and not before
         self.fields = {}
-        if args and isinstance(args[0], str):
-            Form.MOCK_check_form(args[0], self.controls)
+        if isinstance(form, str):
+            Form.MOCK_check_form(form, self.controls)
 
     def Compile(self):
         """Give the form its controls, as the SDK's ``Compile()`` does: the
@@ -887,28 +893,47 @@ class Form(object):
         Form.FREED.append(self)
         return True
 
-    def EnableField(self, *args, **kwargs):
+    def EnableField(self, ctrl, enable):
         """``EnableField(ctrl, enable)``: a disabled control cannot be clicked.
 
         The answer used to be thrown away, so "the dialog greys out the options
-        it has turned off" was a claim no test could see (round 126).
+        it has turned off" was a claim no test could see (round 126).  The two
+        parameters are the SDK's own (round 207): ``*args`` accepted
+        ``EnableField(ctrl)``, which IDA raises a ``TypeError`` for.
         """
-        if len(args) >= 2:
-            control, enable = args[0], args[1]
-            if enable:
-                if control in Form.DISABLED:
-                    Form.DISABLED.remove(control)
-            elif control not in Form.DISABLED:
-                Form.DISABLED.append(control)
+        control = ctrl
+        if enable:
+            if control in Form.DISABLED:
+                Form.DISABLED.remove(control)
+        elif control not in Form.DISABLED:
+            Form.DISABLED.append(control)
         return True
 
-    def SetControlValue(self, control, value):
-        """Set a checkbox or a radio button, like the real form does."""
-        if hasattr(control, "checked"):
-            control.checked = bool(value)
-        elif hasattr(control, "selected"):
-            control.selected = bool(value)
+    def SetControlValue(self, ctrl, value):
+        """Set a checkbox or a radio button, like the real form does.
+
+        The first parameter is called ``ctrl`` because that is its name in the
+        SDK (`py_kernwin_askform.py`), and the `signatures` check compares the
+        names too -- as a hint, since the plugin passes them by position
+        (round 207).
+        """
+        if hasattr(ctrl, "checked"):
+            ctrl.checked = bool(value)
+        elif hasattr(ctrl, "selected"):
+            ctrl.selected = bool(value)
         return True
 
-    def GetControlValue(self, *args, **kwargs):
+    def GetControlValue(self, ctrl):
+        """``GetControlValue(ctrl)``: the value of the control, as the form has it.
+
+        It answered a hard ``0`` for every control, so a test could not tell a
+        ticked box from an unticked one; the parameter was not even named.  Both
+        were found when the `signatures` check began reading the SDK's Python
+        classes and compared this signature with `py_kernwin_askform.py:1325`
+        (round 207).
+        """
+        if hasattr(ctrl, "checked"):
+            return int(bool(ctrl.checked))
+        if hasattr(ctrl, "selected"):
+            return int(bool(ctrl.selected))
         return 0

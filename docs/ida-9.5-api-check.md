@@ -53,14 +53,14 @@ with the numbers the table quotes:
 | `calls` | every `ida_xxx.name(...)`/`idc.name(...)` call in `pyclassinformer/*.py` *and* in `pyclassinformer_plugin.py`, the file IDA loads (329 call sites; round 112 widened the sweep to it) against the Python signature in `apidoc/`, `pywraps/` and `python/` (877 signatures, §4.31): too many positional arguments, a missing required argument, an unknown keyword; then every called name against the export list, the module's header *and* its Python source (§4.36), and every called function against the `deprecated`/`IDA_DEPRECATED` note in its header, with the fallback analysis of §4.29 | **0 problems**; **96 of the 333 call sites are compared** with a documented signature and **131 with the C++ prototype** in the module's header, a leading return buffer taken off the parameters first (§4.76); 79 call this repository's own module (not IDAPython), 27 construct an SDK type, and **0** have neither (§4.35); the cross-check of the one rule the comparison needs is printed with it, and it is blunt: the prototype and the Python layer agree on the shape of **31 of the 75** names both describe (§4.76); **0 of the 88 called names unknown** (83 in the export list, 5 only in the module's Python source, which the export list does not list at all, §4.36), **8 deprecated** functions, **0 of them reached on 9.5** (§4.29) |
 | `surface` | every name the mock exposes (616) against the headers, the Python layer and the export list | **90 not in the SDK, 0 of them unexplained** (26 private, 5 `MOCK_`, 1 module, 27 database, 29 written, 2 in the table), each with the evidence printed (§4.17, §128; the newest are the two group controls `ida_kernwin._MOCK_Radio` and `._MOCK_Check` and what holds their value, `._MOCK_Group`, of round 154 (§99); then `ida_kernwin.Form.MOCK_check_form`, `._MOCK_check_group`, `._MOCK_title`, `.MOCK_compile`, `.MOCK_ids` and `._MOCK_spans`, the form-text rules of rounds 150 and 151 (§95, §96), then `ida_loader.IDB_PATH`, the path the tests move the session to of round 137 (§82), then `ida_kernwin.Choose.REFRESHED`, the refresh record of round 127 (§73), then `ida_kernwin.Form.DISABLED`, the greying-out record of round 126 (§72), then `ida_kernwin.MENUS`, the menu registry of round 116 (§62), then `ida_kernwin.TIMERS` and `ida_kernwin.HEADLESS`, the timer registry of round 112 (§58), `idc.REFUSED_MEMBERS` (§50), the jump lists `ida_kernwin.JUMPED`, `JUMP_CALLS` and `REFUSED_JUMPS` (§49), then `image.name_kind` (§4.42), `image.owner_of_name`, `image.delete_name` and `ida_name._free_variation`, §4.39) |
 | `constants` | every integer constant of the mock (269) against every `#define`, `enum` and `const` of the headers and the `pywraps/` layer -- and every uppercase name of the model that is *not* an integer (39 of them) against the same table, because a name the SDK numbers and the model does not is a defect (§4.100) | **261 compared** (4 of them through their `OBSOLETE_*` original), **0 disagree**, 8 have no integer form in the SDK, and of the **39** values that are not numbers **0** share a name with one -- the 308 uppercase names of the model are all accounted for |
-| `signatures` | every callable the mock defines (273) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (121) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 28 compared directly and **18 through their `idc` name** (§4.37), 224 not resolvable (173 names the Python layer never mentions, 39 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 121 module-level functions exists** (106 in the export list, 15 only in the Python source, §4.36) |
+| `signatures` | every callable the mock defines (273) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (121) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the three round 207 found, `Form`'s three, are fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), **45 compared directly** and **18 through their `idc` name** (§4.37), 1 accepting fewer arguments than the SDK (the model's `Choose` takes 5 of the 15), 207 not resolvable (157 names the Python layer never mentions, 36 Python protocol methods, 14 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 121 module-level functions exists** (106 in the export list, 15 only in the Python source, §4.36); since round 207 the classes of `pywraps/` are read too, which is what put the model's own `Form` next to the SDK's (§162) |
 | `arguments` | every parameter the model declares and never reads (62, in 38 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (88) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1382 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **968 name a symbol their module exports**, 125 are the comment for the parameter the sentence names, 289 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **103 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1396 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **971 name a symbol their module exports**, 125 are the comment for the parameter the sentence names, 300 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **103 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
 | `form` | the options dialog's format string, compiled by the SDK's own `pywraps/py_kernwin_askform.py` -- imported under the mock `ida_*` modules -- against the string the mock's model of `CompileEx()` writes for the same text | **the two agree character for character** (§4.97); the SDK's string gives every field its own id (15 of 15), one `%/` and no colon in a label -- the three things round 149's text broke |
 | `controls` | the mock's two group controls (a radio group and a checkbox group) against the SDK's own classes in `pywraps/py_kernwin_askform.py`: six writes, and what each group, each item and the group's integer answer after every one of them | **the two answer the same** (§4.99) -- which they did not: a radio item kept a flag of its own in the mock, so `alldata.selected = False` was an answer the SDK does not have, and the dialog opened on "All data sections" for every run |
 | `answers` | every `ida_xxx.name(...)`/`idc.name(...)` call of a function whose header documents what it returns, every `alias.name(...)` call of this repository's own modules whose function returns a value at all, and every `self.method()`/`cls.method()` a class makes of its own methods, written as the whole of an expression statement -- an answer nobody reads -- against the three lists of decisions, `UNREAD`, `UNREAD_LOCAL` and `UNREAD_METHOD`: what the plugin does when an answer is ``False`` must be either visible in the code or written down | **31 dropped answers of IDA's over 7 calls, 17 of the package's own over 9 functions and 13 of its methods over 2, all 18 keys with a reason, 0 without** (§158, §159, §160): `add_func()` twice (the effect is the answer: `get_func_start()` says whether the function is there), the toolbar pair (cosmetic, item 47), the teardown's `unregister_action()`/`detach_action_from_menu()`/`unregister_timer()`, and `msg()` -- whose header documents the number of bytes it wrote, which is not an answer at all; of the package's own, `apply_struct()` (the answers are kept in `_UNTYPED`), `apply_member_types()` (cosmetic by its own docstring), `ensure_dir()`, `show_pci_chooser_t()` (the window keeps the reference), `pci_config.save()` and `remember_export()` (both print their own warning), `pci_report.export()` and `export_last()` (the sentence is inside them) and `run_pci()` (a compatibility path); of the methods, `mc_tree_t.add_item()` -- its two answers each print one line per answer and per database -- and `pci_plugin_t.make_the_menu()` -- the answer is recorded in `_MENU_ANSWER` and said when the menu is refused; an entry whose call starts reading its answer fails the check, in all three lists, so none of them can outlive its reason |
-| `overrides` | the twelve classes the plugin derives from IDA's -- `my_dirspec_t(dirspec_t)`, `mc_tree_t(Choose)`, the four `action_handler_t`s, `pci_form_t(Form)`, the two `UI_Hooks`, `pci_plugin_t(plugin_t)` and `pci_plugmod_t(plugmod_t)`, the last through the `g_obj` alias -- name by name: every method of theirs against the members `api_contents.brief` lists for that class (`ida_kernwin.Choose.OnGetLine`, 65 members under `Choose`, 74 under `Form`) *and* against the C++ class its header declares, because the export list has no member for `plugmod_t` at all and only `run` and `term` for `plugin_t` (§161); every pure virtual of that C++ class; and every own name against the places the package names it, with `OWN` for the two a script outside this tree may still call | **48 of their 80 methods are the base's, 32 their own (28 named elsewhere, 2 a protocol, 2 on the list, 0 neither); 0 names that differ only by case; 7 pure virtuals of 3 C++ bases, all implemented; 15 class attributes, 5 of them fields the kernel reads, 0 of the rest unexplained** (§161) |
+| `overrides` | the twelve classes the plugin derives from IDA's -- `my_dirspec_t(dirspec_t)`, `mc_tree_t(Choose)`, the four `action_handler_t`s, `pci_form_t(Form)`, the two `UI_Hooks`, `pci_plugin_t(plugin_t)` and `pci_plugmod_t(plugmod_t)`, the last through the `g_obj` alias -- name by name: every method of theirs against the members `api_contents.brief` lists for that class (`ida_kernwin.Choose.OnGetLine`, 65 members under `Choose`, 74 under `Form`) *and* against the C++ class its header declares, because the export list has no member for `plugmod_t` at all and only `run` and `term` for `plugin_t` (§161); every pure virtual of that C++ class; and every own name against the places the package names it, with `OWN` for the two a script outside this tree may still call; then, since round 207, the *shape* of every callback -- how many arguments IDA hands it -- against the Python stub, or the C++ declaration, or the SDK's own examples, in that order (§162) | **48 of their 80 methods are the base's, 32 their own (28 named elsewhere, 2 a protocol, 2 on the list, 0 neither); 0 names that differ only by case; 7 pure virtuals of 3 C++ bases, all implemented; 15 class attributes, 5 of them fields the kernel reads, 0 of the rest unexplained; of the 48 the 8 constructors are this package's own and the other 40 are compared with a shape (31 a Python signature, 7 the C++ declaration, 2 the SDK's own examples), 0 differently shaped, 0 with no shape** (§161, §162) |
 
 The block below is what the eleven checks print on this tree, verbatim; the column
 above is the same numbers in prose.  `counts` compares the block line by line and
@@ -81,12 +81,12 @@ surface: 616 names the model exposes, 90 of them not in the SDK, 0 of them unexp
 constants: 308 names in the model, 269 integers compared (4 through their OBSOLETE_* original), 261 agree, 0 disagree, 8 not found in a header, 0 of them unexplained; 39 are not numbers, 0 of them where the SDK has one
 coverage: 88 IDAPython names are called, 88 of them are named in the documentation, 0 are not
 answers: 31 dropped answers of IDA's over 7 calls, 17 of the package's own over 9 functions and 13 of its methods over 2; 18 of the 18 keys have a reason, 0 do not; 0 entries no longer apply
-signatures: 273 callables in the model: 28 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 224 not resolvable (173 names the Python layer never mentions, 39 Python protocol methods, 12 a name that belongs elsewhere)
+signatures: 273 callables in the model: 45 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 1 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 207 not resolvable (157 names the Python layer never mentions, 36 Python protocol methods, 14 a name that belongs elsewhere)
 signatures: of the 121 module-level functions the model defines, 106 are in the export list, 15 only in the SDK's Python source, 0 nowhere: 
-citations: 1382 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 968 name a symbol their module exports, 125 are the comment for the parameter the sentence names, 289 point into code (behaviour, not a name); 103 quoted phrases, 103 of them in the cited file; 0 worth a look
+citations: 1396 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 971 name a symbol their module exports, 125 are the comment for the parameter the sentence names, 300 point into code (behaviour, not a name); 103 quoted phrases, 103 of them in the cited file; 0 worth a look
 form: 15 fields, 15 with an id of their own, 1 '%/', the model agrees with the SDK
 controls: 6 steps, 0 the mock and the SDK answer differently
-overrides: 12 classes derive from an IDA class; 48 of their 80 methods are the base's, 32 their own (28 named elsewhere, 2 a protocol, 2 on the list, 0 neither); 0 names that differ only by case; 7 pure virtuals of 3 C++ bases, 0 not implemented; 15 class attributes, 5 of them fields the kernel reads, 0 of the 42 own names unexplained
+overrides: 12 classes derive from an IDA class; 48 of their 80 methods are the base's, 32 their own (28 named elsewhere, 2 a protocol, 2 on the list, 0 neither); 0 names that differ only by case; 7 pure virtuals of 3 C++ bases, 0 not implemented; 15 class attributes, 5 of them fields the kernel reads, 0 of the 42 own names unexplained; 8 of the base's are constructors and 40 are compared with a shape (31 a Python signature, 7 the C++ declaration, 2 the SDK's own examples), 0 differently shaped, 0 with no shape
 ```
 <!-- sdk_check:end -->
 
@@ -776,15 +776,17 @@ them was a wrong *explanation* rather than a wrong call.
     tid. Two "mismatches" that were the rule's fault, not the model's. The rule
     is now the documented mapping only: a `py_<stem>` fragment belongs to
     `ida_<stem>` (`py_idaapi` is `ida_idaapi`), and nothing else matches across
-    modules. That is why the compared count is 25 and not the 46 the loose rule
-    printed; the tightening is worth more than the number it cost.
+    modules. That is why the compared count is 45 today (28 before round 207
+    read the *classes* of `pywraps/` -- `Form`, `Choose` -- and not only its
+    functions) and not the 46 the loose rule printed; the tightening is worth
+    more than the number it cost.
 
-    The **224** still unresolvable are not one thing, and the tool says which
-    now: **173** are names the Python layer never mentions (`ida_bytes.get_full_flags`,
+    The **207** still unresolvable are not one thing, and the tool says which
+    now: **157** are names the Python layer never mentions (`ida_bytes.get_full_flags`,
     `ida_bytes.get_word`, the `is_*` predicates, … -- the accessor family that
-    only the headers document, §1), and **51** are model-only helpers (private
-    `_kind`, dunders, the model's own classes -- 39 of them Python protocol
-    methods) or names another class documents (12).
+    only the headers document, §1), and **50** are model-only helpers (private
+    `_kind`, dunders, the model's own classes -- 36 of them Python protocol
+    methods) or names another class documents (14).
     The first group is the honest remainder of this check: their Python arity
     exists nowhere in the SDK, and comparing them against the C++ parameter
     counts would be a guess dressed as a check (§7).
@@ -6067,6 +6069,66 @@ them was a wrong *explanation* rather than a wrong call.
      reads and one with a typo, the alias, and a class that is not IDA's).  The
      block below §1 grew by a line -- 14 summary lines to 15 -- which round
      205's did not.
+
+162. **The shapes of the calls the kernel makes (round 207).** Round 206 compared
+     the twelve classes by *name*.  A name is half a callback: the other half is
+     how many arguments IDA hands it, and a method that wants one more raises a
+     ``TypeError`` inside IDA's own loop, where nothing of this repository can
+     see it.
+
+     The door was a gap in `signatures`: it read the top-level functions of
+     ``pywraps/`` and not their classes, so `Choose` -- a plain Python class in
+     `py_kernwin_choose.py:5` -- and `Form` -- the same in
+     `py_kernwin_askform.py:109` -- were compared with nothing, and the model's
+     own `Form` could be anything at all.  Round 207 reads the classes too:
+     **28 callables compared became 45**, and 224 not resolvable became 207.
+
+     What that found was the model being *laxer* than IDA.
+     `Form.__init__` was ``*args, **kwargs`` where the SDK takes ``(form,
+     controls)`` (`py_kernwin_askform.py:881`); `Form.EnableField` was the same
+     where the SDK takes ``(ctrl, enable)`` (`:1251`); `Form.GetControlValue`
+     took nothing at all where the SDK takes ``(ctrl)`` (`:1310`), and answered
+     a hard ``0`` for every control, so no test could tell a ticked box from an
+     unticked one.  `Form()` and `EnableField(ctrl)` were calls that passed
+     here and raise in IDA; both are refused now, and `GetControlValue` answers
+     the control's own value.  The fourth was a name: `SetControlValue`'s first
+     parameter was called `control` where the SDK calls it `ctrl` (`:1334`) --
+     a hint, not an error, since the plugin passes it by position.
+
+     With the classes read, `overrides` can compare the shape of every callback,
+     and it does, from three sources in this order: a **Python stub** (31 of the
+     40), the **C++ declaration** (7 -- `dirspec_t`'s five through
+     `dirtree.hpp:134-160`, `plugin_t.init` through `loader.hpp:632`, which is
+     a function pointer, and `plugmod_t.run` through `idp.hpp:2402`), and the
+     **SDK's own examples** (2 -- `UI_Hooks.ready_to_run` and
+     `updated_actions`, which the SDK declares nowhere and writes in
+     `examples/ui/uihooks/log_misc_events.py:135` and `:144`).  A name two
+     sources give different shapes to is not compared at all: guessing which one
+     IDA means is how a name check starts lying.  The other 8 of the 48 are the
+     classes' own constructors, and their shape is this package's business, not
+     the kernel's.
+
+     The verdicts are the **opposite** of `signatures`', and that is the point.
+     A model *function* that requires fewer arguments than the SDK's accepts a
+     call IDA refuses, which is why `signatures` fails on it.  A *callback* is
+     called by IDA: one that requires **more** than the declaration hands it is
+     a `TypeError`, and so is one that takes **fewer** parameters than the
+     declaration has, because the defaulted ones are still passed --
+     `dirspec_t::get_name()`'s ``name_flags`` is exactly such a parameter, and
+     `my_dirspec_t.get_name(self, inode, flags=0)` takes it.  Accepting an
+     argument IDA never passes costs nothing.  Today **0 of the 40 differ**.
+
+     What it does not prove: the *values*.  A callback is compared by how many
+     arguments it is handed and not by what they are -- that is the docstring's
+     and the tests' business, and §6 keeps the questions a live IDA has to
+     answer.
+
+     The numbers: 1920 tests became 1932, twelve of them new -- nine in
+     `TestTheShapeOfACallback` (each source, both wrong directions, the
+     harmless one, and a callback no source describes) and three in
+     `TestTheFormText` (the constructor, `EnableField`, and the value a control
+     now answers).  The block below §1 changed in two of its fifteen lines and
+     did not grow.
 
 ## 5. The message channel (`print`)
 
