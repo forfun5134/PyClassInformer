@@ -13,6 +13,7 @@ lines is seen as well as a one-line one.
 import ast
 import json
 import os
+import re
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -356,6 +357,231 @@ def slot_limit_complaints(text, limit, name="sample.py"):
     """``[(name, number)]``: the sentences naming a limit other than ``limit``."""
     return [(name, number) for number in slot_limit_numbers(text)
             if number != limit]
+
+
+#: a §5 row's first cell: ``240``, ``1000``, ``10``, ``0``-``3`` or ``"1.1"``
+FIVE_LITERAL = re.compile(r"^`([^`]+)`$")
+
+#: a §5 row's site cell, three shapes: ``module.NAME``, ``module.func(arg=N)``,
+#: and a bare ``NAME`` beside the ``module.py:NNN`` citation that resolves it
+FIVE_DOTTED = re.compile(r"\b([a-z_][a-z_0-9]*)\.([A-Z][A-Z_0-9]*)\b")
+FIVE_BARE = re.compile(r"`([A-Z][A-Z_0-9]*)`")
+FIVE_CALL = re.compile(r"\b([a-z_0-9]+(?:\.[A-Za-z_0-9]+)*)\.([a-z_0-9]+)"
+                       r"\(([a-z_0-9]+)=([0-9]+)")
+FIVE_CITATION = re.compile(r"([a-z_0-9]+)\.py:")
+
+
+def section_five(text):
+    """``[[cell, ...]]``: the rows of the inventory's §5 table."""
+    start = text.index("## 5. Hard-coded numbers")
+    section = text[start:text.index("## 6. ", start)]
+    rows = []
+    for line in section.splitlines():
+        if not line.startswith("| ") or line.startswith("| ---"):
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if len(cells) < 2 or cells[0] == "Literal":
+            continue
+        rows.append(cells)
+    return rows
+
+
+def five_literals(cell):
+    """The values a row's first cell names: ints, a range, and quoted strings."""
+    found = re.findall(r"`([^`]+)`", cell)
+    if len(found) == 2 and cell.strip().startswith("`%s`-`%s`" % tuple(found)):
+        low, high = (int(number, 0) for number in found)   # `0`-`3` is four kinds
+        return list(range(low, high + 1))
+    values = []
+    for number in found:
+        try:
+            values.append(int(number, 0))
+        except ValueError:
+            values.append(number.strip('"'))
+    return values
+
+
+def five_literal(node):
+    """The value of a literal expression, or ``None`` when it is not one.
+
+    ``ast.literal_eval`` raises for the default of a function that is not a
+    literal, and a handler around it would be a silent one -- the rule of
+    `tests/test_silent_handlers.py` caught this function's first version
+    (round 199).  The two shapes a §5 row is written from are a constant and a
+    negated constant, and anything else is not a number to compare.
+    """
+    import ast
+    if isinstance(node, ast.Constant):
+        return node.value
+    if (isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub)
+            and isinstance(node.operand, ast.Constant)
+            and isinstance(node.operand.value, (int, float))):
+        return -node.operand.value
+    return None
+
+
+def five_values(module, text):
+    """``({(module, NAME): value}, {(module, function, argument): value})``."""
+    import ast
+    constants = {}
+    defaults = {}
+    tree = ast.parse(text)
+    for node in tree.body:
+        if (isinstance(node, ast.Assign) and len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Name)):
+            value = five_literal(node.value)
+            if isinstance(value, (int, str)):
+                constants[(module, node.targets[0].id)] = value
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        arguments = node.args.args[-len(node.args.defaults):]
+        for name, node_default in zip(arguments, node.args.defaults):
+            value = five_literal(node_default)
+            if isinstance(value, (int, float)):
+                defaults[(module, node.name, name.arg)] = value
+    return constants, defaults
+
+
+def five_site_values(cell, tables):
+    """The values a row's site cell names, resolved from the syntax trees."""
+    constants, defaults = tables
+    values = []
+    module = None
+    for match in FIVE_DOTTED.finditer(cell):
+        module, name = match.group(1), match.group(2)
+        if (module, name) in constants:
+            values.append(constants[(module, name)])
+    for match in FIVE_BARE.finditer(cell):
+        name = match.group(1)
+        for candidate in (module,) + tuple(FIVE_CITATION.findall(cell)):
+            if candidate and (candidate, name) in constants:
+                values.append(constants[(candidate, name)])
+                break
+    for match in FIVE_CALL.finditer(cell):
+        # `pci_utils.utils.get_strlit(max_len=8192)`: the module is the first
+        # name of the path, the function is the last one before the bracket
+        module_name = match.group(1).split(".")[0]
+        key = (module_name, match.group(2), match.group(3))
+        if key in defaults:
+            values.append(defaults[key])
+    # `.MEMBER_PTR` and the like: a dotted name whose module is earlier in the cell
+    for match in re.finditer(r"`\.([A-Z][A-Z_0-9]*)`", cell):
+        if module and (module, match.group(1)) in constants:
+            values.append(constants[(module, match.group(1))])
+    return values
+
+
+class TestTheValuesOfSectionFive(unittest.TestCase):
+    """§5 quotes each number twice: once in the code, once in its table.
+
+    Round 195 gave every module constant a sentence, and round 198 gave the
+    prose counts a test, but §5's *first column* -- the value -- was a hand
+    copy of seventeen numbers, and ``TestTheNamedNumbers`` only asks whether
+    the name is somewhere in the document.  The value in the table and the
+    value in the code could disagree with the suite green: a round that changed
+    ``MAX_ROLES`` or a default argument would leave the table describing a
+    bound this code does not have, and the behavioural test around it would
+    only say that *something* changed (round 199).
+    """
+
+    def setUp(self):
+        self.tables = {}
+        for path, text in plugin_sources():
+            module = os.path.basename(path)[:-3]
+            self.tables[module] = five_values(module, text)
+        self.inventory = read(os.path.join(ROOT, "docs", "inventory.md"))
+
+    def merged(self):
+        constants, defaults = {}, {}
+        for pair in self.tables.values():
+            constants.update(pair[0])
+            defaults.update(pair[1])
+        return constants, defaults
+
+    def test_the_cells_are_read_three_ways(self):
+        self.assertEqual([240], five_literals("`240`"))
+        self.assertEqual([1000, 10], five_literals("`1000`, `10`"))
+        self.assertEqual([0, 1, 2, 3], five_literals("`0`-`3`"))
+        self.assertEqual(["1.1"], five_literals('`"1.1"`'))
+
+    def test_the_table_and_the_code_agree(self):
+        tables = self.merged()
+        checked = 0
+        for cells in section_five(self.inventory):
+            literals = five_literals(cells[0])
+            if not literals:
+                continue            # "the CHD_* and BCD_* bits": no value to compare
+            values = five_site_values(cells[1], tables)
+            if not values:
+                continue            # a literal inside a function, not a name
+            self.assertEqual(sorted(literals, key=str), sorted(values, key=str),
+                             "§5 row disagrees with the code: " + cells[0]
+                             + " | " + cells[1])
+            checked += 1
+        self.assertGreaterEqual(checked, 10,
+                                "§5's table was not read: %d rows compared" % checked)
+
+    def test_a_row_that_disagrees_is_refused(self):
+        """The defect this closes: a table that says a number the code does not."""
+        tables = self.merged()
+        cells = ["`241`", "`mc_tree.MAX_FOLDER_NAME` (`:63`)"]
+        self.assertEqual([240], five_site_values(cells[1], tables))
+        self.assertNotEqual(five_literals(cells[0]),
+                            five_site_values(cells[1], tables))
+
+    def test_the_cited_line_holds_the_name(self):
+        """§5's ``(`:84`)`` is a citation of a line, and a line moves.
+
+        Every row that names a module constant also says where it is, in that
+        module: ``mc_tree.MAX_FOLDER_NAME (`:84`)``.  A round that edits the
+        file above the constant leaves the citation pointing at whatever is
+        there now, and nothing read those 84s -- the header citations have
+        `sdk_check citations`, the Python ones had nothing (round 199).
+        """
+        sources = {}
+        for path, text in plugin_sources():
+            sources[os.path.basename(path)[:-3]] = text.split("\n")
+        checked = 0
+        for cells in section_five(self.inventory):
+            dotted = FIVE_DOTTED.findall(cells[1])
+            lines = re.findall(r":(\d+)", cells[1].replace("`", ""))
+            if not dotted or not lines:
+                continue
+            for module, name in dotted:
+                self.assertIn(module, sources, "§5 cites a module that is not here: "
+                              + module)
+                number = int(lines[0])
+                self.assertLessEqual(number, len(sources[module]),
+                                     "§5 cites {}.py:{} and the file has {} "
+                                     "lines".format(module, number,
+                                                    len(sources[module])))
+                self.assertIn(name, sources[module][number - 1],
+                              "§5 says {}.{} is at {}:{}, and that line "
+                              "does not have the name".format(
+                                  module, name, module, number))
+                checked += 1
+        self.assertGreaterEqual(checked, 8,
+                                "§5 cites no line: %d checked" % checked)
+
+    def test_every_site_cell_names_something_that_exists(self):
+        """A row may quote a constant or a default; the name has to be there.
+
+        The other direction of the same rule: a renamed constant would leave
+        §5's site cell pointing at nothing, and the table would read as if this
+        code had a bound it does not (round 199).
+        """
+        constants, defaults = self.merged()
+        for cells in section_five(self.inventory):
+            for module, name in FIVE_DOTTED.findall(cells[1]):
+                self.assertIn((module, name), constants,
+                              "§5 names {}.{} and there is no such number".format(
+                                  module, name))
+            for path, function, argument, _value in FIVE_CALL.findall(cells[1]):
+                module = path.split(".")[0]
+                self.assertIn((module, function, argument), defaults,
+                              "§5 names {}({}={}) and there is no such "
+                              "default".format(function, argument, _value))
 
 
 class TestTheNumberInTheSentence(unittest.TestCase):

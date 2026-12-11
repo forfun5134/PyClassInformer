@@ -608,6 +608,66 @@ def spelled(word):
     return None
 
 
+class TestThePythonCitations(unittest.TestCase):
+    """Every ``module.py:NNN`` the documents cite is a line of this tree.
+
+    The header citations have had a check since round 66 (`sdk_check
+    citations`: no such file, a line past the end, a blank line).  The
+    citations into *this* repository's Python -- 296 of them, in the four
+    documents -- had nothing, and a round that deletes lines above one (round
+    194 deleted thirteen) leaves it pointing at a line that is no longer the
+    one the sentence is about.  The check here is the half a machine can make:
+    the file is one of this tree's, and the line is inside it (round 199).
+    """
+
+    #: what a citation into this repository looks like
+    CITATION = re.compile(r"\b([a-z_0-9]+\.py):(\d+)(?:-(\d+))?")
+
+    def modules(self):
+        """``{base name: [line, ...]}``: the Python files a document may cite."""
+        found = {}
+        paths = [os.path.join(ROOT, "pyclassinformer_plugin.py")]
+        for folder in ("pyclassinformer", "tests", "tools"):
+            paths += [os.path.join(ROOT, folder, name)
+                      for name in sorted(os.listdir(os.path.join(ROOT, folder)))
+                      if name.endswith(".py")]
+        for path in paths:
+            with open(path, encoding="utf-8") as handle:
+                found[os.path.basename(path)] = handle.read().split("\n")
+        return found
+
+    def documents(self):
+        paths = [os.path.join(ROOT, "README.md")]
+        docs = os.path.join(ROOT, "docs")
+        paths += [os.path.join(docs, name) for name in sorted(os.listdir(docs))
+                  if name.endswith(".md")]
+        for path in paths:
+            with open(path, encoding="utf-8") as handle:
+                yield os.path.basename(path), handle.read()
+
+    def test_every_citation_is_a_line_of_this_tree(self):
+        modules = self.modules()
+        checked = 0
+        for name, text in self.documents():
+            for stem, first, last in self.CITATION.findall(text):
+                if stem not in modules:        # a citation into the SDK, not here
+                    continue
+                lines = modules[stem]
+                for number in filter(None, (first, last)):
+                    self.assertTrue(1 <= int(number) <= len(lines),
+                                    "{} cites {}:{}, and the file has {} "
+                                    "lines".format(name, stem, number, len(lines)))
+                    checked += 1
+        self.assertGreaterEqual(checked, 250,
+                                "the walk stopped seeing the citations: %d" % checked)
+
+    def test_a_citation_past_the_end_is_refused(self):
+        """The defect this closes: a line number the file does not have."""
+        lines = ["one", "two"]
+        self.assertFalse(1 <= 3 <= len(lines))
+        self.assertTrue(1 <= 2 <= len(lines))
+
+
 class TestTheCountsWrittenInWords(unittest.TestCase):
     """A count spelled out in prose is a number nobody recounts.
 

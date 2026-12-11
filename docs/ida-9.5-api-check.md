@@ -5745,6 +5745,59 @@ them was a wrong *explanation* rather than a wrong call.
      (5803 / 99, 2328 / 142, 97%) and the walks, the citations and the counts are
      where that round left them.
 
+154. **The table's own numbers, and the citations into this tree (round 199).**
+     Round 199 asked the question a sixth time and found the last place where a
+     number is written twice with nothing comparing the two: §5 of the
+     inventory.  Round 195 gave every module constant a sentence and
+     `TestTheNamedNumbers` holds each name to the document -- but it asks
+     whether the *name* is there, not whether the **value** in the table is the
+     value in the code.  §5's first column is a hand copy of seventeen numbers:
+     ``240`` for `MAX_FOLDER_NAME`, ``0x4000`` for `MAX_BASE_CLASSES`, ``3`` for
+     `MAX_ROLES`, ``7`` for `ENTRY_COUNT`, ``1000``/``10`` for the watch,
+     ``0``-``3`` for the four member kinds, and the three ``8192`` default
+     arguments.  Any of them could have been edited with the suite green -- the
+     constant's *own* test only says that the behaviour around it changed, never
+     that the document still describes it.
+
+     It is compared now, in
+     `tests/test_hygiene.TestTheValuesOfSectionFive`.  The table is read cell by
+     cell, the site cell is resolved three ways -- ``module.NAME``, a bare
+     ``NAME`` beside the ``module.py:NNN`` that locates it, and
+     ``module.function(argument=N)``, whose module is the first name of the path
+     and whose function is the last name before the bracket -- and the values
+     are compared as sets: fourteen rows, which includes the range
+     (``0``-``3`` against the four `MEMBER_*` constants) and the two numbers of
+     one row (``1000``, ``10`` against the two timer constants).  Seven rows are
+     skipped on purpose and say why in the test: their numbers are literals
+     inside a function (the stride's ``4``, the ``78``-column rule, the
+     ``0xffffff`` packing, ``920``, ``to_signed32()`'s pair), not a name with a
+     value.  Both directions were checked by breaking them: a ``241`` in the
+     table fails against the code's 240, and `MAX_ROLES = 4` in the code fails
+     against the table's 3.
+
+     The same class reads the *citation* in each row -- ``mc_tree.MAX_FOLDER_NAME
+     (`:84`)`` -- and holds that line 84 of that file contains the name, which
+     is true for all eight rows that cite a line, and would not survive a round
+     that inserted code above one.  And the rest of the citations into this tree
+     -- 296 of them across the four documents, of which 157 are in this file --
+     had no check at all: the header citations have had `sdk_check citations`
+     since round 66 (no such file, a line past the end, a blank line), and
+     ``module.py:NNN`` had nothing, in a repository whose rounds delete lines
+     (round 194 deleted thirteen).  `tests/test_docs.TestThePythonCitations`
+     holds every one of them inside its file, and says how many it read so that
+     a walk that stopped seeing them fails instead of passing.
+
+     The round also ran the suite's own rule against itself, which is worth
+     writing down: the first version of the value reader used
+     ``ast.literal_eval`` inside a ``try``/``except``, and
+     `tests/test_silent_handlers.py` refused it -- a handler in a test file that
+     was not on the list of the suite's silent handlers.  It is a lookup of a
+     literal's two shapes now, and the rule that caught it is the one that says
+     a handler has to be a decision.
+
+     The numbers: 1873 tests became 1880, seven of them new and all in the two
+     files above; no statement of the package changed.
+
 ## 5. The message channel (`print`)
 
 The plugin writes every warning and note with `print()`. That is a deliberate
