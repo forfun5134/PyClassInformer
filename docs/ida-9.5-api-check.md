@@ -6479,6 +6479,61 @@ them was a wrong *explanation* rather than a wrong call.
      section count went from 167 to **168**, and no statement and no branch of
      the package changed.
 
+169. **The gates' own coverage (round 214).**  Every round measures the
+     *package*: 5787 statements, 87 missed, 2328 branches, 141 partial, 97%.  The
+     gates are code as well, and nothing had ever measured them.  Measured for
+     the first time with ``coverage run --source=tools tests/run_tests.py``:
+
+     | Tool | Statements (missed) | Branches (partial) | Cover |
+     | --- | --- | --- | --- |
+     | `tools/inventory_check.py` | 387 (2) | 166 (2) | 99% |
+     | `tools/rows_check.py` | 164 (1) | 102 (2) | 99% |
+     | `tools/sentences.py` | 152 (2) | 82 (2) | 98% |
+     | `tools/ida_probe.py` | 108 (1) | 18 (1) | 98% |
+     | `tools/sdk_check.py` | 1912 (379) | 1122 (112) | 78% |
+
+     **84% overall**, and the one that is not close to a hundred is the one that
+     reads an ida-sdk checkout this suite does not have.  Of the six missed lines
+     in the other four, four were the same line: ``if __name__ ==
+     "__main__": sys.exit(main())``.  `tests/test_the_gates.py` had called every
+     gate's ``main()`` since round 178 -- the argument parser, the summary, the
+     exit *status* -- but a coverage run cannot follow a subprocess, and that
+     line only exists in a subprocess.  Nothing was missing; nothing had looked.
+
+     The other two were branches this repository gives no input for, and both are
+     the kind that stays green for ever:
+
+     | Where | What never ran | Why it matters |
+     | --- | --- | --- |
+     | `inventory_check.py` `_nothing()` | the ``value is None`` answer -- a handler that ends in a bare ``return`` | it decides whether a silent handler is silent; not one of the package's 97 ends that way, so a handler that gained one would be read by code no test had run |
+     | `sentences.py`'s walk over the strings of the tests | the ``ast.JoinedStr`` branch -- an f-string | an f-string's sentence would have gone into the count unseen, which is the one thing the tool exists to prevent |
+
+     `TheTwoBranchesNoRepositoryInputReaches` feeds both the input the
+     repository does not have, and `TheGatesAsPrograms` runs the tools as
+     *programs*: ``--help`` for the four that parse options, the wrong ``--root``
+     (exit 2 and the name of the missing folder, not a green line about an empty
+     repository), ``rows_check.py`` answering exit 1 with the one complaint it
+     has, and `tools/ida_probe.py` -- the file that otherwise only runs inside
+     IDA -- executed as a script against the model: seven rows printed, not one
+     of them from its own handler.
+
+     Three of the four buckets are where round 213 left them: §1 of the
+     inventory is still **6**, §5 still **24**, §6 still **8** with **7** open
+     and probed, and the unknown list is the SDK comparison's three.  The
+     numbers of item 168 move by six calls and one template -- the new tests are
+     code the walks read as well: **3524** calls, **808** templates with **724**
+     countable.
+
+     A coverage run of the suite will still report those lines, and says nothing
+     about them being unrun: it does not follow a subprocess.  What the round
+     measured is which of them *could* be reached from a test at all, and four of
+     the six could not, for a reason that is not a defect -- ``sys.exit()`` takes
+     the interpreter with it.
+
+     The numbers: 1966 tests became **1972** (six of the new checks), the section
+     count went from 168 to **169**, and no statement and no branch of the
+     package changed.
+
 ## 5. The message channel (`print`)
 
 The plugin writes every warning and note with `print()`. That is a deliberate

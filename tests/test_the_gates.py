@@ -21,11 +21,14 @@ of a directory that is not the SDK.  That the checks themselves work is what
 `python3 tools/sdk_check.py all --sdk /tmp/ida-sdk/src` says by hand.
 """
 
+import ast
 import contextlib
 import io
 import os
 import re
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -87,6 +90,137 @@ class CleanCheckout(unittest.TestCase):
             with self.assertRaises(SystemExit, msg=function.__module__) as raised:
                 run(function, argv)
             self.assertEqual(2, raised.exception.code, function.__module__)
+
+
+class TheGatesAsPrograms(unittest.TestCase):
+    """The gates run as *programs*, the way a CI job runs them (round 214).
+
+    `CleanCheckout` a class above calls each gate's ``main()`` -- the argument
+    parser, the summary line, the exit *status* -- and that is where the numbers
+    come from.  What no test ran is the line a person runs::
+
+        if __name__ == "__main__":
+            sys.exit(main())
+
+    and the behaviour a CI job depends on: a wrong ``--root`` is refused with a
+    message naming what is missing and a non-zero status, not a green line about
+    an empty repository.  ``subprocess`` is the only way to see that, because
+    ``sys.exit()`` takes the interpreter with it.
+
+    Coverage of ``tools/`` is 84% and these five lines are most of what is left
+    -- a coverage run of the suite cannot follow a subprocess, which is the
+    reason they were invisible rather than unimplemented.
+    """
+
+    def run_program(self, name, *arguments, **kwargs):
+        environment = kwargs.pop("environment", None)
+        return subprocess.run(
+            [sys.executable, os.path.join(REPO, "tools", name)] + list(arguments),
+            cwd=REPO, capture_output=True, text=True, timeout=180,
+            env=environment)
+
+    def scratch(self):
+        """A folder that is *not* this repository: docs with nothing in them."""
+        directory = tempfile.mkdtemp(prefix="pci_wrong_root_")
+        self.addCleanup(shutil.rmtree, directory, True)
+        os.makedirs(os.path.join(directory, "docs"))
+        for name in ("inventory.md", "real-ida-checks.md"):
+            with open(os.path.join(directory, "docs", name), "w",
+                      encoding="utf-8") as handle:
+                handle.write("# nothing here\n")
+        with open(os.path.join(directory, "README.md"), "w",
+                  encoding="utf-8") as handle:
+            handle.write("# nothing here\n")
+        return directory
+
+    def test_every_tool_with_options_answers_help(self):
+        """``ida_probe.py`` has no options: it is a script to run inside IDA."""
+        for name in ("inventory_check.py", "rows_check.py", "sdk_check.py",
+                     "sentences.py"):
+            finished = self.run_program(name, "--help")
+            self.assertEqual(0, finished.returncode, name)
+            self.assertIn("usage:", finished.stdout, name)
+
+    def test_the_tools_that_walk_the_repository_refuse_a_wrong_one(self):
+        root = self.scratch()
+        for name, missing in (("inventory_check.py", "pyclassinformer is not there"),
+                              ("sentences.py",
+                               "pyclassinformer_plugin.py is not there")):
+            finished = self.run_program(name, "--root", root)
+            self.assertEqual(2, finished.returncode,
+                             "{} exited {} on a wrong root: {}".format(
+                                 name, finished.returncode,
+                                 (finished.stderr or finished.stdout)[-200:]))
+            self.assertIn(missing, finished.stderr + finished.stdout, name)
+
+    def test_the_rows_check_complains_and_exits_one(self):
+        """Its two files are there, so it answers with what it found: nothing."""
+        finished = self.run_program("rows_check.py", "--root", self.scratch())
+        self.assertEqual(1, finished.returncode, finished.stdout[-200:])
+        self.assertIn("no row in the checklist", finished.stdout)
+
+    def test_the_probe_script_runs_and_prints_every_row(self):
+        """The one file that is only ever run inside IDA, run against the model."""
+        environment = dict(os.environ)
+        environment["PYTHONPATH"] = os.pathsep.join([
+            os.path.join(REPO, "tests"), os.path.join(REPO, "tests", "mock_ida"),
+            REPO, os.path.join(REPO, "tools")])
+        finished = self.run_program("ida_probe.py", environment=environment)
+        self.assertEqual(0, finished.returncode, finished.stderr[-400:])
+        rows = [line for line in finished.stdout.splitlines()
+                if line.startswith("== row ")]
+        self.assertEqual(7, len(rows), finished.stdout[:400])
+        self.assertIn("== done: 7 rows.", finished.stdout)
+        self.assertNotIn("the probe itself failed", finished.stdout,
+                         finished.stdout[:600])
+        self.assertNotIn("Traceback", finished.stderr)
+
+
+class TheTwoBranchesNoRepositoryInputReaches(unittest.TestCase):
+    """A branch a gate carries that this repository happens to give no input for.
+
+    Both were found the same way -- by measuring what the tools run -- and both
+    are the kind that stays green for ever: the code is right, and nothing would
+    notice if it stopped being right.
+    """
+
+    def test_a_bare_return_is_nothing(self):
+        """``_nothing()`` decides a silent handler; a bare ``return`` is one.
+
+        The walk reads every ``except`` in the package, and not one of them ends
+        in a bare ``return``, so the line saying a bare ``return`` is nothing had
+        never run.  A handler that gained one would have been read by code no
+        test had executed.
+        """
+        self.assertTrue(inventory_check._nothing(None))
+        self.assertTrue(inventory_check._nothing(ast.parse("0").body[0].value))
+        self.assertFalse(inventory_check._nothing(ast.parse("x").body[0].value))
+        handler = ast.parse("def f():\n"
+                            "    try:\n"
+                            "        pass\n"
+                            "    except Exception:\n"
+                            "        return\n").body[0].body[0].handlers[0]
+        self.assertTrue(inventory_check._does_nothing(handler.body))
+
+    def test_an_f_string_is_read_by_the_sentence_walk(self):
+        """``sentences.test_strings()`` reads an f-string's constant parts.
+
+        The package and the suite held no f-string, so the branch that reads one
+        had never run -- and an f-string would have gone into the count unseen,
+        which is the one thing that tool exists to prevent.
+        """
+        root = tempfile.mkdtemp(prefix="pci_fstring_")
+        self.addCleanup(shutil.rmtree, root, True)
+        os.makedirs(os.path.join(root, "tests"))
+        with open(os.path.join(root, "tests", "test_one.py"), "w",
+                  encoding="utf-8") as handle:
+            handle.write("x = f\"the value is {1} and it is fine\"\n")
+        strings = sentences.test_strings(root)
+        #: the walk keeps letters only and turns a value into a boundary, so
+        #: what it read is the constant parts of the f-string
+        self.assertTrue(any("thevalueis" in text for _name, text in strings),
+                        strings)
+        self.assertFalse(any("1" in text for _name, text in strings), strings)
 
 
 class TheNumbersThatNeedNoSdk(unittest.TestCase):
