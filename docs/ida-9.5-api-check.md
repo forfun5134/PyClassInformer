@@ -6355,7 +6355,9 @@ them was a wrong *explanation* rather than a wrong call.
      the package changed -- this round is two walks and their self-checks.
      (Round 212 took this file out of its own walk -- item 167 -- so the three
      figures above read 3081, 607 and 567 where round 211 first printed 3111,
-     614 and 574.  The files counted are the same, minus the one counting.)
+     614 and 574.  The files counted are the same, minus the one counting.
+     Round 213 reads every file of the repository: 3518, and 807 with 723
+     countable -- item 168.)
 
 167. **The names a call asks IDA for (round 212).**  Round 211 read what a call
      is *given*; nothing read what a call *asks for*.  Every call into IDA names
@@ -6425,8 +6427,57 @@ them was a wrong *explanation* rather than a wrong call.
 
      The numbers: 1963 tests (1956 became 1960 with the four of the new walk and
      1963 with the three of `repo_file()`), the section count went from 166 to
-     **167**, and no statement and no branch of the package changed.
+     **167**, and no statement and no branch of the package changed.  (Item 168
+     found that this walk counted its 607 calls without fitting one of them, and
+     reads every file of the repository now: 625 calls, 557 of them fitted.)
 
+
+168. **A walk that counted and did not check (round 213).**  The previous item's
+     third walk reported **607** IDA calls and **0** wrong.  Both figures were
+     true, and the second one was empty: the check was
+     ``_definitions(ast.parse(sources[other]))``, ``sources`` held no
+     ``ida_*.py`` at all -- the walk read the package, the plugin and
+     ``tests/*.py`` -- and ``other`` is a *module* name where the sources are
+     keyed by *file*.  Every call fell out at "a constant or a class: no
+     signature to fit", which is counted, and a call that is counted and skipped
+     looks exactly like a call that was checked.  Round 212's number was a count
+     of calls it had never fitted to anything.
+
+     Three things were wrong and each is fixed by a test that would have to fail:
+
+     | What | Why nothing caught it | Round 213 |
+     | --- | --- | --- |
+     | the file set | the walk's list of folders was the package, the plugin and ``tests/*.py`` -- ``tools/`` (where `ida_probe.py` runs inside IDA and nowhere else, and where round 189 found a call that could not run) and the model under ``tests/mock_ida/`` were read by no walk of this file | every ``.py`` file of the repository: **76** files, and the test asks the *directory*, so a fifth folder is read the day it appears |
+     | the source lookup | ``sources[other]`` with ``other`` a module name; the dict is keyed by file name, so the lookup answered ``None`` and the call was skipped as "no signature" | ``sources[other + ".py"]``, and `test_a_name_imported_from_an_ida_module_is_read_too` hands it a model source, so a missing definition is a *red* test and not a silence |
+     | the ``from`` import | ``from ida_bytes import get_32bit`` put the *function* name into the module-alias map, so ``get_32bit(...)`` -- a bare name -- was never looked at | `_ida_functions()`: the name is checked against the model and the call is fitted to it.  No file of this repository uses the form today, which is why it was safe to be wrong about it |
+
+     The walk now fits **557 of the 625** IDA calls against a model signature;
+     the other **68** name a constant, a class or a field, which has no
+     signature to fit, and are counted as such.  Six calls are skipped on
+     purpose: `tests/test_apidocs.py` calls ``set_dock_pos(..., size=1)`` inside
+     ``assertRaises`` because the 9.5 signature has no ``size`` and the model
+     must refuse it -- the one call in the repository that is wrong by design,
+     and a walk that reported it could only be silenced by switching off the
+     check it exists to perform.  A missing name is reported once, by the sweep
+     over the names, with the name; the call and the name are one fact.
+
+     Reading the whole repository moves the other two walks as well, and the
+     numbers are the honest ones now rather than the package's: **3518** calls
+     fitted (was 3081), **807** templates (was 607) with **723** countable and
+     all filled and **84** the walk cannot count, and **277** IDA names over
+     **17** modules (was 268 over 17) with **625** calls and **26** probes.  The
+     three of the four buckets are where round 212 left them: §1 of the
+     inventory is still **6**, §5 still **24**, §6 still **8** with **7** open
+     and probed, and the unknown list is the SDK comparison's three.
+
+     One thing this round cost: `UNCANNOT_COUNT` went from 40 to 84, because 44
+     more templates are of a shape the walk cannot count (a `%` whose right-hand
+     side is a name).  Each is still checked to really be a template, and the
+     count is still held so that a new blind spot is red rather than silent.
+
+     The numbers: 1963 tests became **1966** (three of the new checks), the
+     section count went from 167 to **168**, and no statement and no branch of
+     the package changed.
 
 ## 5. The message channel (`print`)
 

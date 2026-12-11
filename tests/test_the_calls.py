@@ -18,6 +18,7 @@ Both are decidable from the syntax tree, so both are decided here:
   takes ``cls``, a plain method takes ``self``, and a plain method called on its
   *class* is handed the instance by the caller.  Round 211 found **3081** such
   calls -- the package, the plugin and the suite -- and none of them wrong.
+  Round 213 reads **every** ``.py`` file of the repository and finds **3518**.
 * **the placeholders** -- every ``"…".format(…)`` and every ``"…" % (…)`` is
   counted: an automatic ``{}`` or an index ``{2}`` the call does not fill, the
   names of a ``"{name}"`` template no keyword gives, and a ``%s`` the
@@ -35,6 +36,16 @@ name is an `AttributeError` in IDA, and in a `getattr()` probe it is worse: the
 fallback is taken on every version for ever and nothing says so.  One name the
 model deliberately keeps elsewhere is on `ELSEWHERE` with the reason.
 
+Round 213 found that this third walk had counted its calls without fitting one
+of them: the `sources` it was handed held no `ida_*.py`, and the lookup asked
+for the module name (`ida_bytes`) where the sources are keyed by file
+(`ida_bytes.py`), so all 607 fell out at "no signature to fit" -- and a call
+that is counted and skipped reads exactly like a call that was checked.  The
+model's own source is read now, a `from ida_bytes import get_32bit` is read as
+a function and not as a module, a call written inside `assertRaises` is skipped
+by design, and **557 of the 625** IDA calls are fitted against a signature, with
+a floor under that number so a regression to counting is a red test.
+
 What is *not* checked, and cannot be from the syntax tree: a call on an object
 whose type the walk does not track (``u.get_refs_to()``), a call with ``*args``
 or ``**kwargs`` at the site, and a function wrapped by a decorator that changes
@@ -44,6 +55,7 @@ a source that is wrong in each way and hold that it says so.
 """
 
 import ast
+import collections
 import glob
 import os
 import re
@@ -57,7 +69,7 @@ ROOT = os.path.dirname(HERE)
 #: walk does not follow to its assignment).  40 -- 39 of the second kind and one
 #: of the first -- and a number that changes when the code does, which is the
 #: point of holding it.
-UNCANNOT_COUNT = 40
+UNCANNOT_COUNT = 84
 
 #: A name a ``getattr()`` probe asks the model for and the model deliberately
 #: keeps elsewhere.  The model's ``ida_idaapi`` has no ``IDA_SDK_VERSION``: the
@@ -83,18 +95,33 @@ def _flat_document():
 OWN_FILE = os.path.basename(os.path.abspath(__file__))
 
 
+def source_paths(root):
+    """Every ``.py`` file of this repository, in a stable order.
+
+    Round 213: the three walks read the package, the plugin and ``tests/*.py``
+    and stopped there -- ``tools/`` and the model under ``tests/mock_ida/`` were
+    read by nothing.  `tools/ida_probe.py` is the file that runs inside IDA and
+    nowhere else, and round 189 found a call there that could not run; the model
+    is the thing every test's fidelity rests on.  The folder list is the
+    directory now, so a fifth folder cannot be forgotten.
+    """
+    return sorted(path for path in glob.glob(os.path.join(root, "**", "*.py"),
+                                             recursive=True)
+                  if "__pycache__" not in path
+                  and os.path.basename(path) != OWN_FILE)
+
+
 def _sources(root):
-    """``{basename: text}`` for the package, the plugin, and the tests."""
+    """``{basename: text}`` for every ``.py`` file of this repository."""
     sources = {}
-    for path in sorted(glob.glob(os.path.join(root, "pyclassinformer", "*.py"))):
+    for path in source_paths(root):
+        name = os.path.basename(path)
+        if name in sources:
+            #: the walks are keyed by module name, which is the basename: two
+            #: files of one name would be one walk of the wrong file
+            raise ValueError("two files of this repository are called " + name)
         with open(path, encoding="utf-8") as handle:
-            sources[os.path.basename(path)] = handle.read()
-    for extra in [os.path.join(root, "pyclassinformer_plugin.py")] + sorted(
-            glob.glob(os.path.join(root, "tests", "*.py"))):
-        if os.path.basename(extra) == OWN_FILE:
-            continue
-        with open(extra, encoding="utf-8") as handle:
-            sources[os.path.basename(extra)] = handle.read()
+            sources[name] = handle.read()
     return sources
 
 
@@ -391,22 +418,70 @@ def _model_names(root):
 
 
 def _ida_aliases(tree):
-    """``{local name: model module}`` of the IDA modules a file imports."""
+    """``{local name: model module}`` of the IDA modules a file imports.
+
+    ``import ida_bytes`` and ``import ida_bytes as b`` only.  ``from ida_bytes
+    import get_32bit`` binds a *function*, not a module: until round 213 this
+    branch put the function's name in this map, so ``get_32bit(...)`` -- a bare
+    name -- was read as an attribute of a module called ``get_32bit`` and never
+    checked at all.  `_ida_functions` reads that form now.
+    """
     aliases = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 if alias.name.startswith(("ida_", "idc", "idautils")):
                     aliases[alias.asname or alias.name] = alias.asname or alias.name
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            if node.module.startswith(("ida_", "idc", "idautils")):
-                for alias in node.names:
-                    aliases[alias.asname or alias.name] = node.module
     return aliases
 
 
+def _ida_functions(tree):
+    """``{local name: (model module, name)}`` of the IDA names a file imports.
+
+    The other half of the same question, and the half a ``from`` import hides:
+    ``from ida_bytes import get_32bit as read32`` puts a name the model must have
+    in the file's namespace, and a call of ``read32`` has to fit it.  No file of
+    this repository uses the form today -- which is why it was safe to be wrong
+    about it -- and the walk reads it anyway.
+    """
+    found = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            if node.module.startswith(("ida_", "idc", "idautils")):
+                for alias in node.names:
+                    found[alias.asname or alias.name] = (node.module, alias.name)
+    return found
+
+
+def _written_to_be_refused(tree):
+    """The calls inside an ``assertRaises``: written *not* to fit, on purpose.
+
+    `tests/test_apidocs.py` calls ``set_dock_pos(..., size=1)`` inside
+    ``assertRaises(TypeError, ...)`` because the model must refuse a keyword the
+    9.5 signature does not have.  A walk that fitted it would report the one call
+    in the repository that is wrong by design, and the only way to silence it
+    would be to stop checking the thing it is there to check.
+    """
+    refused = set()
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr in ("assertRaises", "assertRaisesRegex")):
+            for argument in node.args:
+                for inner in ast.walk(argument):
+                    if isinstance(inner, ast.Call):
+                        refused.add(id(inner))
+    return refused
+
+
+#: what one run of the name walk found: ``calls`` were fitted against a model
+#: signature, ``refused`` were written inside an ``assertRaises``, ``unfitted``
+#: named something with no ``def`` to fit (a constant, a class, a field)
+IdaWalk = collections.namedtuple(
+    "IdaWalk", "problems names calls unfitted probes refused")
+
+
 def ida_problems(sources, model):
-    """``([(module, line, what)], names, calls, probes)`` of the IDA names used.
+    """An `IdaWalk` of the IDA names the sources ask for and the calls they make.
 
     A name the model does not have is an ``AttributeError`` in IDA -- and a
     ``getattr(module, "name", default)`` probe whose name is misspelt is worse:
@@ -414,7 +489,7 @@ def ida_problems(sources, model):
     """
     problems = []
     names = set()
-    calls = probes = 0
+    calls = unfitted = probes = refused = 0
     for module in sorted(sources):
         tree = ast.parse(sources[module])
         #: only the modules the model has: `tools/ida_probe.py` is imported as
@@ -436,32 +511,55 @@ def ida_problems(sources, model):
                 if alias in aliases:
                     probes += 1
                     names.add((aliases[alias], node.args[1].value))
+        imported = {name: target for name, target in _ida_functions(tree).items()
+                    if target[0] in model}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+                if node.id in imported:
+                    names.add(imported[node.id])
+        refused_here = _written_to_be_refused(tree)
         for call in [node for node in ast.walk(tree) if isinstance(node, ast.Call)]:
+            if id(call) in refused_here:
+                refused += 1
+                continue
             func = call.func
-            if not (isinstance(func, ast.Attribute)
+            if (isinstance(func, ast.Name) and func.id in imported):
+                other, attr = imported[func.id]
+            elif (isinstance(func, ast.Attribute)
                     and isinstance(func.value, ast.Name)
                     and func.value.id in aliases):
+                other, attr = aliases[func.value.id], func.attr
+            else:
                 continue
-            other = aliases[func.value.id]
-            definitions = _definitions(ast.parse(sources[other])) if other in sources else {}
-            if other not in model or func.attr not in model[other]:
-                problems.append((module, call.lineno,
-                                 "the model has no " + func.attr))
+            #: the sources are keyed by *file*: `ida_bytes.py`, while the alias
+            #: names the module `ida_bytes`.  Without the suffix this looked up
+            #: nothing and skipped every call -- and a skipped call is counted,
+            #: so round 212's "607 calls, 0 wrong" was a count of calls it had
+            #: not fitted to anything.  A test feeds it a model source to hold
+            #: this line down.
+            source = sources.get(other + ".py")
+            definitions = _definitions(ast.parse(source)) if source else {}
+            if other not in model or attr not in model[other]:
+                #: the sweep at the end names it once, with the name; reporting
+                #: it here as well would be the same fact twice, and a reader
+                #: counting the output would count two defects where there is one
+                unfitted += 1
                 continue
             if any(isinstance(argument, ast.Starred) for argument in call.args):
                 continue
             calls += 1
-            node = (definitions.get(func.attr) or [None])[0]
+            node = (definitions.get(attr) or [None])[0]
             if node is None:
-                continue          # a constant or a class: no signature to fit
+                unfitted += 1     # a constant or a class: no signature to fit
+                continue
             reason = _fits(call, node, False)
             if reason:
                 problems.append((module, call.lineno,
-                                 "{}.{}: {}".format(other, func.attr, reason)))
+                                 "{}.{}: {}".format(other, attr, reason)))
     for module_name, name in sorted(names):
         if module_name in model and name not in model[module_name]:
             problems.append((module_name, 0, "the model has no " + name))
-    return problems, names, calls, probes
+    return IdaWalk(problems, names, calls, unfitted, probes, refused)
 
 
 class TestTheCallsOfThisPackage(unittest.TestCase):
@@ -477,14 +575,25 @@ class TestTheCallsOfThisPackage(unittest.TestCase):
                          "a call that cannot run: " + repr(self.problems[:4]))
 
     def test_the_walk_reads_every_file_of_the_repository(self):
-        """The files on disk, so a new module cannot escape the walk."""
-        on_disk = {os.path.basename(path) for path in
-                   glob.glob(os.path.join(ROOT, "pyclassinformer", "*.py"))}
-        on_disk.add("pyclassinformer_plugin.py")
-        on_disk |= {os.path.basename(path) for path in
-                    glob.glob(os.path.join(HERE, "*.py"))}
+        """The files on disk, so a new folder cannot escape the walk.
+
+        The list of folders is not the list any more: the directory is read, and
+        this test asks the directory.  Round 213 added ``tools/`` and the model
+        under ``tests/mock_ida/`` -- the two folders no walk of this file read --
+        and a fifth folder is read the day it appears.
+        """
+        on_disk = {os.path.basename(path)
+                   for path in glob.glob(os.path.join(ROOT, "**", "*.py"),
+                                         recursive=True)
+                   if "__pycache__" not in path}
         on_disk.discard(OWN_FILE)          # the walk does not count itself
         self.assertEqual(on_disk, set(self.sources))
+        for folder in ("tools", "tests/mock_ida", "pyclassinformer"):
+            self.assertTrue(any(folder in path for path in glob.glob(
+                os.path.join(ROOT, folder, "*.py"))), folder)
+            self.assertTrue({os.path.basename(path) for path in
+                             glob.glob(os.path.join(ROOT, folder, "*.py"))}
+                            & set(self.sources), folder + " is not read")
         #: the number of calls the walk resolved, which is what makes the first
         #: test mean something: a walk that resolved nothing would pass too
         self.assertGreaterEqual(self.seen, 3000,
@@ -534,8 +643,10 @@ class TestTheNamesThePackageAsksIDA(unittest.TestCase):
     def setUpClass(cls):
         cls.sources = _sources(ROOT)
         cls.model = _model_names(ROOT)
-        cls.problems, cls.names, cls.calls, cls.probes = ida_problems(
-            cls.sources, cls.model)
+        walk = ida_problems(cls.sources, cls.model)
+        cls.problems, cls.names = walk.problems, walk.names
+        cls.calls, cls.unfitted = walk.calls, walk.unfitted
+        cls.probes, cls.refused = walk.probes, walk.refused
 
     def test_every_name_the_package_asks_ida_for_is_in_the_model(self):
         reported = [problem for problem in self.problems
@@ -561,6 +672,37 @@ class TestTheNamesThePackageAsksIDA(unittest.TestCase):
             self.calls, self.probes, len(missing))
         self.assertTrue(stated in flat, "the inventory does not say: " + stated)
 
+    def test_most_of_the_calls_are_fitted_not_merely_counted(self):
+        """Round 212 counted 607 IDA calls and fitted none of them.
+
+        The `sources` it was handed held no `ida_*.py`, and the lookup asked for
+        the module name where the sources are keyed by file, so every call fell
+        out at "no signature to fit" -- and a call that is counted and skipped
+        looks exactly like a call that was checked.  557 of the 625 have a model
+        signature now, and the floor is here so a regression to counting is red.
+        """
+        self.assertGreaterEqual(self.calls, 500,
+                                "the walk fitted only {} calls".format(self.calls))
+        self.assertLess(self.unfitted, self.calls,
+                        "more calls carry no signature than carry one")
+        for count in (self.calls, self.unfitted, self.probes, self.refused):
+            self.assertGreater(count, 0)
+
+    def test_a_call_written_to_be_refused_is_not_reported(self):
+        """``assertRaises`` around a wrong call is the test of the wrongness."""
+        model = {"ida_kernwin": {"set_dock_pos", "DP_TAB"}}
+        sources = {"x.py": "import ida_kernwin\n"
+                           "ida_kernwin.set_dock_pos(1, 2, 3)\n"
+                           "self.assertRaises(TypeError, lambda: "
+                           "ida_kernwin.set_dock_pos(1, 2, 3, size=1))\n",
+                   "ida_kernwin.py": "def set_dock_pos(src, dest, orient, "
+                                     "left=0, top=0, right=0, bottom=0):\n"
+                                     "    return True\n"}
+        walk = ida_problems(sources, model)
+        self.assertEqual([], walk.problems, walk.problems)
+        self.assertEqual(1, walk.calls)
+        self.assertEqual(1, walk.refused)
+
     def test_the_walk_refuses_a_name_the_model_does_not_have(self):
         """The checker is fed an alias the model has and a name it has not."""
         model = {"ida_bytes": {"get_32bit", "BADADDR"}}
@@ -568,15 +710,44 @@ class TestTheNamesThePackageAsksIDA(unittest.TestCase):
                            "ida_bytes.get_32bit(1)\n"
                            "ida_bytes.no_such_name(1)\n"
                            "getattr(ida_bytes, \"get_64bit\", None)\n"}
-        problems, names, calls, probes = ida_problems(sources, model)
+        walk = ida_problems(sources, model)
         self.assertEqual({("ida_bytes", "no_such_name"), ("ida_bytes", "get_64bit")},
                          {("ida_bytes", problem[2].replace("the model has no ", ""))
-                          for problem in problems})
-        self.assertEqual(1, calls)
-        self.assertEqual(1, probes)
+                          for problem in walk.problems})
+        self.assertEqual(1, walk.calls)
+        self.assertEqual(1, walk.probes)
         #: a name that exists is not reported, whatever it is given
         self.assertEqual([], ida_problems(
             {"x.py": "import ida_bytes\nida_bytes.BADADDR\n"}, model)[0])
+
+    def test_a_name_imported_from_an_ida_module_is_read_too(self):
+        """``from ida_bytes import get_32bit as read32`` is a name as well.
+
+        Until round 213 the ``from`` form fell into the module map, so a call of
+        the imported name was never looked at -- there is no such import in this
+        repository, which is why nothing caught it.
+        """
+        model = {"ida_bytes": {"get_32bit", "get_16bit"}}
+        #: the model's own source is in `sources`, which is what lets the walk fit
+        #: the call: round 212 counted 607 calls and fitted none, because the
+        #: `sources` it was handed held no `ida_*.py` and `_definitions()` found
+        #: nothing to fit them against
+        sources = {"x.py": "from ida_bytes import get_32bit as read32\n"
+                           "from ida_bytes import get_16bit\n"
+                           "read32(1, 2, 3)\n"          # three for two
+                           "get_16bit(1)\n"
+                           "get_16bit\n",               # read, not called
+                   "ida_bytes.py": "def get_32bit(ea, flags=0):\n    return ea\n"
+                                   "def get_16bit(ea):\n    return ea\n"}
+        walk = ida_problems(sources, model)
+        self.assertEqual({("ida_bytes", "get_32bit"), ("ida_bytes", "get_16bit")},
+                         walk.names)
+        self.assertEqual(2, walk.calls)
+        self.assertEqual(1, len(walk.problems))
+        self.assertIn("3 arguments for 2", walk.problems[0][2])
+        missing = {"x.py": "from ida_bytes import no_such_name\n"
+                           "no_such_name(1)\n"}
+        self.assertEqual(1, len(ida_problems(missing, model)[0]))
 
 
 class TestThePlaceholders(unittest.TestCase):
@@ -591,7 +762,7 @@ class TestThePlaceholders(unittest.TestCase):
         self.assertEqual([], self.problems,
                          "a template nothing fills: " + repr(self.problems[:4]))
 
-    def test_the_templates_it_cannot_count_are_forty(self):
+    def test_the_templates_it_cannot_count_are_eighty_four(self):
         """The blind spot is named, counted, and each one is a template.
 
         A `%` whose right-hand side is a name is a tuple the walk does not
