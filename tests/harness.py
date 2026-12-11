@@ -98,7 +98,6 @@ def reset_modules():
     structstore.reset()
     image.IMAGE = image.Image()
 
-    import pyclassinformer.ida_compat as ida_compat
     import pyclassinformer.pci_utils as pci_utils
     import pyclassinformer.msvc_rtti as msvc_rtti
     import pyclassinformer.lib_classes_checker as libchk

@@ -201,7 +201,7 @@ class TestTheJumpSentence(unittest.TestCase):
 
     def test_the_cursor_that_could_not_move_is_said_once(self):
         img, _expected = harness.build(harness.SI_CLASSES, x64=True)
-        _result = harness.quiet(harness.parse, img)
+        harness.quiet(harness.parse, img)
         import pyclassinformer.ida_compat as ida_compat
         import pyclassinformer.mc_tree as mc_tree
         saved = ida_compat.jump_to

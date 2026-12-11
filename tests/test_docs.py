@@ -582,6 +582,371 @@ class TestTheUnresolvableParagraph(unittest.TestCase):
                           % (figure, ", ".join(sorted(figures))))
 
 
+#: the words the documents spell a count with, and the tens they are built from
+UNITS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+         "seven": 7, "eight": 8, "nine": 9}
+TEENS = {"ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14,
+         "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18,
+         "nineteen": 19}
+TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60,
+        "seventy": 70, "eighty": 80, "ninety": 90}
+
+
+def spelled(word):
+    """The integer a count is spelled with: ``"fifty-two"`` is 52, ``None`` else."""
+    word = word.lower().strip()
+    if word in UNITS:
+        return UNITS[word]
+    if word in TEENS:
+        return TEENS[word]
+    if word in TENS:
+        return TENS[word]
+    if "-" in word:
+        tens, _, unit = word.partition("-")
+        if tens in TENS and unit in UNITS:
+            return TENS[tens] + UNITS[unit]
+    return None
+
+
+class TestTheCountsWrittenInWords(unittest.TestCase):
+    """A count spelled out in prose is a number nobody recounts.
+
+    Round 197 found §10's hand-measured table three branches behind the tree;
+    round 198 asked the same question of the counts the *prose* spells with
+    words, because a walk that grows or shrinks leaves them behind in silence.
+    Four are written down: item 66's "Sixteen features", §4's "fifty-two"
+    definitions the reach walk answers, the README's "seven open doubts of §6",
+    and the six of them that docs/real-ida-checks.md calls doubts about this
+    code.
+    """
+
+    def read(self, name):
+        with open(os.path.join(ROOT, name), encoding="utf-8") as handle:
+            return handle.read()
+
+    def test_the_helper_reads_the_words_the_documents_use(self):
+        self.assertEqual(16, spelled("sixteen"))
+        self.assertEqual(52, spelled("fifty-two"))
+        self.assertEqual(7, spelled("seven"))
+        self.assertEqual(40, spelled("forty"))
+        self.assertIsNone(spelled("several"))
+        self.assertIsNone(spelled("fifty-three-ish"))
+
+    def test_the_features_are_as_many_as_item_66_says(self):
+        text = self.read(os.path.join("docs", "ida-9.5-api-check.md"))
+        start = text.index("66. **The features")
+        end = text.index("\n67. ", start)
+        block = " ".join(text[start:end].split())
+        match = re.search(r"\*\*([\w-]+) features, none without evidence", block)
+        self.assertIsNotNone(match, "item 66 no longer says how many features")
+        claimed = spelled(match.group(1))
+        rows = [int(number) for number in
+                re.findall(r"^\s+\| (\d+) \|", text[start:end], re.M)]
+        self.assertEqual(claimed, len(rows))
+        self.assertEqual(list(range(1, claimed + 1)), rows)
+
+    def test_section_4_counts_the_reach_walk_in_words(self):
+        import sys
+        sys.path.insert(0, TOOLS_DIR)
+        import inventory_check
+        text = self.read(os.path.join("docs", "inventory.md"))
+        match = re.search(r"walk and it has \*\*([\w-]+)\*\*", text)
+        self.assertIsNotNone(match, "§4 no longer says how many rows the walk has")
+        claimed = spelled(match.group(1))
+        reach = [key for key in inventory_check.findings(ROOT)
+                 if key[0] == "reach"]
+        self.assertEqual(claimed, len(reach))
+
+    def test_the_breakdown_of_section_4_adds_up_to_the_walk(self):
+        """§4 counts its fifty-two in six parts, and the table is where they are.
+
+        ``twenty chooser callbacks, three dirtree callbacks, four activate()
+        handlers, updated_actions() and ready_to_run() of the UI hooks, seven
+        methods Python calls by protocol, and sixteen seams`` -- six numbers in
+        one sentence, and §9.6's third column is the answer each row gives.  The
+        first five are counted here by the words that column uses; the sixth is
+        what is left, which is the only way it can be counted at all.
+        """
+        text = self.read(os.path.join("docs", "inventory.md"))
+        sentence = " ".join(re.search(
+            r"walk and it has \*\*[\w-]+\*\*(.*?)list that stood here", text,
+            re.S).group(1).split())
+        wants = {}
+        for pattern, name in (
+                (r"([\w-]+) chooser callbacks", "chooser"),
+                (r"([\w-]+) dirtree callbacks", "dirtree"),
+                (r"([\w-]+) `activate\(\)` handlers", "activate"),
+                (r"([\w-]+) methods Python calls by protocol", "protocol"),
+                (r"([\w-]+) seams the tests are the only caller of", "seams")):
+            match = re.search(pattern, sentence)
+            self.assertIsNotNone(match, "§4 no longer says " + name)
+            wants[name] = spelled(match.group(1))
+        self.assertIn("`updated_actions()` and `ready_to_run()`", sentence)
+        start = text.index("### 9.6 ")
+        end = text.index("\n## 10.", start)
+        rows = [line for line in text[start:end].split("\n")
+                if line.startswith("| ``")]
+        counted = {
+            "chooser": sum(1 for row in rows if "chooser_t`` callback" in row),
+            "dirtree": sum(1 for row in rows if "dirtree_t`` callback" in row),
+            "activate": sum(1 for row in rows if "activate" in row),
+            "protocol": sum(1 for row in rows if "Python calls it" in row),
+        }
+        for name in ("chooser", "dirtree", "activate", "protocol"):
+            self.assertEqual(wants[name], counted[name], name)
+        hooks = sum(1 for row in rows
+                    if "updated_actions" in row or "ready_to_run" in row)
+        self.assertEqual(2, hooks)
+        self.assertEqual(wants["seams"], len(rows) - sum(counted.values()) - hooks)
+
+    def breakdown(self):
+        """``(what §9.6 counts, the two UI hooks, every row)`` -- from the table."""
+        text = self.read(os.path.join("docs", "inventory.md"))
+        start = text.index("### 9.6 ")
+        end = text.index("\n## 10.", start)
+        rows = [line for line in text[start:end].split("\n")
+                if line.startswith("| ``")]
+        counted = {
+            "chooser": sum(1 for row in rows if "chooser_t`` callback" in row),
+            "dirtree": sum(1 for row in rows if "dirtree_t`` callback" in row),
+            "activate": sum(1 for row in rows if "activate" in row),
+            "protocol": sum(1 for row in rows if "Python calls it" in row),
+        }
+        hooks = sum(1 for row in rows
+                    if "updated_actions" in row or "ready_to_run" in row)
+        return counted, hooks, len(rows)
+
+    def test_item_103_counts_the_same_rows_as_section_4(self):
+        """The same six numbers twice: §4 spells them, item 103 tabulates them.
+
+        Item 103's table is what §4's sentence was written from, and round 198
+        found it compared with nothing -- a seventh category, or a callback the
+        walk stopped finding, would leave one of the two documents describing a
+        tree the other does not have.
+        """
+        text = self.read(os.path.join("docs", "ida-9.5-api-check.md"))
+        start = text.index("103. **The call graph")
+        end = text.index("\n104. ", start)
+        block = text[start:end]
+        counted, hooks, total = self.breakdown()
+        table = {}
+        for name, number in re.findall(r"^\s+\| ([^|]+?) \| (\d+) \|", block, re.M):
+            table[name.strip()] = int(number)
+        self.assertEqual(counted["chooser"], table["`chooser_t`'s callbacks"])
+        self.assertEqual(counted["dirtree"], table["`dirtree_t`'s callbacks"])
+        self.assertEqual(counted["activate"], table["`action_handler_t.activate()`"])
+        self.assertEqual(hooks, table["`ui_hooks_t`"])
+        self.assertEqual(counted["protocol"], table["the interpreter"])
+        self.assertEqual(total - sum(counted.values()) - hooks,
+                         table["a test, through a seam"])
+        match = re.search(r"it has \*\*([\w-]+)\*\*", " ".join(block.split()))
+        self.assertIsNotNone(match, "item 103 no longer counts the walk")
+        self.assertEqual(total, spelled(match.group(1)))
+
+    def duplicates(self):
+        """``{name: [path]}``: the functions whose body is written in two modules.
+
+        The census §11 prints, run here: two definitions are the same body when
+        their name and the syntax tree of everything but the docstring are the
+        same, and they are a duplicate when the two are in different files.
+        """
+        import ast
+        import hashlib
+        found = {}
+        paths = [os.path.join(PLUGIN_DIR, name)
+                 for name in sorted(os.listdir(PLUGIN_DIR)) if name.endswith(".py")]
+        paths.append(os.path.join(ROOT, "pyclassinformer_plugin.py"))
+        for path in paths:
+            with open(path, encoding="utf-8") as handle:
+                tree = ast.parse(handle.read())
+            for node in ast.walk(tree):
+                if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    continue
+                body = node.body
+                if (body and isinstance(body[0], ast.Expr)
+                        and isinstance(body[0].value, ast.Constant)):
+                    body = body[1:]                 # the docstring is not the body
+                digest = hashlib.sha1("".join(ast.dump(item) for item in
+                                              body).encode()).hexdigest()
+                found.setdefault((node.name, digest), set()).add(
+                    os.path.basename(path))
+        return {name: sorted(where) for (name, _digest), where in found.items()
+                if len(where) > 1}
+
+    def section_six_rows(self):
+        """The row numbers §6 of the inventory names as needing a live IDA."""
+        text = self.read(os.path.join("docs", "inventory.md"))
+        start = text.index("## 6. Doubtful")
+        sixth = text[start:text.index("## 7. ", start)]
+        return set(re.findall(r"real IDA, row (9\.\d+)", sixth))
+
+    def rows_named(self, text):
+        """The row ids of ``9.37, 9.39, 9.68 and 9.89-9.92``, ranges expanded."""
+        found = []
+        for part in re.split(r",| and ", text):
+            part = part.strip()
+            match = re.match(r"^(9\.\d+)(?:\s*-\s*9\.(\d+))?$", part)
+            if not match:
+                continue
+            first = match.group(1)
+            found.append(first)
+            if match.group(2):
+                major, minor = first.split(".")
+                for number in range(int(minor) + 1, int(match.group(2)) + 1):
+                    found.append("%s.%d" % (major, number))
+        return found
+
+    def test_every_count_of_section_6_rows_is_the_list_it_names(self):
+        """A sentence that says "six rows" and then lists seven is six of nothing.
+
+        Items 151 and 152 both said "the six rows of §6 that need a live IDA
+        (9.37, 9.39, 9.68 and 9.89-9.92)" -- seven rows, and §6 has seven since
+        round 189 added row 9.92.  The sentence and its own list can be compared,
+        which is what this does for every document (round 198).
+        """
+        expected = self.section_six_rows()
+        self.assertEqual(7, len(expected))
+        seen = 0
+        for name in ("docs/inventory.md", "docs/ida-9.5-api-check.md",
+                     "docs/real-ida-checks.md"):
+            text = " ".join(self.read(name).split())
+            for match in re.finditer(r"([\w-]+) rows? of §6[^()]*?\(([^)]*)\)",
+                                     text):
+                listed = self.rows_named(match.group(2))
+                if not listed:          # prose about the rows, not a list of them
+                    continue
+                self.assertEqual(spelled(match.group(1)), len(listed),
+                                 "{}: {}".format(name, match.group(0)))
+                seen += 1
+        self.assertGreaterEqual(seen, 2, "no sentence counts the §6 rows any more")
+
+    def test_the_probes_are_the_rows_section_6_names(self):
+        """The probe script covers §6's rows, and the document says how many.
+
+        Item 136 said "runs all six probes ... the six rows must be the six §6
+        names (seven since round 189)" -- a sentence counting itself two ways at
+        once, for seven probes that answer seven rows (round 198).
+        """
+        import sys
+        sys.path.insert(0, TOOLS_DIR)
+        import rows_check
+        probed = set(rows_check.probes(ROOT))
+        self.assertEqual(self.section_six_rows(), probed)
+        text = " ".join(self.read(os.path.join("docs", "ida-9.5-api-check.md")).split())
+        self.assertNotIn("runs all six probes", text)
+        self.assertIn("runs every probe", text)
+
+    def test_section_11_names_the_duplicates_the_census_finds(self):
+        """§11's "it prints three names" is a claim about the tree, ungated.
+
+        Round 194's census is printed in the document as a script, and the
+        sentence under it lists what the script answers.  A fourth duplicate --
+        the shape round 194 merged three of -- would leave the sentence short,
+        and nothing would say so (round 198).
+        """
+        found = self.duplicates()
+        self.assertTrue(found, "the census no longer finds a duplicate at all")
+        text = " ".join(self.read(os.path.join("docs", "inventory.md")).split())
+        match = re.search(r"it prints ([\w-]+) names?: (.+?\)\.)", text)
+        self.assertIsNotNone(match, "§11 no longer lists what the census prints")
+        claimed = spelled(match.group(1))
+        named = [word for word in re.findall(r"`([^`]+)`", match.group(2))
+                 if re.match(r"^[A-Za-z_]\w*$", word)]
+        self.assertEqual(claimed, len(named))
+        self.assertEqual(sorted(found), sorted(named))
+        for name, where in found.items():
+            group = re.search(r"`%s` \(([^)]*)\)" % re.escape(name),
+                              match.group(2))
+            self.assertIsNotNone(group, "§11 does not say where {} is".format(name))
+            listed = group.group(1).replace("`", "").replace(" and ", ", ")
+            listed = ["pyclassinformer_plugin.py" if part.strip() == "the plugin"
+                      else part.strip() for part in listed.split(",")]
+            listed = [part for part in listed if part.endswith(".py")]
+            self.assertEqual(where, sorted(listed),
+                             "§11 lists another set of files for " + name)
+
+    def test_a_live_count_of_the_walks_is_the_walks(self):
+        """A sentence that says what the tree *is* has to be the tree's number.
+
+        Item 103 said "The whole tree is 108 findings" twenty-odd rounds after
+        the walks had stopped answering 108.  What a document may say is a
+        *past* measurement ("when the walk landed ... was 108") -- a present-tense
+        count belongs to `counts`, which writes it.  This is the rule: no
+        sentence of the API document claims a whole-tree finding count in the
+        present tense.
+        """
+        text = " ".join(self.read(os.path.join("docs", "ida-9.5-api-check.md")).split())
+        for match in re.finditer(r"the whole tree is \d+ findings", text):
+            self.fail("a live count of the walks: " + match.group(0))
+
+    def test_the_readme_counts_the_features_and_the_rows(self):
+        """Two more copies of a number the tools own, in the README's words.
+
+        "the sixteen features, the entry point of each" is item 66's table, and
+        "of the 140 rows there" is the checklist `tools/rows_check.py` walks --
+        both spelled in the README as well as in the document they describe.
+        """
+        import sys
+        sys.path.insert(0, TOOLS_DIR)
+        import rows_check
+        flat = " ".join(self.read("README.md").split())
+        match = re.search(r"the ([\w-]+) features, the entry point of each", flat)
+        self.assertIsNotNone(match, "the README no longer counts the features")
+        text = self.read(os.path.join("docs", "ida-9.5-api-check.md"))
+        start = text.index("66. **The features")
+        end = text.index("\n67. ", start)
+        rows = re.findall(r"^\s+\| (\d+) \|", text[start:end], re.M)
+        self.assertEqual(int(rows[-1]), spelled(match.group(1)))
+        match = re.search(r"of the (\d+) rows there", flat)
+        self.assertIsNotNone(match, "the README no longer counts the rows")
+        self.assertEqual(len(rows_check.checklist(ROOT)), int(match.group(1)))
+
+    def test_the_readme_counts_the_open_doubts_it_points_at(self):
+        text = " ".join(line.lstrip("# ") for line in
+                        self.read("README.md").split("\n"))
+        text = " ".join(text.split())
+        match = re.search(r"the (\w[\w-]*) open doubts of §6", text)
+        self.assertIsNotNone(match, "the README no longer counts §6's doubts")
+        claimed = spelled(match.group(1))
+        section = self.read(os.path.join("docs", "inventory.md"))
+        start = section.index("## 6. Doubtful")
+        end = section.index("## 7. ", start)
+        rows = [line for line in section[start:end].split("\n")
+                if line.startswith("| ") and "real IDA, row" in line]
+        self.assertEqual(claimed, len(rows))
+
+    def test_the_real_ida_file_lists_the_same_rows(self):
+        text = self.read(os.path.join("docs", "real-ida-checks.md"))
+        flat = " ".join(text.split())
+        match = re.search(r"([\w-]+) rows are open \*doubts about this code\* "
+                          r"rather than questions about IDA -- ([\w.,\s]+?) -- and",
+                          flat)
+        self.assertIsNotNone(match, "the file no longer lists the doubts")
+        claimed = spelled(match.group(1))
+        listed = re.findall(r"9\.\d+", match.group(2))
+        self.assertEqual(claimed, len(listed))
+        # the same sentence counts them a second time, in §6's name
+        second = re.search(r"and they are the ([\w-]+) §6", flat)
+        self.assertIsNotNone(second, "the sentence no longer counts §6")
+        self.assertEqual(claimed, spelled(second.group(1)))
+        rows = set(re.findall(r"^\| (9\.\d+) \|", text, re.M))
+        for number in listed:
+            self.assertIn(number, rows, "row {} is listed and not there".format(number))
+        section = self.read(os.path.join("docs", "inventory.md"))
+        start = section.index("## 6. Doubtful")
+        sixth = section[start:section.index("## 7. ", start)]
+        named = set(re.findall(r"real IDA, row (9\.\d+)", sixth))
+        # §6 has one row more than the file calls a doubt about *this code*:
+        # the row that is a question about IDAPython itself, and the file's own
+        # title for it is where that word is
+        self.assertTrue(set(listed) < named)
+        titles = dict(re.findall(r"^\| (9\.\d+) \| ([^|]+)\|", text, re.M))
+        for number in named - set(listed):
+            self.assertIn("IDAPython", titles[number],
+                          "row {} is in §6 and not called a doubt about this "
+                          "code, and its title does not say why".format(number))
+
+
 class TestTheTestReadme(unittest.TestCase):
     """``tests/README.md`` describes the suite, so it has to know all of it.
 
