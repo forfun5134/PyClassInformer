@@ -458,6 +458,78 @@ class TestTheFunctionsTheDocsName(unittest.TestCase):
 
 
 
+class TestTheFourLists(unittest.TestCase):
+    """Item 164 counts the four lists, and this recounts three of them.
+
+    A question the API document asks over and over is "what is not known yet",
+    and the answer is four lists in two files: what has no implementation (§1 of
+    the inventory), what is hard-coded (§5), what is doubtful (§6), and what the
+    SDK does not answer for (§1 of this document, counted by the checks that
+    print it).  Round 209 wrote them down together -- and a table of counts is
+    exactly the kind of sentence nothing recounts (round 198's lesson).
+    """
+
+    def inventory(self):
+        with open(os.path.join(ROOT, "docs", "inventory.md"),
+                  encoding="utf-8") as handle:
+            return handle.read()
+
+    def rows_of(self, title, following, header):
+        """The data rows of one of the inventory's tables."""
+        text = self.inventory()
+        start = text.index(title)
+        section = text[start:text.index(following, start)]
+        return [line for line in section.split("\n")
+                if line.startswith("| ") and not line.startswith("| ---")
+                and not line.startswith(header)]
+
+    def item(self):
+        """``(the whole item as one line, {name: count})`` from its table."""
+        with open(os.path.join(ROOT, "docs", "ida-9.5-api-check.md"),
+                  encoding="utf-8") as handle:
+            text = handle.read()
+        start = text.index("164. **The four lists")
+        block = text[start:text.index("\n## 5. ", start)]
+        table = {}
+        for line in block.split("\n"):
+            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            if len(cells) < 4 or not cells[2].startswith("**"):
+                continue
+            name = cells[0].strip("* ")
+            number = cells[2].strip("* ")
+            if number.isdigit():
+                table[name] = int(number)
+        return " ".join(block.split()), table
+
+    def test_the_counts_are_the_rows_the_inventory_has(self):
+        counted = {
+            "not implemented": len(self.rows_of("## 1. ", "## 2. ", "| Site")),
+            "hard-coded": len(self.rows_of("## 5. ", "## 6. ", "| Literal")),
+            "doubtful": len(self.rows_of("## 6. ", "## 7. ", "| Doubt")),
+        }
+        self.assertEqual(6, counted["not implemented"])
+        self.assertEqual(24, counted["hard-coded"])
+        self.assertEqual(8, counted["doubtful"])
+        text, table = self.item()
+        self.assertEqual({"not implemented", "hard-coded", "doubtful", "unknown"},
+                         set(table), "item 164's table is another four lists")
+        for name, number in counted.items():
+            self.assertEqual(number, table[name],
+                             "item 164 says %s for %s" % (table[name], name))
+        # the fourth list is the one the SDK comparison prints, so it is added
+        # up here rather than recounted: 207 callables + 90 names + 8 constants
+        self.assertEqual(305, table["unknown"])
+        for number in ("207", "90", "8"):
+            self.assertIn("**%s**" % number, text)
+
+    def test_the_open_doubts_are_the_probes(self):
+        import sys
+        sys.path.insert(0, TOOLS_DIR)
+        import rows_check
+        self.assertEqual(7, len(rows_check.probes(ROOT)))
+        self.assertIn("**7** of them are open", self.item()[0])
+
+
 class TestTheLinesTheDocsCite(unittest.TestCase):
     """A document that writes ``module.py:NNN`` points at a line that is there.
 
