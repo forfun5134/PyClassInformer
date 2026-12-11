@@ -50,9 +50,17 @@ class TestIntegerExpressions(unittest.TestCase):
                             {"OBSOLETE_CH_HAS_DIRTREE": 0x02000000}),
             0x02000000)
 
+    def test_a_typed_cast_of_a_number_is_that_number(self):
+        """Round 218: `ea_t(-1)` (pro.h:523) is a number, in 64 bits."""
+        mask = 0xFFFFFFFFFFFFFFFF
+        self.assertEqual(sdk_check._eval("ea_t(-1)", {}), mask)        # BADADDR
+        self.assertEqual(sdk_check._eval("uval_t(-1)", {}), mask)      # BADIDX
+        self.assertEqual(sdk_check._eval("(ea_t)(-1)", {}), mask)      # the other spelling
+        self.assertEqual(sdk_check._eval("sel_t(0x10)", {}), 0x10)
+        self.assertEqual(sdk_check._eval("ea_t(uval_t(-1))", {}), mask)  # nested
+
     def test_what_is_not_a_number_stays_unresolved(self):
-        self.assertIsNone(sdk_check._eval("(ea_t)(-1)", {}))        # BADADDR
-        self.assertIsNone(sdk_check._eval("uval_t(-1)", {}))        # BADIDX
+        self.assertIsNone(sdk_check._eval("ea_t(SOMETHING_UNKNOWN)", {}))
         self.assertIsNone(sdk_check._eval("SOMETHING_UNKNOWN", {}))
         self.assertIsNone(sdk_check._eval("", {}))
 
@@ -101,8 +109,10 @@ class TestHeaderReader(unittest.TestCase):
         self.assertEqual(values["CH_KEEP"], 0x2)
         self.assertEqual(values["CH_MULTI"], 0x3)
 
-    def test_a_cast_is_not_a_number(self):
-        self.assertNotIn("BADADDR", sdk_check._header_constants(self.sdk))
+    def test_a_cast_is_read_as_its_number(self):
+        """`#define BADADDR ea_t(-1)` used to be unreadable, and is now a value."""
+        self.assertEqual(0xFFFFFFFFFFFFFFFF,
+                         sdk_check._header_constants(self.sdk)["BADADDR"])
 
 
 class TestANameThatIsNotANumber(unittest.TestCase):

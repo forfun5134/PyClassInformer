@@ -1218,12 +1218,58 @@ def check_surface(sdk, verbose=False, strict=True):
 # --------------------------------------------------------------------------
 # constants
 # --------------------------------------------------------------------------
+#: A typed cast of a number, which the headers write and the reader could not
+#: evaluate: ``ea_t(-1)`` (pro.h:523) and ``uval_t(-1)`` (dirtree.hpp:52), in
+#: either spelling -- ``ea_t(-1)`` and ``(ea_t)(-1)``.
+CAST = re.compile(r"\b([A-Za-z_][A-Za-z_0-9]*_t)\s*\(")
+PARENTHESISED_CAST = re.compile(r"\(\s*[A-Za-z_][A-Za-z_0-9]*_t\s*\)\s*\(")
+MASK64 = "18446744073709551615"
+
+
+def _closing_paren(text, opening):
+    """The index of the ``)`` that closes the ``(`` at ``opening``, or ``None``."""
+    depth = 0
+    for index in range(opening, len(text)):
+        if text[index] == "(":
+            depth += 1
+        elif text[index] == ")":
+            depth -= 1
+            if depth == 0:
+                return index
+    return None
+
+
+def _evaluate_casts(expr):
+    """``ea_t(-1)`` is the 64-bit image of ``-1``: a cast is the number.
+
+    The type is dropped and the value wrapped to 64 bits, which is what the
+    model's ``ea_t(-1)`` is (``0xffffffffffffffff``) and what an unsigned C cast
+    does; ``(ea_t)(-1)`` is the same cast, and the loop peels a nested one
+    (``ea_t(uval_t(-1))``).  Round 218: with the cast unread, ``BADADDR`` and
+    ``BADIDX`` were two of the eight names "no header writes", and the header
+    does write both.
+    """
+    for _ in range(5):
+        match = CAST.search(expr) or PARENTHESISED_CAST.search(expr)
+        if match is None:
+            break
+        opening = expr.index("(", match.end() - 1)
+        closing = _closing_paren(expr, opening)
+        if closing is None:
+            break
+        expr = (expr[:match.start()]
+                + "((%s) & %s)" % (expr[opening + 1:closing], MASK64)
+                + expr[closing + 1:])
+    return expr
+
+
 def _eval(expr, known):
     """Evaluate a C/Python integer expression over already-known names."""
     expr = re.sub(r"\b(0[xX][0-9a-fA-F]+|\d+)[uUlL]+\b", r"\1", expr.strip())
     expr = re.sub(r"0[xX][0-9a-fA-F]+", lambda m: str(int(m.group(0), 16)), expr)
     # the .py layer re-states a number as ``_ida_kernwin.NAME``: drop the prefix
     expr = re.sub(r"\b_ida_[a-z_0-9]+\.", "", expr)
+    expr = _evaluate_casts(expr)
     expr = expr.rstrip(",").strip()
     if not expr or not re.fullmatch(r"[0-9a-fA-FxX()|&~<>+\-*/% \tA-Za-z_]+", expr):
         return None
@@ -1413,17 +1459,16 @@ def _header_constants(sdk):
 
 
 #: The model's uppercase names that no header gives a number to, and why each is
-#: allowed to be there.  Two are IDA's, written in the header as a typed cast
-#: this reader does not evaluate; the other six are the model's own switch
-#: values, which IDA never had.  Without this table an unresolvable name was
+#: allowed to be there.  All six are the model's own switch values, which IDA
+#: never had -- ``BADADDR`` and ``BADIDX`` were the other two until round 218,
+#: when ``_evaluate_casts()`` learned that ``ea_t(-1)`` (pro.h:523) is a number
+#: and both agreed with the model.  Without this table an unresolvable name was
 #: only *printed*: a misspelled IDA constant (``KIND_COD``) is unresolvable in
 #: exactly the way the model's own names are, so the check that "every uppercase
 #: name is accounted for" passed with a typo in it -- while the list that
 #: explained nothing looked the same as the list that explained everything
 #: (round 185).
 UNRESOLVED = {
-    "BADADDR": "pro.h:523 writes it as `ea_t(-1)`, a typed cast this reader does not evaluate",
-    "BADIDX": "dirtree.hpp:52 writes it as `uval_t(-1)`, a typed cast",
     "KIND_CODE": "the model's own item kind (image.py), not IDA's",
     "KIND_DATA": "the model's own item kind (image.py), not IDA's",
     "KIND_STRUCT": "the model's own item kind (image.py), not IDA's",

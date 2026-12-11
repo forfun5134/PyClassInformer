@@ -560,6 +560,112 @@ def python_guesses(text):
     return sorted(set(found))
 
 
+def test_catalogue(tests_dir):
+    """``{file: every test name and class the file defines}``."""
+    found = {}
+    for path in sorted(os.listdir(tests_dir)):
+        if not path.endswith(".py"):
+            continue
+        tree = ast.parse(read(os.path.join(tests_dir, path)))
+        found[path] = {node.name for node in ast.walk(tree)
+                       if isinstance(node, (ast.FunctionDef, ast.ClassDef))}
+    return found
+
+
+def five_test_complaints(text, tests_dir):
+    """``[(row, what)]``: §5's fifth column, read against the tests it names.
+
+    The column was prose for eight rounds: it says *which* test holds each
+    bound (`test_ui.py` `test_a_long_name_is_shortened_but_stays_unique`), and
+    nothing answered whether that test is still there, or whether
+    ``test_rtti.py:531`` is still the line the row means.  A renamed test or a
+    shifted file leaves the row claiming a proof it no longer has -- the shape
+    of round 209's two rows that described code that was not there (round 218).
+    """
+    catalogue = test_catalogue(tests_dir)
+    stems = {path[:-3] for path in catalogue}
+    complaints = []
+    for index, cells in enumerate(section_five(text), 1):
+        tokens = re.findall(r"`([^`]+)`", cells[4])
+        files, pool = set(), set()
+        for token in tokens:
+            base = token[:-3] + ".py" if token.endswith(".py") else token + ".py"
+            if base in catalogue:
+                files.add(base)
+                pool |= catalogue[base]
+        for token in tokens:
+            if token.endswith(".py") or token in stems or ":" in token:
+                continue
+            if token.startswith("test_") and token not in pool:
+                complaints.append((index, "no such test: " + token))
+            elif token.startswith("Test") and token not in pool:
+                complaints.append((index, "no such class: " + token))
+        for match in re.finditer(r"`?(test_[a-z_0-9]+)\.py:(\d+)(?:-(\d+))?", cells[4]):
+            name = match.group(1) + ".py"
+            if name not in catalogue:
+                complaints.append((index, "no such file: " + name))
+                continue
+            lines = read(os.path.join(tests_dir, name)).split("\n")
+            low = int(match.group(2))
+            high = int(match.group(3) or low)
+            if high > len(lines):
+                complaints.append((index, "line past the end of %s: %d" % (name, high)))
+                continue
+            text_of = [lines[number - 1].strip() for number in range(low, high + 1)]
+            if not any(line and not line.startswith("#") for line in text_of):
+                complaints.append((index, "%s:%d holds no code" % (name, low)))
+    return complaints
+
+
+class TestTheTestsSectionFiveNames(unittest.TestCase):
+    """§5's fifth column names the test that holds each bound (round 218).
+
+    The first column was compared with the code in round 199 and the site of
+    each row in round 209; the *test* the row offers as its proof was never
+    read.  24 rows name 30 test files, functions, classes and line numbers, and
+    every one of them is asked here for the thing it claims.
+    """
+
+    def setUp(self):
+        self.text = read(os.path.join(ROOT, "docs", "inventory.md"))
+        self.tests = os.path.join(ROOT, "tests")
+
+    def test_every_test_the_table_names_is_there(self):
+        complaints = five_test_complaints(self.text, self.tests)
+        self.assertEqual([], complaints)
+
+    def test_the_walk_reads_every_row(self):
+        rows = section_five(self.text)
+        self.assertEqual(24, len(rows))
+        named = [cells for cells in rows if "test_" in cells[4] or "Test" in cells[4]]
+        self.assertGreaterEqual(len(named), 20)
+
+    def test_a_row_whose_test_is_gone_is_refused(self):
+        broken = self.text.replace("`test_the_record_says_what_it_is`",
+                                   "`test_the_record_says_what_it_was`", 1)
+        self.assertIn("test_the_record_says_what_it_was", broken)
+        complaints = five_test_complaints(broken, self.tests)
+        self.assertEqual(1, len(complaints), complaints)
+        self.assertIn("no such test: test_the_record_says_what_it_was", complaints[0][1])
+
+    def test_a_row_whose_file_is_gone_is_refused(self):
+        #: split so that the citation walk of `tools/sdk_check.py` does not read
+        #: this doctored name as a citation of a file of the SDK
+        missing = "test_notations" + ".py:1072"
+        broken = self.text.replace("`test_annotation.py:1072`", "`" + missing + "`", 1)
+        complaints = five_test_complaints(broken, self.tests)
+        self.assertEqual(1, len(complaints), complaints)
+        self.assertIn("no such file: test_notations.py", complaints[0][1])
+
+    def test_a_line_past_the_end_is_refused(self):
+        #: split for the same reason as the file name above
+        too_far = "`test_rtti.py:" + "999999`"
+        broken = self.text.replace("`test_rtti.py:531`", too_far, 1)
+        complaints = five_test_complaints(broken, self.tests)
+        self.assertEqual(1, len(complaints), complaints)
+        self.assertIn("past the end of test_rtti.py", complaints[0][1])
+
+
 class TestTheValuesOfSectionFive(unittest.TestCase):
     """§5 quotes each number twice: once in the code, once in its table.
 
