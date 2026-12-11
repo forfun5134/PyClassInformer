@@ -915,14 +915,14 @@ class TestTheMenuWalk(QtTestCase):
         which is what the caller prints (round 158: this handler never ran).
         """
         import pyclassinformer.qtutils as qtutils
-        self.install_menus([_Menu("Plugins", ["PyClassInformer: Export RTTI report as text."],
+        self.install_menus([_Menu("Plugins", ["PyClassInformer: Export RTTI report as text..."],
                                   title_error=RuntimeError("no title"))])
         self.assertEqual(qtutils.menus_holding("PyClassInformer"),
-                         [("", ["PyClassInformer: Export RTTI report as text."])])
+                         [("", ["PyClassInformer: Export RTTI report as text..."])])
 
     def test_two_wrappers_of_one_menu_are_one_answer(self):
         import pyclassinformer.qtutils as qtutils
-        texts = ["PyClassInformer: Export RTTI report as text."]
+        texts = ["PyClassInformer: Export RTTI report as text..."]
         self.install_menus([_Menu("Plugins", texts), _Menu("Plugins", texts)])
         self.assertEqual(qtutils.menus_holding("PyClassInformer"), [("Plugins", texts)])
 

@@ -1,7 +1,7 @@
 """The open questions of `docs/real-ida-checks.md`, as one script to run inside IDA.
 
 `docs/real-ida-checks.md` has rows for everything only a real IDA can answer, and
-§6 of `docs/inventory.md` names the six of them that are still open as *doubts*
+§6 of `docs/inventory.md` names the seven of them that are still open as *doubts*
 about this code.  A row is prose a person has to turn into a session; this file
 is that session, once, in the form of evidence: run it with *File > Script file*
 in a database that has MSVC RTTI, and paste what it prints into the row it names.

@@ -1,4 +1,4 @@
-"""The four walks ``docs/inventory.md`` is written from, as a check.
+"""The six walks ``docs/inventory.md`` is written from, as a check.
 
 Round 163 wrote that file by walking the source four ways -- the comments that
 admit something, the syntax tree, the call graph, the literals that bound

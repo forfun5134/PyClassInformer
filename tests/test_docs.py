@@ -608,6 +608,67 @@ def spelled(word):
     return None
 
 
+class TestTheCountsTheToolsState(unittest.TestCase):
+    """The tools and the documents agree about how many walks there are.
+
+    Round 201 found the count stale in four places at once: the tool's own
+    docstring still called itself "the four walks" (it runs six), §9's heading
+    said "The four walks, as a table" (it has six subsections), the sentence
+    after the table called the coverage commands "the two walks this file is
+    made of", and `tools/ida_probe.py` said §6 "names the six of them" for the
+    seven rows it probes.  `internet_check.KINDS` is the number the code has;
+    the documents may not disagree with it, and a count in a docstring is the
+    hardest kind to notice, because nothing reads a docstring.
+    """
+
+    def walks(self):
+        """The number of walks the tool runs."""
+        import sys
+        sys.path.insert(0, TOOLS_DIR)
+        import inventory_check
+        return len(inventory_check.KINDS)
+
+    def test_the_tools_docstring_counts_the_walks_it_runs(self):
+        with open(os.path.join(TOOLS_DIR, "inventory_check.py"),
+                  encoding="utf-8") as handle:
+            first = handle.readline()
+        match = re.search(r"The ([\w-]+) walks", first)
+        self.assertIsNotNone(match, "the tool no longer says how many walks it has")
+        self.assertEqual(self.walks(), spelled(match.group(1)))
+
+    def test_the_section_that_tabulates_them_counts_them(self):
+        text = read(os.path.join("docs", "inventory.md"))
+        match = re.search(r"^## 9\. The ([\w-]+) walks, as a table", text, re.M)
+        self.assertIsNotNone(match, "§9 no longer says how many walks it has")
+        self.assertEqual(self.walks(), spelled(match.group(1)))
+        # ... and its sentences, which are the same number written again
+        flat = " ".join(text.split())
+        for match in re.finditer(r"What the ([\w-]+) walks do \*\*not\*\* cover", flat):
+            self.assertEqual(self.walks(), spelled(match.group(1)))
+
+    def test_the_README_and_the_API_document_count_them_too(self):
+        flat = " ".join(read("README.md").split())
+        match = re.search(r"runs the ([\w-]+) walks of", flat)
+        self.assertIsNotNone(match, "the README no longer counts the walks")
+        self.assertEqual(self.walks(), spelled(match.group(1)))
+        flat = " ".join(read(os.path.join("docs",
+                                              "ida-9.5-api-check.md")).split())
+        match = re.search(r"inventory_check\.py` runs ([\w-]+) walks", flat)
+        self.assertIsNotNone(match, "the API document no longer counts the walks")
+        self.assertEqual(self.walks(), spelled(match.group(1)))
+
+    def test_the_probe_script_counts_the_rows_it_probes(self):
+        """`tools/ida_probe.py` says how many of §6's rows are open doubts."""
+        import sys
+        sys.path.insert(0, TOOLS_DIR)
+        import rows_check
+        with open(os.path.join(TOOLS_DIR, "ida_probe.py"), encoding="utf-8") as handle:
+            text = " ".join(handle.read().split())
+        match = re.search(r"names the ([\w-]+) of them that are still open", text)
+        self.assertIsNotNone(match, "the probe script no longer counts §6's rows")
+        self.assertEqual(len(rows_check.probes(ROOT)), spelled(match.group(1)))
+
+
 class TestTheLoadsOwnLines(unittest.TestCase):
     """Row 9.77 tells a user to paste "four to eight lines"; this counts them.
 
