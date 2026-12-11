@@ -1109,6 +1109,8 @@ class TestTheAnswersNobodyReads(unittest.TestCase):
         sdk_check.UNREAD_LOCAL.clear()
         self.saved_package = sdk_check.PACKAGE_DIR
         sdk_check.PACKAGE_DIR = self.source_root
+        self.saved_method = dict(sdk_check.UNREAD_METHOD)
+        sdk_check.UNREAD_METHOD.clear()
         self.saved_modules = sdk_check.shipped_modules
         sdk_check.shipped_modules = lambda sdk: {"ida_kernwin"}
 
@@ -1119,6 +1121,8 @@ class TestTheAnswersNobodyReads(unittest.TestCase):
         sdk_check.UNREAD_LOCAL.clear()
         sdk_check.UNREAD_LOCAL.update(self.saved_local)
         sdk_check.PACKAGE_DIR = self.saved_package
+        sdk_check.UNREAD_METHOD.clear()
+        sdk_check.UNREAD_METHOD.update(self.saved_method)
         sdk_check.shipped_modules = self.saved_modules
         shutil.rmtree(self.root)
         shutil.rmtree(self.source_root)
@@ -1206,6 +1210,41 @@ class TestTheAnswersNobodyReads(unittest.TestCase):
             "helper.helper(1)\n")
         self.assertEqual(0, status)
         self.assertIn("1 of the package's own over 1", out)
+
+    def test_a_method_of_the_class_is_read_too(self):
+        """The third shape of call: `self.helper()`, resolved in its own class."""
+        sdk_check.UNREAD_METHOD.pop("Holder.helper", None)
+        self.addCleanup(sdk_check.UNREAD_METHOD.pop, "Holder.helper", None)
+        status, out = self.run_check(
+            "class Holder(object):\n"
+            "    def helper(self):\n"
+            "        return 1\n"
+            "    def run(self):\n"
+            "        self.helper()\n")
+        self.assertEqual(1, status)
+        self.assertIn("Holder.helper", out)
+
+    def test_a_method_with_a_reason_passes(self):
+        sdk_check.UNREAD_METHOD["Holder.helper"] = "the sentence is inside"
+        self.addCleanup(sdk_check.UNREAD_METHOD.pop, "Holder.helper", None)
+        status, out = self.run_check(
+            "class Holder(object):\n"
+            "    def helper(self):\n"
+            "        return 1\n"
+            "    def run(self):\n"
+            "        self.helper()\n")
+        self.assertEqual(0, status)
+        self.assertIn("1 of its methods over 1", out)
+
+    def test_a_method_this_class_does_not_define_is_not_its_answer(self):
+        """`self.Refresh()` is `Choose`'s, and `self.hook()` another module's."""
+        status, out = self.run_check(
+            "class Holder(object):\n"
+            "    def run(self):\n"
+            "        self.Refresh()\n"
+            "        self.hook()\n")
+        self.assertEqual(0, status)
+        self.assertIn("0 of its methods", out)
 
     def test_an_import_inside_a_block_is_read_too(self):
         """`method_classifier` imports two modules under `if tree_categorize:`."""

@@ -1532,6 +1532,68 @@ UNREAD_LOCAL = {
 }
 
 
+#: The answers of the package's own *methods* that are thrown away, and why.
+#:
+#: The third shape of call: ``self.method()`` / ``cls.method()`` inside one of
+#: the package's classes.  Resolved against the class the call sits in, so a Qt
+#: method (``self.Refresh()``), a method of another class and a name that is not
+#: defined in this file are none of this walk's business.
+UNREAD_METHOD = {
+    "mc_tree_t.add_item":
+        "both answers are read inside it: a folder the cursor cannot enter and "
+        "an entry that cannot be linked each print one line per answer and per "
+        "database (round 138), and the row stays in the list either way",
+    "pci_plugin_t.make_the_menu":
+        "the answer is recorded and said inside: `_MENU_ANSWER` keeps the first "
+        "answer of the session for the report, and a refused creation prints "
+        "the line that says the entries have nowhere to go",
+}
+
+
+def answers_inside(node):
+    """Does this ``def`` answer anything?  The rule of `returns_a_value`.
+
+    ``return None`` answers nothing, and so does a function with no ``return``
+    at all: the question is whether a caller *could* read something here.
+    """
+    for sub in ast.walk(node):
+        if not isinstance(sub, ast.Return) or sub.value is None:
+            continue
+        if isinstance(sub.value, ast.Constant) and sub.value.value is None:
+            continue
+        return True
+    return False
+
+
+def method_discards():
+    """``(file, line, Class.method)`` for every dropped call of a method.
+
+    Only a method the same class defines is resolved: ``self.Refresh()`` is
+    `Choose`'s, ``self.hook()`` comes from another module's class, and neither
+    can be answered from this file's own text.
+    """
+    dropped = []
+    for path in plugin_sources():
+        tree = ast.parse(read_text(path))
+        for cls in [n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)]:
+            methods = {m.name: m for m in cls.body if isinstance(m, ast.FunctionDef)}
+            for method in methods.values():
+                for sub in ast.walk(method):
+                    if not (isinstance(sub, ast.Expr)
+                            and isinstance(sub.value, ast.Call)):
+                        continue
+                    func = sub.value.func
+                    if not isinstance(func, ast.Attribute) \
+                            or not isinstance(func.value, ast.Name):
+                        continue
+                    if func.value.id not in ("self", "cls") or func.attr not in methods:
+                        continue
+                    if answers_inside(methods[func.attr]):
+                        dropped.append((os.path.basename(path), sub.value.lineno,
+                                        cls.name + "." + func.attr))
+    return dropped
+
+
 def local_discards():
     """``(file, line, module, function)`` for every dropped call of the package.
 
@@ -1671,6 +1733,16 @@ def check_answers(sdk, verbose=False):
         if key not in local:
             problems.append("%s is in UNREAD_LOCAL and no call of it drops the "
                             "answer any more" % key)
+    methods = {}
+    for name, lineno, key in method_discards():
+        methods.setdefault(key, []).append((name, lineno))
+        if key not in UNREAD_METHOD:
+            problems.append("%s:%d calls %s, which returns a value, and keeps "
+                            "nothing" % (name, lineno, key))
+    for key in sorted(UNREAD_METHOD):
+        if key not in methods:
+            problems.append("%s is in UNREAD_METHOD and no call of it drops the "
+                            "answer any more" % key)
     unexplained = [p for p in problems if "keeps nothing" in p]
     stale = [p for p in problems if "any more" in p]
     for problem in problems:
@@ -1679,13 +1751,20 @@ def check_answers(sdk, verbose=False):
         for key in sorted(seen):
             print("    %-38s %d call(s): %s" % (key, len(seen[key]),
                                                 UNREAD.get(key, "NO REASON")))
-    keys = len(seen) + len(local)
+        for key in sorted(local):
+            print("    %-38s %d call(s): %s" % (key, len(local[key]),
+                                                UNREAD_LOCAL.get(key, "NO REASON")))
+        for key in sorted(methods):
+            print("    %-38s %d call(s): %s" % (key, len(methods[key]),
+                                                UNREAD_METHOD.get(key, "NO REASON")))
+    keys = len(seen) + len(local) + len(methods)
     print("answers: %d dropped answers of IDA's over %d calls, %d of the "
-          "package's own over %d; %d of the %d keys have a reason, %d do not; "
-          "%d entries no longer apply"
+          "package's own over %d functions and %d of its methods over %d; "
+          "%d of the %d keys have a reason, %d do not; %d entries no longer "
+          "apply"
           % (documented, len(seen), sum(len(v) for v in local.values()),
-             len(local), keys - len(unexplained), keys, len(unexplained),
-             len(stale)))
+             len(local), sum(len(v) for v in methods.values()), len(methods),
+             keys - len(unexplained), keys, len(unexplained), len(stale)))
     return 1 if problems else 0
 
 
