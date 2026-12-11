@@ -666,8 +666,10 @@ def _reach(reason, pairs):
                          reason)
 
 
-#: The answer every one of the fifty-two unreached definitions gets: what calls
-#: it, if anything does.  A callback of IDA is called by name; a protocol method
+#: The answer every unreached definition gets: what calls it, if anything does.
+#: The count is §4's to state (round 198: this comment carried a second copy of
+#: it, and a walk that grows would leave the comment naming a number that is no
+#: longer the walk's).  A callback of IDA is called by name; a protocol method
 #: by Python; a seam by a test -- and a name none of those calls would be dead.
 ACCOUNTED.update(_reach(
     "The ``chooser_t`` callback of that name: IDA calls it, no line of this "

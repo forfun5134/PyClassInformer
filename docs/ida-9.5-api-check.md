@@ -4476,7 +4476,11 @@ them was a wrong *explanation* rather than a wrong call.
      `tests/test_inventory_check.py` holds the walk on a throwaway tree: a
      definition nobody calls, one called by name, one called as an attribute,
      and a callback no line calls (a finding, and the reason the walk exists).
-     The whole tree is 108 findings, 108 answered, 0 unaccounted, 0 stale.
+     When the walk landed (round 167) the whole tree was 108 findings, 108
+     answered, 0 unaccounted, 0 stale; the count is `counts`' now (§9 of the
+     inventory, written by the tool), because a round that adds a finding would
+     leave a sentence like this one naming the number it had before (round 198:
+     it said 108 long after the walks had stopped answering 108).
 
 104. **The two files of open questions, held together (round 168).** Item 66's
      table ends in a column of *questions*, and `docs/real-ida-checks.md` is
@@ -4652,12 +4656,13 @@ them was a wrong *explanation* rather than a wrong call.
 
      The model grew both (`get_chooser_obj()` answers from the choosers the tests
      built, `Functions()` filters `image.IMAGE.funcs`), and
-     `tests/test_ida_probes.py` now runs all six probes where no IDA is: each must
-     answer, each must print the `[row 9.x]` it belongs to, and the six rows must
-     be the six §6 names (seven since round 189, which added row 9.92 --
-     item 136).  That is the gate the probe needed from the day it was
-     written -- "it only runs inside IDA" was a reason to test it against the
-     model, not a reason not to.
+     `tests/test_ida_probes.py` now runs every probe where no IDA is: each must
+     answer, each must print the `[row 9.x]` it belongs to, and the rows they
+     answer must be the rows §6 names -- six when this round wrote it, seven
+     since round 189 added the probe for row 9.92 (item 136).  That is the
+     gate the probe needed from the day it was written -- "it only runs
+     inside IDA" was a reason to test it against the model, not a reason not
+     to.
 
 110. **The suite looking at itself (round 176).** Every round of this series
      asked a question of the *code*; none had asked one of `tests/`, which is
@@ -5621,7 +5626,7 @@ them was a wrong *explanation* rather than a wrong call.
      `_REGISTER_FAILED` sets are per-module records whose comments name each
      other, and `config.rtti` -- the only option with a single consumer -- is
      the master switch of `pyclassinformer.py:114`.  What is left is what
-     cannot be settled offline and is written down as such: the six rows of §6
+     cannot be settled offline and is written down as such: the seven rows of §6
      that need a live IDA (9.37, 9.39, 9.68 and 9.89-9.92), the six
      `ImportError` shims that only run on a Python old enough to need them, the
      handlers that stay silent because the UI may already be gone, and the one
@@ -5677,7 +5682,7 @@ them was a wrong *explanation* rather than a wrong call.
      slots of a vtable*, and merging the three into one name would say the two
      are one limit, which they are not.
 
-     The rest of the fourth pass found nothing to change: the six rows of §6
+     The rest of the fourth pass found nothing to change: the seven rows of §6
      still need a live IDA (9.37, 9.39, 9.68, 9.89-9.92), the six `ImportError`
      shims still run only on a Python old enough to need them, the handlers that
      stay silent still do because the UI may already be gone, and item 147's
@@ -5688,6 +5693,57 @@ them was a wrong *explanation* rather than a wrong call.
      number), one command (`branches`) and one test class are new, no statement
      of the package changed, and §10's table is now written by the tool that
      compares it.
+
+153. **The counts the prose spells, and three that were wrong (round 198).**
+     Round 198 asked the same question a fifth time, and the answer was the
+     class round 197 had opened and left half-done: a number in a sentence.  §10
+     was one; this round is the rest, and three of them were **wrong**, not just
+     ungated.
+
+     The first is a count that disagrees with its own list.  Items 151 and 152
+     each said six rows and then listed seven (9.37, 9.39, 9.68 and a range of
+     9.89-9.92) -- three plus four -- where §6 has had seven since round 189
+     added row 9.92.  The second is the same shape one item earlier: item 136
+     counted the probe script's probes twice in one sentence, six and then seven,
+     for a script that has had one probe per row §6 names since that round.  The
+     third said what the tree *is*: item 103's present tense claimed 108
+     findings, 108 answered, 0 unaccounted, 0 stale, sixteen findings after the
+     walks had stopped answering 108 -- and a present-tense count is the one
+     shape a document may not carry, because `counts` is what says it.
+
+     All three are rewritten, and the rule behind them is a test.
+     `tests/test_docs.TestTheCountsWrittenInWords` reads counts **spelled in
+     words** as well as written in digits: §4's "**fifty-two**" against the reach
+     walk, its six-part breakdown ("twenty chooser callbacks, three dirtree
+     callbacks, four `activate()` handlers, `updated_actions()` and
+     `ready_to_run()`, seven by protocol, sixteen seams") against the categories
+     §9.6's answers fall into, item 103's table of the same six numbers, item
+     66's "**Sixteen** features" and its numbered rows, the README's copies of
+     16 and of the checklist's 140 rows and of §6's seven doubts, §11's "it
+     prints three names" and the files each of the three is in, and
+     `docs/real-ida-checks.md`'s six against the seven §6 names -- the difference
+     being the row whose title says IDAPython, which is a question about the API
+     and not a doubt about this code.  Each was checked by breaking it: a
+     `fifty-three`, a `Seventeen`, a `19` in item 103's table, a `six` in the §6
+     sentence -- every one fails, and the message names the sentence.
+
+     The tool lost a copy too: `tools/inventory_check.py`'s comment over the
+     reach reasons said "the fifty-two unreached definitions", a third copy of a
+     number §4 already states.  §11 of the inventory says the same sentence as a
+     rule: a number a document can compute is a number the document should
+     compute.
+
+     Two lines of `tests/` went with it, found by running the linter over the
+     whole repository rather than over the package alone: `harness.reset()` made
+     the same import twice in one function (the first one read by nothing), and a
+     test dropped the parser's answer into a name nothing read.  Neither changed
+     an answer; both are the kind of line a linter would have named for any round
+     that ran it, which is why the round that ran it names them.
+
+     The numbers: 1861 tests became 1873, all twelve in `tests/test_docs.py`; no
+     statement of the package changed, so the coverage is the run of round 197
+     (5803 / 99, 2328 / 142, 97%) and the walks, the citations and the counts are
+     where that round left them.
 
 ## 5. The message channel (`print`)
 
