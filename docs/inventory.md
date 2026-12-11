@@ -221,6 +221,18 @@ other for two numbers -- the load order IDA's `require()` chain gives them is no
 worth that -- so `tests/test_colors.py` holds the five equal to the names
 instead, and holds that the dark colour is not a default anywhere (round 190).
 
+Round 197 found the same number copied into *prose*: `pci_port.py:44` and
+`pci_report.py:55` both say "the 8192-slot limit", and 8192 is the default of the
+first row above.  Nothing compared the sentence with the default, so a round that
+changed `max_entries` would leave two documents naming a limit the walk no longer
+has -- the shape of round 196's `False` fallback, one layer out.
+`tests/test_hygiene.TestTheNumberInTheSentence` reads the default out of the
+syntax tree and every "the N-slot limit" out of those two files, and a `4096` in
+either sentence fails it.  The three 8192s stay three, which is what this table
+has said since round 192: they are three limits (the slots of a vtable, the bytes
+of a name, and the bytes of a name again for its length), and one name for them
+would say the last two are the first.
+
 ## 6. Doubtful, and what would settle it
 
 These are the places where the plugin does something defensible that no test can
@@ -243,21 +255,21 @@ which of them are still open after round 165.
 
 ## 7. What this did to the numbers
 
-| Figure | Round 163 | Round 164 | Round 165 | Round 166 | Round 167 | Round 168 | Round 169 | Round 170 | Round 171 | Round 172 | Round 173 | Round 174 | Round 175 | Round 176 | Round 177 | Round 178 | Round 179 | Round 180 | Round 181 | Round 182 | Round 183 | Round 184 | Round 185 | Round 186 | Round 187 | Round 188 | Round 189 | Round 190 | Round 191 | Round 192 | Round 193 | Round 194 | Round 195 | Round 196 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| tests | 1560 | 1565 | 1572 | 1606 | 1610 | 1621 | 1626 | 1629 | 1634 | 1637 | 1641 | 1643 | 1646 | 1650 | 1658 | 1667 | 1679 | 1687 | 1692 | 1697 | 1709 | 1711 | 1714 | 1723 | 1731 | 1750 | 1771 | 1791 | 1820 | 1825 | 1836 | 1838 | 1845 | 1850 |
-| statements / missed | 5806 / 181 | 5806 / 181 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5812 / 153 | 5814 / 148 | 5814 / 148 | 5814 / 148 | 5823 / 148 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5819 / 109 | 5819 / 109 | 5811 / 100 | 5804 / 99 | 5803 / 99 | 5803 / 99 |
-| branches / partial | 2338 / 175 | 2338 / 175 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 168 | 2340 / 168 | 2340 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2342 / 156 | 2342 / 156 | 2334 / 145 | 2328 / 142 | 2328 / 142 | 2328 / 142 |
-| coverage | 95% | 95% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 97% | 97% | 97% | 97% | 97% | 97% |
-| `except` handlers never entered (of them silent) | 21 (15) | 21 (15) | 15 (9) | 15 (9) | 15 (9) | 15 (9) | 10 (4) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) |
-| silent handlers on the list | 92 | 92 | 98 | 98 | 98 | 98 | 98 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 |
-| findings of the walks (of them accounted for) | -- | -- | -- | 56 (56) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 113 (113) | 113 (113) | 124 (124) |
-| citations into the SDK, resolved | 1254 | 1257 | 1257 | 1283 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1324 | 1324 | 1324 | 1324 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1330 | 1335 | 1335 | 1335 | 1340 (267 into code) | 1361 (288 into code) | 1364 (289 into code) | 1374 (289 into code) | 1380 (289 into code) |
-| uppercase names of the model accounted for | 269 integers | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) |
-| names of the model against the SDK (not in it / unexplained) | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) |
-| rows of `docs/real-ida-checks.md` (of them cited) | -- | -- | 137 (23) | 137 (23) | 137 (23) | 138 (27) | 138 (27) | 138 (27) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 140 (29) | 140 (29) | 140 (29) | 140 (29) | 140 (29) | 140 (30) | 140 (30) | 140 (30) |
-| open doubts with a probe in `tools/ida_probe.py` | -- | -- | -- | -- | -- | -- | -- | -- | 0 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 |
-| definitions whose body no measured line reaches (of them removed) | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | 0 (1) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) |
+| Figure | Round 163 | Round 164 | Round 165 | Round 166 | Round 167 | Round 168 | Round 169 | Round 170 | Round 171 | Round 172 | Round 173 | Round 174 | Round 175 | Round 176 | Round 177 | Round 178 | Round 179 | Round 180 | Round 181 | Round 182 | Round 183 | Round 184 | Round 185 | Round 186 | Round 187 | Round 188 | Round 189 | Round 190 | Round 191 | Round 192 | Round 193 | Round 194 | Round 195 | Round 196 | Round 197 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| tests | 1560 | 1565 | 1572 | 1606 | 1610 | 1621 | 1626 | 1629 | 1634 | 1637 | 1641 | 1643 | 1646 | 1650 | 1658 | 1667 | 1679 | 1687 | 1692 | 1697 | 1709 | 1711 | 1714 | 1723 | 1731 | 1750 | 1771 | 1791 | 1820 | 1825 | 1836 | 1838 | 1845 | 1850 | 1861 |
+| statements / missed | 5806 / 181 | 5806 / 181 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5812 / 153 | 5814 / 148 | 5814 / 148 | 5814 / 148 | 5823 / 148 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5819 / 109 | 5819 / 109 | 5811 / 100 | 5804 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 |
+| branches / partial | 2338 / 175 | 2338 / 175 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 168 | 2340 / 168 | 2340 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2342 / 156 | 2342 / 156 | 2334 / 145 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 |
+| coverage | 95% | 95% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 97% | 97% | 97% | 97% | 97% | 97% | 97% |
+| `except` handlers never entered (of them silent) | 21 (15) | 21 (15) | 15 (9) | 15 (9) | 15 (9) | 15 (9) | 10 (4) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) |
+| silent handlers on the list | 92 | 92 | 98 | 98 | 98 | 98 | 98 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 |
+| findings of the walks (of them accounted for) | -- | -- | -- | 56 (56) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 113 (113) | 113 (113) | 124 (124) | 124 (124) |
+| citations into the SDK, resolved | 1254 | 1257 | 1257 | 1283 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1324 | 1324 | 1324 | 1324 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1330 | 1335 | 1335 | 1335 | 1340 (267 into code) | 1361 (288 into code) | 1364 (289 into code) | 1374 (289 into code) | 1380 (289 into code) | 1380 (289 into code) |
+| uppercase names of the model accounted for | 269 integers | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) |
+| names of the model against the SDK (not in it / unexplained) | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) |
+| rows of `docs/real-ida-checks.md` (of them cited) | -- | -- | 137 (23) | 137 (23) | 137 (23) | 138 (27) | 138 (27) | 138 (27) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 140 (29) | 140 (29) | 140 (29) | 140 (29) | 140 (29) | 140 (30) | 140 (30) | 140 (30) | 140 (30) |
+| open doubts with a probe in `tools/ida_probe.py` | -- | -- | -- | -- | -- | -- | -- | -- | 0 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 |
+| definitions whose body no measured line reaches (of them removed) | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | 0 (1) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) |
 
 Round 163's nine tests are the two of the hygiene rule, the three of
 `MAX_BASE_CLASSES` and the four of the tree's callbacks; the fifteen statements
@@ -355,6 +367,24 @@ of line that no gate asked about before.  `docs/ida-9.5-api-check.md` grew by on
 item and item 102's table and §9's counts were rewritten by
 `inventory_check.py counts --update`; the citations grew by six as the new
 sentences learned the header lines they name.
+
+Round 197 changed no statement of the package: it changed what the *documents*
+are held to.  §10 of this file was a table a person measured in round 193, and
+by round 196 it said 145 half-taken branches where the run printed 142, with
+three rows wrong in both columns; nothing compared it, so nothing said so.  The
+table is written by `inventory_check.py branches --update --coverage <json>` now
+-- one row per module, three columns (the lines no run executes, the branches
+half-taken, and the arcs landing on a line no run executes) -- and this tree's
+run is 99 / 142 / 83.  The 83 were read one by one: every one is an early
+`return` for a call that refused, a `counters = {}` after the report path
+raised, a `pass` after a damaged structure, the `__main__` guard, or the
+`ImportError` shim, which is the two kinds §10 already argues.  The second
+change is a number in prose: two files say "the 8192-slot limit" and nothing
+compared the sentence with the default it describes, so
+`TestTheNumberInTheSentence` does.  Eleven tests are new (eight of the command,
+one that §10's rows are the package's modules, two of the sentence), which is
+1850 became 1861, and the walks, the citations and the counts are where round
+196 left them.
 
 ## 8. What the gate now holds
 
@@ -912,25 +942,47 @@ row 9.91 of `docs/real-ida-checks.md` whatever the coverage says.
 Statement coverage says which lines never ran; it says nothing about the *other
 half* of a condition that only ever went one way -- a `try` that never raised, a
 name that always started with its prefix, a type that was always a structure.
-Round 193 measured that side with `coverage run --branch`:
 
-| Module | Half-taken | Of them a body no run enters |
-| --- | --- | --- |
-| `msvc_rtti.py` | 37 | 17 |
-| `pci_port.py` | 29 | 18 |
-| `ida_compat.py` | 22 | 16 |
-| `pci_utils.py` | 21 | 16 |
-| `pci_annotate.py` | 11 | 5 |
-| `pyclassinformer_plugin.py` | 8 | 1 |
-| `method_classifier.py` | 4 | 3 |
-| `mc_tree.py` | 3 | 0 |
-| `pci_chooser.py` | 3 | 0 |
-| `get_func_colors.py` | 2 | 0 |
-| `pyclassinformer.py` | 2 | 1 |
-| `pci_config.py` | 1 | 0 |
-| `pci_config_form.py` | 1 | 0 |
-| `qtutils.py` | 1 | 0 |
-| **total** | **145** | **77** |
+Round 193 measured that side with `coverage run --branch` and wrote the table by
+hand.  Round 197 found that the hand-written table had drifted -- it still said
+145 half-taken branches, and three modules' numbers, where the tree had 142 --
+so the table is written by a command now, the way the counts above it are:
+
+```bash
+python3 -m coverage run --branch --source=pyclassinformer,pyclassinformer_plugin \
+    --data-file=/tmp/cov.dat tests/run_tests.py
+python3 -m coverage json --data-file=/tmp/cov.dat -o /tmp/cov.json
+python3 tools/inventory_check.py branches --coverage /tmp/cov.json --update
+```
+
+The third column is the one the section is really about: an arc that *lands* on
+a line no run executed is a body nothing has entered, while an arc that lands on
+a line another path did execute is a condition that only ever went one way.
+
+<!-- branches:begin -- written by `inventory_check.py branches --update --coverage <json>`, checked by `inventory_check.py branches` -->
+
+| Module | Lines no run executes | Half-taken branches | Of them, landing on a line no run executes |
+| --- | --- | --- | --- |
+| `dirtree_utils.py` | 0 | 0 | 0 |
+| `get_func_colors.py` | 0 | 2 | 0 |
+| `ida_compat.py` | 19 | 23 | 18 |
+| `lib_classes_checker.py` | 0 | 0 | 0 |
+| `mc_tree.py` | 0 | 1 | 0 |
+| `method_classifier.py` | 5 | 4 | 3 |
+| `msvc_rtti.py` | 18 | 37 | 18 |
+| `pci_annotate.py` | 5 | 11 | 5 |
+| `pci_chooser.py` | 0 | 1 | 0 |
+| `pci_config.py` | 2 | 1 | 0 |
+| `pci_config_form.py` | 0 | 1 | 0 |
+| `pci_port.py` | 20 | 29 | 19 |
+| `pci_report.py` | 0 | 0 | 0 |
+| `pci_utils.py` | 20 | 21 | 18 |
+| `pyclassinformer.py` | 1 | 2 | 1 |
+| `qtutils.py` | 2 | 1 | 0 |
+| `pyclassinformer_plugin.py` | 7 | 8 | 1 |
+| **total** | **99** | **142** | **83** |
+
+<!-- branches:end -->
 
 Eleven were cheap and are gone (round 193), and each is a case a test can
 build:
@@ -986,11 +1038,13 @@ print(d["totals"]["num_branches"], d["totals"]["num_partial_branches"])
 EOF
 ```
 
-145 is what that prints for this tree.  It is the one count in this file whose
-*reasons* are argued and not gated -- a branch is not a finding, so the six walks
-of §9 do not see it -- and the argument above is the whole of it: the four sites
-named are what the rest look like, and the list itself is printable from the
-same JSON (`files[..]["missing_branches"]`), one `[from, to]` per arc.
+The total is what that prints for this tree.  The *reasons* are argued and not
+gated -- a branch is not a finding, so the six walks of §9 do not see it -- and
+the argument above is the whole of it: the four sites named are what the rest
+look like, and the list itself is printable from the same JSON
+(`files[..]["missing_branches"]`), one `[from, to]` per arc.  What is gated is
+the table: `branches` compares it, `--update` writes it, and a module it does not
+know about is a row it cannot print.
 
 ## 11. The names defined in two modules
 

@@ -52,6 +52,12 @@ The numbers are printed, and compared with the block in §9 of the document:
 
     python3 tools/inventory_check.py counts             # check the block
     python3 tools/inventory_check.py counts --update    # write the block
+
+Two commands measure a *run* rather than the source, and both take the coverage
+JSON of one (the same three lines, see §3 and §10 of the document):
+
+    python3 tools/inventory_check.py executed --coverage /tmp/cov.json
+    python3 tools/inventory_check.py branches --coverage /tmp/cov.json --update
 """
 
 import argparse
@@ -66,6 +72,11 @@ DOC = os.path.join(REPO, "docs", "inventory.md")
 #: the numbered section the block lives in, and the markers around it
 BEGIN = "<!-- inventory_check:begin -- written by `inventory_check.py counts --update`, checked by `inventory_check.py counts` -->"
 END = "<!-- inventory_check:end -->"
+#: the same pair around §10's table, which needs a coverage run to write
+BRANCHES_BEGIN = ("<!-- branches:begin -- written by `inventory_check.py branches "
+                  "--update --coverage <json>`, checked by `inventory_check.py "
+                  "branches` -->")
+BRANCHES_END = "<!-- branches:end -->"
 
 KINDS = ("bodies", "parameters", "comments", "literals", "strings", "reach")
 
@@ -915,6 +926,86 @@ def counts(root=None, update=False):
     return 1
 
 
+def branch_rows(root, coverage):
+    """``[(path, lines not run, half-taken, arcs onto a line not run)]``.
+
+    §10 of the document was a table a person measured in round 193 and a number
+    ("145") in prose, and by round 196 the tree had moved under it -- 142
+    branches and three modules with a different count -- with nothing to say so.
+    The measurement is a command now: coverage's JSON has ``missing_lines``,
+    ``missing_branches`` and ``executed_lines`` per file, and the three columns
+    are those three sets read against each other.
+
+    The third column is the one the table was really about: an arc that *lands*
+    on a line no run executed is a body nothing has entered, while an arc that
+    lands on a line some other path did execute is a condition that only ever
+    went one way.  Both are in the table, and the document says which is which.
+    """
+    with open(coverage, encoding="utf-8") as handle:
+        data = json.load(handle)
+    measured = {}
+    for name, entry in (data.get("files") or {}).items():
+        measured[os.path.basename(name)] = entry
+    rows = []
+    for path in sources(root or REPO):
+        entry = measured.get(os.path.basename(path))
+        if entry is None:               # not measured: not this command's business
+            continue
+        executed = set(entry.get("executed_lines") or ())
+        missed = set(entry.get("missing_lines") or ())
+        arcs = entry.get("missing_branches") or ()
+        dead = sum(1 for _from, to in arcs if to > 0 and to not in executed)
+        rows.append((relative(root, path), len(missed), len(arcs), dead))
+    return rows
+
+
+def render_branches(root, coverage):
+    """The table of §10, as markdown, from one coverage JSON."""
+    rows = branch_rows(root, coverage)
+    out = ["| Module | Lines no run executes | Half-taken branches | Of them, "
+           "landing on a line no run executes |",
+           "| --- | --- | --- | --- |"]
+    for path, missed, arcs, dead in rows:
+        out.append("| `{}` | {} | {} | {} |".format(os.path.basename(path),
+                                                   missed, arcs, dead))
+    out.append("| **total** | **{}** | **{}** | **{}** |".format(
+        sum(row[1] for row in rows), sum(row[2] for row in rows),
+        sum(row[3] for row in rows)))
+    return "\n".join(out)
+
+
+def branches(root=None, coverage=None, update=False):
+    """Compare §10's table with a coverage run; ``--update`` writes it."""
+    if not coverage:
+        print("inventory_check.py: error: branches needs --coverage <file>",
+              file=sys.stderr)
+        return 2
+    if not os.path.isfile(coverage):
+        print("inventory_check.py: error: {} is not there".format(coverage),
+              file=sys.stderr)
+        return 2
+    doc_path = os.path.join(root or REPO, "docs", "inventory.md")
+    text = document(doc_path)
+    want = render_branches(root, coverage)
+    if BRANCHES_BEGIN not in text or BRANCHES_END not in text:
+        print("branches: the document has no `branches` block")
+        return 1
+    have = text[text.index(BRANCHES_BEGIN) + len(BRANCHES_BEGIN):
+                text.index(BRANCHES_END)].strip()
+    if have == want:
+        print("branches: the table in docs/inventory.md is this run")
+        return 0
+    if update:
+        text = (text[:text.index(BRANCHES_BEGIN) + len(BRANCHES_BEGIN)]
+                + "\n\n" + want + "\n\n" + text[text.index(BRANCHES_END):])
+        with open(doc_path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        print("branches: rewrote the block of docs/inventory.md")
+        return 0
+    print("branches: the table in docs/inventory.md is stale -- run --update")
+    return 1
+
+
 def executed(root, coverage):
     """``[(file, line, name)]``: definitions whose every statement is unmeasured.
 
@@ -1009,7 +1100,7 @@ def reached(root, coverage):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("command", nargs="?", default="check",
-                        choices=("check", "counts", "executed"))
+                        choices=("check", "counts", "executed", "branches"))
     parser.add_argument("--update", action="store_true",
                         help="rewrite the block of docs/inventory.md")
     parser.add_argument("--verbose", action="store_true")
@@ -1028,6 +1119,8 @@ def main(argv=None):
         return 2
     if arguments.command == "counts":
         return counts(arguments.root, arguments.update)
+    if arguments.command == "branches":
+        return branches(arguments.root, arguments.coverage, arguments.update)
     return check(arguments.root, arguments.verbose)
 
 

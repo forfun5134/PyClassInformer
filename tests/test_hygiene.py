@@ -345,6 +345,62 @@ def named_numbers(sources):
     return found
 
 
+def slot_limit_numbers(text):
+    """Every ``the N-slot limit`` of one file's text, as integers."""
+    import re
+    return [int(number) for number in
+            re.findall(r"the (\d+)-slot limit", text)]
+
+
+def slot_limit_complaints(text, limit, name="sample.py"):
+    """``[(name, number)]``: the sentences naming a limit other than ``limit``."""
+    return [(name, number) for number in slot_limit_numbers(text)
+            if number != limit]
+
+
+class TestTheNumberInTheSentence(unittest.TestCase):
+    """A sentence that spells a number the code chooses.
+
+    ``pci_port.py`` and ``pci_report.py`` both describe the walk's stop with
+    "the 8192-slot limit", which is the default of
+    ``pci_utils.get_vtbl_methods(max_entries=8192)``: two documents naming a
+    number the code owns, and nothing comparing them.  A round that changed the
+    default would leave both sentences describing a limit the walk no longer
+    has, in prose a user reads, with no walk or test to say so (round 197).
+    """
+
+    #: the two files whose prose spells the limit out
+    PROSE = ("pyclassinformer/pci_port.py", "pyclassinformer/pci_report.py")
+
+    def limit(self):
+        """The ``max_entries`` default of ``get_vtbl_methods``, from its source."""
+        tree = ast.parse(read(os.path.join(ROOT, "pyclassinformer", "pci_utils.py")))
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.FunctionDef)
+                    and node.name == "get_vtbl_methods"):
+                defaults = node.args.defaults
+                for name, default in zip(node.args.args[-len(defaults):], defaults):
+                    if name.arg == "max_entries":
+                        return ast.literal_eval(default)
+        self.fail("get_vtbl_methods has no max_entries default to compare with")
+
+    def test_the_sentences_that_name_the_slot_limit_print_the_limit(self):
+        limit = self.limit()
+        self.assertIsInstance(limit, int)
+        for name in self.PROSE:
+            text = read(os.path.join(ROOT, name))
+            self.assertTrue(slot_limit_numbers(text),
+                            "{} no longer names the limit".format(name))
+            self.assertEqual([], slot_limit_complaints(text, limit, name))
+
+    def test_a_sentence_that_names_another_number_is_a_complaint(self):
+        """The defect this closes: prose naming a limit the code does not have."""
+        self.assertEqual([("sample.py", 4096)],
+                         slot_limit_complaints("the 4096-slot limit", 8192))
+        self.assertEqual([], slot_limit_complaints("the 8192-slot limit", 8192))
+        self.assertEqual([], slot_limit_complaints("no limit named here", 8192))
+
+
 class TestTheNamedNumbers(unittest.TestCase):
     """Every number with a name is in the inventory's §5, or the rule is thin.
 
