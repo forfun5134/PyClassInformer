@@ -229,6 +229,57 @@ class TestGenLibColors(unittest.TestCase):
         self.assertEqual(gen, self.colors.DEFAULT_GEN_COLOR)
         self.assertEqual(lib, self.colors.DEFAULT_LIB_COLOR)
 
+    def test_the_chooser_is_named_by_its_caption_and_not_by_its_object(self):
+        """The second argument of ``get_chooser_rows()`` is a caption (round 209).
+
+        ``kernwin.hpp:7462`` declares ``get_chooser_rows(chooser_row_info_vec_t
+        *out, const char *chooser_caption, size_t what)``, and
+        ``get_chooser_obj()`` beside it (``:7438``) takes a caption too -- so a
+        chooser is identified by its title on both sides.  §6 of
+        [`docs/inventory.md`](/docs/inventory.md) asked for round after round
+        "whether the object ``get_chooser_obj()`` answered" was the right thing
+        to pass, and this code has never passed one: the default of
+        ``get_chooser_data(chooser="Functions")`` is the title, and no line of
+        the package calls ``get_chooser_obj()`` at all.  A question written
+        down is not a question asked (round 209).
+        """
+        import ast
+        import ida_kernwin
+        calls = []
+        real = ida_kernwin.get_chooser_rows
+
+        def recording(cri, chooser, what):
+            calls.append((chooser, what))
+            return real(cri, chooser, what)
+
+        ida_kernwin.get_chooser_rows = recording
+        try:
+            self._chooser_rows(0x00ff00, 0x0000ff)
+            self.assertIsNotNone(self.colors.get_chooser_data())
+        finally:
+            ida_kernwin.get_chooser_rows = real
+        self.assertEqual([0, ida_kernwin.GCRF_ALL],
+                         [what for _chooser, what in calls])
+        for chooser, _what in calls:
+            self.assertIsInstance(chooser, str,
+                                  "get_chooser_rows() was handed a chooser object")
+        # ... and the object form is nowhere in the package, so no other call
+        # site can pass one
+        import os
+        objects = []
+        root = os.path.join(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__))), "pyclassinformer")
+        for name in sorted(os.listdir(root)):
+            if not name.endswith(".py"):
+                continue
+            with open(os.path.join(root, name), encoding="utf-8") as handle:
+                tree = ast.parse(handle.read(), name)
+            for node in ast.walk(tree):
+                if (isinstance(node, ast.Attribute)
+                        and node.attr == "get_chooser_obj"):
+                    objects.append("%s:%d" % (name, node.lineno))
+        self.assertEqual([], objects)
+
     def test_the_chooser_rows_are_read_once_per_call(self):
         """A chooser that returns rows must not make the plugin crash on the
         second request (the vec is filled only once in the mock)."""

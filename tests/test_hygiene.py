@@ -386,6 +386,67 @@ def section_five(text):
     return rows
 
 
+def five_sites(text):
+    """``{(module, line)}``: every line of the package §5's table cites.
+
+    A row cites its site three ways -- ``pci_utils.py:554``, the bare ``:1323``
+    that continues the file named before it, and the range ``:294-297`` -- and
+    all three are read here, because the question a site answers is which line
+    the number is on (round 209).
+    """
+    start = text.index("## 5. Hard-coded numbers")
+    section = text[start:text.index("## 6. ", start)]
+    sites = set()
+    for line in section.split("\n"):
+        if not line.startswith("| ") or line.startswith("| ---"):
+            continue
+        module = None
+        for match in re.finditer(
+                r"([a-z_0-9]+\.py):(\d+)(?:-(\d+))?|:(\d+)(?:-(\d+))?", line):
+            if match.group(1):
+                module = match.group(1)
+                low, high = int(match.group(2)), match.group(3)
+            else:
+                if module is None:
+                    continue
+                low, high = int(match.group(4)), match.group(5)
+            high = int(high) if high else low
+            if not module.endswith(".py") or module.startswith("test_"):
+                continue
+            for number in range(low, high + 1):
+                sites.add((module, number))
+    return sites
+
+
+def arithmetic_literals(text):
+    """``[(line, value)]``: the numbers an operator scales something by.
+
+    The `literals` walk of `tools/inventory_check.py` reads a default argument
+    and a comparison; round 192 read every integer literal of the package by
+    hand.  A number an operator multiplies, divides, shifts or masks with was
+    in neither list: ``udm.offset // 8`` is the type system's bit-to-byte unit,
+    ``ver // 100`` the two digits of ``IDA_SDK_VERSION``, ``"=" * 78`` the
+    width of a rule -- and §5 is the table that is supposed to hold them
+    (round 209).  ``0``/``1``/``2``/``-1`` are indexes and states, and a colour
+    is a colour: neither is a bound.
+    """
+    found = []
+    for node in ast.walk(ast.parse(text)):
+        if not isinstance(node, (ast.BinOp, ast.AugAssign)):
+            continue
+        if isinstance(node, ast.BinOp):
+            operands = (node.left, node.right)
+        else:
+            operands = (node.value,)
+        for side in operands:
+            if (isinstance(side, ast.Constant) and isinstance(side.value, int)
+                    and not isinstance(side.value, bool)
+                    and side.value not in (-1, 0, 1, 2)
+                    and side.value < 0xff000000):
+                found.append((node.lineno, side.value))
+    return sorted(set(found))
+
+
 def five_literals(cell):
     """The values a row's first cell names: ints, a range, and quoted strings."""
     found = re.findall(r"`([^`]+)`", cell)
@@ -590,6 +651,36 @@ class TestTheValuesOfSectionFive(unittest.TestCase):
                 checked += 1
         self.assertGreaterEqual(checked, 8,
                                 "§5 cites no line: %d checked" % checked)
+
+    def test_every_number_an_operator_scales_is_on_the_table(self):
+        """A number inside an expression, which no list had ever held.
+
+        `tools/inventory_check.py` reads two shapes of literal -- a default
+        argument and one side of a comparison -- and round 192 read the rest by
+        hand.  What neither covered is a number an operator scales by: the
+        type system's bit-to-byte ``8``, the ``100``/``10`` of
+        ``IDA_SDK_VERSION``'s two digits, the ``3`` an address is masked with,
+        the ``78``-column rule.  They are §5's business, and §5 did not have
+        rows for two of them and cited one site of another (round 209).
+        """
+        sites = five_sites(self.inventory)
+        problems = []
+        for path, text in plugin_sources():
+            module = os.path.basename(path)
+            for line, value in arithmetic_literals(text):
+                if (module, line) not in sites:
+                    problems.append("%s:%d scales by %d and §5 cites no such line"
+                                    % (module, line, value))
+        self.assertEqual([], problems)
+
+    def test_the_rule_still_sees_a_number_a_shift_scales(self):
+        """A scanning rule that cannot fail is a rule that proves nothing."""
+        self.assertEqual([(1, 8)], arithmetic_literals("x = y // 8\n"))
+        self.assertEqual([(1, 255)], arithmetic_literals("x = y & 0xff\n"))
+        # a state, an index and a colour are not bounds
+        self.assertEqual([], arithmetic_literals("x = y + 1\n"))
+        self.assertEqual([], arithmetic_literals("x = y * 2\n"))
+        self.assertEqual([], arithmetic_literals("x = y | 0xff000000\n"))
 
     def test_every_site_cell_names_something_that_exists(self):
         """A row may quote a constant or a default; the name has to be there.
