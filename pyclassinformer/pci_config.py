@@ -1,11 +1,6 @@
 import json
 import os
 
-try:
-    ModuleNotFoundError
-except NameError:
-    ModuleNotFoundError = ImportError
-
 #: The order of the options: the form, the saved file and the README's table
 #: all read this one tuple, so an option cannot be added to one of them and
 #: forgotten in the others (``tests/test_utils.TestOptions`` compares it with

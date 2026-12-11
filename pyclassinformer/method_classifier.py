@@ -5,11 +5,6 @@ import idautils
 
 import pyclassinformer.ida_compat as ida_compat
 
-try:
-    ModuleNotFoundError
-except NameError:
-    ModuleNotFoundError = ImportError
-
 tree_categorize = True
 try:
     import ida_dirtree

@@ -6,11 +6,6 @@ import ida_typeinf
 import ida_nalt
 import ida_idp
 
-try:
-    ModuleNotFoundError
-except NameError:
-    ModuleNotFoundError = ImportError
-
 ida_idaapi.require("pyclassinformer")
 ida_idaapi.require("pyclassinformer.ida_compat")
 import pyclassinformer.ida_compat as ida_compat

@@ -472,6 +472,33 @@ def five_site_values(cell, tables):
     return values
 
 
+def python_guesses(text):
+    """The lines where a file guesses which Python it is running on.
+
+    A module that wants to run on both Python 2 and 3 cannot write
+    ``except ModuleNotFoundError`` -- the name does not exist before 3.6 -- so
+    four modules of this package read it and, if it is not there, assigned
+    ``ImportError`` to it.  This plugin is Python 3 only (``README``:
+    "Python 3.x"), and ``ModuleNotFoundError`` arrived in 3.6, below the 3.8
+    floor the syntax is held to, so those four ``try`` blocks were dead code
+    that only a Python that cannot run the plugin would ever enter (round 208).
+    The line numbers of the two shapes are what a test reports.
+    """
+    found = []
+    for node in ast.walk(ast.parse(text)):
+        if isinstance(node, ast.Try) and len(node.body) == 1:
+            body = node.body[0]
+            if (isinstance(body, ast.Expr) and isinstance(body.value, ast.Name)
+                    and body.value.id == "ModuleNotFoundError"):
+                found.append(node.lineno)
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if (isinstance(target, ast.Name)
+                        and target.id == "ModuleNotFoundError"):
+                    found.append(node.lineno)
+    return sorted(set(found))
+
+
 class TestTheValuesOfSectionFive(unittest.TestCase):
     """§5 quotes each number twice: once in the code, once in its table.
 
@@ -922,6 +949,35 @@ class TestTheSourceItself(unittest.TestCase):
         self.assertEqual([1], unclosed_handles("text = open('a').read()\n"))
         self.assertEqual([], unclosed_handles("with open('a') as h:\n    t = h.read()\n"))
         self.assertEqual([], unclosed_handles("open('a', 'w').close()\n"))
+
+    def test_no_module_guesses_the_python_it_runs_on(self):
+        """The Python-2 shim four modules carried, and the rule against it.
+
+        ``try: ModuleNotFoundError / except NameError: ... = ImportError`` was
+        in ``method_classifier``, ``pci_config``, ``pci_utils`` and
+        ``qtutils``.  ``pci_utils`` and ``qtutils`` did not even read the name
+        they defined.  Round 208 deleted all four: ``ModuleNotFoundError`` is
+        a builtin on every Python this plugin can run on, and the coverage walk
+        said so -- those ``except`` bodies were the last four of the run's
+        never-entered handlers.
+        """
+        problems = []
+        for path in plugin_sources():
+            for line in python_guesses(path[1]):
+                problems.append("%s:%d" % (os.path.basename(path[0]), line))
+        self.assertEqual([], problems)
+
+    def test_the_rule_still_sees_a_python_guess(self):
+        """A scanning rule that cannot fail is a rule that proves nothing."""
+        shim = ("try:\n"
+                "    ModuleNotFoundError\n"
+                "except NameError:\n"
+                "    ModuleNotFoundError = ImportError\n")
+        # the probe and the assignment it guards, in that order
+        self.assertEqual([1, 4], python_guesses(shim))
+        # ``except ModuleNotFoundError`` is the builtin and is allowed
+        self.assertEqual([], python_guesses(
+            "try:\n    import ida_dirtree\nexcept ModuleNotFoundError:\n    pass\n"))
 
     def test_the_spelling_job_can_pass(self):
         """The workflow is a claim about this tree, and nothing had checked it.

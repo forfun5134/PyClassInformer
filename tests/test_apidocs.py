@@ -976,6 +976,46 @@ class TestDocumentedConstants(unittest.TestCase):
         self.assertEqual(instance.flags, ida_idaapi.PLUGIN_MULTI)
         self.assertTrue(plugin.g_plugmod_flag)      # PLUGIN_MULTI and a plugmod
 
+    def test_an_ida_74_gets_the_draw_flag_and_a_plain_object(self):
+        """The two fallbacks the entry point keeps for IDA 7.4 (round 208).
+
+        ``PLUGIN_MULTI`` and ``plugmod_t`` came with the 7.5 API
+        (``loader.hpp:624``, ``:632``), and ``pyclassinformer_plugin.py`` still
+        supports the 7.4 the README names ("IDA Pro 7.4 or later"): without the
+        two names it asks for ``PLUGIN_DRAW`` and derives its plugin class from
+        ``object``.  These were the last two ``except`` bodies no run entered --
+        the model is a 9.5 and has both names -- so the file is reloaded with
+        them taken away from the model, asserted, and loaded again with them
+        back (a reload is what IDA's own ``require()`` does; round 89).  The two
+        lines are in the coverage of the suite because the reload is of the real
+        module, not of a copy under another name.
+        """
+        import importlib
+        import harness
+        import ida_idaapi
+        import pyclassinformer_plugin as plugin
+        absent = object()
+        saved = {name: getattr(ida_idaapi, name, absent)
+                 for name in ("PLUGIN_MULTI", "plugmod_t")}
+        self.assertIsNot(absent, saved["PLUGIN_MULTI"],
+                         "the model no longer has PLUGIN_MULTI to take away")
+        self.assertIsNot(absent, saved["plugmod_t"],
+                         "the model no longer has plugmod_t to take away")
+        undo = harness.pin_modules()      # require() would reload the package
+        for name in saved:
+            delattr(ida_idaapi, name)
+        try:
+            importlib.reload(plugin)
+            self.assertEqual(ida_idaapi.PLUGIN_DRAW, plugin.g_flags)
+            self.assertIs(object, plugin.g_obj)
+            self.assertFalse(plugin.g_plugmod_flag)   # the 7.4 branch of init()
+        finally:
+            for name, value in saved.items():
+                setattr(ida_idaapi, name, value)
+            undo()
+            importlib.reload(plugin)                  # the 9.5 the rest reads
+        self.assertEqual(ida_idaapi.PLUGIN_MULTI, plugin.g_flags)
+
     def test_the_basic_type_codes_are_the_documented_ones(self):
         """``typeinf.hpp:152-170``, ``:287``, ``:310-314`` and ``:393-421``.
 

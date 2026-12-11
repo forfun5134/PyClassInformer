@@ -55,7 +55,7 @@ tests name the SDK line, or the rule the code states itself.
 
 | `ida_compat.apply_member_types()` | it ended with `_save_tinfo(tif, info.name); return True`: the answer of the save was dropped, so a type IDA refused to keep read like a kept one (round 195) | `set_named_type()` answers a `tinfo_code_t` (`typeinf.hpp:4073`), and `_save_tinfo()` already turns that into a bool | it returns what the save answered, and `test_ida_compat.py` `test_a_save_that_is_refused_is_what_the_answer_says` makes the save refuse.  Every caller ignores the answer on purpose: no offset, name or report depends on how a structure is rendered, which is what the docstring promises |
 
-| `pyclassinformer.run_pci()`'s fallbacks | nine `getattr(config, "name", <default>)` calls, and one of them -- `annotate` -- defaulted to `False` while `pci_config.annotate` is `True`: a caller handing the function a plain object got no comments, and nothing said why (round 196) | the option's own default is written once, in the `pci_config` class (`pci_config.py:87-150`), which is what `pci_config()` builds and what the dialog shows | the fallback is `True`, and `tests/test_hygiene.py` `TestTheOptionFallbacks` compares every fallback in the package with the class: a second answer to "what is it when nobody says" now fails the suite |
+| `pyclassinformer.run_pci()`'s fallbacks | nine `getattr(config, "name", <default>)` calls, and one of them -- `annotate` -- defaulted to `False` while `pci_config.annotate` is `True`: a caller handing the function a plain object got no comments, and nothing said why (round 196) | the option's own default is written once, in the `pci_config` class (`pci_config.py:82-145`), which is what `pci_config()` builds and what the dialog shows | the fallback is `True`, and `tests/test_hygiene.py` `TestTheOptionFallbacks` compares every fallback in the package with the class: a second answer to "what is it when nobody says" now fails the suite |
 
 The mock divergence is the one that mattered beyond the test: `constants` in
 `tools/sdk_check.py` compared integers and skipped every other uppercase name of
@@ -157,22 +157,22 @@ the plugin do.  The column says what happens *at* the bound.
 | Literal | Site | Bounds | At the bound | Test |
 | --- | --- | --- | --- | --- |
 | `240` | `mc_tree.MAX_FOLDER_NAME` (`:84`) | the name of a tree folder | the name is cut to 240 characters and a `+<8 hex>` digest of the whole name is appended, so two long names cannot share a folder; `sanitize_name()` says so (`:88-109`) | `test_ui.py` `test_a_long_name_is_shortened_but_stays_unique`, `test_a_long_name_with_a_separator_does_not_meet_its_twin` |
-| `8192` | `pci_utils.get_vtbl_methods(max_entries=8192)` (`:272`) | the slots read from one vftable | the walk stops and reports `{"slot","value","reason":"limit","max_entries"}`, and the report line says "cut at 8192 slots" (`msvc_rtti.py:621`) | `test_utils.py` (the `max_entries=1`/`=2` cases), `test_report.py` |
-| `8192` | `pci_utils.utils.get_strlit(max_len=8192)` (`:489`) | the bytes of one mangled class name | the string is not returned and the warning says how long it was and what it dropped | `test_utils.py` `test_a_string_longer_than_the_limit_is_reported` |
-| `8192` | `pci_utils.utils.get_strlen(max_len=8192)` (`:529`) | the same, for the length | `None`, as above | the same test |
+| `8192` | `pci_utils.get_vtbl_methods(max_entries=8192)` (`:267`) | the slots read from one vftable | the walk stops and reports `{"slot","value","reason":"limit","max_entries"}`, and the report line says "cut at 8192 slots" (`msvc_rtti.py:621`) | `test_utils.py` (the `max_entries=1`/`=2` cases), `test_report.py` |
+| `8192` | `pci_utils.utils.get_strlit(max_len=8192)` (`:484`) | the bytes of one mangled class name | the string is not returned and the warning says how long it was and what it dropped | `test_utils.py` `test_a_string_longer_than_the_limit_is_reported` |
+| `8192` | `pci_utils.utils.get_strlen(max_len=8192)` (`:524`) | the same, for the length | `None`, as above | the same test |
 | `0x4000` | `msvc_rtti.MAX_BASE_CLASSES` (`:69`) | the `numBaseClasses` of a hierarchy | the hierarchy is refused with the count in the warning ("16385 entries") and the class is reported without bases | `test_rtti.py` `TestTheHierarchyCount` (this round -- the bound had no test and no mention in the docs) |
-| `100` | `qtutils.get_widget(max_try=100)` (`:90`), `get_qmain_window()` (`:111`) | how many parents are walked up a widget | the walk ends and the caller gets `None`, which "the widget is not there" already means | `test_qtutils.py` drives the walk with `max_try=1/2/3` |
+| `100` | `qtutils.get_widget(max_try=100)` (`:85`), `get_qmain_window()` (`:106`) | how many parents are walked up a widget | the walk ends and the caller gets `None`, which "the widget is not there" already means | `test_qtutils.py` drives the walk with `max_try=1/2/3` |
 | `"1.1"` | `pci_report.PLUGIN_VERSION` (`:71`) | not a bound: the version written into every report and port file, printed by the load's identity line (`pyclassinformer_plugin._version()`, `pyclassinformer_plugin.py:179-186`), and (round 183) the `version` of `ida-plugin.json` | -- | `test_report.py`; the manifest is compared with the constant by `test_hygiene.py` `TestTheManifest` (round 184: this row named a `get_version` the plugin never had) |
 
-| `4` | the base-class array's stride (`msvc_rtti.py:1210`, `:1323`) and the COL `offset` fallback (`pci_utils.py:696`) | the size of an **RVA**: a base-class-array entry is a 4-byte relative address in both bitnesses -- that is why the stride is 4 and not `u.PTR_SIZE` -- and `RTTICompleteObjectLocator::offset` is 4 bytes into the struct | an 8-byte stride on x64 would read the array two entries at a time and invent base classes that are not there | `test_rtti.py:531` -- a class with two vftables answers `[0, 8]`, which is the stride of two 4-byte entries seen through `u.x64` |
-| `3` | `pci_utils.py:559` (`(colptr & 3) == 0`) | the two low bits a vftable's `pmeta` pointer must not have, because it points at a structure | a candidate whose pointer is not dword aligned is refused as a vftable, not read | `test_utils.py:408-414` (`is_vtable()` refuses the COL pointer and the next slot) |
-| `0xffffffff`, `0x80000000` | `pci_utils.to_signed32()` (`pci_utils.py:563-564`) | not a bound: an RVA is a **signed** 32-bit offset from the image base, so a value with the high bit set is a negative displacement | without the sign extension every such reference would land past 4 GB and be dropped | `test_utils.py` `to_signed32(0x80000000) == -0x80000000` |
-| `5` | `MAX_WARNINGS` in two modules (`pci_port.py:153`, `method_classifier.py:203`) | how many failures of one kind a run *prints*, before the rest is a count | the rest is said once as "and N more" (`pci_port.py:2309`, `method_classifier.py:392-396`); nothing is hidden | `test_port.py:2157` counts the lines it prints; `test_ui.py:3116` drives the classifier's counter |
+| `4` | the base-class array's stride (`msvc_rtti.py:1210`, `:1323`) and the COL `offset` fallback (`pci_utils.py:691`) | the size of an **RVA**: a base-class-array entry is a 4-byte relative address in both bitnesses -- that is why the stride is 4 and not `u.PTR_SIZE` -- and `RTTICompleteObjectLocator::offset` is 4 bytes into the struct | an 8-byte stride on x64 would read the array two entries at a time and invent base classes that are not there | `test_rtti.py:531` -- a class with two vftables answers `[0, 8]`, which is the stride of two 4-byte entries seen through `u.x64` |
+| `3` | `pci_utils.py:554` (`(colptr & 3) == 0`) | the two low bits a vftable's `pmeta` pointer must not have, because it points at a structure | a candidate whose pointer is not dword aligned is refused as a vftable, not read | `test_utils.py:408-414` (`is_vtable()` refuses the COL pointer and the next slot) |
+| `0xffffffff`, `0x80000000` | `pci_utils.to_signed32()` (`pci_utils.py:558-559`) | not a bound: an RVA is a **signed** 32-bit offset from the image base, so a value with the high bit set is a negative displacement | without the sign extension every such reference would land past 4 GB and be dropped | `test_utils.py` `to_signed32(0x80000000) == -0x80000000` |
+| `5` | `MAX_WARNINGS` in two modules (`pci_port.py:153`, `method_classifier.py:198`) | how many failures of one kind a run *prints*, before the rest is a count | the rest is said once as "and N more" (`pci_port.py:2309`, `method_classifier.py:387-391`); nothing is hidden | `test_port.py:2157` counts the lines it prints; `test_ui.py:3116` drives the classifier's counter |
 | `78` | the rule above a class's dump (`msvc_rtti.py:2292`, `:2294`, `:2311`) | presentation: three copies of one width, in the tree dump's header | nothing -- the width is cosmetic and no reader depends on it | no test reads it (a test that did would freeze a cosmetic choice) |
-| `920` | `qtutils._import_qt()` (`qtutils.py:65`) | not a bound: IDA **9.2** is the version that began shipping PySide6, so it decides which binding is tried first | the other binding is still tried as a fallback, so a wrong guess costs one failed import | `test_qtutils.py:124` (`(919, "pyqt5")`, `(920, "pyside6")`) |
-| `128` | `qtutils.dark_mode_checker_t._is_dark_mode(threshold=128)` (`qtutils.py:290`) | the luminance below which every channel of a widget's background counts as dark | a widget at exactly `0x808080` is *not* dark (`:301`); the caller may pass its own threshold | `test_qtutils.py:289-301` (black, white, each primary, `0x7f7f7f`, `0x808080`) |
-| `0xffffff`, `>> 16`, `& 0xff` | `qtutils.py:299-302` | not a bound: the byte order of a Qt `QRgb` (`0xAARRGGBB`, alpha dropped) | -- a fact of Qt's packing, quoted in the method's docstring (`:290-296`) | the same `test_qtutils.py` cases: a wrong byte order would call red dark and blue light |
-| `1` | `pci_config.EXPORT_VERSION` (`:42`) | not a bound: the version of the record that remembers the export folder (`remember_export()`, `:275`) | a record of another version, or none, is not read: the dialog starts where IDA puts it and one warning names the version (`:246`) | `test_utils.py` `test_a_record_of_another_version_is_refused`, `test_a_record_without_a_version_is_refused`, `test_the_record_says_what_it_is` |
+| `920` | `qtutils._import_qt()` (`qtutils.py:60`) | not a bound: IDA **9.2** is the version that began shipping PySide6, so it decides which binding is tried first | the other binding is still tried as a fallback, so a wrong guess costs one failed import | `test_qtutils.py:124` (`(919, "pyqt5")`, `(920, "pyside6")`) |
+| `128` | `qtutils.dark_mode_checker_t._is_dark_mode(threshold=128)` (`qtutils.py:285`) | the luminance below which every channel of a widget's background counts as dark | a widget at exactly `0x808080` is *not* dark (`:296`); the caller may pass its own threshold | `test_qtutils.py:289-301` (black, white, each primary, `0x7f7f7f`, `0x808080`) |
+| `0xffffff`, `>> 16`, `& 0xff` | `qtutils.py:294-297` | not a bound: the byte order of a Qt `QRgb` (`0xAARRGGBB`, alpha dropped) | -- a fact of Qt's packing, quoted in the method's docstring (`:285-291`) | the same `test_qtutils.py` cases: a wrong byte order would call red dark and blue light |
+| `1` | `pci_config.EXPORT_VERSION` (`:37`) | not a bound: the version of the record that remembers the export folder (`remember_export()`, `:270`) | a record of another version, or none, is not read: the dialog starts where IDA puts it and one warning names the version (`:241`) | `test_utils.py` `test_a_record_of_another_version_is_refused`, `test_a_record_without_a_version_is_refused`, `test_the_record_says_what_it_is` |
 | `3` | `pci_annotate.MAX_ROLES` (`:52`) | how many roles one function comment lists, before the rest is only a count | the rest is folded into "and N more" (`:530-532`), so a shared MFC/STL method cannot write hundreds of class names into one comment | `test_annotation.py:1072` -- six classes on one method answer three and "and 3 more" |
 | `7` | `pyclassinformer_plugin.ENTRY_COUNT` (`:120`) | how many menu entries one load registers: its own, the three port ones and the three export ones | the banner and the report compare the entries that are there with it (`:344`, `:700`), so a module that will not import is *missing* and not invisible | `test_ui.py` `test_entries_that_cannot_be_put_back_are_said_to_be_missing` ("Only 6 of the 7 entries ...") |
 | `1000`, `10` | `pyclassinformer_plugin.WATCH_INTERVAL_MS` (`:412`), `WATCH_LOOKS` (`:416`) | how often, and how many times, the watch looks for the entries of a load | ten seconds, then it unregisters itself; the callback answers the interval ``register_timer()`` asked for (`kernwin.hpp:5583-5584`), so both ends of the timer say the same number | `test_ui.py` `test_the_watch_gives_up_after_its_looks`, `test_the_watch_asks_to_be_woken_once_a_second` (round 195: no sentence had this number) |
@@ -212,7 +212,7 @@ presentation, and three are policies of the two reports.
 A third kind is a *copy of a name*: `DEFAULT_GEN_COLOR` and
 `DEFAULT_LIB_COLOR` (`get_func_colors.py:11-12`) are written a second time, as
 decimal literals, in five default arguments of four other modules
-(`mc_tree.py:222`, `:559`, `method_classifier.py:351`, `pci_chooser.py:252`,
+(`mc_tree.py:222`, `:559`, `method_classifier.py:346`, `pci_chooser.py:252`,
 `:429`).  The copies agree, and they are the light-theme values on purpose: a
 signature cannot ask the session whether the theme is dark, so the per-session
 choice belongs to `default_colors()` alone, and the plugin's own callers pass
@@ -255,7 +255,7 @@ prove, because the other side of the call is IDA:
 | the dock-position workaround (`pyclassinformer.py:148-153`) | a second `set_dock_pos()` after the first, because the first sometimes lands wrong | real IDA, row 9.68 |
 | `"IDA 9.5 ships Qt 6.12"` | the claim was removed from the comment: the SDK does not say which Qt, and the plugin does not depend on it | nothing -- the sentence is gone |
 | "may be this is a bug on IDA" (`msvc_rtti.py:1933`, `:1967`) -- IDA accepts a structure type and does not apply it | the parse waits for the analysis, applies the structs again, waits again, and reports nothing | real IDA, row 9.89: a run after the types were deleted is where the second pass shows |
-| `method_classifier.py:246` -- a prefix matched as a guess | the class is named after the longest prefix that matches a symbol | real IDA, row 9.90: a binary where two prefixes fit, and the name the guess picked |
+| `method_classifier.py:241` -- a prefix matched as a guess | the class is named after the longest prefix that matches a symbol | real IDA, row 9.90: a binary where two prefixes fit, and the name the guess picked |
 | `get_chooser_rows()`'s second parameter (`get_func_colors.py:50`, `:59`) | the object `get_chooser_obj()` answered is passed where `kernwin.hpp:7462` names a caption string; the model answers `True, 0 rows` for a key it does not hold, so no offline test can tell them apart | real IDA, row 9.92: which of the two answers with rows |
 | a complete object locator whose fields cannot be read (`msvc_rtti.py:1485-1494`) | every field is defaulted before the read and the `tdea` check after it refuses `BADADDR`, so a half-read locator is not reported; `test_rtti` now makes the read raise, and the class is gone from the report with nothing printed (round 184 -- the handler used to be the one no test entered) | real IDA, row 9.91: whether a live IDA hands back a half-read locator, and what its six dwords are |
 
@@ -265,21 +265,21 @@ which of them are still open after round 165.
 
 ## 7. What this did to the numbers
 
-| Figure | Round 163 | Round 164 | Round 165 | Round 166 | Round 167 | Round 168 | Round 169 | Round 170 | Round 171 | Round 172 | Round 173 | Round 174 | Round 175 | Round 176 | Round 177 | Round 178 | Round 179 | Round 180 | Round 181 | Round 182 | Round 183 | Round 184 | Round 185 | Round 186 | Round 187 | Round 188 | Round 189 | Round 190 | Round 191 | Round 192 | Round 193 | Round 194 | Round 195 | Round 196 | Round 197 | Round 198 | Round 199 | Round 200 | Round 201 | Round 202 | Round 203 | Round 204 | Round 205 | Round 206 | Round 207 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| tests | 1560 | 1565 | 1572 | 1606 | 1610 | 1621 | 1626 | 1629 | 1634 | 1637 | 1641 | 1643 | 1646 | 1650 | 1658 | 1667 | 1679 | 1687 | 1692 | 1697 | 1709 | 1711 | 1714 | 1723 | 1731 | 1750 | 1771 | 1791 | 1820 | 1825 | 1836 | 1838 | 1845 | 1850 | 1861 | 1873 | 1880 | 1886 | 1891 | 1894 | 1901 | 1904 | 1907 | 1920 | 1932 |
-| statements / missed | 5806 / 181 | 5806 / 181 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5812 / 153 | 5814 / 148 | 5814 / 148 | 5814 / 148 | 5823 / 148 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5819 / 109 | 5819 / 109 | 5811 / 100 | 5804 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 |
-| branches / partial | 2338 / 175 | 2338 / 175 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 168 | 2340 / 168 | 2340 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2342 / 156 | 2342 / 156 | 2334 / 145 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 |
-| coverage | 95% | 95% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% |
-| `except` handlers never entered (of them silent) | 21 (15) | 21 (15) | 15 (9) | 15 (9) | 15 (9) | 15 (9) | 10 (4) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) |
-| silent handlers on the list | 92 | 92 | 98 | 98 | 98 | 98 | 98 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 |
-| findings of the walks (of them accounted for) | -- | -- | -- | 56 (56) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 113 (113) | 113 (113) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) |
-| citations into the SDK, resolved | 1254 | 1257 | 1257 | 1283 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1324 | 1324 | 1324 | 1324 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1330 | 1335 | 1335 | 1335 | 1340 (267 into code) | 1361 (288 into code) | 1364 (289 into code) | 1374 (289 into code) | 1380 (289 into code) | 1380 (289 into code) | 1380 (289 into code) | 1380 (289 into code) | 1380 (289 into code) | 1380 (289 into code) | 1380 (289 into code) | 1381 (289 into code) | 1381 (289 into code) | 1381 (289 into code) | 1382 (289 into code) | 1396 (300 into code) |
-| uppercase names of the model accounted for | 269 integers | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) |
-| names of the model against the SDK (not in it / unexplained) | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) |
-| rows of `docs/real-ida-checks.md` (of them cited) | -- | -- | 137 (23) | 137 (23) | 137 (23) | 138 (27) | 138 (27) | 138 (27) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 140 (29) | 140 (29) | 140 (29) | 140 (29) | 140 (29) | 140 (31) | 140 (30) | 140 (31) | 140 (30) | 140 (31) | 140 (30) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) |
-| open doubts with a probe in `tools/ida_probe.py` | -- | -- | -- | -- | -- | -- | -- | -- | 0 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 |
-| definitions whose body no measured line reaches (of them removed) | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | 0 (1) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) |
+| Figure | Round 163 | Round 164 | Round 165 | Round 166 | Round 167 | Round 168 | Round 169 | Round 170 | Round 171 | Round 172 | Round 173 | Round 174 | Round 175 | Round 176 | Round 177 | Round 178 | Round 179 | Round 180 | Round 181 | Round 182 | Round 183 | Round 184 | Round 185 | Round 186 | Round 187 | Round 188 | Round 189 | Round 190 | Round 191 | Round 192 | Round 193 | Round 194 | Round 195 | Round 196 | Round 197 | Round 198 | Round 199 | Round 200 | Round 201 | Round 202 | Round 203 | Round 204 | Round 205 | Round 206 | Round 207 | Round 208 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| tests | 1560 | 1565 | 1572 | 1606 | 1610 | 1621 | 1626 | 1629 | 1634 | 1637 | 1641 | 1643 | 1646 | 1650 | 1658 | 1667 | 1679 | 1687 | 1692 | 1697 | 1709 | 1711 | 1714 | 1723 | 1731 | 1750 | 1771 | 1791 | 1820 | 1825 | 1836 | 1838 | 1845 | 1850 | 1861 | 1873 | 1880 | 1886 | 1891 | 1894 | 1901 | 1904 | 1907 | 1920 | 1932 | 1935 |
+| statements / missed | 5806 / 181 | 5806 / 181 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5812 / 153 | 5814 / 148 | 5814 / 148 | 5814 / 148 | 5823 / 148 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5819 / 109 | 5819 / 109 | 5811 / 100 | 5804 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5787 / 87 |
+| branches / partial | 2338 / 175 | 2338 / 175 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 168 | 2340 / 168 | 2340 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2342 / 156 | 2342 / 156 | 2334 / 145 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 141 |
+| coverage | 95% | 95% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% |
+| `except` handlers never entered (of them silent) | 21 (15) | 21 (15) | 15 (9) | 15 (9) | 15 (9) | 15 (9) | 10 (4) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 0 (0) |
+| silent handlers on the list | 92 | 92 | 98 | 98 | 98 | 98 | 98 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 |
+| findings of the walks (of them accounted for) | -- | -- | -- | 56 (56) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 113 (113) | 113 (113) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) |
+| citations into the SDK, resolved | 1254 | 1257 | 1257 | 1283 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1324 | 1324 | 1324 | 1324 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1330 | 1335 | 1335 | 1335 | 1340 (267 into code) | 1361 (288 into code) | 1364 (289 into code) | 1374 (289 into code) | 1380 (289 into code) | 1380 (289 into code) | 1380 (289 into code) | 1380 (289 into code) | 1380 (289 into code) | 1380 (289 into code) | 1380 (289 into code) | 1381 (289 into code) | 1381 (289 into code) | 1381 (289 into code) | 1382 (289 into code) | 1396 (300 into code) | 1400 (300 into code) |
+| uppercase names of the model accounted for | 269 integers | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) |
+| names of the model against the SDK (not in it / unexplained) | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) |
+| rows of `docs/real-ida-checks.md` (of them cited) | -- | -- | 137 (23) | 137 (23) | 137 (23) | 138 (27) | 138 (27) | 138 (27) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 140 (29) | 140 (29) | 140 (29) | 140 (29) | 140 (29) | 140 (31) | 140 (30) | 140 (31) | 140 (30) | 140 (31) | 140 (30) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) |
+| open doubts with a probe in `tools/ida_probe.py` | -- | -- | -- | -- | -- | -- | -- | -- | 0 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 |
+| definitions whose body no measured line reaches (of them removed) | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | 0 (1) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) |
 
 Round 163's nine tests are the two of the hygiene rule, the three of
 `MAX_BASE_CLASSES` and the four of the tree's callbacks; the fifteen statements
@@ -570,6 +570,36 @@ Twelve tests are new, which is 1920 became 1932; the statements, the branches an
 the walks are round 206's, because only the tools, the model and the documents
 changed.
 
+Round 208 asked the coverage walk for the six `except` bodies no run had ever
+entered.  They had been written down since round 157 as "the import-time shims
+that only run on a Python old enough to need them" -- named as unreachable
+instead of closed -- and reading them took a line of the answer each.  Four were
+the same three lines: `try: ModuleNotFoundError` / `except NameError:
+ModuleNotFoundError = ImportError`, in `method_classifier.py`, `pci_config.py`,
+`pci_utils.py` and `qtutils.py`.  ``ModuleNotFoundError`` arrived in **Python
+3.6**, and this plugin's requirements are "IDA Pro 7.4 or later" and "Python 3.x
+(tested on Python 3.8, 3.10, 3.11 and 3.12)" (`README.md`): the ``except`` branch
+of those four asks for a Python the plugin cannot run on, so it is dead code,
+not a doubt -- and two of the four (`pci_utils.py`, `qtutils.py`) never read the
+name they defined.  Deleted, which is what round 169 did to the handler around
+`data.decode("utf-8", "replace")`.  The other two were real code the model cannot reach: the entry point's
+fallbacks for a 7.4 that has neither `PLUGIN_MULTI` nor `plugmod_t`
+(`pyclassinformer_plugin.py:23`, `:29`) -- so a test takes the two names away
+from `ida_idaapi`, reloads the plugin file, asserts `PLUGIN_DRAW`, `object` and
+`g_plugmod_flag == False`, and reloads it back (a reload is what IDA's own
+`require()` does, round 89).  The count of handlers no run enters is **0** now,
+and a new rule in `tests/test_hygiene.py` (`python_guesses()`) refuses the shim
+if it is ever written again -- with the second test that shows the rule can
+still see one.
+
+The four files lost five lines each, so the 24 citations that pointed into them
+below the removed block were moved down by five by a script and by hand for the
+three bare ``(`:42`)`` forms of §5, where a number belongs to the row's module and
+not to the test file beside it; `test_docs` and `test_hygiene` hold every one of
+them to the line it names.  A citation into a line that moved is the price of
+deleting code from a commented tree, and it is the reason the shift is a script
+and the check is a test.
+
 ## 8. What the gate now holds
 
 Round 190 asked which files of the repository no walk had read, and the answer
@@ -767,8 +797,12 @@ found three names in it that no module has (a `get_version`, a `menu_state` and 
 that was wrong about the suite: the last silent handler was said to need a real
 database to enter, while two tests beside it had been raising the same call since
 round 159.  A test enters it now -- the class is gone from the report and nothing
-is printed -- so of the handlers no test enters six are left, and none of them is
-silent: they are the module-level `ModuleNotFoundError = ImportError` shims.
+is printed -- so of the handlers no test enters six were left, and none of them
+was silent: they were the module-level `ModuleNotFoundError = ImportError` shims.
+Round 208 took those six too (§4's fourth bullet of
+[`docs/ida-9.5-api-check.md`](/docs/ida-9.5-api-check.md)): four were the shims,
+deleted, and two were the IDA 7.4 fallbacks of the entry point, entered by a
+test that loads the plugin against a mock without `PLUGIN_MULTI`.
 
 Round 183 asked the same question of three more, and found that both files this
 module writes (`pci_options.json`, `pci_export.json`) declare a format version that
@@ -968,8 +1002,8 @@ round; they are the script's, not a reader's.
 | Finding | Where | Why it is the right answer |
 | --- | --- | --- |
 | ``The version might have a bug`` | ``get_func_colors.py:55`` | The comment records a behaviour of IDA 9.3 seen from outside -- `get_chooser_rows()` with `GCRF_ALL` crashing on some chooser states -- and the code guards against it rather than reproducing it: an empty first row means "do not ask for all rows".  Whether 9.3 crashes, and whether row 0 is empty when it does, is not written down anywhere in the SDK; the guard costs one extra call on a chooser whose first row is empty and is kept for every version, which is the safe direction. |
-| ``sometimes, a function is not form`` | ``method_classifier.py:167`` | A vftable slot can hold an address IDA has no function at -- a pure virtual placeholder, a jump into the middle of one, a slot the linker left empty -- so the code asks `ida_funcs.add_func()` and skips the slot, with a sentence, when that is refused (round 43).  "Sometimes" is the whole claim, and a test builds a slot that is not a function. |
-| ``-- a prefix is a guess,`` | ``method_classifier.py:246`` | A prefix of a mangled name is matched as a guess: the class is named after the longest prefix a symbol has, and a real binary where two prefixes fit is what settles it -- the doubt §6 states, and no row of real-ida-checks.md can ask it yet. |
+| ``sometimes, a function is not form`` | ``method_classifier.py:162`` | A vftable slot can hold an address IDA has no function at -- a pure virtual placeholder, a jump into the middle of one, a slot the linker left empty -- so the code asks `ida_funcs.add_func()` and skips the slot, with a sentence, when that is refused (round 43).  "Sometimes" is the whole claim, and a test builds a slot that is not a function. |
+| ``-- a prefix is a guess,`` | ``method_classifier.py:241`` | A prefix of a mangled name is matched as a guess: the class is named after the longest prefix a symbol has, and a real binary where two prefixes fit is what settles it -- the doubt §6 states, and no row of real-ida-checks.md can ask it yet. |
 | ``the count above may be *long*:`` | ``msvc_rtti.py:243`` | The slot count of a vftable whose end the walk could not find may be long; the count is not hidden -- ``walk_stopped`` and ``structure_check_failed`` travel with the row and say so. |
 | ``vftable ends, so the slots of`` | ``msvc_rtti.py:244`` | The same admission in its second line: the slots of the next structure may be in the list, which is what the report says. |
 | ``Sometimes, mdisp value is not included`` | ``msvc_rtti.py:1217`` | The vftable's COL offset and the base class array's `mdisp` disagree for single inheritance and for multiple inheritance with one vftable; ``fix_offset()`` states both cases and reads the offset from the array, which is what a class with virtual bases shows in a real binary.  Row 9.90 is where a real database settles it. |
@@ -981,7 +1015,7 @@ round; they are the script's, not a reader's.
 | ``may belong to the next structure.`` | ``pci_port.py:1068`` | "A vftable's slots may belong to the next structure" is a fact about a vftable whose end the walk could not find, and the row carries ``walk_stopped`` for it. |
 | ``slots), but one of its base`` | ``pci_port.py:1455`` | "One of its base classes may be a sub-class the older name does not know" is why the port asks the class name before the slot count; the two tiers are the answer. |
 | ````structure_check_failed`` says that the method lists`` | ``pci_report.py:53`` | The report says itself that a method list may be too long: the key is in every row that walked past a vftable's end. |
-| ``says which, so the row itself`` | ``pci_utils.py:365`` | The same key, read the other way: the row cannot say its list may be long without it, so the sentence is the answer and not a doubt. |
+| ``says which, so the row itself`` | ``pci_utils.py:360`` | The same key, read the other way: the row cannot say its list may be long without it, so the sentence is the answer and not a doubt. |
 | ``the Functions subview freezes. I think`` | ``pyclassinformer.py:149`` | A report from using the plugin, not a claim about the SDK: on IDA 9.0 a tree widget docked straight into the Functions tab froze the tab behind it, so the load creates the widget floating and docks it afterwards, each step guarded on its own.  `set_dock_pos()` answers "success" (kernwin.hpp:5493) and the answer is read (round 141); a version that does not freeze loses one call, a version that does is not frozen.  Row 9.81 is the load that would see either. |
 
 ### 9.4 The literals that bound a run
@@ -993,19 +1027,19 @@ round; they are the script's, not a reader's.
 | ``slot_signature`` ``len(signature) > 3`` | ``pci_port.py:563`` | ``@Z`` is the terminator alone and says nothing about the method, while the shortest real signature (``@UEAAXXZ``) is eight: the 3 is the boundary the comment above the line explains, and the empty answer means "cannot tell". |
 | ``describe_unmatched`` ``argument limit`` | ``pci_port.py:1744`` | How many unmatched names one sentence lists; at the bound the line says how many are left out (``and N more``). |
 | ``format_counters`` ``len(entry) > 2`` | ``pci_port.py:2344`` | A counter row is ``(key, singular, many)``: three parts is the shape this module writes, and a two-part row has one spelling for both counts rather than a missing one. |
-| ``get_offset_ptr`` ``off_size == 8`` | ``pci_utils.py:187`` | The same reading for a 64-bit segment: eight bytes, ``get_qword()``. |
-| ``get_offset_ptr`` ``off_size == 4`` | ``pci_utils.py:189`` | The same reading for a 32-bit segment: four bytes, ``get_dword()``. |
-| ``get_offset_ptr`` ``off_size == 2`` | ``pci_utils.py:191`` | ``off_size`` is ``1 << (bitness + 1)``, so 2 is a 16-bit segment and its offset is a word -- the width is read off the segment and not chosen here (segment.hpp:228-232: 0=16bit, 1=32bit, 2=64bit). |
-| ``get_vtbl_methods`` ``argument max_entries`` | ``pci_utils.py:272`` | The slots read from one vftable; at the bound the walk stops and the report line says "cut at 8192 slots". |
-| ``utils.__init__`` ``seg0.bitness == 2`` | ``pci_utils.py:399`` | The SDK's own ``is_64bit`` is exactly this test -- ``return bitness_ == 2`` (segment.hpp:232) -- so the 2 is the header's numbering (0=16bit, 1=32bit, 2=64bit, :228-232) and not a count of bytes. |
-| ``utils.get_strlit`` ``argument max_len`` | ``pci_utils.py:489`` | The bytes of one mangled class name; at the bound the string is not returned and the warning says how long it was. |
-| ``utils.get_strlen`` ``argument max_len`` | ``pci_utils.py:529`` | The same bound for the length, and the same warning. |
-| ``utils.get_col_bases`` ``len(col_offs) < 2`` | ``pci_utils.py:725`` | One vftable means single inheritance with one subobject: every path of the base-class array is that one base's, which is why it is appended before the ``mdisp`` test can speak. |
-| ``_import_qt`` ``ida_sdk_version() < 920`` | ``qtutils.py:65`` | IDA 9.2 is where PySide6 arrived, so it decides which binding is tried first; §5 has the row, because the same number is the one the ImportError fallback is ordered by. |
-| ``get_qver`` ``len(parts) < 2`` | ``qtutils.py:85`` | A Qt version has at least two numbers and Qt's ``qVersion`` may write one ("5"), so the second is padded with 0 instead of raising an ``IndexError`` on the tuple this function promises. |
-| ``get_widget`` ``argument max_try`` | ``qtutils.py:90`` | How many parents are walked up a widget; at the bound the caller gets ``None``, which "the widget is not there" already means. |
-| ``get_qmain_window`` ``argument max_try`` | ``qtutils.py:111`` | The same walk to the main window, with the same answer at the bound. |
-| ``dark_mode_checker_t._is_dark_mode`` ``argument threshold`` | ``qtutils.py:290`` | A brightness threshold, not a bound on anything the database says: a colour whose three channels are all below it is the dark one. |
+| ``get_offset_ptr`` ``off_size == 8`` | ``pci_utils.py:182`` | The same reading for a 64-bit segment: eight bytes, ``get_qword()``. |
+| ``get_offset_ptr`` ``off_size == 4`` | ``pci_utils.py:184`` | The same reading for a 32-bit segment: four bytes, ``get_dword()``. |
+| ``get_offset_ptr`` ``off_size == 2`` | ``pci_utils.py:186`` | ``off_size`` is ``1 << (bitness + 1)``, so 2 is a 16-bit segment and its offset is a word -- the width is read off the segment and not chosen here (segment.hpp:228-232: 0=16bit, 1=32bit, 2=64bit). |
+| ``get_vtbl_methods`` ``argument max_entries`` | ``pci_utils.py:267`` | The slots read from one vftable; at the bound the walk stops and the report line says "cut at 8192 slots". |
+| ``utils.__init__`` ``seg0.bitness == 2`` | ``pci_utils.py:394`` | The SDK's own ``is_64bit`` is exactly this test -- ``return bitness_ == 2`` (segment.hpp:232) -- so the 2 is the header's numbering (0=16bit, 1=32bit, 2=64bit, :228-232) and not a count of bytes. |
+| ``utils.get_strlit`` ``argument max_len`` | ``pci_utils.py:484`` | The bytes of one mangled class name; at the bound the string is not returned and the warning says how long it was. |
+| ``utils.get_strlen`` ``argument max_len`` | ``pci_utils.py:524`` | The same bound for the length, and the same warning. |
+| ``utils.get_col_bases`` ``len(col_offs) < 2`` | ``pci_utils.py:720`` | One vftable means single inheritance with one subobject: every path of the base-class array is that one base's, which is why it is appended before the ``mdisp`` test can speak. |
+| ``_import_qt`` ``ida_sdk_version() < 920`` | ``qtutils.py:60`` | IDA 9.2 is where PySide6 arrived, so it decides which binding is tried first; §5 has the row, because the same number is the one the ImportError fallback is ordered by. |
+| ``get_qver`` ``len(parts) < 2`` | ``qtutils.py:80`` | A Qt version has at least two numbers and Qt's ``qVersion`` may write one ("5"), so the second is padded with 0 instead of raising an ``IndexError`` on the tuple this function promises. |
+| ``get_widget`` ``argument max_try`` | ``qtutils.py:85`` | How many parents are walked up a widget; at the bound the caller gets ``None``, which "the widget is not there" already means. |
+| ``get_qmain_window`` ``argument max_try`` | ``qtutils.py:106`` | The same walk to the main window, with the same answer at the bound. |
+| ``dark_mode_checker_t._is_dark_mode`` ``argument threshold`` | ``qtutils.py:285`` | A brightness threshold, not a bound on anything the database says: a colour whose three channels are all below it is the dark one. |
 | ``pci_plugin_t.put_the_entries_back`` ``argument attempts`` | ``pyclassinformer_plugin.py:619`` | How often the entries of a load that IDA did not draw are put back; a pass that leaves the same count ends the loop early, and a step that raises is said once. |
 
 ### 9.5 The words that travel between functions
@@ -1061,16 +1095,16 @@ round; they are the script's, not a reader's.
 | ``pci_chooser_t.OnClose`` | ``pci_chooser.py:407`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
 | ``build_document`` | ``pci_port.py:798`` | A documented seam: the port file of a result as JSON text, which a script can write without the dialog; `test_port` is its caller. |
 | ``port_action_t.activate`` | ``pci_port.py:2551`` | ``action_handler_t.activate()`` is called by IDA when the action is invoked (kernwin.hpp:5030), and the context it is handed is the one the table above says is not read. |
-| ``segment_view.as_tuple`` | ``pci_utils.py:49`` | The tuple a caller unpacks when it wants the four numbers of a segment without the object; `test_search_area` is its caller. |
-| ``segment_view.__repr__`` | ``pci_utils.py:53`` | Python calls it, not a line of the code: ``in`` and ``len()`` (SaidOnce), ``repr()`` (the two views), the timer registry (``_entry_watch_t.__call__``) and the garbage collector (the two ``__del__``). |
-| ``utils.get_strlen`` | ``pci_utils.py:529`` | The length of a string without reading it, which is what the report does; `test_utils` is the caller here. |
-| ``utils.is_vtable`` | ``pci_utils.py:535`` | The question "is this address a vftable" as one call, for a script that has an address and not a parse; `test_utils` holds its two answers. |
+| ``segment_view.as_tuple`` | ``pci_utils.py:44`` | The tuple a caller unpacks when it wants the four numbers of a segment without the object; `test_search_area` is its caller. |
+| ``segment_view.__repr__`` | ``pci_utils.py:48`` | Python calls it, not a line of the code: ``in`` and ``len()`` (SaidOnce), ``repr()`` (the two views), the timer registry (``_entry_watch_t.__call__``) and the garbage collector (the two ``__del__``). |
+| ``utils.get_strlen`` | ``pci_utils.py:524`` | The length of a string without reading it, which is what the report does; `test_utils` is the caller here. |
+| ``utils.is_vtable`` | ``pci_utils.py:530`` | The question "is this address a vftable" as one call, for a script that has an address and not a parse; `test_utils` holds its two answers. |
 | ``parse_rtti`` | ``pyclassinformer.py:55`` | A documented seam: "the entry point for scripts that only need the parsing result", reached in this tree by `test_ui`. |
-| ``can_use_qt`` | ``qtutils.py:75`` | A one line wrapper of ``_import_qt() is not None`` that nothing in the plugin calls, and this row is the whole of its documentation: it is kept because deleting it deletes the only check that a session without Qt answers ``False``. |
-| ``get_qver`` | ``qtutils.py:79`` | The same shape: the Qt version as two numbers, called by nothing in the plugin, documented nowhere but here, and kept because its two answers -- ``(0, 0)`` without Qt, the binding's version with it -- are the only check of the parsing. |
-| ``get_widget`` | ``qtutils.py:90`` | The walk up the parent chain that `get_qmain_window()` was cut from; `test_qtutils` drives it with `max_try=1/2/3`, which is how the bound of §5 is held. |
-| ``enable_toolbar_t.ready_to_run`` | ``qtutils.py:249`` | ``ui_ready_to_run`` -- ``all UI elements have been initialized`` (kernwin.hpp:666) -- is the moment the toolbar can be shown, which is the whole reason this hook exists. |
-| ``enable_toolbar_t.__del__`` | ``qtutils.py:260`` | Python calls it, not a line of the code: ``in`` and ``len()`` (SaidOnce), ``repr()`` (the two views), the timer registry (``_entry_watch_t.__call__``) and the garbage collector (the two ``__del__``). |
+| ``can_use_qt`` | ``qtutils.py:70`` | A one line wrapper of ``_import_qt() is not None`` that nothing in the plugin calls, and this row is the whole of its documentation: it is kept because deleting it deletes the only check that a session without Qt answers ``False``. |
+| ``get_qver`` | ``qtutils.py:74`` | The same shape: the Qt version as two numbers, called by nothing in the plugin, documented nowhere but here, and kept because its two answers -- ``(0, 0)`` without Qt, the binding's version with it -- are the only check of the parsing. |
+| ``get_widget`` | ``qtutils.py:85`` | The walk up the parent chain that `get_qmain_window()` was cut from; `test_qtutils` drives it with `max_try=1/2/3`, which is how the bound of §5 is held. |
+| ``enable_toolbar_t.ready_to_run`` | ``qtutils.py:244`` | ``ui_ready_to_run`` -- ``all UI elements have been initialized`` (kernwin.hpp:666) -- is the moment the toolbar can be shown, which is the whole reason this hook exists. |
+| ``enable_toolbar_t.__del__`` | ``qtutils.py:255`` | Python calls it, not a line of the code: ``in`` and ``len()`` (SaidOnce), ``repr()`` (the two views), the timer registry (``_entry_watch_t.__call__``) and the garbage collector (the two ``__del__``). |
 | ``report_menu_entries`` | ``pyclassinformer_plugin.py:263`` | The function a user runs from the console to see where the entries went: `docs/real-ida-checks.md` row 9.70 tells them to paste it, so it is a seam and not dead code. |
 | ``repair_menu`` | ``pyclassinformer_plugin.py:317`` | The half of that report a user can act on: it puts back what is not in the menu, and the row that asks a real IDA to check the answer is 9.70 as well. |
 | ``_entry_watch_t.__call__`` | ``pyclassinformer_plugin.py:481`` | Python calls it, not a line of the code: ``in`` and ``len()`` (SaidOnce), ``repr()`` (the two views), the timer registry (``_entry_watch_t.__call__``) and the garbage collector (the two ``__del__``). |
@@ -1154,19 +1188,19 @@ a line another path did execute is a condition that only ever went one way.
 | `ida_compat.py` | 19 | 23 | 18 |
 | `lib_classes_checker.py` | 0 | 0 | 0 |
 | `mc_tree.py` | 0 | 1 | 0 |
-| `method_classifier.py` | 5 | 4 | 3 |
+| `method_classifier.py` | 3 | 4 | 3 |
 | `msvc_rtti.py` | 18 | 37 | 18 |
 | `pci_annotate.py` | 5 | 11 | 5 |
 | `pci_chooser.py` | 0 | 1 | 0 |
-| `pci_config.py` | 2 | 1 | 0 |
+| `pci_config.py` | 0 | 1 | 0 |
 | `pci_config_form.py` | 0 | 1 | 0 |
 | `pci_port.py` | 20 | 29 | 19 |
 | `pci_report.py` | 0 | 0 | 0 |
-| `pci_utils.py` | 20 | 21 | 18 |
+| `pci_utils.py` | 18 | 21 | 18 |
 | `pyclassinformer.py` | 1 | 2 | 1 |
-| `qtutils.py` | 2 | 1 | 0 |
-| `pyclassinformer_plugin.py` | 7 | 8 | 1 |
-| **total** | **99** | **142** | **83** |
+| `qtutils.py` | 0 | 1 | 0 |
+| `pyclassinformer_plugin.py` | 3 | 7 | 1 |
+| **total** | **87** | **141** | **83** |
 
 <!-- branches:end -->
 
@@ -1181,9 +1215,9 @@ build:
 | `ida_compat.py:1106` | a structure of the same name that does *not* match, which is why it is deleted rather than reused |
 | `msvc_rtti.py:2116` | `CHD_VIRTINH`: a class with a virtual base |
 | `msvc_rtti.py:2118` | `CHD_AMBIGUOUS`: a base reachable twice |
-| `pci_utils.py:129` | an attribute `udm_t` will not take |
-| `pci_utils.py:162` | `get_udt_details()` saying no after `find_udm()` named the index |
-| `pci_utils.py:166` | the copy of the member the kernel did not fill in |
+| `pci_utils.py:124` | an attribute `udm_t` will not take |
+| `pci_utils.py:157` | `get_udt_details()` saying no after `find_udm()` named the index |
+| `pci_utils.py:161` | the copy of the member the kernel did not fill in |
 | `mc_tree.py:517` | the row IDA moved to another folder |
 | `mc_tree.py:461` | the unwrap of `OnGetLineAttr`, which went with the lines it was made of |  `mc_tree_t`
 builds its chooser as `TREE_FLAGS | CH_ATTRS` and *not* `CH_MULTI`, so the row
