@@ -612,16 +612,21 @@ def wrapper_signatures(sdk):
 
 
 def declaration_arity(sdk, key):
-    """The C++ declarations of a module-level model function, or ``[]``.
+    """``(route, declarations)``: the C++ the model callable is generated from.
 
-    A method of a class is not read: the header states it without the class
-    prefix (``size_t tinfo_t::get_size()`` is written ``size_t get_size()``
-    inside the class body, with no declaration marker), and a wrong shape is
-    worse than no comparison.
+    A module-level function is declared in its module's header
+    (``bool ida_export apply_tinfo(...)``), and a *method* is declared in the
+    body of its class (``size_t get_size() const;`` inside ``class tinfo_t``) --
+    the second is read from the class the model's key names
+    (``ida_typeinf.tinfo_t.get_size``), which is why round 216 could say that a
+    method is not read "without the class prefix" and round 217 can.
     """
-    if key.count(".") != 1:
-        return []
-    return header_declarations(sdk, key)
+    parts = key.split(".")
+    if len(parts) == 2:
+        return "header", header_declarations(sdk, key)
+    if len(parts) == 3:
+        return "class", class_declarations(sdk, parts[1]).get(parts[2], [])
+    return "class", []
 
 
 def model_fits_declaration(required, accepts, declarations):
@@ -1942,7 +1947,16 @@ def header_class_at(sdk, name):
     Searched by *name* and not by module: ``plugmod_t`` is declared in
     ``idp.hpp`` while the Python module that exposes it is ``ida_idaapi``.  A
     forward declaration (``class plugin_t;``, ``ida.hpp:14``) has no body and is
-    skipped -- reading one would take the rest of the header for members.
+    skipped -- reading one would take the rest of the header for members.  The
+    comment after one does not make it a declaration: ``class tinfo_t;
+    // type info object`` (typeinf.hpp:109) was read as a class whose body ran
+    to the next ``};``, which is why ``tinfo_t`` had 53 methods and no
+    ``get_size()`` until round 217.
+
+    The body ends where the braces balance, not at the first ``^};``: a class
+    with a nested one (``tinfo_t`` has ``type_attr_t``) or with an inline body
+    whose closing brace starts a line was cut short -- 53 members instead of
+    the 325 the header declares, and ``pure_virtuals()`` read the same stump.
     """
     key = (sdk, name)
     if key in _HEADER_CLASSES:
@@ -1957,15 +1971,28 @@ def header_class_at(sdk, name):
             if match is None:
                 break
             after = start + match.end()
-            if match.group(0).rstrip().endswith(";"):
+            statement = match.group(0).split("//", 1)[0].rstrip()
+            if statement.endswith(";"):
                 start = after
                 continue
-            rest = text[after:]
-            end = re.search(r"(?m)^\};", rest)
-            body = rest[:end.start()] if end else None
-            if body is not None:
-                line = text.count("\n", 0, after) + 1
-                place = (os.path.basename(path), line, body)
+            opening = text.find("{", after)
+            semi = text.find(";", after)
+            if opening < 0 or (0 <= semi < opening):
+                start = after
+                continue
+            depth, closing = 0, None
+            for brace in re.finditer(r"[{}]", text[opening:]):
+                if brace.group(0) == "{":
+                    depth += 1
+                else:
+                    depth -= 1
+                    if depth == 0:
+                        closing = opening + brace.start()
+                        break
+            if closing is None:
+                break
+            line = text.count("\n", 0, after) + 1
+            place = (os.path.basename(path), line, text[opening + 1:closing])
             break
         if place is not None:
             break
@@ -2603,13 +2630,13 @@ def check_signatures(sdk, verbose=False):
                     declared_diff.append((key, where, "wrapper", names, required,
                                           wrapper, reason))
                 continue
-            declarations = declaration_arity(sdk, key)
+            route, declarations = declaration_arity(sdk, key)
             if declarations:
-                declared.append((key, where, "header", declarations))
+                declared.append((key, where, route, declarations))
                 fits, reason = model_fits_declaration(required, len(names),
                                                       declarations)
                 if not fits:
-                    declared_diff.append((key, where, "header", names, required,
+                    declared_diff.append((key, where, route, names, required,
                                           declarations, reason))
                 continue
             short = key.rsplit(".", 1)[-1]
@@ -2641,18 +2668,21 @@ def check_signatures(sdk, verbose=False):
             name_diff.append((key, where, names, sdk_names))
     kinds = [kind for _key, _where, kind in unknown]
     by_wrapper = sum(1 for _k, _w, route, _d in declared if route == "wrapper")
+    by_class = sum(1 for _k, _w, route, _d in declared if route == "class")
     print("signatures: %d callables in the model: %d compared with a documented "
           "signature, %d compared with the same function documented under "
           "another module's name, %d compared with the C++ declaration that "
           "generates the binding (%d of them a `pywraps/` wrapper a `swig/*.i` "
-          "renames), %d of the declared and %d of the documented with a "
+          "renames, %d a method of the class its key names), %d of the "
+          "declared and %d of the documented with a "
           "different number of required arguments, %d with different parameter "
           "names, %d accepting fewer arguments than the SDK, %d are SWIG "
           "`*args`, %d not resolvable (%d names neither the Python layer nor a "
           "header mentions, %d Python protocol methods, %d a name that belongs "
           "elsewhere)"
           % (len(_mock_definitions()), compared, len(legacy_compared),
-             len(declared), by_wrapper, len(declared_diff), len(required_diff),
+             len(declared), by_wrapper, by_class, len(declared_diff),
+             len(required_diff),
              len(name_diff), len(narrow), len(swig),
              len(unknown), kinds.count("never"), kinds.count("protocol"),
              kinds.count("elsewhere")))
