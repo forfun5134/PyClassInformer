@@ -6306,6 +6306,54 @@ them was a wrong *explanation* rather than a wrong call.
      round 194's claim is one *body*.  It reads the port file's source now: the
      port may name the rule, and it may not define it again.
 
+166. **The two ways a call dies before it runs (round 211).**  Nothing in this
+     repository counted either of them.  `pyflakes` reads names, the six walks
+     of `docs/inventory.md` read what they are pointed at, and coverage says
+     which lines a run entered -- but a call with one argument too many sits in
+     a branch no test enters until a user reaches it, and then the plugin dies
+     of a ``TypeError`` inside a message that was supposed to explain a failure.
+     A template with a placeholder its call does not fill is the same thing with
+     an ``IndexError``.
+
+     Both are decidable from the syntax tree, so `tests/test_the_calls.py`
+     decides them:
+
+     | The walk | What it reads | Round 211 |
+     | --- | --- | --- |
+     | **the arguments** | every call of a function this package defines -- a bare name in the same module, `self.method()`, `Klass.method()`, an imported name -- against that function's signature: too many positional arguments, a required one nobody passes, a keyword the function does not take, a name given twice | **3111** calls resolved in the package, the plugin and the suite; **0** wrong |
+     | **the placeholders** | every ``"…".format(…)`` and every ``"…" % (…)``: an automatic ``{}`` or an index ``{2}`` the call does not fill, the names of a ``"{name}"`` no keyword gives, a ``%s`` with no value | **614** templates, **574** countable and all filled, **40** the walk cannot count |
+
+     Which of a function's parameters is implicit is the part that is easy to
+     get wrong, and the walk is told all three: `@staticmethod` takes none,
+     `@classmethod` takes `cls`, a plain method takes `self` -- and a plain
+     method called on its *class* (`ApiCase.setUp(self)`) is handed the instance
+     by the caller, so nothing is implicit there.  The first run of the
+     arguments walk is what showed how much that matters: it reported **523**
+     calls that could not run, and not one of them was real -- it had read a
+     module-level `build()` and a *method* of the same name as one function (87
+     of the 523), and it had taken a keyword for a positional.  That is why each
+     walk is also fed a source that is wrong in every way it knows, and has to
+     say so: a checker that stopped checking would otherwise pass quietly, which
+     is the failure mode this file exists to prevent.
+
+     What it does not read, and says so: a call on an object whose type it does
+     not track (`u.get_refs_to()`), a ``*args``/``**kwargs`` site, and a
+     function a decorator wraps into another signature (this package uses only
+     `staticmethod`, `classmethod` and `property`).  The 40 templates it cannot
+     count are the same shape -- a ``.format(*tuple)``, or a ``%`` whose
+     right-hand side is a name the walk does not follow to its assignment -- and
+     the test names all forty rather than letting the blind spot be a silence.
+
+     Nothing else moved, and the four buckets are the ones item 164 tabulates:
+     §1 of the inventory is still **6**, §5 still **24**, §6 still **8** with
+     **7** open and probed, and the unknown list is the SDK comparison's three.
+     What is left unsettleable offline is the same six rows of
+     `docs/real-ida-checks.md`.
+
+     The numbers: 1947 tests became 1956 (the nine of the new file), the
+     section count went from 165 to **166**, and no statement and no branch of
+     the package changed -- this round is two walks and their self-checks.
+
 ## 5. The message channel (`print`)
 
 The plugin writes every warning and note with `print()`. That is a deliberate
