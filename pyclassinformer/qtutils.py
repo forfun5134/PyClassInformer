@@ -9,11 +9,6 @@ import ida_idaapi
 import ida_kernwin
 import ida_pro
 
-try:
-    ModuleNotFoundError
-except NameError:
-    ModuleNotFoundError = ImportError
-
 
 def ida_sdk_version():
     """Return the SDK version of the running IDA (950 for IDA 9.5), or 0.
