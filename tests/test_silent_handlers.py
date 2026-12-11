@@ -171,6 +171,9 @@ SILENT_TOOLS = {
     # a pywrap that does not parse: the names it would have added are counted in
     # the "not resolvable" line instead of failing the walk
     ("sdk_check.py", "python_names"): (1, FALLBACK),
+    # a file `isfile()` has just said is there and `open()` refuses -- a
+    # permission, a race -- is a citation this run cannot read, not a crash
+    ("sdk_check.py", "repo_file"): (1, PROBE),
 }
 
 
@@ -359,7 +362,8 @@ class TestTheToolsOwnSilentHandlers(unittest.TestCase):
 
     The file above holds the plugin to a list of every handler that says
     nothing, and the tools that say *everything* about the plugin were not read
-    at all -- six of their handlers are silent, and one of them (`_mock_name_sites`)
+    at all -- six of their handlers were silent, seven now that `repo_file()` has
+    one of its own, and one of them (`_mock_name_sites`)
     skips a file of the model itself.  The rules are the same three: every one
     is on the list, the list does not go stale, and the category is known.
     """
@@ -367,8 +371,8 @@ class TestTheToolsOwnSilentHandlers(unittest.TestCase):
     def setUp(self):
         self.found = scan(tool_paths())
 
-    def test_the_walk_finds_the_six(self):
-        self.assertEqual(6, sum(self.found.values()), sorted(self.found))
+    def test_the_walk_finds_the_seven(self):
+        self.assertEqual(7, sum(self.found.values()), sorted(self.found))
 
     def test_every_silent_handler_is_on_the_list(self):
         missing = sorted(set(self.found) - set(SILENT_TOOLS))
