@@ -289,11 +289,16 @@ class TestTheNumbersInTheDocs(unittest.TestCase):
 
         The table said ``test_port`` (227) while the module had 233, and then
         238: a number in prose is the kind that goes stale silently (round 122).
+        Round 202 found a row the rule had never looked at: the first one writes
+        ``(11: the defaults, form vs options, ...)`` -- a count, a colon and the
+        list of what it counts -- and the pattern asked for a closing parenthesis
+        right after the digits, so that row's number was read by nothing and had
+        been 11 while the class had 15.  The group is optional now.
         """
         import unittest as unittest_module
         doc = read(os.path.join(ROOT, "docs", "ida-9.5-api-check.md"))
-        pairs = re.findall(r"``(test_[a-z_0-9]+(?:\.[A-Za-z_0-9]+)?)``\s*\((\d+)\)",
-                           doc)
+        pairs = re.findall(
+            r"``(test_[a-z_0-9]+(?:\.[A-Za-z_0-9]+)?)``\s*\((\d+)(?::[^)]*)?\)", doc)
         self.assertTrue(pairs, "the table no longer states a count")
         loader = unittest_module.defaultTestLoader
         for name, claimed in pairs:
@@ -822,6 +827,26 @@ class TestTheCountsWrittenInWords(unittest.TestCase):
         reach = [key for key in inventory_check.findings(ROOT)
                  if key[0] == "reach"]
         self.assertEqual(claimed, len(reach))
+
+    def test_the_rules_file_is_counted_right(self):
+        """`lib_classes.json` has one exact rule fewer than the round that fixed it.
+
+        Round 182's item said the file "ships 486 exact class names" and deleted
+        one of the 486 in the same paragraph, so from the moment the fix landed
+        the document was one ahead of the file -- a number in prose that the
+        round's own subject had changed.  Nothing recounted it until round 202:
+        the digits are read here and compared with the file's own list.
+        """
+        import json
+        with open(os.path.join(ROOT, "pyclassinformer", "lib_classes.json"),
+                  encoding="utf-8") as handle:
+            rules = json.load(handle)
+        text = self.read(os.path.join("docs", "ida-9.5-api-check.md"))
+        start = text.index("118. **A rule that could never match")
+        block = " ".join(text[start:].split())
+        match = re.search(r"ships (\d+) exact class names", block)
+        self.assertIsNotNone(match, "item 118 no longer counts the rules file")
+        self.assertEqual(len(rules["="]), int(match.group(1)))
 
     def test_the_breakdown_of_section_4_adds_up_to_the_walk(self):
         """§4 counts its fifty-two in six parts, and the table is where they are.

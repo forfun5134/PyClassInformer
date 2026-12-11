@@ -823,6 +823,25 @@ class TestOptions(unittest.TestCase):
         self.assertEqual(sorted(set(form.fields) - not_options),
                          sorted(self._option_names()))
 
+    def test_the_docstring_of_saved_counts_the_checkboxes(self):
+        """``saved()`` says "the same thirteen boxes"; the dialog has thirteen.
+
+        Round 202: the sentence said thirteen where ``OPTIONS`` has fourteen --
+        both true, because the fourteenth is the other radio of the search area,
+        which the sentence did not name.  A reader counting the options found
+        one more than the docstring and had no way to tell which was wrong.  The
+        word is now said to be the checkboxes, and held to them: ``OPTIONS``
+        less the one radio that is an option.
+        """
+        words = {"nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
+                 "thirteen": 13, "fourteen": 14, "fifteen": 15}
+        flat = " ".join(self.config.saved.__doc__.split())
+        match = re.search(r"the same ([\w-]+) boxes", flat)
+        self.assertIsNotNone(match, "saved() no longer says how many boxes")
+        self.assertEqual(len(self.config.OPTIONS) - 1,
+                         words[match.group(1)])
+        self.assertIn("choosing the search area again", flat)
+
     def test_without_a_dirtree_the_folder_options_are_off(self):
         form = self.form_mod.pci_form_t(dirtree=False)
         form.OnFormChange(0)
@@ -1015,6 +1034,47 @@ class TestOptions(unittest.TestCase):
             rows += 1
         self.assertEqual(rows, len(names))
         return names
+
+
+class TestTheDefaultsTheDocumentationStates(unittest.TestCase):
+    """The options table's third column: every option's default, in words.
+
+    Round 202: the table says `on` or `off` for each of the fourteen, and the
+    only reader of that table (`TestOptions._documented_options`) took the
+    option's name and counted the rows -- the column that tells a user what the
+    plugin does when they change nothing was read by nobody.  It is right today;
+    nothing would have said so if it were wrong, and a default changed in the
+    class attribute would have left it wrong in silence.
+    """
+
+    def setUp(self):
+        import pyclassinformer.pci_config as pci_config
+        self.config = pci_config
+
+    def _documented_defaults(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "README.md"), encoding="utf-8") as handle:
+            readme = handle.read()
+        start = readme.index("### Options")
+        end = readme.index("\nThe three folder options", start)
+        defaults = {}
+        for line in readme[start:end].splitlines():
+            if not line.startswith("|") or "`" not in line:
+                continue
+            cells = [cell.strip() for cell in line.strip("|").split("|")]
+            name = re.findall(r"`([^`]+)`", cells[1])[0]
+            # ``off (only ``.rdata``)`` is one word and its parenthesis
+            word = cells[2].split(" (")[0].strip()
+            self.assertIn(word, ("on", "off"), line)
+            defaults[name] = word == "on"
+        return defaults
+
+    def test_every_default_the_table_states_is_the_one_the_class_has(self):
+        defaults = self._documented_defaults()
+        self.assertEqual(sorted(defaults), sorted(self.config.OPTIONS))
+        for name in self.config.OPTIONS:
+            self.assertEqual(getattr(self.config.pci_config, name), defaults[name],
+                             "the README says %s is %s" % (name, defaults[name]))
 
 
 class TestTheFormText(unittest.TestCase):
