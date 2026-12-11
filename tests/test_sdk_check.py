@@ -1268,6 +1268,217 @@ class TestTheAnswersNobodyReads(unittest.TestCase):
         self.assertIn("0 dropped answers", out)
 
 
+class TestTheClassesTheKernelCallsInto(unittest.TestCase):
+    """``overrides``: the classes the plugin derives from IDA's own.
+
+    Until round 206 every check looked at what the plugin *calls*.  The other
+    half of the interface is the one IDA calls into, and a name there that the
+    SDK's class does not have is a method nothing calls -- silent at import and
+    silent at run time.  The fixture is a class of the SDK's with one virtual,
+    one pure virtual and one data member, so each rule of the check has
+    something to stand on.
+    """
+
+    HEADER = ("struct idaapi widget_t\n"
+              "{\n"
+              "  int flags;                     ///< internal\n"
+              "  virtual bool draw(int what) = 0;\n"
+              "  virtual int paint() { return 0; }\n"
+              "};\n"
+              "\n"
+              "class plugin_t\n"
+              "{\n"
+              "public:\n"
+              "  int version;\n"
+              "  int flags;\n"
+              "  plugmod_t *(idaapi *init)(void);\n"
+              "  const char *comment;\n"
+              "  const char *wanted_name;\n"
+              "};\n")
+
+    #: the export list of the fixture: what the class has, qualified
+    BRIEF = ("ida_kernwin.widget_t\n"
+             "ida_kernwin.widget_t.draw\n"
+             "ida_kernwin.widget_t.paint\n"
+             "ida_kernwin.widget_t.flags\n"
+             "ida_idaapi.plugin_t\n"
+             "ida_idaapi.plugin_t.run\n")
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.include = os.path.join(self.root, "include")
+        os.makedirs(self.include)
+        with open(os.path.join(self.include, "kernwin.hpp"), "w") as handle:
+            handle.write(self.HEADER)
+        idapython = os.path.join(self.root, "plugins", "idapython")
+        os.makedirs(idapython)
+        with open(os.path.join(idapython, "api_contents.brief"), "w") as handle:
+            handle.write(self.BRIEF)
+        self.sdk = sdk_check.Sdk(self.root)
+        self.source_root = tempfile.mkdtemp()
+        self.source = os.path.join(self.source_root, "plugin.py")
+        self.saved_sources = sdk_check.plugin_sources
+        sdk_check.plugin_sources = lambda: [self.source]
+        self.saved_own = dict(sdk_check.OWN)
+        sdk_check.OWN.clear()             # the table belongs to the real tree
+
+    def tearDown(self):
+        sdk_check.plugin_sources = self.saved_sources
+        sdk_check.OWN.clear()
+        sdk_check.OWN.update(self.saved_own)
+        shutil.rmtree(self.root)
+        shutil.rmtree(self.source_root)
+
+    def run_check(self, text):
+        with open(self.source, "w", encoding="utf-8") as handle:
+            handle.write(textwrap.dedent(text))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            status = sdk_check.check_overrides(self.sdk)
+        return status, out.getvalue()
+
+    def test_a_method_the_base_has_is_an_override(self):
+        status, out = self.run_check(
+            "import ida_kernwin\n"
+            "class mine(ida_kernwin.widget_t):\n"
+            "    def draw(self, what):\n"
+            "        return True\n"
+            "    def paint(self):\n"
+            "        return 1\n")
+        self.assertEqual(0, status)
+        self.assertIn("2 of their 2 methods are the base's", out)
+        self.assertIn("1 pure virtuals of 1 C++ bases, 0 not implemented", out)
+
+    def test_a_method_the_base_does_not_have_has_to_be_named_somewhere(self):
+        status, out = self.run_check(
+            "import ida_kernwin\n"
+            "class mine(ida_kernwin.widget_t):\n"
+            "    def draw(self, what):\n"
+            "        return self.helper(what)\n"
+            "    def helper(self, what):\n"
+            "        return True\n")
+        self.assertEqual(0, status)
+        self.assertIn("1 named elsewhere", out)
+
+    def test_a_helper_nothing_calls_fails(self):
+        status, out = self.run_check(
+            "import ida_kernwin\n"
+            "class mine(ida_kernwin.widget_t):\n"
+            "    def draw(self, what):\n"
+            "        return True\n"
+            "    def helper(self, what):\n"
+            "        return True\n")
+        self.assertEqual(1, status)
+        self.assertIn("mine.helper", out)
+        self.assertIn("nothing in the package names it", out)
+
+    def test_a_name_that_only_differs_by_case_fails(self):
+        """`Draw` is not `draw`: IDA calls the name it knows, and never this."""
+        status, out = self.run_check(
+            "import ida_kernwin\n"
+            "class mine(ida_kernwin.widget_t):\n"
+            "    def draw(self, what):\n"
+            "        return True\n"
+            "    def Draw(self, what):\n"
+            "        return True\n")
+        self.assertEqual(1, status)
+        self.assertIn("only the case differs", out)
+        self.assertIn("1 names that differ only by case", out)
+
+    def test_a_pure_virtual_that_is_not_implemented_fails(self):
+        status, out = self.run_check(
+            "import ida_kernwin\n"
+            "class mine(ida_kernwin.widget_t):\n"
+            "    def paint(self):\n"
+            "        return 1\n")
+        self.assertEqual(1, status)
+        self.assertIn("pure virtual `draw()`", out)
+
+    def test_a_protocol_method_is_named_by_the_interpreter(self):
+        status, out = self.run_check(
+            "import ida_kernwin\n"
+            "class mine(ida_kernwin.widget_t):\n"
+            "    def draw(self, what):\n"
+            "        return True\n"
+            "    def __del__(self):\n"
+            "        pass\n")
+        self.assertEqual(0, status)
+        self.assertIn("1 a protocol", out)
+
+    def test_an_own_name_with_a_reason_passes_and_a_stale_one_fails(self):
+        sdk_check.OWN["mine.helper"] = "called by a script outside this tree"
+        status, out = self.run_check(
+            "import ida_kernwin\n"
+            "class mine(ida_kernwin.widget_t):\n"
+            "    def draw(self, what):\n"
+            "        return True\n"
+            "    def helper(self, what):\n"
+            "        return True\n")
+        self.assertEqual(0, status)
+        self.assertIn("1 on the list", out)
+
+    def test_a_reason_the_package_mentions_now_is_stale(self):
+        sdk_check.OWN["mine.helper"] = "called by a script outside this tree"
+        status, out = self.run_check(
+            "import ida_kernwin\n"
+            "class mine(ida_kernwin.widget_t):\n"
+            "    def draw(self, what):\n"
+            "        return self.helper(what)\n"
+            "    def helper(self, what):\n"
+            "        return True\n")
+        self.assertEqual(1, status)
+        self.assertIn("mentions it now", out)
+
+    def test_a_reason_for_a_method_no_class_defines_is_stale(self):
+        sdk_check.OWN["mine.gone"] = "a method of an older round"
+        status, out = self.run_check(
+            "import ida_kernwin\n"
+            "class mine(ida_kernwin.widget_t):\n"
+            "    def draw(self, what):\n"
+            "        return True\n")
+        self.assertEqual(1, status)
+        self.assertIn("no class of the plugin defines it", out)
+
+    def test_the_fields_the_kernel_reads_are_the_header_s(self):
+        """`plugin_t.init` is a function pointer, not a Python method."""
+        status, out = self.run_check(
+            "import ida_idaapi\n"
+            "class mine(ida_idaapi.plugin_t):\n"
+            "    wanted_name = 'x'\n"
+            "    comment = 'y'\n"
+            "    def init(self):\n"
+            "        return None\n")
+        self.assertEqual(0, status)
+        self.assertIn("1 of their 1 methods are the base's", out)
+        self.assertIn("2 of them fields the kernel reads", out)
+
+    def test_a_field_with_a_typo_is_an_own_name_and_fails(self):
+        status, out = self.run_check(
+            "import ida_idaapi\n"
+            "class mine(ida_idaapi.plugin_t):\n"
+            "    wanted_nam = 'x'\n")
+        self.assertEqual(1, status)
+        self.assertIn("mine.wanted_nam", out)
+
+    def test_a_base_through_the_alias_is_the_base(self):
+        """`g_obj = ida_idaapi.plugmod_t` and then `class t(g_obj)`."""
+        status, out = self.run_check(
+            "import ida_idaapi\n"
+            "g_obj = ida_idaapi.plugin_t\n"
+            "class mine(g_obj):\n"
+            "    wanted_name = 'x'\n")
+        self.assertEqual(0, status)
+        self.assertIn("1 classes derive from an IDA class", out)
+
+    def test_a_class_that_is_not_ida_s_is_not_the_check_s_business(self):
+        status, out = self.run_check(
+            "class plain(object):\n"
+            "    def anything(self):\n"
+            "        return 1\n")
+        self.assertEqual(0, status)
+        self.assertIn("0 classes derive from an IDA class", out)
+
+
 class TestTheNumbersTheDocumentationQuotes(unittest.TestCase):
     """`counts` (§4.33): the doc holds the checks' own output, verbatim.
 

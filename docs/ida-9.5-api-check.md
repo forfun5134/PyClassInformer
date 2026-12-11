@@ -44,7 +44,7 @@ comes from (§4.15). A name is only checked when it was found in the headers
 
 These checks are a script since round 66: `tools/sdk_check.py --sdk <sdk>/src`
 runs all of them against a checkout of the SDK and prints a number, so the next
-round does not have to trust this file. It has ten checks, and an eleventh
+round does not have to trust this file. It has eleven checks, and a twelfth
 (`counts`) that compares what they print with the block below them *and*
 with the numbers the table quotes:
 
@@ -56,12 +56,13 @@ with the numbers the table quotes:
 | `signatures` | every callable the mock defines (273) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (121) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 28 compared directly and **18 through their `idc` name** (§4.37), 224 not resolvable (173 names the Python layer never mentions, 39 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 121 module-level functions exists** (106 in the export list, 15 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (62, in 38 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (88) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1381 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **967 name a symbol their module exports**, 125 are the comment for the parameter the sentence names, 289 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **103 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1382 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **968 name a symbol their module exports**, 125 are the comment for the parameter the sentence names, 289 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **103 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
 | `form` | the options dialog's format string, compiled by the SDK's own `pywraps/py_kernwin_askform.py` -- imported under the mock `ida_*` modules -- against the string the mock's model of `CompileEx()` writes for the same text | **the two agree character for character** (§4.97); the SDK's string gives every field its own id (15 of 15), one `%/` and no colon in a label -- the three things round 149's text broke |
 | `controls` | the mock's two group controls (a radio group and a checkbox group) against the SDK's own classes in `pywraps/py_kernwin_askform.py`: six writes, and what each group, each item and the group's integer answer after every one of them | **the two answer the same** (§4.99) -- which they did not: a radio item kept a flag of its own in the mock, so `alldata.selected = False` was an answer the SDK does not have, and the dialog opened on "All data sections" for every run |
 | `answers` | every `ida_xxx.name(...)`/`idc.name(...)` call of a function whose header documents what it returns, every `alias.name(...)` call of this repository's own modules whose function returns a value at all, and every `self.method()`/`cls.method()` a class makes of its own methods, written as the whole of an expression statement -- an answer nobody reads -- against the three lists of decisions, `UNREAD`, `UNREAD_LOCAL` and `UNREAD_METHOD`: what the plugin does when an answer is ``False`` must be either visible in the code or written down | **31 dropped answers of IDA's over 7 calls, 17 of the package's own over 9 functions and 13 of its methods over 2, all 18 keys with a reason, 0 without** (§158, §159, §160): `add_func()` twice (the effect is the answer: `get_func_start()` says whether the function is there), the toolbar pair (cosmetic, item 47), the teardown's `unregister_action()`/`detach_action_from_menu()`/`unregister_timer()`, and `msg()` -- whose header documents the number of bytes it wrote, which is not an answer at all; of the package's own, `apply_struct()` (the answers are kept in `_UNTYPED`), `apply_member_types()` (cosmetic by its own docstring), `ensure_dir()`, `show_pci_chooser_t()` (the window keeps the reference), `pci_config.save()` and `remember_export()` (both print their own warning), `pci_report.export()` and `export_last()` (the sentence is inside them) and `run_pci()` (a compatibility path); of the methods, `mc_tree_t.add_item()` -- its two answers each print one line per answer and per database -- and `pci_plugin_t.make_the_menu()` -- the answer is recorded in `_MENU_ANSWER` and said when the menu is refused; an entry whose call starts reading its answer fails the check, in all three lists, so none of them can outlive its reason |
+| `overrides` | the twelve classes the plugin derives from IDA's -- `my_dirspec_t(dirspec_t)`, `mc_tree_t(Choose)`, the four `action_handler_t`s, `pci_form_t(Form)`, the two `UI_Hooks`, `pci_plugin_t(plugin_t)` and `pci_plugmod_t(plugmod_t)`, the last through the `g_obj` alias -- name by name: every method of theirs against the members `api_contents.brief` lists for that class (`ida_kernwin.Choose.OnGetLine`, 65 members under `Choose`, 74 under `Form`) *and* against the C++ class its header declares, because the export list has no member for `plugmod_t` at all and only `run` and `term` for `plugin_t` (§161); every pure virtual of that C++ class; and every own name against the places the package names it, with `OWN` for the two a script outside this tree may still call | **48 of their 80 methods are the base's, 32 their own (28 named elsewhere, 2 a protocol, 2 on the list, 0 neither); 0 names that differ only by case; 7 pure virtuals of 3 C++ bases, all implemented; 15 class attributes, 5 of them fields the kernel reads, 0 of the rest unexplained** (§161) |
 
-The block below is what the ten checks print on this tree, verbatim; the column
+The block below is what the eleven checks print on this tree, verbatim; the column
 above is the same numbers in prose.  `counts` compares the block line by line and
 every figure of the column against what its check prints -- the column was
 compared with nothing until round 90, by which time the `calls` row said 253 call
@@ -82,9 +83,10 @@ coverage: 88 IDAPython names are called, 88 of them are named in the documentati
 answers: 31 dropped answers of IDA's over 7 calls, 17 of the package's own over 9 functions and 13 of its methods over 2; 18 of the 18 keys have a reason, 0 do not; 0 entries no longer apply
 signatures: 273 callables in the model: 28 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 224 not resolvable (173 names the Python layer never mentions, 39 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 121 module-level functions the model defines, 106 are in the export list, 15 only in the SDK's Python source, 0 nowhere: 
-citations: 1381 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 967 name a symbol their module exports, 125 are the comment for the parameter the sentence names, 289 point into code (behaviour, not a name); 103 quoted phrases, 103 of them in the cited file; 0 worth a look
+citations: 1382 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 968 name a symbol their module exports, 125 are the comment for the parameter the sentence names, 289 point into code (behaviour, not a name); 103 quoted phrases, 103 of them in the cited file; 0 worth a look
 form: 15 fields, 15 with an id of their own, 1 '%/', the model agrees with the SDK
 controls: 6 steps, 0 the mock and the SDK answer differently
+overrides: 12 classes derive from an IDA class; 48 of their 80 methods are the base's, 32 their own (28 named elsewhere, 2 a protocol, 2 on the list, 0 neither); 0 names that differ only by case; 7 pure virtuals of 3 C++ bases, 0 not implemented; 15 class attributes, 5 of them fields the kernel reads, 0 of the 42 own names unexplained
 ```
 <!-- sdk_check:end -->
 
@@ -6009,6 +6011,62 @@ them was a wrong *explanation* rather than a wrong call.
      `TestTheAnswersNobodyReads` (a method with no reason, one with a reason,
      and a method this class does not define being ignored).  The `answers` line
      of the block below §1 changed; it did not grow.
+
+161. **The classes the kernel calls into (round 206).** Ten rounds of checks
+     asked what the plugin asks IDA for; `calls` is the whole of that direction.
+     The other half of the interface is the one IDA calls *into*: twelve classes
+     of the plugin derive from an IDA class, and a name there that the SDK's
+     class does not have is not an import error -- it is a method nothing calls
+     and a callback that never runs, silent in both directions.
+
+     The members come from two places, because neither has them all.
+     `api_contents.brief` spells a class's members out in full
+     (`ida_kernwin.Choose.OnGetLine`, 65 members under `Choose`, 74 under
+     `Form`, 41 under `UI_Hooks`), and that is the authority for what IDA can
+     call.  But the classes it hands to Python as opaque types are not there at
+     all: `ida_idaapi.plugmod_t` has no member in the list, and `plugin_t` has
+     `run` and `term` and not `init`.  So the C++ class its header declares is
+     read as well (`loader.hpp:599`), function-pointer members included -- the
+     `plugmod_t *(idaapi *init)(void)` field is why `pci_plugin_t.init()` is an
+     override and not an invention.
+
+     What it found: **48 of the classes' 80 methods are the base's** and 32 are
+     their own.  Twenty-eight of those are named somewhere in the package (a
+     helper the class or another module calls), two are Python protocol methods
+     (`__del__`, which the interpreter calls), and two are the chooser's
+     `get_hierarychy()` and `get_hierarychy_order()`, kept for backwards
+     compatibility since their own comment says so (`pci_chooser.py:322`) and
+     called by nothing in this tree: the first two entries of `OWN`, with that
+     reason.  Fifteen class attributes, five of them the fields the kernel reads
+     (`flags`, `comment`, `wanted_name`, `wanted_hotkey`, `help`), which is why
+     a misspelt `wanted_nam` is an own attribute the package never names and
+     fails the check.
+
+     Two things fail outright, and neither had a rule before: a name that
+     differs from the base's only by case (`OnGetline` for `OnGetLine` -- IDA
+     calls the name it knows, and the typo would work in every offline test),
+     and a pure virtual left unimplemented.  The SDK's three C++ bases declare
+     seven between them: `action_handler_t`'s `activate()` and `update()` (the
+     four handlers implement both), `dirspec_t`'s `get_name()`, `get_inode()`,
+     `get_attrs()` and `rename_inode()` (`my_dirspec_t` implements all four),
+     and `plugmod_t`'s `run()`.
+
+     What it does not prove is two things.  The arity: `Choose.OnGetLine(self,
+     n)` is compared by name, not by the number of arguments a `Choose` callback
+     takes -- that is the `signatures` check's question, and it does not ask it
+     of these twelve classes yet.  And the silence: a callback the class leaves
+     *out* is only a finding when the header makes it a pure virtual; `Choose`
+     has 65 members and the plugin implements 14 of them, and nothing says which
+     of the other 51 it ought to.  So this round closes the naming half and
+     writes the shapes down here, rather than claiming them.
+
+     The numbers: 1907 tests became 1920, thirteen of them new
+     (`TestTheClassesTheKernelCallsInto`: an override, an own helper nothing
+     calls, a helper another module names, the case-only name, a pure virtual
+     left out, a protocol method, a reason and a stale one, a field the kernel
+     reads and one with a typo, the alias, and a class that is not IDA's).  The
+     block below §1 grew by a line -- 14 summary lines to 15 -- which round
+     205's did not.
 
 ## 5. The message channel (`print`)
 

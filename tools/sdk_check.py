@@ -1768,6 +1768,320 @@ def check_answers(sdk, verbose=False):
     return 1 if problems else 0
 
 
+# --------------------------------------------------------------------------
+# the classes the plugin derives from IDA's
+# --------------------------------------------------------------------------
+#: a data member of a C++ class: ``int flags;``, ``size_t owner = 0;``.
+#: Anchored on the line, and ``*`` is a separate pattern, because without the
+#: anchor the backtracking splits the name in two: ``int version;`` came out as
+#: a type ending one letter early and a name of one letter (round 206).
+VALUE = (r"(?m)^[ \t]*(?:const[ \t]+)?[\w:]+(?:[ \t]+[\w:]+)*[ \t]+(\w+)"
+         r"[ \t]*(?:=[^;]*)?;")
+#: a data member that is a pointer: ``const char *comment;``
+POINTER = (r"(?m)^[ \t]*(?:const[ \t]+)?[\w:]+(?:[ \t]+[\w:]+)*[ \t]*\*[ \t]*"
+           r"(\w+)[ \t]*(?:=[^;]*)?;")
+#: a method declared on one line: ``bool is_orderable() const {``
+METHOD = (r"(?m)^[ \t]*(?:virtual[ \t]+)?(?:[\w:]+(?:[ \t]+[\w:]+)*)[ \t]*[*&]?"
+          r"[ \t]+(\w+)[ \t]*\(")
+#: a virtual: ``virtual int idaapi activate(action_activation_ctx_t *ctx)``
+VIRTUAL = r"\bvirtual[ \t]+[^;{}()]*?\b(\w+)[ \t]*\("
+#: a function-pointer member: ``plugmod_t *(idaapi *init)(void);``
+CALLBACK = r"\([ \t]*\w+[ \t]*\*[ \t]*(\w+)[ \t]*\)"
+
+#: ``(sdk, name)`` -> the body of the class the SDK declares under that name
+_HEADER_CLASSES = {}
+
+
+def _base_aliases(tree):
+    """``{local name: (module, name)}`` for a module's ``ida_x.Name`` aliases.
+
+    ``pci_plugmod_t(g_obj)`` is a subclass of ``ida_idaapi.plugmod_t`` through
+    ``g_obj``, which the plugin assigns twice -- the class in the ``try`` is the
+    one that counts, so the first assignment wins (round 206).
+    """
+    aliases = {}
+    for node in ast.walk(tree):
+        value = node.value if isinstance(node, ast.Assign) else None
+        if not isinstance(value, ast.Attribute):
+            continue
+        if not isinstance(value.value, ast.Name) or \
+                not value.value.id.startswith("ida_"):
+            continue
+        for target in node.targets:
+            if isinstance(target, ast.Name):
+                aliases.setdefault(target.id, (value.value.id, value.attr))
+    return aliases
+
+
+def _ida_base(base, aliases):
+    """``(module, name)`` when a base class is one of IDA's, else ``None``."""
+    if isinstance(base, ast.Attribute) and isinstance(base.value, ast.Name) \
+            and base.value.id.startswith("ida_"):
+        return (base.value.id, base.attr)
+    if isinstance(base, ast.Name) and base.id in aliases:
+        return aliases[base.id]
+    return None
+
+
+def derived_classes(sources=None):
+    """``[(file, class, module, base, node)]``: the plugin's own IDA classes.
+
+    Ten checks looked at what the plugin *calls*.  The other half of the
+    interface is the one IDA calls *into*: ``mc_tree_t(Choose)``,
+    ``pci_plugin_t(plugin_t)`` and the rest.  A method there that the SDK's
+    class does not have is not an import error -- it is a method nothing ever
+    calls and a callback that never runs -- so until round 206 no test and no
+    check said anything about it.
+    """
+    found = []
+    for path in sources if sources is not None else plugin_sources():
+        tree = ast.parse(read_text(path))
+        aliases = _base_aliases(tree)
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.ClassDef):
+                continue
+            for base in node.bases:
+                pair = _ida_base(base, aliases)
+                if pair is not None:
+                    found.append((os.path.basename(path), node.name, pair[0],
+                                  pair[1], node))
+                    break
+    return found
+
+
+def header_class(sdk, name):
+    """The body of the C++ ``struct``/``class`` the SDK declares as ``name``.
+
+    Searched by *name* and not by module: ``plugmod_t`` is declared in
+    ``idp.hpp`` while the Python module that exposes it is ``ida_idaapi``.  A
+    forward declaration (``class plugin_t;``, ``ida.hpp:14``) has no body and is
+    skipped -- reading one would take the rest of the header for members.
+    """
+    key = (sdk, name)
+    if key in _HEADER_CLASSES:
+        return _HEADER_CLASSES[key]
+    body = None
+    for path in sdk.headers():
+        text = "\n".join(sdk.lines(path) or [])
+        start = 0
+        while True:
+            match = re.search(r"(?m)^(?:struct|class)[ \t]+(?:\w+[ \t]+)?%s\b[^\n]*"
+                              % re.escape(name), text[start:])
+            if match is None:
+                break
+            after = start + match.end()
+            if match.group(0).rstrip().endswith(";"):
+                start = after
+                continue
+            rest = text[after:]
+            end = re.search(r"(?m)^\};", rest)
+            body = rest[:end.start()] if end else None
+            break
+        if body is not None:
+            break
+    _HEADER_CLASSES[key] = body
+    return body
+
+
+def header_members(sdk, name):
+    """The names the C++ class declares: methods, virtuals and data members.
+
+    The Python export list is the authority for what a *class* has
+    (``ida_kernwin.Choose.OnGetLine``), but it does not spell out the C++
+    classes that are handed to Python as opaque types: ``ida_idaapi.plugmod_t``
+    has no member there at all, and ``plugin_t`` has ``run`` and ``term`` and
+    not ``init``.  The header does, so the two are read together (round 206).
+    """
+    body = header_class(sdk, name)
+    if body is None:
+        return set()
+    body = re.sub(r"//[^\n]*", "", body)
+    names = set()
+    for pattern in (VIRTUAL, CALLBACK, METHOD, VALUE, POINTER):
+        names.update(m.group(1) for m in re.finditer(pattern, body))
+    return names
+
+
+def pure_virtuals(sdk, name):
+    """The C++ class's pure virtuals: the methods a subclass has to define.
+
+    A Python subclass that leaves one out inherits the base's, which nothing
+    implements, so the call fails at the moment IDA makes it -- the one shape of
+    mistake that a name check has to treat as an error and not as a curiosity
+    (round 206).
+    """
+    body = header_class(sdk, name)
+    if body is None:
+        return set()
+    body = re.sub(r"//[^\n]*", "", body)
+    return {m.group(1) for m in re.finditer(
+        r"\bvirtual[ \t]+[^;{}]*?\b(\w+)[ \t]*\([^;{}]*\)[ \t]*(?:const[ \t]*)?="
+        r"[ \t]*0[ \t]*;", body)}
+
+
+def sdk_class_members(sdk, module, name):
+    """Every name the SDK's class has: the export list's, plus the header's."""
+    prefix = module + "." + name + "."
+    members = {entry[len(prefix):] for entry in sdk.brief()
+               if entry.startswith(prefix) and "." not in entry[len(prefix):]}
+    members |= header_members(sdk, name)
+    return members
+
+
+def package_mentions(sources=None):
+    """``{name: how often the package names it other than as a definition}``.
+
+    A name is counted when it is read (``self.get_hierarychy``) or reached as an
+    attribute (``pci_form_t.show``); the ``def`` itself is not a mention.  The
+    rule is blunt on purpose -- it cannot tell one class's method from another
+    name of the same spelling -- and it is only used to tell an own method that
+    something calls from one that nothing does (round 206).
+    """
+    counts = {}
+    for path in sources if sources is not None else plugin_sources():
+        tree = ast.parse(read_text(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Attribute):
+                counts[node.attr] = counts.get(node.attr, 0) + 1
+            elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+                counts[node.id] = counts.get(node.id, 0) + 1
+    return counts
+
+
+#: The own names the package never mentions, and why.  ``Class.name`` ->
+#: the reason, like ``UNREAD``: an entry is a decision, and one whose name the
+#: package does mention now is stale.
+OWN = {
+    "pci_chooser_t.get_hierarychy":
+        "kept for backwards compatibility (pci_chooser.py:322): an API of the "
+        "chooser that a script outside this repository may still call",
+    "pci_chooser_t.get_hierarychy_order":
+        "the same, one line below (pci_chooser.py:327)",
+}
+
+
+def _protocol(name):
+    """A Python protocol method: the interpreter calls it, no code names it."""
+    return name.startswith("__") and name.endswith("__")
+
+
+def check_overrides(sdk, verbose=False):
+    """Do the classes the plugin derives from IDA's use names the SDK's have?
+
+    ``calls`` asks whether every name the plugin *calls* exists; this asks the
+    other direction, for the classes the kernel calls *into*.  Three things are
+    compared, and each is a mistake that stays silent at runtime:
+
+    * a method the SDK's class has: an override, and the count is the answer to
+      "how much of IDA's interface does this plugin implement";
+    * a method it does not have: the class's own, which has to be named
+      somewhere in the package or written down in ``OWN`` -- a name that is
+      neither is a helper nothing calls;
+    * a name that differs from the SDK's only by case: a typo that reads like
+      an override and that IDA never calls.  That fails outright, as does a pure
+      virtual left unimplemented.
+    """
+    mentions = package_mentions()
+    classes = derived_classes()
+    problems = []
+    near, missing, unaccounted = [], [], []
+    over = ours = attributes = base_fields = 0
+    protocol = listed = attr_own = 0
+    own_keys = set()
+    required = set()
+    for filename, name, module, base, node in classes:
+        members = sdk_class_members(sdk, module, base)
+        folded = {}
+        for member in members:
+            folded.setdefault(member.lower(), member)
+        methods = [sub for sub in node.body
+                   if isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        defined = {method.name for method in methods}
+        for method in methods:
+            if method.name in members:
+                over += 1
+                continue
+            ours += 1
+            key = name + "." + method.name
+            own_keys.add(key)
+            if method.name.lower() in folded:
+                near.append((filename, key, folded[method.name.lower()]))
+            elif _protocol(method.name):
+                protocol += 1
+            elif key in OWN:
+                listed += 1
+                if mentions.get(method.name):
+                    problems.append("%s has a reason in OWN and the package "
+                                    "mentions it now" % key)
+            elif not mentions.get(method.name):
+                unaccounted.append((filename, key))
+        for virtual in sorted(pure_virtuals(sdk, base)):
+            required.add((base, virtual))
+            if virtual not in defined:
+                missing.append((filename, name, base, virtual))
+        for sub in node.body:
+            if not isinstance(sub, ast.Assign):
+                continue
+            for target in sub.targets:
+                if not isinstance(target, ast.Name):
+                    continue
+                attributes += 1
+                if target.id in members:
+                    base_fields += 1
+                    continue
+                attr_own += 1
+                key = name + "." + target.id
+                own_keys.add(key)
+                if target.id.lower() in folded:
+                    near.append((filename, key, folded[target.id.lower()]))
+                elif key in OWN:
+                    listed += 1
+                    if mentions.get(target.id):
+                        problems.append("%s has a reason in OWN and the package "
+                                        "mentions it now" % key)
+                elif not mentions.get(target.id):
+                    unaccounted.append((filename, key))
+    for key in sorted(OWN):
+        if key not in own_keys:
+            problems.append("%s is in OWN and no class of the plugin defines it "
+                            "any more" % key)
+    for filename, key, member in near:
+        problems.append("%s defines `%s`, and the SDK's class has `%s`: only the "
+                        "case differs, and nothing in IDA calls the name"
+                        % (filename, key, member))
+    for filename, name, base, virtual in missing:
+        problems.append("%s derives %s from `%s` and does not implement the pure "
+                        "virtual `%s()`" % (filename, name, base, virtual))
+    for filename, key in unaccounted:
+        problems.append("%s defines `%s`, which the SDK's class does not have, "
+                        "and nothing in the package names it" % (filename, key))
+    problems.sort()
+    for problem in problems:
+        print("  ! " + problem)
+    if verbose:
+        for filename, name, module, base, node in classes:
+            members = sdk_class_members(sdk, module, base)
+            methods = [sub.name for sub in node.body
+                       if isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef))]
+            mine = [method for method in methods if method not in members]
+            print("    %-24s %-24s %2d of %2d methods are %s.%s's; %2d own: %s"
+                  % (filename, name, len(methods) - len(mine), len(methods),
+                     module, base, len(mine),
+                     ", ".join(mine) if mine else "-"))
+    print("overrides: %d classes derive from an IDA class; %d of their %d "
+          "methods are the base's, %d their own (%d named elsewhere, %d a "
+          "protocol, %d on the list, %d neither); %d names that differ only by "
+          "case; %d pure virtuals of %d C++ bases, %d not implemented; %d "
+          "class attributes, %d of them fields the kernel reads, %d of the %d "
+          "own names unexplained"
+          % (len(classes), over, over + ours, ours,
+             ours - protocol - listed - len(unaccounted), protocol, listed,
+             len(unaccounted), len(near), len(required),
+             len({base for base, _virtual in required}), len(missing),
+             attributes, base_fields, len(unaccounted), ours + attr_own))
+    return 1 if problems else 0
+
+
 def check_coverage(sdk, verbose=False):
     """Does the API document mention every IDAPython name the plugin calls?
 
@@ -2663,7 +2977,7 @@ def check_controls(sdk, verbose=False):
 # --------------------------------------------------------------------------
 #: the line each check prints first, and the only one `counts` compares.
 SUMMARY = re.compile(r"^(arguments|calls|surface|constants|coverage|answers|"
-                     r"signatures|citations|form|controls): ")
+                     r"signatures|citations|form|controls|overrides): ")
 
 #: the block in the documentation that holds that output verbatim.
 COUNTS_BEGIN = "<!-- sdk_check:begin"
@@ -2685,6 +2999,7 @@ def _runners():
         ("citations", lambda sdk, v: check_citations(sdk, v)),
         ("form", lambda sdk, v: check_form(sdk, v)),
         ("controls", lambda sdk, v: check_controls(sdk, v)),
+        ("overrides", lambda sdk, v: check_overrides(sdk, v)),
     )
 
 
@@ -2890,7 +3205,7 @@ def main(argv=None):
     parser.add_argument("check", nargs="?", default="all",
                         choices=("all", "arguments", "calls", "surface", "constants",
                                  "coverage", "signatures", "citations", "form",
-                                 "controls", "answers", "counts"))
+                                 "controls", "answers", "overrides", "counts"))
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--update", action="store_true",
                         help="with `counts`: rewrite the documentation's block")
