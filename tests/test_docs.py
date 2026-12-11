@@ -608,6 +608,51 @@ def spelled(word):
     return None
 
 
+class TestTheLoadsOwnLines(unittest.TestCase):
+    """Row 9.77 tells a user to paste "four to eight lines"; this counts them.
+
+    ``docs/real-ida-checks.md`` says the load prints four to eight lines -- the
+    thing to paste into a record -- and nothing measured it, so a round that
+    added one message to the load left the instruction describing a paste that
+    cannot happen (round 200).  The mock's session is not a real IDA's (one line
+    says the menu cannot be read without Qt), but every message is one line
+    either way, which is what the band is about.
+    """
+
+    BAND = re.compile(r"it is (\w+) to (\w+) lines")
+
+    def band(self):
+        """``(low, high)``: what row 9.77 says the load prints."""
+        text = " ".join(read(os.path.join(ROOT, "docs",
+                                          "real-ida-checks.md")).split())
+        match = self.BAND.search(text)
+        self.assertIsNotNone(match, "row 9.77 no longer says how many lines")
+        return spelled(match.group(1)), spelled(match.group(2))
+
+    def test_the_band_is_a_range_of_two_numbers(self):
+        low, high = self.band()
+        self.assertEqual((4, 8), (low, high))
+
+    def test_the_load_prints_inside_the_band(self):
+        import harness
+        harness.reset_modules()
+        plugin = __import__("pyclassinformer_plugin")
+        entry = plugin.PLUGIN_ENTRY()
+        try:
+            _value, out = harness.capture_stdout(entry.init)
+        finally:
+            entry.term()
+            harness.reset_modules()
+        printed = len(out.splitlines())
+        low, high = self.band()
+        self.assertGreaterEqual(printed, low,
+                                "the load prints {} lines and the row says at "
+                                "least {}".format(printed, low))
+        self.assertLessEqual(printed, high,
+                             "the load prints {} lines and the row says at most "
+                             "{}".format(printed, high))
+
+
 class TestThePythonCitations(unittest.TestCase):
     """Every ``module.py:NNN`` the documents cite is a line of this tree.
 
