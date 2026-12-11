@@ -1105,6 +1105,10 @@ class TestTheAnswersNobodyReads(unittest.TestCase):
         sdk_check.plugin_sources = lambda: [self.source]
         self.saved_unread = dict(sdk_check.UNREAD)
         sdk_check.UNREAD.clear()          # the table belongs to the real tree
+        self.saved_local = dict(sdk_check.UNREAD_LOCAL)
+        sdk_check.UNREAD_LOCAL.clear()
+        self.saved_package = sdk_check.PACKAGE_DIR
+        sdk_check.PACKAGE_DIR = self.source_root
         self.saved_modules = sdk_check.shipped_modules
         sdk_check.shipped_modules = lambda sdk: {"ida_kernwin"}
 
@@ -1112,6 +1116,9 @@ class TestTheAnswersNobodyReads(unittest.TestCase):
         sdk_check.plugin_sources = self.saved_sources
         sdk_check.UNREAD.clear()
         sdk_check.UNREAD.update(self.saved_unread)
+        sdk_check.UNREAD_LOCAL.clear()
+        sdk_check.UNREAD_LOCAL.update(self.saved_local)
+        sdk_check.PACKAGE_DIR = self.saved_package
         sdk_check.shipped_modules = self.saved_modules
         shutil.rmtree(self.root)
         shutil.rmtree(self.source_root)
@@ -1145,7 +1152,7 @@ class TestTheAnswersNobodyReads(unittest.TestCase):
             "import ida_kernwin\n"
             "ida_kernwin.do_thing(1)\n")
         self.assertEqual(0, status)
-        self.assertIn("1 with a reason, 0 without", out)
+        self.assertIn("1 of the 1 keys have a reason, 0 do not", out)
 
     def test_an_entry_whose_call_reads_its_answer_now_is_stale(self):
         """The other direction: the table may not outlive the reason."""
@@ -1170,7 +1177,47 @@ class TestTheAnswersNobodyReads(unittest.TestCase):
             "import ida_kernwin\n"
             "ida_kernwin.say(1)\n")
         self.assertEqual(0, status)
-        self.assertIn("1 dropped answers over 1 calls", out)
+        self.assertIn("1 dropped answers of IDA's over 1 calls", out)
+
+    def test_a_package_call_that_returns_a_value_is_a_discard_too(self):
+        """The rule is not IDA's alone: `ida_compat` and `pci_report` answer too."""
+        with open(os.path.join(self.source_root, "helper.py"), "w") as handle:
+            handle.write("def helper(ea):\n"
+                         "    \"\"\"Answer a bool.\"\"\"\n"
+                         "    return True\n"
+                         "\n"
+                         "def quiet(ea):\n"
+                         "    return None\n")
+        status, out = self.run_check(
+            "import pyclassinformer.helper as helper\n"
+            "helper.helper(1)\n"
+            "helper.quiet(1)\n")
+        self.assertEqual(1, status)
+        self.assertIn("helper.helper", out)
+        self.assertNotIn("helper.quiet", out)     # no value is no answer
+
+    def test_a_package_answer_with_a_reason_passes(self):
+        with open(os.path.join(self.source_root, "helper.py"), "w") as handle:
+            handle.write("def helper(ea):\n"
+                         "    return True\n")
+        sdk_check.UNREAD_LOCAL["helper.helper"] = "the sentence is inside"
+        status, out = self.run_check(
+            "import pyclassinformer.helper as helper\n"
+            "helper.helper(1)\n")
+        self.assertEqual(0, status)
+        self.assertIn("1 of the package's own over 1", out)
+
+    def test_an_import_inside_a_block_is_read_too(self):
+        """`method_classifier` imports two modules under `if tree_categorize:`."""
+        with open(os.path.join(self.source_root, "helper.py"), "w") as handle:
+            handle.write("def helper(ea):\n"
+                         "    return 1\n")
+        status, out = self.run_check(
+            "if True:\n"
+            "    import pyclassinformer.helper as helper\n"
+            "helper.helper(1)\n")
+        self.assertEqual(1, status)
+        self.assertIn("helper.helper", out)
 
     def test_a_call_that_is_not_the_statement_keeps_its_answer(self):
         """``items.append(obj.make())`` reads the answer into the list."""
