@@ -1449,6 +1449,118 @@ UNREAD = {
 VOID_RETURNS = ("void", "nothing", "none")
 
 
+#: Where the package's own modules live, so the walk can ask what they return.
+PACKAGE_DIR = os.path.join(REPO, "pyclassinformer")
+
+#: The package's own modules, by the alias each file imports them under.
+PACKAGE_IMPORT = re.compile(r"^\s*import pyclassinformer\.(\w+) as (\w+)$", re.M)
+
+
+def package_aliases(path):
+    """``alias -> module`` for the ``import pyclassinformer.x as alias`` lines.
+
+    The package's own answers are not IDA's, but the same rule applies to them:
+    a function that returns a value and a call that drops it is a question
+    nobody asked.  The alias is what the call site writes, so it is what the
+    walk has to read.
+    """
+    aliases = {}
+    for module, alias in PACKAGE_IMPORT.findall(read_text(path)):
+        aliases[alias] = module
+    return aliases
+
+
+def returns_a_value(source, module, func):
+    """Does ``module.func`` answer anything?  ``True``, ``False`` or ``None``.
+
+    ``None`` when the function is not in the module at all, which is how a name
+    that another module re-exports is left alone instead of guessed at.  A
+    ``return`` with no value is not an answer, and neither is a function without
+    one: ``reset_cache()`` and ``unregister_menu_action()`` are told they answer
+    nothing, and a call of them that is a statement is not a discard.
+    """
+    path = os.path.join(PACKAGE_DIR, module + ".py")
+    if not os.path.exists(path):
+        return None
+    for node in ast.walk(ast.parse(read_text(path))):
+        if isinstance(node, ast.FunctionDef) and node.name == func:
+            for sub in ast.walk(node):
+                if not isinstance(sub, ast.Return) or sub.value is None:
+                    continue
+                # ``return None`` answers nothing, in so many words
+                if isinstance(sub.value, ast.Constant) and sub.value.value is None:
+                    continue
+                return True
+            return False
+    return None
+
+
+#: The answers of the package's own calls that are thrown away, and why.  The
+#: rule is `UNREAD`'s: a value nobody reads is a value nobody checks.
+UNREAD_LOCAL = {
+    "ida_compat.apply_struct":
+        "the answer is written down where it matters: a call that fails leaves "
+        "the bytes untyped and `_UNTYPED` keeps what each of the three calls "
+        "said, so `run()` prints the one line (round 102)",
+    "ida_compat.apply_member_types":
+        "cosmetic, and its docstring says so: every offset is computed in "
+        "Python, so no name, offset or report depends on the answer (round 195)",
+    "dirtree_utils.ensure_dir":
+        "the folder is made for its side effect at this one site; the callers "
+        "that go on to fill it keep the path the helper answers",
+    "pci_chooser.show_pci_chooser_t":
+        "the window keeps its own reference -- `CURRENT[\"chooser\"]`, because "
+        "IDA may garbage-collect a chooser nobody holds -- so the return is for "
+        "a caller that wants to talk to the window",
+    "pci_config.remember_export":
+        "a convenience for the next dialog: the export itself has happened and "
+        "already said where the file went, and a record that cannot be written "
+        "says so once",
+    "pci_report.export":
+        "the sentence is inside: `export()` prints where the report went, or "
+        "why it did not, and answers the path for a caller that wants it",
+    "pci_config.save":
+        "the answer is a path for a caller that wants it; a file that cannot be "
+        "written prints its own warning and the run goes on",
+    "pyclassinformer.run_pci":
+        "the return is for compatibility (the Method Classifier tree); the run "
+        "says everything it did in the Output window, and a script asks "
+        "`pci_report.last_result()` instead",
+    "pci_report.export_last":
+        "a menu action: the two `Nothing to export` sentences are printed "
+        "inside it, and a successful export names its file there too",
+}
+
+
+def local_discards():
+    """``(file, line, module, function)`` for every dropped call of the package.
+
+    Only calls written as ``alias.name(...)`` count: a method of an object
+    (``self.helper()``) is a different walk, and the aliases come from the
+    file's own ``import`` lines, so a name that is not this package's cannot
+    be mistaken for one.
+    """
+    dropped = []
+    for path in plugin_sources():
+        aliases = package_aliases(path)
+        if not aliases:
+            continue
+        tree = ast.parse(read_text(path))
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Expr) and isinstance(node.value, ast.Call)):
+                continue
+            func = node.value.func
+            if not isinstance(func, ast.Attribute) or not isinstance(func.value, ast.Name):
+                continue
+            module = aliases.get(func.value.id)
+            if module is None:
+                continue
+            if returns_a_value(path, module, func.attr):
+                dropped.append((os.path.basename(path), node.value.lineno,
+                                module + "." + func.attr))
+    return dropped
+
+
 def documented_return(sdk, key):
     """What the SDK documents ``key`` to return: ``""`` when it says nothing.
 
@@ -1518,12 +1630,15 @@ def check_answers(sdk, verbose=False):
     """The documented answers of the calls the plugin drops, and the reasons.
 
     ``calls`` asks whether the arguments fit; this asks whether the *answer* is
-    read.  A call of a function whose header documents a return value, written
-    as a statement, is one of two things: a doubt (nobody can say what the
-    plugin does when the answer is False) or a decision somebody made.  The
-    decisions are in ``UNREAD``, each with its reason, and this check holds the
-    code to them in both directions: a discard with no entry fails, and an
-    entry whose call has started reading its answer fails too.
+    read.  A call written as a statement is one of two things: a doubt (nobody
+    can say what the plugin does when the answer is ``False``) or a decision
+    somebody made -- and the question is asked of both halves of the call
+    graph, round 203 for IDA's documented returns (``UNREAD``) and round 204
+    for this package's own (``UNREAD_LOCAL``, where the source says whether the
+    function returns a value at all, since there is no header to quote).  Each
+    list is a reason per key, and the check holds the code to them in both
+    directions: a discard with no entry fails, and an entry whose call has
+    started reading its answer fails too.
     """
     modules = shipped_modules(sdk)
     dropped = discarded_calls()
@@ -1546,6 +1661,16 @@ def check_answers(sdk, verbose=False):
         if key not in seen:
             problems.append("%s is in UNREAD and no call of it drops the answer "
                             "any more" % key)
+    local = {}
+    for name, lineno, key in local_discards():
+        local.setdefault(key, []).append((name, lineno))
+        if key not in UNREAD_LOCAL:
+            problems.append("%s:%d calls %s, which returns a value, and keeps "
+                            "nothing" % (name, lineno, key))
+    for key in sorted(UNREAD_LOCAL):
+        if key not in local:
+            problems.append("%s is in UNREAD_LOCAL and no call of it drops the "
+                            "answer any more" % key)
     unexplained = [p for p in problems if "keeps nothing" in p]
     stale = [p for p in problems if "any more" in p]
     for problem in problems:
@@ -1554,10 +1679,13 @@ def check_answers(sdk, verbose=False):
         for key in sorted(seen):
             print("    %-38s %d call(s): %s" % (key, len(seen[key]),
                                                 UNREAD.get(key, "NO REASON")))
-    print("answers: %d dropped answers over %d calls, %d with a reason, %d "
-          "without; %d entries no longer apply"
-          % (documented, len(seen), len(seen) - len(unexplained),
-             len(unexplained), len(stale)))
+    keys = len(seen) + len(local)
+    print("answers: %d dropped answers of IDA's over %d calls, %d of the "
+          "package's own over %d; %d of the %d keys have a reason, %d do not; "
+          "%d entries no longer apply"
+          % (documented, len(seen), sum(len(v) for v in local.values()),
+             len(local), keys - len(unexplained), keys, len(unexplained),
+             len(stale)))
     return 1 if problems else 0
 
 
