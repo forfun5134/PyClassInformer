@@ -2793,6 +2793,29 @@ def quoted_phrases(line):
     return quotes
 
 
+def repo_file(name):
+    """The lines of a file of *this* repository a document cites, or ``None``.
+
+    A citation into the repository -- ``tests/mock_ida/ida_pro.py:3`` in
+    `docs/ida-9.5-api-check.md` -- used to be reported as "no such file in the
+    SDK": `local_files()` is a list of *basenames* and `tests/mock_ida/` is
+    deliberately not in it, because the SDK has ``idc.py`` and ``ida_kernwin.py``
+    of its own.  The SDK is tried first, so nothing about that reasoning moves; a
+    name the SDK does not have is looked for under the repository root, and the
+    line number has to be there too.
+    """
+    if not name or "/" not in name:
+        return None
+    path = os.path.normpath(os.path.join(REPO, name))
+    if not path.startswith(REPO + os.sep) or not os.path.isfile(path):
+        return None
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return handle.read().split("\n")
+    except OSError:
+        return None
+
+
 def check_citations(sdk, verbose=False):
     hard, soft, blank, code, quotes = [], [], [], [], []
     total = named = param_ok = quoted = 0
@@ -2811,6 +2834,17 @@ def check_citations(sdk, verbose=False):
                     continue
                 source = sdk.by_name(current)
                 if source is None:
+                    # a citation into this repository: the file and the line
+                    here = repo_file(current)
+                    if here is not None:
+                        total += 1
+                        if start < 1 or start > len(here):
+                            hard.append((path, lineno, current, start,
+                                         "line past the end of the file"))
+                        else:
+                            code.append((path, lineno, current, start,
+                                         here[start - 1].strip()[:60]))
+                        continue
                     if current.endswith((".hpp", ".h", ".brief", ".i", ".py", ".cpp")):
                         hard.append((path, lineno, current, start, "no such file in the SDK"))
                         current = None

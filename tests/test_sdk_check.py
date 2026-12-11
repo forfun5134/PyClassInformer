@@ -451,6 +451,36 @@ class TestWhatIsNotAnSdkFile(unittest.TestCase):
         self.assertNotIn("ida_kernwin.py", names)
 
 
+class TestACitationIntoThisRepository(unittest.TestCase):
+    """A document that cites the model cites a *file*, spelled in full (round 212).
+
+    ``local_files()`` is a list of basenames and leaves the model's folder out
+    on purpose, so a document that cites ``ida_pro.py`` *with* its folder had
+    nowhere to resolve: the SDK does not have it, and the basename list was never
+    asked.  A name with a folder in it is looked for under the repository root
+    now, and its line as well.  The path is built from pieces here so that this
+    file does not set a name for the bare ``:57`` of a later test to continue.
+    """
+
+    MODEL = "tests/" + "mock_ida/" + "ida_" + "pro.py"
+
+    def test_a_file_of_the_repository_answers_its_lines(self):
+        lines = sdk_check.repo_file(self.MODEL)
+        self.assertIsNotNone(lines)
+        self.assertTrue(any("IDA_SDK_VERSION" in line for line in lines))
+        self.assertGreater(len(sdk_check.repo_file("tests/test_ui.py") or []), 100)
+
+    def test_a_file_that_is_not_there_is_none(self):
+        self.assertIsNone(sdk_check.repo_file("tests/" + "mock_ida/no_such_module.py"))
+        self.assertIsNone(sdk_check.repo_file("README.md"))     # no folder
+        self.assertIsNone(sdk_check.repo_file(""))
+
+    def test_the_root_is_not_left(self):
+        """``..`` in a citation is a way out of the repository, not a path."""
+        self.assertIsNone(sdk_check.repo_file("../etc/passwd"))
+        self.assertIsNone(sdk_check.repo_file("tests/../../etc/passwd"))
+
+
 class TestWhatIsNotACitation(unittest.TestCase):
     """A clock and a slice are not citations (round 81).
 
