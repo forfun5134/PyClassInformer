@@ -278,7 +278,10 @@ def harvest_signatures(sdk, unparsed=None):
                         signatures.setdefault(
                             "%s.%s.%s" % (module, node.name, sub.name), _signature(sub))
     # The SWIG fragments are not plain Python (they carry <%! ... %> guards), so
-    # only the top-level functions of a py_*.py file are read.
+    # only the top-level functions of a py_*.py file are read -- and, since round
+    # 207, the classes too: `Choose` is a plain Python class there
+    # (`py_kernwin_choose.py:5`), and without its methods no `Choose` callback
+    # could be compared with anything.
     for path in glob.glob(os.path.join(sdk.idapython, "pywraps", "py_*.py")):
         text = TEMPLATE.sub(" ", read_text(path))
         try:
@@ -292,6 +295,11 @@ def harvest_signatures(sdk, unparsed=None):
         for node in tree.body:
             if isinstance(node, ast.FunctionDef):
                 signatures.setdefault(module + "." + node.name, _signature(node))
+            elif isinstance(node, ast.ClassDef):
+                for sub in node.body:
+                    if isinstance(sub, ast.FunctionDef):
+                        signatures.setdefault(
+                            "%s.%s.%s" % (module, node.name, sub.name), _signature(sub))
     return signatures
 
 
@@ -1849,8 +1857,8 @@ def derived_classes(sources=None):
     return found
 
 
-def header_class(sdk, name):
-    """The body of the C++ ``struct``/``class`` the SDK declares as ``name``.
+def header_class_at(sdk, name):
+    """``(file, line, body)``: where and what the SDK declares as ``name``.
 
     Searched by *name* and not by module: ``plugmod_t`` is declared in
     ``idp.hpp`` while the Python module that exposes it is ``ida_idaapi``.  A
@@ -1860,7 +1868,7 @@ def header_class(sdk, name):
     key = (sdk, name)
     if key in _HEADER_CLASSES:
         return _HEADER_CLASSES[key]
-    body = None
+    place = None
     for path in sdk.headers():
         text = "\n".join(sdk.lines(path) or [])
         start = 0
@@ -1876,11 +1884,20 @@ def header_class(sdk, name):
             rest = text[after:]
             end = re.search(r"(?m)^\};", rest)
             body = rest[:end.start()] if end else None
+            if body is not None:
+                line = text.count("\n", 0, after) + 1
+                place = (os.path.basename(path), line, body)
             break
-        if body is not None:
+        if place is not None:
             break
-    _HEADER_CLASSES[key] = body
-    return body
+    _HEADER_CLASSES[key] = place
+    return place
+
+
+def header_class(sdk, name):
+    """The body of the C++ class, or ``None``: ``header_class_at()`` minus where."""
+    place = header_class_at(sdk, name)
+    return place[2] if place is not None else None
 
 
 def header_members(sdk, name):
@@ -1948,6 +1965,192 @@ def package_mentions(sources=None):
     return counts
 
 
+#: The C++ keywords a scan of a class body must not take for a method name:
+#: ``if (x)`` inside an inline body reads exactly like a declaration otherwise.
+NOT_A_METHOD = frozenset((
+    "if", "for", "while", "switch", "return", "sizeof", "CASSERT", "qnotused",
+    "catch", "defined", "static_cast", "reinterpret_cast", "const_cast",
+))
+
+
+def paren_text(text, index):
+    """The balanced ``( ... )`` that starts at ``index``, or ``None``."""
+    if index >= len(text) or text[index] != "(":
+        return None
+    depth, quote = 0, None
+    for position in range(index, len(text)):
+        char = text[position]
+        if quote:
+            if char == quote:
+                quote = None
+            continue
+        if char in "\"'":
+            quote = char
+            continue
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return text[index:position + 1]
+    return None
+
+
+def class_declarations(sdk, name):
+    """``{method: [(parameters, required, vararg, line)]}`` from the C++ class.
+
+    The second of the three shapes a callback can be compared with: a class the
+    export list does not spell out and no ``apidoc`` documents -- ``dirspec_t``,
+    ``plugmod_t``, ``plugin_t`` -- is declared in a header and nowhere else, and
+    ``header_class_at()`` has just read that declaration out (round 207).
+    """
+    place = header_class_at(sdk, name)
+    if place is None:
+        return {}
+    _file, first, body = place
+    body = re.sub(r"//[^\n]*", "", body)
+    found = {}
+    #: the data members: an initializer-list entry reads like a method
+    #: (`dirspec_t(...) : dsf_flags(f), id(nm)`), and only methods are asked for
+    fields = set()
+    for pattern in (VALUE, POINTER):
+        fields.update(match.group(1) for match in re.finditer(pattern, body))
+    for match in re.finditer(r"\b(\w+)[ \t]*\(", body):
+        method = match.group(1)
+        if method in NOT_A_METHOD or method == name or method in fields:
+            continue
+        shape = declaration_shape(paren_text(body, match.end() - 1))
+        if shape is None:
+            continue
+        line = first + body.count("\n", 0, match.start())
+        if shape not in [seen[:3] for seen in found.get(method, [])]:
+            found.setdefault(method, []).append(shape + (line,))
+    #: a function-pointer member names its call in the *first* parenthesis
+    #: (`plugmod_t *(idaapi *init)(void)`) and its parameters in the second
+    for match in re.finditer(CALLBACK, body):
+        method = match.group(1)
+        opening = body.find("(", match.end())
+        if opening < 0:
+            continue
+        shape = declaration_shape(paren_text(body, opening))
+        if shape is None:
+            continue
+        line = first + body.count("\n", 0, match.start())
+        if shape not in [seen[:3] for seen in found.get(method, [])]:
+            found.setdefault(method, []).append(shape + (line,))
+    return found
+
+
+#: ``(sdk, base)`` -> the shapes the SDK's own examples give the base's callbacks
+_EXAMPLE_SHAPES = {}
+
+
+def example_shapes(sdk, base):
+    """``({method: [(parameters, required)]}, [(file, line)])``: the examples' shapes.
+
+    The third source, and the weakest: ``UI_Hooks`` is generated by SWIG from a
+    class the SDK does not ship a declaration of, so the only statement of what
+    ``ready_to_run`` takes is the official example that implements it
+    (``examples/ui/uihooks/log_misc_events.py:135``).  Read for every class an
+    example derives from an IDA class, so nothing here has to be written down
+    by hand and a new example is read the day it lands (round 207).
+    """
+    key = (sdk, base)
+    if key in _EXAMPLE_SHAPES:
+        return _EXAMPLE_SHAPES[key]
+    shapes, unread = {}, []
+    pattern = os.path.join(sdk.idapython, "examples", "**", "*.py")
+    for path in sorted(glob.glob(pattern, recursive=True)):
+        text = TEMPLATE.sub(" ", read_text(path))
+        try:
+            tree = ast.parse(text)
+        except SyntaxError as problem:
+            unread.append((os.path.relpath(path, sdk.idapython).replace(os.sep, "/"),
+                           problem.lineno))
+            continue
+        aliases = _base_aliases(tree)
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.ClassDef):
+                continue
+            if not any((_ida_base(item, aliases) or (None, None))[1] == base
+                       for item in node.bases):
+                continue
+            for sub in node.body:
+                if not isinstance(sub, ast.FunctionDef):
+                    continue
+                names, required, _vararg = _signature(sub)
+                shape = (len(names), required)
+                shapes.setdefault(sub.name, [])
+                if shape not in shapes[sub.name]:
+                    shapes[sub.name].append(shape)
+    _EXAMPLE_SHAPES[key] = (shapes, unread)
+    return _EXAMPLE_SHAPES[key]
+
+
+def callback_shape(sdk, signatures, base, method):
+    """``(shape, source, detail)`` for a callback, or ``(None, None, None)``.
+
+    Three sources, strongest first, and the order matters: a Python stub is what
+    the binding offers, the C++ declaration is what the class says, and an
+    example is what somebody wrote once.  A name that two documented classes give
+    different shapes to is not compared at all -- guessing which one IDA means is
+    how a name check starts lying (round 207).
+    """
+    candidates = {}
+    for key, signature in signatures.items():
+        if key.endswith("." + base + "." + method):
+            candidates.setdefault((len(signature[0]), signature[1]), []).append(key)
+    if len(candidates) == 1:
+        (parameters, required), keys = next(iter(candidates.items()))
+        return ((parameters, required), "python", sorted(keys)[0])
+    if len(candidates) > 1:
+        return (None, "ambiguous", ", ".join(sorted(
+            key for keys in candidates.values() for key in keys)))
+    declarations = class_declarations(sdk, base).get(method)
+    if declarations:
+        shapes = {(parameters, required)
+                  for parameters, required, _vararg, _line in declarations}
+        if len(shapes) == 1:
+            parameters, required = next(iter(shapes))
+            return ((parameters, required), "header",
+                    "%s:%d" % (header_class_at(sdk, base)[0],
+                               declarations[0][3]))
+        return (None, "ambiguous", "; ".join(
+            "%d:%d of %d at line %d" % (declaration[1], declaration[1],
+                                        declaration[0], declaration[3])
+            for declaration in declarations))
+    shapes, _unread = example_shapes(sdk, base)
+    if method in shapes:
+        distinct = set(shapes[method])
+        if len(distinct) == 1:
+            parameters, required = next(iter(distinct))
+            return ((parameters, required), "example", "the SDK's examples")
+        return (None, "ambiguous", "the examples disagree: %s" % sorted(distinct))
+    return (None, None, None)
+
+
+def shape_verdict(parameters, required, sdk_parameters, sdk_required):
+    """How a callback's signature sits next to the declared one.
+
+    The dangerous directions are the *opposite* of the ones `signatures` looks
+    for, and that is the point of asking here.  A model *function* that requires
+    fewer arguments than the SDK's accepts a call IDA refuses, which is why
+    `signatures` fails on it; a *callback* is called by IDA, so a callback that
+    requires **more** than the declaration hands it (``stricter``) is a
+    ``TypeError`` inside IDA's own loop, and so is one that takes fewer
+    parameters than the declaration has (``narrow``), because the declared ones
+    with a default are still passed.  ``permissive`` -- the plugin's method
+    accepts an argument IDA never passes -- costs nothing (round 207).
+    """
+    if required > sdk_required:
+        return "stricter"
+    if parameters < sdk_parameters:
+        return "narrow"
+    if required < sdk_required:
+        return "permissive"
+    return "fits"
+
+
 #: The own names the package never mentions, and why.  ``Class.name`` ->
 #: the reason, like ``UNREAD``: an entry is a decision, and one whose name the
 #: package does mention now is stale.
@@ -1963,6 +2166,14 @@ OWN = {
 def _protocol(name):
     """A Python protocol method: the interpreter calls it, no code names it."""
     return name.startswith("__") and name.endswith("__")
+
+
+def _call_description(names, required):
+    """``(a, b=1)``: a signature as the message can print it."""
+    parts = []
+    for position, name in enumerate(names):
+        parts.append(name if position < required else name + "=...")
+    return "(%s)" % ", ".join(parts)
 
 
 def check_overrides(sdk, verbose=False):
@@ -1982,11 +2193,13 @@ def check_overrides(sdk, verbose=False):
       virtual left unimplemented.
     """
     mentions = package_mentions()
+    signatures = harvest_signatures(sdk)
     classes = derived_classes()
     problems = []
-    near, missing, unaccounted = [], [], []
+    near, missing, unaccounted, unshaped, misshapen = [], [], [], [], []
     over = ours = attributes = base_fields = 0
-    protocol = listed = attr_own = 0
+    protocol = listed = attr_own = constructors = compared = 0
+    sources = {}
     own_keys = set()
     required = set()
     for filename, name, module, base, node in classes:
@@ -2000,6 +2213,24 @@ def check_overrides(sdk, verbose=False):
         for method in methods:
             if method.name in members:
                 over += 1
+                if _protocol(method.name):
+                    #: the class's own constructor (or another dunder): this
+                    #: package calls it, not the kernel, so its shape is ours
+                    constructors += 1
+                    continue
+                names, wanted, _vararg = _signature(method)
+                shape, source, detail = callback_shape(sdk, signatures, base,
+                                                       method.name)
+                if shape is None:
+                    unshaped.append((filename, name + "." + method.name, base,
+                                     source or "nothing", detail or ""))
+                    continue
+                compared += 1
+                sources[source] = sources.get(source, 0) + 1
+                verdict = shape_verdict(len(names), wanted, shape[0], shape[1])
+                if verdict != "fits":
+                    misshapen.append((filename, name + "." + method.name, base,
+                                      shape, names, wanted, verdict, detail))
                 continue
             ours += 1
             key = name + "." + method.name
@@ -2055,6 +2286,15 @@ def check_overrides(sdk, verbose=False):
     for filename, key in unaccounted:
         problems.append("%s defines `%s`, which the SDK's class does not have, "
                         "and nothing in the package names it" % (filename, key))
+    for filename, key, base, shape, names, wanted, verdict, detail in misshapen:
+        problems.append(
+            "%s defines `%s` as %s, and `%s` hands it %d of %d: %s -- %s"
+            % (filename, key, _call_description(names, wanted), base, shape[0],
+               shape[1], verdict, detail))
+    for filename, key, base, source, detail in unshaped:
+        problems.append("%s defines `%s`, whose shape `%s` declares in no place "
+                        "this check can read (%s %s)"
+                        % (filename, key, base, source, detail))
     problems.sort()
     for problem in problems:
         print("  ! " + problem)
@@ -2073,12 +2313,18 @@ def check_overrides(sdk, verbose=False):
           "protocol, %d on the list, %d neither); %d names that differ only by "
           "case; %d pure virtuals of %d C++ bases, %d not implemented; %d "
           "class attributes, %d of them fields the kernel reads, %d of the %d "
-          "own names unexplained"
+          "own names unexplained; %d of the base's are constructors and %d are "
+          "compared with a shape (%d a Python signature, %d the C++ "
+          "declaration, %d the SDK's own examples), %d differently shaped, %d "
+          "with no shape"
           % (len(classes), over, over + ours, ours,
              ours - protocol - listed - len(unaccounted), protocol, listed,
              len(unaccounted), len(near), len(required),
              len({base for base, _virtual in required}), len(missing),
-             attributes, base_fields, len(unaccounted), ours + attr_own))
+             attributes, base_fields, len(unaccounted), ours + attr_own,
+             constructors, compared, sources.get("python", 0),
+             sources.get("header", 0), sources.get("example", 0),
+             len(misshapen), len(unshaped)))
     return 1 if problems else 0
 
 

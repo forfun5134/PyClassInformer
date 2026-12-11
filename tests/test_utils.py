@@ -1120,6 +1120,48 @@ class TestTheFormText(unittest.TestCase):
         self.assertTrue(form.rtti.checked is False)
         self.assertIn("rtti", form.fields)
 
+    def test_the_form_takes_the_two_arguments_the_sdk_takes(self):
+        """``Form(form, controls)``: two, and IDA raises on anything else.
+
+        The model's constructor was ``*args, **kwargs``, so ``Form()`` built a
+        form here and a ``TypeError`` in IDA.  It was found when the
+        `signatures` check began reading the SDK's Python *classes* and put the
+        model next to ``py_kernwin_askform.py:881`` (round 207).
+        """
+        import ida_kernwin
+        with self.assertRaises(TypeError):
+            ida_kernwin.Form()
+
+    def test_enable_field_wants_the_control_and_the_answer(self):
+        """``EnableField(ctrl, enable)`` (``py_kernwin_askform.py:1251``).
+
+        One argument was enough while the model took ``*args``; IDA raises.
+        """
+        import ida_kernwin
+        controls = {"FormChangeCb": self._callback(),
+                    "acts": ida_kernwin.Form.ChkGroupControl(("rtti",))}
+        form = self._form("T\n\n{FormChangeCb}\n<A:{rtti}>{acts}>\n", controls)
+        form.Compile()
+        with self.assertRaises(TypeError):
+            form.EnableField(form.rtti)
+        self.assertTrue(form.EnableField(form.rtti, False))
+
+    def test_the_value_of_a_control_is_the_control_s(self):
+        """``GetControlValue(ctrl)`` answered ``0`` for every control.
+
+        The hard answer could not tell a ticked box from an unticked one, and
+        the parameter was not even named (round 207).
+        """
+        form = self.form_mod.pci_form_t(dirtree=True)
+        #: the dialog opens with the two options pci_config defaults on, so the
+        #: answer has to be the control's and not a constant
+        self.assertEqual(1, form.GetControlValue(form.rtti))
+        form.SetControlValue(form.rtti, False)
+        self.assertEqual(0, form.GetControlValue(form.rtti))
+        self.assertEqual(0, form.GetControlValue(form.alldata))
+        form.SetControlValue(form.alldata, True)
+        self.assertEqual(1, form.GetControlValue(form.alldata))
+
     def test_the_options_form_gives_each_group_its_field_id_once(self):
         """``<label:C>ID>``: the id closes the group's last item, so it is
         given once per group -- three times, IDA refuses the whole form."""
