@@ -960,6 +960,120 @@ class TestWhatTheModelAccepts(unittest.TestCase):
         self.assertEqual("narrow", self.verdict(["ea"], 1, ["ea", "gtn_flags"], 1))
 
 
+class TestTheDeclarationIsASignatureToo(unittest.TestCase):
+    """Round 216: the C++ the binding is generated from is a signature too.
+
+    ``signatures`` used to read only the Python files of the SDK, so 207 of the
+    model's callables were counted as names the SDK does not answer for -- and
+    two of them were answered by the SDK all along, with a *different number of
+    required arguments*: ``apply_tinfo(ea, tif, flags)`` and
+    ``parse_decls(til, input, printer, hti_flags)``, whose prototypes give no
+    default to the argument the model had defaulted.  A model more permissive
+    than IDA is the direction that hurts: the test passes and the plugin raises.
+
+    The stand-in below is the smallest SDK that can say so -- one header, one
+    ``pywraps`` wrapper and the ``swig`` line that renames it.
+    """
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root)
+        base = os.path.join(self.root, "plugins", "idapython")
+        for name in ("apidoc", "python", "pywraps", "swig"):
+            os.makedirs(os.path.join(base, name))
+        os.makedirs(os.path.join(self.root, "include"))
+        with open(os.path.join(base, "api_contents.brief"), "w") as handle:
+            handle.write("ida_demo.three\nida_demo.thing\nida_demo.plain\n")
+        with open(os.path.join(self.root, "include", "demo.hpp"), "w") as handle:
+            handle.write("idaman bool ida_export three(\n"
+                         "        ea_t ea,\n"
+                         "        const tinfo_t &tif,\n"
+                         "        uint32 flags);\n"
+                         "idaman bool ida_export four(\n"
+                         "        til_t *til,\n"
+                         "        const char *input,\n"
+                         "        printer_t *printer,\n"
+                         "        int hti_flags);\n")
+        with open(os.path.join(base, "pywraps", "py_demo.hpp"), "w") as handle:
+            handle.write("PyObject *py_demo_thing(const char *name, int flags=0)\n"
+                         "{\n  Py_RETURN_NONE;\n}\n")
+        with open(os.path.join(base, "swig", "demo.i"), "w") as handle:
+            handle.write("%ignore thing;\n%rename (thing) py_demo_thing;\n")
+        self.sdk = sdk_check.Sdk(self.root)
+        self.mock_root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.mock_root)
+        self.mock = os.path.join(self.mock_root, "ida_demo.py")
+        self.saved = sdk_check.mock_sources
+        sdk_check.mock_sources = lambda: [self.mock]
+        self.addCleanup(setattr, sdk_check, "mock_sources", self.saved)
+
+    def run_check(self, text):
+        with open(self.mock, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            status = sdk_check.check_signatures(self.sdk, verbose=False)
+        return status, out.getvalue()
+
+    def test_a_model_that_takes_fewer_arguments_than_the_header_requires(self):
+        """The `apply_tinfo()` shape: a default the prototype does not have."""
+        status, out = self.run_check("def three(ea, tif, flags=0):\n    return ea\n")
+        self.assertEqual(1, status)
+        self.assertIn("ida_demo.three", out)
+        self.assertIn("the model requires 2, the SDK requires 3", out)
+        self.assertIn("1 of the declared", out)
+
+    def test_a_model_that_matches_the_declaration_is_compared_and_silent(self):
+        status, out = self.run_check("def three(ea, tif, flags):\n    return ea\n")
+        self.assertEqual(0, status)
+        self.assertIn("1 compared with the C++ declaration", out)
+        self.assertIn("0 of the declared", out)
+
+    def test_a_model_that_takes_more_than_the_prototype_accepts(self):
+        status, out = self.run_check(
+            "def four(til, input, printer, hti_flags, extra):\n    return til\n")
+        self.assertEqual(1, status)
+        self.assertIn("the model accepts 5, the SDK accepts 4", out)
+
+    def test_a_name_a_pywraps_wrapper_renames_is_the_wrapper_s(self):
+        """`validate_name()`: `%ignore`d in C++, replaced by a `pywraps` one."""
+        status, out = self.run_check("def thing(name, flags=0):\n    return name\n")
+        self.assertEqual(0, status)
+        self.assertIn("1 of them a `pywraps/` wrapper", out)
+        self.assertEqual(1, len(sdk_check.wrapper_signatures(self.sdk)))
+        self.assertEqual((2, 1, False),
+                         sdk_check.wrapper_signatures(self.sdk)["ida_demo.thing"])
+
+    def test_a_wrapper_the_model_does_not_fit_is_a_finding(self):
+        status, out = self.run_check("def thing(name, flags=0, extra=0):\n    return name\n")
+        self.assertEqual(1, status)
+        self.assertIn("the model accepts 3, the SDK accepts 2", out)
+
+    def test_a_name_neither_route_knows_stays_unknown(self):
+        """In the export list, in no header and behind no wrapper: still unknown."""
+        status, out = self.run_check("def plain(a):\n    return a\n")
+        self.assertEqual(0, status)
+        self.assertIn("1 not resolvable", out)
+        self.assertIn("neither the Python layer nor a header", out)
+
+    def test_a_method_is_not_read_out_of_the_header(self):
+        """A member of a class is written without the class or a marker."""
+        status, out = self.run_check(
+            "class demo_t(object):\n    def three(self, ea):\n        return ea\n")
+        self.assertEqual(0, status)
+        self.assertIn("0 compared with the C++ declaration", out)
+
+    def test_the_direction_the_check_is_for(self):
+        """`model_fits_declaration()`: every call the model takes, IDA takes."""
+        fits = sdk_check.model_fits_declaration
+        declaration = [(3, 3, False, 10)]              # three(a, b, c)
+        self.assertEqual((True, None), fits(3, 3, declaration))
+        self.assertEqual((True, None), fits(2, 3, [(3, 2, False, 10)]))
+        self.assertIn("requires 2, the SDK requires 3", fits(2, 3, declaration)[1])
+        self.assertIn("accepts 4, the SDK accepts 3", fits(3, 4, declaration)[1])
+        self.assertEqual((True, None), fits(1, 5, [(3, 1, True, 10)]))   # *args
+
+
 class TestWhereANameComesFrom(unittest.TestCase):
     """`name_route`: the export list, a header, or the module's Python source (§4.36).
 

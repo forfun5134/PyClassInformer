@@ -517,9 +517,10 @@ class TestTheFourLists(unittest.TestCase):
             self.assertEqual(number, table[name],
                              "item 164 says %s for %s" % (table[name], name))
         # the fourth list is the one the SDK comparison prints, so it is added
-        # up here rather than recounted: 207 callables + 90 names + 8 constants
-        self.assertEqual(305, table["unknown"])
-        for number in ("207", "90", "8"):
+        # up here rather than recounted: 131 callables + 90 names + 8 constants
+        # (round 216 took it from 305: the C++ declaration is a signature too)
+        self.assertEqual(229, table["unknown"])
+        for number in ("131", "90", "8"):
             self.assertIn("**%s**" % number, text)
 
     def test_the_open_doubts_are_the_probes(self):

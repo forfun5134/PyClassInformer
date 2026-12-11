@@ -569,6 +569,85 @@ def header_fits(declarations, nargs):
     return False, "missing argument: %d < %d" % (nargs, fewest)
 
 
+#: The C++ functions the Python layer offers under a name of their own.  A
+#: ``pywraps/py_<stem>.hpp`` defines them and a ``swig/<stem>.i`` renames one
+#: into the place of a function it ``%ignore``d (`%rename (validate_name)
+#: py_validate_name;`, name.i:70-71).
+WRAPPER_DEFINITION = re.compile(
+    r"PyObject\s*\*\s*(py_\w+)\s*\(([^;{]*?)\)\s*\{", re.S)
+WRAPPER_RENAME = re.compile(r"%rename\s*\(\s*(\w+)\s*\)\s*(py_\w+)\s*;")
+
+
+def wrapper_signatures(sdk):
+    """{module.name: (parameters, required, vararg)} of the SWIG-level wrappers.
+
+    ``ida_name.validate_name()`` is documented in Python nowhere: the C++
+    ``validate_name()`` takes a ``qstring *`` (name.hpp:166-169) and is
+    ``%ignore``d, and what Python gets is ``py_validate_name()``
+    (pywraps/py_name.hpp:48-55), renamed in its place (swig/name.i:70-71).  With
+    no signature to compare, the model's ``validate_name()`` was counted as a
+    name the SDK does not answer for; the wrapper answers it, with the same
+    three parameters the model has (round 216).
+    """
+    cached = getattr(sdk, "_wrapper_signatures", None)
+    if cached is not None:
+        return cached
+    bodies = {}
+    for path in glob.glob(os.path.join(sdk.idapython, "pywraps", "py_*.hpp")):
+        stem = os.path.basename(path)[3:-4]                 # py_name.hpp -> name
+        for match in WRAPPER_DEFINITION.finditer(read_text(path)):
+            bodies[(stem, match.group(1))] = " ".join(match.group(2).split())
+    found = {}
+    for path in glob.glob(os.path.join(sdk.idapython, "swig", "*.i")):
+        stem = os.path.basename(path)[:-2]                  # name.i -> name
+        for match in WRAPPER_RENAME.finditer(read_text(path)):
+            parameters = bodies.get((stem, match.group(2)))
+            if parameters is None:
+                continue
+            shape = declaration_shape("(" + parameters + ")", drop_buffer=False)
+            if shape is not None:
+                found["ida_" + stem + "." + match.group(1)] = shape
+    sdk._wrapper_signatures = found
+    return found
+
+
+def declaration_arity(sdk, key):
+    """The C++ declarations of a module-level model function, or ``[]``.
+
+    A method of a class is not read: the header states it without the class
+    prefix (``size_t tinfo_t::get_size()`` is written ``size_t get_size()``
+    inside the class body, with no declaration marker), and a wrong shape is
+    worse than no comparison.
+    """
+    if key.count(".") != 1:
+        return []
+    return header_declarations(sdk, key)
+
+
+def model_fits_declaration(required, accepts, declarations):
+    """May every call the model accepts be one the SDK accepts?
+
+    The direction is the one a test suite needs: if the model takes
+    ``apply_tinfo(ea, tif)`` and the prototype is ``(ea, tif, flags)`` with no
+    default (typeinf.hpp:2795-2798), every test passes and the call fails in
+    IDA.  A declaration fits when it requires no more than the model requires
+    and accepts no fewer arguments than the model accepts; the shape is the
+    Python-visible one, the leading return buffer already dropped
+    (``declaration_shape()``, round 130).
+    """
+    for declaration in declarations:
+        parameters, required_sdk, vararg = declaration[:3]
+        if required_sdk <= required and (accepts <= parameters or vararg):
+            return True, None
+    fewest = min(declaration[1] for declaration in declarations)
+    widest = max(declaration[0] for declaration in declarations)
+    if required < fewest:
+        return False, ("the model requires %d, the SDK requires %d"
+                       % (required, fewest))
+    return False, ("the model accepts %d, the SDK accepts %d"
+                   % (accepts, widest))
+
+
 def call_kind(key, signatures, modules, types):
     """Why a call site can or cannot be compared with a documented signature.
 
@@ -2495,7 +2574,9 @@ def check_signatures(sdk, verbose=False):
     may pass positionally).
     """
     signatures = harvest_signatures(sdk)
+    wrappers = wrapper_signatures(sdk)
     compared, required_diff, name_diff, unknown, swig = 0, [], [], [], []
+    declared, declared_diff = [], []
     legacy_compared, narrow = [], []
     #: every short name the Python layer documents, with a signature or not
     mentioned = {key.rsplit(".", 1)[-1] for key in signatures}
@@ -2507,6 +2588,30 @@ def check_signatures(sdk, verbose=False):
             if legacy is not None:
                 signature = signatures[legacy]
         if signature is None:
+            # Round 216: the Python layer is not the only place the SDK spells a
+            # signature out.  A wrapper in `pywraps/` renamed by a `swig/*.i`
+            # states it in C++ (`py_validate_name()`), and a module-level
+            # function states it in its module's header -- both are what the
+            # binding is generated from, so a name either one covers is not a
+            # name the SDK is silent about.
+            wrapper = wrappers.get(key)
+            if wrapper is not None:
+                declared.append((key, where, "wrapper", [wrapper]))
+                fits, reason = model_fits_declaration(required, len(names),
+                                                      [wrapper])
+                if not fits:
+                    declared_diff.append((key, where, "wrapper", names, required,
+                                          wrapper, reason))
+                continue
+            declarations = declaration_arity(sdk, key)
+            if declarations:
+                declared.append((key, where, "header", declarations))
+                fits, reason = model_fits_declaration(required, len(names),
+                                                      declarations)
+                if not fits:
+                    declared_diff.append((key, where, "header", names, required,
+                                          declarations, reason))
+                continue
             short = key.rsplit(".", 1)[-1]
             if short.startswith("__") and short.endswith("__"):
                 kind = "protocol"
@@ -2535,17 +2640,25 @@ def check_signatures(sdk, verbose=False):
         elif names[:len(sdk_names)] != sdk_names[:len(names)]:
             name_diff.append((key, where, names, sdk_names))
     kinds = [kind for _key, _where, kind in unknown]
+    by_wrapper = sum(1 for _k, _w, route, _d in declared if route == "wrapper")
     print("signatures: %d callables in the model: %d compared with a documented "
           "signature, %d compared with the same function documented under "
-          "another module's name, %d with a different number of required "
-          "arguments, %d with different parameter names, %d accepting fewer "
-          "arguments than the SDK, %d are SWIG `*args`, %d not resolvable "
-          "(%d names the Python layer never mentions, %d Python protocol "
-          "methods, %d a name that belongs elsewhere)"
+          "another module's name, %d compared with the C++ declaration that "
+          "generates the binding (%d of them a `pywraps/` wrapper a `swig/*.i` "
+          "renames), %d of the declared and %d of the documented with a "
+          "different number of required arguments, %d with different parameter "
+          "names, %d accepting fewer arguments than the SDK, %d are SWIG "
+          "`*args`, %d not resolvable (%d names neither the Python layer nor a "
+          "header mentions, %d Python protocol methods, %d a name that belongs "
+          "elsewhere)"
           % (len(_mock_definitions()), compared, len(legacy_compared),
-             len(required_diff), len(name_diff), len(narrow), len(swig),
+             len(declared), by_wrapper, len(declared_diff), len(required_diff),
+             len(name_diff), len(narrow), len(swig),
              len(unknown), kinds.count("never"), kinds.count("protocol"),
              kinds.count("elsewhere")))
+    for key, where, route, names, required, shape, reason in declared_diff:
+        print("  ! %-34s %-22s %s: model takes %d, requires %d -- %s"
+              % (key, where, route, len(names), required, reason))
     for key, where, ours, theirs, sdk_names, legacy, verdict in required_diff:
         print("  %-34s %-22s model takes %d, SDK requires %d (%s)  %s%s"
               % (key, where, ours, theirs, verdict, sdk_names,
@@ -2568,13 +2681,17 @@ def check_signatures(sdk, verbose=False):
             print("  ? %-34s %-22s model %s, SDK %s" % (key, where, ours, theirs))
         for key, where, legacy in legacy_compared:
             print("  = %-34s %-22s documented as %s" % (key, where, legacy))
+        for key, where, route, declarations in declared:
+            print("  = %-34s %-22s %s: %s"
+                  % (key, where, route,
+                     ", ".join(str(shape[:3]) for shape in declarations[:3])))
         for key, where, kind in unknown:
             print("  %s %-34s %-22s %s"
                   % ({"never": "?", "protocol": "~", "elsewhere": ">"}[kind], key, where,
                      {"never": "no documented signature",
                       "protocol": "a Python protocol method: no signature is documented",
                       "elsewhere": "the name is documented, with another signature"}[kind]))
-    return 1 if required_diff or nowhere else 0
+    return 1 if (required_diff or nowhere or declared_diff) else 0
 
 
 # --------------------------------------------------------------------------
