@@ -18,7 +18,7 @@ Both are decidable from the syntax tree, so both are decided here:
   takes ``cls``, a plain method takes ``self``, and a plain method called on its
   *class* is handed the instance by the caller.  Round 211 found **3081** such
   calls -- the package, the plugin and the suite -- and none of them wrong.
-  Round 213 reads **every** ``.py`` file of the repository and finds **3518**.
+  Round 213 reads **every** ``.py`` file of the repository and finds **3524**.
 * **the placeholders** -- every ``"…".format(…)`` and every ``"…" % (…)`` is
   counted: an automatic ``{}`` or an index ``{2}`` the call does not fill, the
   names of a ``"{name}"`` template no keyword gives, and a ``%s`` the
