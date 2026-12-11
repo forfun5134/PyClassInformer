@@ -733,6 +733,110 @@ class TestThePortFile(unittest.TestCase):
         self.assertIn("Failed to write the port file", out)
 
 
+
+class TestTheSampleInTheReadme(unittest.TestCase):
+    """The report the README shows is the report this code writes.
+
+    The sample is a user's first reading of the format: thirteen keys at the
+    top, thirty in a vftable, and the four values a reader can check against
+    the plugin (`tool`, `format_version`, `plugin_version`, and the timestamp
+    the export stamps).  Nothing compared any of it with `build_json()` --
+    round 200 found the sample's `generated` missing the `Z` the writer's
+    format string puts there, which is the smallest form of the defect: the
+    document showed a timestamp shape this code never writes.
+    """
+
+    def setUp(self):
+        import pyclassinformer.pci_port as pci_port
+        import pyclassinformer.pci_report as pci_report
+        self.port = pci_port
+        self.report = pci_report
+        with open(os.path.join(os.path.dirname(os.path.dirname(
+                os.path.abspath(__file__))), "README.md"), encoding="utf-8") as handle:
+            self.readme = handle.read()
+
+    def sample(self):
+        """The README's JSON report, as the dict a reader sees."""
+        import re
+        blocks = re.findall(r"```json\n(.*?)```", self.readme, re.S)
+        for block in blocks:
+            if '"format_version"' in block:
+                return json.loads(block)
+        self.fail("the README no longer shows a report")
+
+    def real(self):
+        """The report `build_json()` writes for the corpus the tests use."""
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        result = harness.quiet(harness.parse, img)
+        return json.loads(self.report.build_json(result))
+
+    def test_the_sample_has_the_keys_the_writer_writes(self):
+        real, sample = self.real(), self.sample()
+        self.assertEqual(sorted(real), sorted(sample),
+                         "the README's report has another set of keys")
+        self.assertEqual(sorted(real["vftables"][0]),
+                         sorted(sample["vftables"][0]),
+                         "the README's vftable has another set of keys")
+
+    def port_sample(self):
+        """The README's JSON port file, as the dict a reader sees."""
+        import re
+        blocks = re.findall(r"```json\n(.*?)```", self.readme, re.S)
+        for block in blocks:
+            if "pyclassinformer-port" in block:
+                return json.loads(block)
+        self.fail("the README no longer shows a port file")
+
+    def test_the_port_sample_has_the_keys_the_writer_writes(self):
+        """The other document the README shows, row and method included.
+
+        The port file is what a user reads after a run and what the *next*
+        database is built from, so a key this code writes and the sample does
+        not (or the other way round) is a reader being told the wrong format
+        (round 200).
+        """
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        result = harness.quiet(harness.parse, img)
+        written = self.port.collect(result)
+        sample = self.port_sample()
+        self.assertEqual(sorted(written), sorted(sample))
+        self.assertEqual(sorted(written["vftables"][0]),
+                         sorted(sample["vftables"][0]))
+        self.assertEqual(sorted(written["vftables"][0]["methods"][0]),
+                         sorted(sample["vftables"][0]["methods"][0]))
+        self.assertEqual(self.port.KIND, sample["format"])
+        self.assertEqual(self.port.FORMAT_VERSION, sample["format_version"])
+        self.assertEqual(self.report.PLUGIN_VERSION, sample["plugin_version"])
+
+    def test_the_sample_names_the_tool_and_the_two_versions_the_modules_do(self):
+        real, sample = self.real(), self.sample()
+        self.assertEqual(real["tool"], sample["tool"])
+        self.assertEqual(self.report.FORMAT_VERSION, sample["format_version"])
+        self.assertEqual(self.report.PLUGIN_VERSION, sample["plugin_version"])
+
+    def test_the_sample_timestamp_is_the_shape_the_writer_stamps(self):
+        """A document may not show a date this code cannot produce."""
+        import datetime
+        import re
+        with open(os.path.join(os.path.dirname(os.path.dirname(
+                os.path.abspath(__file__))), "pyclassinformer", "pci_report.py"),
+                encoding="utf-8") as handle:
+            source = handle.read()
+        format_string = re.search(r'time\.strftime\("([^"]+)"', source).group(1)
+        stamp = self.sample()["generated"]
+        self.assertEqual(stamp,
+                         datetime.datetime.strptime(stamp, format_string).strftime(
+                             format_string),
+                         "the README's timestamp is not what {} writes".format(
+                             format_string))
+        # and the report's own stamp is the same shape, so the sample and the
+        # writer cannot disagree about the format even as the dates differ
+        written = self.real()["generated"]
+        self.assertEqual(written,
+                         datetime.datetime.strptime(written, format_string).strftime(
+                             format_string))
+
+
 class TestAReportAsTheSource(unittest.TestCase):
     """A report is not a port file, but it carries the same names (round 78).
 

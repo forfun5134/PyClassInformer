@@ -2441,7 +2441,7 @@ them was a wrong *explanation* rather than a wrong call.
     | 10 | the class folders of *Functions*/*Names*, and the tree window | ``exana``, ``mvvm``, ``mvcd`` | ``test_ui`` (the folder and tree classes) | 6.2-6.3, 6.6-6.7 |
     | 11 | library classes: the ``FUNC_LIB`` flag and the colours | automatic | ``test_utils``, ``test_colors``, ``lib_classes.json``'s own rules test | 5.7-5.8, 9.14, 9.34, 9.37 |
     | 12 | the exports: JSON, CSV, text | three menu entries and three in the list's right-click menu | ``test_report`` | 7.1-7.4 |
-    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (279) | 9.1-9.51, 9.52-9.74 open |
+    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (283) | 9.1-9.51, 9.52-9.74 open |
     | 14 | the seven menu entries, the hotkey and the toolbar | the menu bar menu, ``Alt+Shift+L``, the toolbar | ``test_ui``, ``test_qtutils`` | 9.70-9.78 |
     | 15 | every sentence the plugin says | the Output window | ``test_the_sentences`` (26), ``test_sentences_tool`` (25), items 65 and 69 | 8.1-8.13 |
     | 16 | the IDA 9.5 layer itself: the 9.5 calls, the older ones, ARM/ARM64 | all of the above | ``test_ida_9_5_api``, ``test_ida_compat``, ``test_apidocs``, ``test_sdk_check`` | every row of §1-§9 |
@@ -3823,9 +3823,9 @@ them was a wrong *explanation* rather than a wrong call.
       added later is covered the day it is added), and asks for the name where
       the document put it: an attribute of that module, or a method of a class
       the module defines -- the document writes ``pci_chooser.OnPopup()`` for a
-      method, which is where a reader would look for it.  It is 114 names over 16
-      modules today (17 in the README, 77 in this document, 3 in
-      `docs/real-ida-checks.md`, 17 in `docs/inventory.md`), and the failure
+      method, which is where a reader would look for it.  It is 116 names over 16
+      modules today (17 in the README, 78 in this document, 3 in
+      `docs/real-ida-checks.md`, 18 in `docs/inventory.md`), and the failure
       names the line:
       "ida-9.5-api-check.md:1610 names pyclassinformer.run(), which
       pyclassinformer/pyclassinformer.py does not have".  Those five numbers are
@@ -5797,6 +5797,46 @@ them was a wrong *explanation* rather than a wrong call.
 
      The numbers: 1873 tests became 1880, seven of them new and all in the two
      files above; no statement of the package changed.
+
+155. **The two samples the README shows, and a line count (round 200).**  Round
+     200 asked the question a seventh time and found the one place where a
+     *whole document* is a copy of what the code writes: the two JSON samples in
+     the README.  The report sample is a reader's first look at the format --
+     thirteen keys at the top, thirty in a vftable -- and the port-file sample is
+     the same for the other document, row and method included.  Nothing compared
+     either with the writers.  The smallest form of the defect was in the report
+     sample: its ``generated`` read ``2026-11-08T10:30:00``, and the export's
+     format string is ``%Y-%m-%dT%H:%M:%SZ`` -- a document showing a timestamp
+     shape this code never writes.
+
+     `tests/test_port.TestTheSampleInTheReadme` holds both samples to the
+     writers: the report's top-level and per-vftable key sets against
+     ``build_json()``, its ``tool``, ``format_version`` and ``plugin_version``
+     against the modules, its timestamp parsed *with the writer's own format
+     string* (read out of the source); and the port file's top, row and method
+     key sets against ``pci_port.collect()``, with ``format``, ``format_version``
+     and ``plugin_version`` against the constants.  Both were checked by
+     breaking the document: a sample without ``Z`` fails as
+     ``time data '2026-11-08T10:30:00' does not match format
+     '%Y-%m-%dT%H:%M:%SZ'``, and a vftable without ``walk_stopped_at`` fails as a
+     list of keys.  Both samples were otherwise in agreement -- 8 / 13 / 11 keys
+     -- which is the negative result worth writing down: the format has not
+     drifted, only the timestamp it was shown with.
+
+     The second answer is a sentence about how much a user has to paste.  Row
+     9.77 of ``docs/real-ida-checks.md`` says the load prints "four to eight
+     lines", and nothing measured it: a round that adds one message to the load
+     leaves the instruction describing a paste that cannot happen.
+     `tests/test_docs.TestTheLoadsOwnLines` reads the band out of the row and
+     counts the lines a load prints in the model -- seven -- so the band and the
+     code cannot part company silently.  The model's session is not a real IDA's
+     (one of the seven says the menu cannot be read without Qt), but a message is
+     a line either way, which is what the band is about.
+
+     The numbers: 1880 tests became 1886, six of them new (four in
+     `tests/test_port.py`, two in `tests/test_docs.py`), and item 66's row for
+     `tests/test_port.py` moved from 279 to 283 because that test counts its own
+     module.  No statement of the package changed.
 
 ## 5. The message channel (`print`)
 
