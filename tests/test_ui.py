@@ -989,6 +989,62 @@ class TestThePathsNoRunHadTaken(unittest.TestCase):
         self.assertEqual(list(col.refeas), mc.get_ref_funcs(result, vftable))
 
 
+class TestEveryExportLabelATestQuotes(unittest.TestCase):
+    """A menu label a test quotes is one of the three the chooser registers.
+
+    Round 201: three tests in `test_qtutils` read `... report as text.` -- one
+    period where the chooser writes an ellipsis -- and nothing noticed, because
+    the label is a string constant on both sides and a constant that no test
+    compares with the chooser is free to drift.  The three labels share a
+    prefix, which is what makes the rule mechanical: a constant that starts
+    with it must be one of the registered labels, the `{}` template with one of
+    the three words in it, or that label cut short with `...`.
+
+    The other menu entries (`Yet Another RTTI Parser`, `Preview ...`) are
+    checked where they are registered: `test_the_three_export_actions_are_
+    registered` compares the label with `ida_kernwin.ACTIONS[name].label`, and
+    `tests/test_port.py` holds the words the report and the port file use.  The
+    family with a shared prefix is the one a reader can get wrong by one
+    character and by memory alone.
+    """
+
+    PREFIX = "PyClassInformer: Export RTTI report as "
+
+    def labels(self):
+        import pyclassinformer.pci_chooser as chooser
+        return [label for _name, label, _fmt in chooser.EXPORT_ACTIONS]
+
+    def test_no_test_writes_a_label_the_chooser_does_not_write(self):
+        import ast
+        labels = self.labels()
+        self.assertEqual(3, len(labels))
+        bad = []
+        for path in sorted(os.listdir(harness.HERE)):
+            if not (path.startswith("test_") and path.endswith(".py")):
+                continue
+            with open(os.path.join(harness.HERE, path), encoding="utf-8") as handle:
+                tree = ast.parse(handle.read(), path)
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Constant):
+                    continue
+                text = node.value
+                if not isinstance(text, str) or not text.startswith(self.PREFIX):
+                    continue
+                if text == self.PREFIX:   # this rule's own prefix
+                    continue
+                if text in labels:
+                    continue
+                if "{}" in text and any(
+                        text.replace("{}", word) in labels
+                        for word in ("JSON", "CSV", "text")):
+                    continue
+                if text.endswith("...") and any(
+                        label.startswith(text[:-3]) for label in labels):
+                    continue
+                bad.append("{}:{}: {!r}".format(path, node.lineno, text))
+        self.assertEqual([], bad, "a label no action writes:\n" + "\n".join(bad))
+
+
 class TestExportActions(unittest.TestCase):
     """The export actions of the result list: registered, in the menu, and
     removed when the plugin is unloaded."""

@@ -5838,6 +5838,37 @@ them was a wrong *explanation* rather than a wrong call.
      `tests/test_port.py` moved from 279 to 283 because that test counts its own
      module.  No statement of the package changed.
 
+156. **The counts in the tools' own docstrings, and one menu label (round 201).**
+     Round 200's answer was that a document which copies the code drifts; round
+     201 found the copy that nothing reads at all: the docstrings of the tools.
+     `tools/inventory_check.py` opened with "The four walks ..." and runs six;
+     §9 of `docs/inventory.md` was headed "The four walks, as a table" over six
+     subsections, and the sentence under its block called the coverage commands
+     "the two walks this file is made of"; `tools/ida_probe.py` said §6 "names
+     the six of them" for the seven rows it probes.  Every one of those numbers
+     is the number of something the code counts, so a test can hold it: the
+     spelled number in the tool's first line, in §9's heading, in the README and
+     in this document is compared with `len(inventory_check.KINDS)`, and the
+     probe script's with the rows `tools/rows_check.py` finds
+     (`tests/test_docs.TestTheCountsTheToolsState`, four tests).
+
+     The second answer was a label.  Three tests in `test_qtutils` quoted
+     `PyClassInformer: Export RTTI report as text.` -- one period where
+     `pci_chooser.EXPORT_ACTIONS` writes an ellipsis -- and a reader comparing
+     the menu with a test would have found a label the plugin never registers.
+     The three export labels share a prefix, which is what makes the rule
+     mechanical: every string constant in `tests/` that starts with it must be
+     a registered label, the `{}` template with one of the three words filled
+     in, or the label cut short with `...`; the test is
+     `tests/test_ui.TestEveryExportLabelATestQuotes`.  Row 9.78 of
+     `docs/real-ida-checks.md` now spells all three labels out where it used to
+     write `... as CSV...` for two of them.
+
+     The numbers: 1886 tests became 1891, five of them new (four in
+     `tests/test_docs.py`, one in `tests/test_ui.py`).  No statement of the
+     package changed -- the statements, the branches and the coverage are round
+     200's run -- and no walk finding, row or citation moved.
+
 ## 5. The message channel (`print`)
 
 The plugin writes every warning and note with `print()`. That is a deliberate
