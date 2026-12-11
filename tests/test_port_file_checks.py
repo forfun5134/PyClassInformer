@@ -138,13 +138,33 @@ class AVersionIsNotAFlag(unittest.TestCase):
             self.assertEqual(expected, pci_port.is_a_version(value), repr(value))
 
     def test_the_two_files_share_the_one_rule(self):
-        """The same function object, not two spellings of the same sentence.
+        """One body, not two spellings of the same sentence.
 
         Round 180 wrote the rule twice (the options file and the port file) and
-        the paragraph above claimed one place; round 194 made the claim true.
+        the paragraph above claimed one place; round 194 made the claim true
+        with an alias, ``is_a_version = pci_config.is_a_version``
+        (`pci_port.py:806`), and this test compared the two names with
+        ``assertIs``.
+
+        Round 210 found that identity is not the claim that survives a reload.
+        ``ida_idaapi.require()`` reloads the module it is given -- the package
+        calls it in the twenty places `sdk_check` lists -- so after any reload
+        of ``pci_config`` the port file's alias names the function of the
+        *previous* module, while the rule is still written once.  Harmless for
+        a pure rule; a shuffled run of the suite is where it showed (seed 4,
+        where this file landed after a test that reloads the plugin).  What is
+        checked now is the thing round 194 was about: the port file may *name*
+        the rule, and it may not write it again.
         """
         import pyclassinformer.pci_config as pci_config
-        self.assertIs(pci_port.is_a_version, pci_config.is_a_version)
+        with open(pci_port.__file__, encoding="utf-8") as handle:
+            source = handle.read()
+        self.assertEqual([], [node.name for node in ast.parse(source).body
+                              if isinstance(node, ast.FunctionDef)
+                              and node.name == "is_a_version"],
+                         "the port file wrote the rule again")
+        self.assertIn("is_a_version = pci_config.is_a_version", source)
+        self.assertEqual(pci_config.is_a_version(1), pci_port.is_a_version(1))
 
 
 class TheTableIsTheFunction(unittest.TestCase):
