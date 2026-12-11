@@ -3823,8 +3823,8 @@ them was a wrong *explanation* rather than a wrong call.
       added later is covered the day it is added), and asks for the name where
       the document put it: an attribute of that module, or a method of a class
       the module defines -- the document writes ``pci_chooser.OnPopup()`` for a
-      method, which is where a reader would look for it.  It is 113 names over 16
-      modules today (17 in the README, 76 in this document, 3 in
+      method, which is where a reader would look for it.  It is 114 names over 16
+      modules today (17 in the README, 77 in this document, 3 in
       `docs/real-ida-checks.md`, 17 in `docs/inventory.md`), and the failure
       names the line:
       "ida-9.5-api-check.md:1610 names pyclassinformer.run(), which
@@ -5632,6 +5632,62 @@ them was a wrong *explanation* rather than a wrong call.
      and item 102's table were rewritten by
      `python3 tools/inventory_check.py counts --update`, and one statement of
      `pyclassinformer.py` changed (`False` to `True`).
+
+152. **The table nobody compared, and a number in prose (round 197).**  Round
+     197 asked the question a fourth time, and the first answer was a table that
+     had already gone stale.  §10 of
+     [`docs/inventory.md`](/docs/inventory.md) is the half of coverage that
+     statement counting cannot see -- the condition that only ever went one way
+     -- and it was measured by hand in round 193: fourteen rows, a total of 145,
+     and the sentence "145 is what that prints for this tree".  By round 196 the
+     tree printed 142, and three of the rows were wrong in both columns
+     (`ida_compat.py` 22 where the run said 23, `mc_tree.py` and `pci_chooser.py`
+     3 each where it said 1); nothing compared the table, so nothing said so.
+     The numbers move when the code does, which is exactly why §7 has a column
+     for them and why §10 does not get to be hand-written.
+
+     It is a command now.  `python3 tools/inventory_check.py branches --coverage
+     /tmp/cov.json` compares the table in §10 with a `coverage json` run and
+     `--update` writes it, the same pair `counts` has had since round 166, with
+     the markers that make "this block is a script's" visible in the document.
+     The table has one row per module of the package (a module the tool does not
+     know about is a module with no row, which
+     `tests/test_inventory_check.TestThisRepository` refuses) and three columns:
+     the lines no run executes, the branches half-taken, and -- the column the
+     section is really about -- the arcs that *land* on a line no run executes,
+     which is a body nothing has entered rather than a condition that went one
+     way.  This tree's run is **99 / 142 / 83**.  The 83 were then read one by
+     one: every one is an `return ` early (`get_vtbl_methods` on a slot IDA has
+     not made code, `get_strlit` on a string that is not there), a `counters =
+     {}` after the report path raised, a `pass` after a damaged structure, the
+     `__main__` guard, or the `ImportError` shim -- the two kinds §10 already
+     argues, with no third kind in the list.
+
+     The second answer was a number written in prose.  `pci_port.py` and
+     `pci_report.py` both describe the walk's stop as "the 8192-slot limit", and
+     8192 is the default of `pci_utils.get_vtbl_methods(max_entries=8192)`: a
+     limit the code owns, spelled out in two documents, compared by nothing.  A
+     round that changed the default would leave both sentences describing a walk
+     this code no longer has.  `TestTheNumberInTheSentence` in
+     [`tests/test_hygiene.py`](/tests/test_hygiene.py) reads the default out of
+     the syntax tree and every "the N-slot limit" out of the prose, and a
+     `4096` in either sentence fails it (checked by changing the default to
+     4096 and watching it fail).  The other 8192s were looked at and left alone:
+     `get_strlit` and `get_strlen` cap *a string*, `get_vtbl_methods` caps *the
+     slots of a vtable*, and merging the three into one name would say the two
+     are one limit, which they are not.
+
+     The rest of the fourth pass found nothing to change: the six rows of §6
+     still need a live IDA (9.37, 9.39, 9.68, 9.89-9.92), the six `ImportError`
+     shims still run only on a Python old enough to need them, the handlers that
+     stay silent still do because the UI may already be gone, and item 147's
+     intermittent `ResourceWarning` is still a record and not a fix.
+
+     The numbers: 1850 tests became 1861 (eight for the branch table, one that
+     the document's rows are the package's modules, two for the sentence's
+     number), one command (`branches`) and one test class are new, no statement
+     of the package changed, and §10's table is now written by the tool that
+     compares it.
 
 ## 5. The message channel (`print`)
 

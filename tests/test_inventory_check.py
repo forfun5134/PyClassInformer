@@ -485,6 +485,119 @@ class TestTheBlock(Walked):
         self.assertEqual(0, value)
 
 
+class TestTheBranchBlock(Walked):
+    """branches(): the table in §10 is written by the script, and compared.
+
+    Round 193 measured the half-taken branches by hand and round 197 found the
+    table three branches and three modules behind the tree (145 where the run
+    printed 142).  It is a command now, and these are its answers.
+    """
+
+    def quiet(self, call):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            value = call()
+        return value, out.getvalue()
+
+    def coverage(self, sample):
+        """A coverage JSON with the shape ``coverage json`` writes."""
+        import json
+        path = os.path.join(self.root, "cov.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({"files": sample, "totals": {}}, handle)
+        return path
+
+    def sample(self, **entry):
+        """``{"pyclassinformer/sample.py": ...}`` -- one measured module."""
+        data = {"executed_lines": [], "missing_lines": [], "missing_branches": []}
+        data.update(entry)
+        return {os.path.join(self.root, "pyclassinformer", "sample.py"): data}
+
+    def test_the_three_columns_are_the_three_sets(self):
+        self.module("def f(x):\n    return x\n")
+        path = self.coverage(self.sample(
+            executed_lines=[1, 2, 3], missing_lines=[5],
+            missing_branches=[[3, 5], [4, 2]]))
+        rows = inventory_check.branch_rows(self.root, path)
+        self.assertEqual([("pyclassinformer/sample.py", 1, 2, 1)], rows)
+
+    def test_a_module_that_was_not_measured_is_not_a_row(self):
+        self.module("def f(x):\n    return x\n")
+        path = self.coverage({os.path.join(self.root, "elsewhere.py"):
+                              {"executed_lines": [], "missing_lines": [1],
+                               "missing_branches": []}})
+        self.assertEqual([], inventory_check.branch_rows(self.root, path))
+
+    def test_the_total_row_sums_the_table(self):
+        self.module("def f(x):\n    return x\n")
+        path = self.coverage(self.sample(executed_lines=[1],
+                                         missing_lines=[2, 3],
+                                         missing_branches=[[1, 2], [1, 3]]))
+        table = inventory_check.render_branches(self.root, path)
+        self.assertIn("| `sample.py` | 2 | 2 | 2 |", table)
+        self.assertIn("| **total** | **2** | **2** | **2** |", table)
+
+    def test_a_document_without_the_markers_is_an_error(self):
+        self.module("def f(x):\n    return x\n")
+        path = self.coverage(self.sample())
+        value, out = self.quiet(
+            lambda: inventory_check.branches(self.root, path))
+        self.assertEqual(1, value)
+        self.assertIn("no `branches` block", out)
+
+    def test_update_writes_the_table_and_then_agrees(self):
+        self.module("def f(x):\n    return x\n")
+        path = self.coverage(self.sample(executed_lines=[1], missing_lines=[2],
+                                         missing_branches=[[1, 2]]))
+        self.write("docs/inventory.md",
+                   inventory_check.BRANCHES_BEGIN + inventory_check.BRANCHES_END)
+        value, out = self.quiet(
+            lambda: inventory_check.branches(self.root, path, update=True))
+        self.assertEqual(0, value)
+        self.assertIn("rewrote the block", out)
+        with open(os.path.join(self.root, "docs", "inventory.md"),
+                  encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn("| `sample.py` | 1 | 1 | 1 |", text)
+        value, out = self.quiet(
+            lambda: inventory_check.branches(self.root, path))
+        self.assertEqual(0, value)
+        self.assertIn("is this run", out)
+
+    def test_a_table_that_disagrees_is_stale(self):
+        self.module("def f(x):\n    return x\n")
+        path = self.coverage(self.sample(executed_lines=[1], missing_lines=[2],
+                                         missing_branches=[[1, 2]]))
+        self.write("docs/inventory.md",
+                   inventory_check.BRANCHES_BEGIN + "\n| old | 0 | 0 | 0 |\n"
+                   + inventory_check.BRANCHES_END)
+        value, out = self.quiet(
+            lambda: inventory_check.branches(self.root, path))
+        self.assertEqual(1, value)
+        self.assertIn("stale", out)
+
+    def test_the_command_needs_a_coverage_file(self):
+        errors = io.StringIO()
+        with contextlib.redirect_stderr(errors):
+            self.assertEqual(2, inventory_check.branches(self.root, None))
+            self.assertEqual(2, inventory_check.branches(
+                self.root, os.path.join(self.root, "nothing.json")))
+        self.assertIn("needs --coverage", errors.getvalue())
+        self.assertIn("is not there", errors.getvalue())
+
+    def test_the_command_is_reachable_from_the_workflow_style_call(self):
+        self.module("def f(x):\n    return x\n")
+        path = self.coverage(self.sample())
+        self.write("docs/inventory.md",
+                   inventory_check.BRANCHES_BEGIN + inventory_check.BRANCHES_END)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            value = inventory_check.main(["branches", "--root", self.root,
+                                          "--coverage", path, "--update"])
+        self.assertEqual(0, value)
+        self.assertIn("rewrote the block", out.getvalue())
+
+
 class TestTheAnswersNoRunHadAskedFor(Walked):
     """Four lines of the tool that no test entered (round 189).
 
@@ -708,6 +821,23 @@ class TestThisRepository(unittest.TestCase):
     def test_the_document_quotes_the_walk(self):
         value, out = self.quiet(inventory_check.counts)
         self.assertEqual(0, value, out)
+
+    def test_the_table_of_branches_names_every_module_of_the_package(self):
+        """§10's table is written from the same list the walks read.
+
+        The numbers in it need a coverage run, so they are compared by
+        ``branches`` and not here -- but the *rows* come from the source, and a
+        module that is not in the table is a module whose lines nobody counted.
+        """
+        import re
+        with open(inventory_check.DOC, encoding="utf-8") as handle:
+            text = handle.read()
+        block = text[text.index(inventory_check.BRANCHES_BEGIN)
+                     + len(inventory_check.BRANCHES_BEGIN):
+                     text.index(inventory_check.BRANCHES_END)]
+        named = set(re.findall(r"^\| `([a-z_0-9]+\.py)` \|", block, re.M))
+        wanted = {os.path.basename(path) for path in inventory_check.sources(ROOT)}
+        self.assertEqual(wanted, named)
 
     def test_each_round_has_one_paragraph_of_the_prose(self):
         """A round writes one paragraph after §7; round 181 wrote two.
