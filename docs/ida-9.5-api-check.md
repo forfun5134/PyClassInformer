@@ -2429,7 +2429,7 @@ them was a wrong *explanation* rather than a wrong call.
 
     | # | Feature | Entered from | Proven by | Real IDA |
     |---|---|---|---|---|
-    | 1 | the options dialog, and the config it builds | the plugin's menu entry (``run_pci()`` asks first) | ``test_utils.TestOptions`` (11: the defaults, form vs options, the documentation table, every control reaching the config, every option left at a non-default by some test) | 6.4 |
+    | 1 | the options dialog, and the config it builds | the plugin's menu entry (``run_pci()`` asks first) | ``test_utils.TestOptions`` (15: the defaults, form vs options, the documentation table, every control reaching the config, every option left at a non-default by some test) | 6.4 |
     | 2 | the five RTTI structures, registered and typed | the run | ``test_rtti``, ``test_ida_compat``, ``test_ida_9_5_api`` | 1.1-1.3 |
     | 3 | find the vftables, the class names, the hierarchy, the methods | the run (``alldata`` picks the search area) | ``test_rtti``, ``test_facts``, ``test_inheritance``, ``test_search_area`` | 2.1-2.5 |
     | 4 | vftables only a symbol names (a PDB, no RTTI) | ``pdbsyms`` | ``test_symbols`` | 3.1-3.2, 5.1-5.8 |
@@ -3823,9 +3823,9 @@ them was a wrong *explanation* rather than a wrong call.
       added later is covered the day it is added), and asks for the name where
       the document put it: an attribute of that module, or a method of a class
       the module defines -- the document writes ``pci_chooser.OnPopup()`` for a
-      method, which is where a reader would look for it.  It is 116 names over 16
-      modules today (17 in the README, 78 in this document, 3 in
-      `docs/real-ida-checks.md`, 18 in `docs/inventory.md`), and the failure
+      method, which is where a reader would look for it.  It is 118 names over 16
+      modules today (17 in the README, 79 in this document, 3 in
+      `docs/real-ida-checks.md`, 19 in `docs/inventory.md`), and the failure
       names the line:
       "ida-9.5-api-check.md:1610 names pyclassinformer.run(), which
       pyclassinformer/pyclassinformer.py does not have".  Those five numbers are
@@ -4874,10 +4874,10 @@ them was a wrong *explanation* rather than a wrong call.
      There are none left, and the run with `-W error::ResourceWarning` is clean.
 
 118. **A rule that could never match, and the check that asked the wrong
-     question (round 182).** `pyclassinformer/lib_classes.json` ships 486 exact
-     class names, one prefix (`std::`) and no regular expressions.  One of the
-     486 was `"_AFX_COLOR_STATE "` — with a space at the end, next to the entry
-     it was meant to be.  A class name comes from a mangled name and has no
+     question (round 182).** `pyclassinformer/lib_classes.json` ships 485 exact
+     class names, one prefix (`std::`) and no regular expressions -- 486 when
+     the round began.  One of the 486 was `"_AFX_COLOR_STATE "` — with a space
+     at the end, next to the entry it was meant to be.  A class name comes from a mangled name and has no
      space at either end, so that rule matched nothing: dead data in a file a
      person edits by hand.
 
@@ -5868,6 +5868,52 @@ them was a wrong *explanation* rather than a wrong call.
      `tests/test_docs.py`, one in `tests/test_ui.py`).  No statement of the
      package changed -- the statements, the branches and the coverage are round
      200's run -- and no walk finding, row or citation moved.
+
+157. **Two numbers the documents stated and nobody recounted (round 202).**
+     The first is round 182's own: item 118 said `lib_classes.json` "ships 486
+     exact class names" and deleted one of the 486 in the same paragraph, so
+     the page was one ahead of the file from the moment the fix landed, and
+     `docs/inventory.md` kept the same sentence in the present tense about a
+     rule that is no longer there.  The file ships **485** exact names, one
+     prefix and no regular expression; the two sentences now say so (the
+     inventory's in the past tense, because its subject is the round), and a
+     test reads the digits out of item 118 and compares them with the file's
+     list: `test_the_rules_file_is_counted_right` in
+     `tests/test_docs.TestTheCountsWrittenInWords`.
+
+     The second is `pci_config.saved()`'s docstring, which said a run does not
+     start "by re-ticking the same thirteen boxes" while `OPTIONS` holds
+     fourteen.  Both halves were true -- the fourteenth is the other radio of
+     the search area, which the sentence did not name -- and a reader counting
+     the options found one more than the docstring with no way to tell which
+     was wrong.  The sentence now names what it counts, and a test holds the
+     word to `OPTIONS` less the radio:
+     `tests/test_utils.TestOptions.test_the_docstring_of_saved_counts_the_checkboxes`.
+
+     What the round found *missing* was a check rather than a defect: the
+     README's options table states every option's default in its third column
+     (`on` / `off`), and the one test that read the table took the names and
+     counted the rows.  All fourteen defaults agree with `pci_config`'s class
+     attributes today; nothing would have said so if one did not, and a default
+     changed in the code would have left the table wrong in silence.
+     `tests/test_utils.TestTheDefaultsTheDocumentationStates` reads the column
+     and compares it with the class attribute, which
+     `test_the_class_defaults_are_the_initializer_defaults` already holds to the
+     constructor's.
+
+     The fourth was a gate that had stopped looking.  Item 66's rule holds every
+     ``module (N)`` in the feature table to the count of that module, and its
+     pattern asked for a closing parenthesis right after the digits: the table's
+     first row writes ``(11: the defaults, form vs options, ...)`` -- the count,
+     a colon and the list of what it counts -- so that row's number had never
+     been read, and it said 11 while `test_utils.TestOptions` had 15.  The group
+     the pattern skips is optional now, the row says 15, and the same mutation
+     that the rule was written for fails it again.
+
+     The numbers: 1891 tests became 1894, three of them new (one in
+     `tests/test_docs.py`, two in `tests/test_utils.py`).  No statement of the
+     package changed -- the coverage is round 200's run -- and no walk finding,
+     row or citation moved.
 
 ## 5. The message channel (`print`)
 

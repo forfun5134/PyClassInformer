@@ -157,9 +157,10 @@ def saved(path=None):
 
     The answers of the dialog are written next to this module by
     :func:`save` and read back here, so a run does not start by re-ticking the
-    same thirteen boxes.  A file that cannot be used is not fatal -- the defaults
-    are the safe answer -- but it is *said*, once, because a dialog that
-    silently forgets is worse than one that admits it forgot.
+    same thirteen boxes and choosing the search area again.  A file that cannot
+    be used is not fatal -- the defaults are the safe answer -- but it is
+    *said*, once, because a dialog that silently forgets is worse than one that
+    admits it forgot.
 
     The answers are handed to the constructor, not set on a blank config, so a
     file cannot say what the API refuses: a file with ``report_only`` and
