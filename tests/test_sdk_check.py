@@ -1056,12 +1056,26 @@ class TestTheDeclarationIsASignatureToo(unittest.TestCase):
         self.assertIn("1 not resolvable", out)
         self.assertIn("neither the Python layer nor a header", out)
 
-    def test_a_method_is_not_read_out_of_the_header(self):
-        """A member of a class is written without the class or a marker."""
+    def test_a_method_is_read_from_the_class_its_key_names(self):
+        """Round 217: `ida_typeinf.tinfo_t.get_size` is `class tinfo_t`'s."""
+        with open(os.path.join(self.root, "include", "demo.hpp"), "a") as handle:
+            handle.write("class idaman demo_t\n{\npublic:\n"
+                         "  size_t get_size() const;\n};\n")
         status, out = self.run_check(
-            "class demo_t(object):\n    def three(self, ea):\n        return ea\n")
+            "class demo_t(object):\n    def get_size(self):\n        return 4\n")
         self.assertEqual(0, status)
-        self.assertIn("0 compared with the C++ declaration", out)
+        self.assertIn("1 compared with the C++ declaration", out)
+        self.assertIn("1 a method of the class its key names", out)
+
+    def test_a_method_the_model_does_not_fit_is_a_finding(self):
+        with open(os.path.join(self.root, "include", "demo.hpp"), "a") as handle:
+            handle.write("class idaman demo_t\n{\npublic:\n"
+                         "  size_t get_size() const;\n};\n")
+        status, out = self.run_check(
+            "class demo_t(object):\n    def get_size(self, extra):\n"
+            "        return extra\n")
+        self.assertEqual(1, status)
+        self.assertIn("the model accepts 1, the SDK accepts 0", out)
 
     def test_the_direction_the_check_is_for(self):
         """`model_fits_declaration()`: every call the model takes, IDA takes."""
@@ -1072,6 +1086,57 @@ class TestTheDeclarationIsASignatureToo(unittest.TestCase):
         self.assertIn("requires 2, the SDK requires 3", fits(2, 3, declaration)[1])
         self.assertIn("accepts 4, the SDK accepts 3", fits(3, 4, declaration)[1])
         self.assertEqual((True, None), fits(1, 5, [(3, 1, True, 10)]))   # *args
+
+
+
+class TestWhereAClassBodyEnds(unittest.TestCase):
+    """Round 217: two ways `header_class_at()` read the wrong bytes.
+
+    A forward declaration followed by a comment (``class tinfo_t;   // type
+    info object``, typeinf.hpp:109) was taken for the class, and the body of a
+    class with a nested one was cut at the *first* ``^};`` -- so ``tinfo_t``
+    had 53 members, no ``get_size()``, and ``class_declarations()`` (round 207)
+    read the same stump.  The stand-in below is one header with both shapes.
+    """
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root)
+        os.makedirs(os.path.join(self.root, "include"))
+        with open(os.path.join(self.root, "include", "demo.hpp"), "w") as handle:
+            handle.write("class demo_t;            // the demo class\n"
+                         "\n"
+                         "class idaman demo_t\n"
+                         "{\n"
+                         "public:\n"
+                         "  struct inner_t\n"
+                         "  {\n"
+                         "    int value;\n"
+                         "  };\n"
+                         "  bool open(const char *path) const\n"
+                         "  {\n"
+                         "    return path != NULL;\n"
+                         "  }\n"
+                         "  size_t get_size() const;\n"
+                         "};\n")
+        self.sdk = sdk_check.Sdk(self.root)
+
+    def test_a_forward_declaration_with_a_comment_is_not_the_class(self):
+        place = sdk_check.header_class_at(self.sdk, "demo_t")
+        self.assertIsNotNone(place)
+        self.assertEqual(3, place[1])          # the real declaration's line
+        self.assertIn("get_size", place[2])
+
+    def test_a_nested_class_does_not_end_the_body(self):
+        declarations = sdk_check.class_declarations(self.sdk, "demo_t")
+        self.assertIn("get_size", declarations)
+        self.assertEqual((0, 0, False), declarations["get_size"][0][:3])
+        self.assertIn("open", declarations)
+        self.assertEqual((1, 1, False), declarations["open"][0][:3])
+
+    def test_the_members_of_the_class_are_read_whole(self):
+        members = sdk_check.header_members(self.sdk, "demo_t")
+        self.assertLessEqual({"open", "get_size", "value"}, members)
 
 
 class TestWhereANameComesFrom(unittest.TestCase):
