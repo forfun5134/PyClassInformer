@@ -1068,6 +1068,120 @@ class TestTheWordsInQuotationMarks(unittest.TestCase):
         self.assertFalse(outside)
 
 
+class TestTheAnswersNobodyReads(unittest.TestCase):
+    """``answers``: a call that throws away what the header documents it returns.
+
+    Round 203 asked the question the documentation states but nothing counted:
+    every answer of a call whose header documents a return value must be read,
+    or the decision to drop it must be written down with its reason.  The check
+    holds the list in both directions -- a discard with no entry fails, and an
+    entry whose call has started reading its answer fails too -- so a future
+    call cannot quietly join the second category.
+    """
+
+    HEADER = ("/// Do a thing.\n"
+              "/// \\param ea  the address\n"
+              "/// \\return success\n"
+              "inline bool do_thing(ea_t ea) { return true; }\n"
+              "\n"
+              "/// Say something.\n"
+              "/// \\return number of bytes written\n"
+              "inline int say(ea_t ea) { return 0; }\n"
+              "\n"
+              "/// Do nothing much.\n"
+              "/// \\return void\n"
+              "inline void quiet(ea_t ea) { }\n")
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.include = os.path.join(self.root, "include")
+        os.makedirs(self.include)
+        with open(os.path.join(self.include, "kernwin.hpp"), "w") as handle:
+            handle.write(self.HEADER)
+        self.sdk = sdk_check.Sdk(self.root)
+        self.source_root = tempfile.mkdtemp()
+        self.source = os.path.join(self.source_root, "plugin.py")
+        self.saved_sources = sdk_check.plugin_sources
+        sdk_check.plugin_sources = lambda: [self.source]
+        self.saved_unread = dict(sdk_check.UNREAD)
+        sdk_check.UNREAD.clear()          # the table belongs to the real tree
+        self.saved_modules = sdk_check.shipped_modules
+        sdk_check.shipped_modules = lambda sdk: {"ida_kernwin"}
+
+    def tearDown(self):
+        sdk_check.plugin_sources = self.saved_sources
+        sdk_check.UNREAD.clear()
+        sdk_check.UNREAD.update(self.saved_unread)
+        sdk_check.shipped_modules = self.saved_modules
+        shutil.rmtree(self.root)
+        shutil.rmtree(self.source_root)
+
+    def run_check(self, text):
+        with open(self.source, "w", encoding="utf-8") as handle:
+            handle.write(textwrap.dedent(text))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            status = sdk_check.check_answers(self.sdk)
+        return status, out.getvalue()
+
+    def test_a_read_answer_is_not_the_check_s_business(self):
+        status, out = self.run_check(
+            "import ida_kernwin\n"
+            "ok = ida_kernwin.do_thing(1)\n")
+        self.assertEqual(0, status)
+        self.assertIn("0 dropped answers", out)
+
+    def test_a_dropped_answer_with_no_reason_fails_and_names_the_call(self):
+        status, out = self.run_check(
+            "import ida_kernwin\n"
+            "ida_kernwin.do_thing(1)\n")
+        self.assertEqual(1, status)
+        self.assertIn("keeps nothing", out)
+        self.assertIn("do_thing", out)
+
+    def test_a_dropped_answer_with_a_reason_passes(self):
+        sdk_check.UNREAD["ida_kernwin.do_thing"] = "the effect is the answer"
+        status, out = self.run_check(
+            "import ida_kernwin\n"
+            "ida_kernwin.do_thing(1)\n")
+        self.assertEqual(0, status)
+        self.assertIn("1 with a reason, 0 without", out)
+
+    def test_an_entry_whose_call_reads_its_answer_now_is_stale(self):
+        """The other direction: the table may not outlive the reason."""
+        sdk_check.UNREAD["ida_kernwin.do_thing"] = "the effect is the answer"
+        status, out = self.run_check(
+            "import ida_kernwin\n"
+            "ok = ida_kernwin.do_thing(1)\n")
+        self.assertEqual(1, status)
+        self.assertIn("any more", out)
+
+    def test_a_void_return_is_not_an_answer(self):
+        status, out = self.run_check(
+            "import ida_kernwin\n"
+            "ida_kernwin.quiet(1)\n")
+        self.assertEqual(0, status)
+        self.assertIn("0 dropped answers", out)
+
+    def test_the_only_call_the_documentation_explains_is_a_channel(self):
+        """``msg()`` returns the number of bytes it printed -- not a promise."""
+        sdk_check.UNREAD["ida_kernwin.say"] = "a channel, not an answer"
+        status, out = self.run_check(
+            "import ida_kernwin\n"
+            "ida_kernwin.say(1)\n")
+        self.assertEqual(0, status)
+        self.assertIn("1 dropped answers over 1 calls", out)
+
+    def test_a_call_that_is_not_the_statement_keeps_its_answer(self):
+        """``items.append(obj.make())`` reads the answer into the list."""
+        status, out = self.run_check(
+            "import ida_kernwin\n"
+            "items = []\n"
+            "items.append(ida_kernwin.do_thing(1))\n")
+        self.assertEqual(0, status)
+        self.assertIn("0 dropped answers", out)
+
+
 class TestTheNumbersTheDocumentationQuotes(unittest.TestCase):
     """`counts` (§4.33): the doc holds the checks' own output, verbatim.
 

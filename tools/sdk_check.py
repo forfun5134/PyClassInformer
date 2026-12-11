@@ -1407,6 +1407,160 @@ def check_constants(sdk, verbose=False, strict=True):
 OWN_MODULE = "ida_compat"
 
 
+#: The calls whose answer is thrown away on purpose, and why.
+#:
+#: The rule the documentation states -- "an answer nothing reads is an answer
+#: that cannot be checked" -- was prose until round 203: a call of a function
+#: whose header documents what it returns, written as a statement, is a doubt,
+#: and the list that settles it did not exist.  Each entry below is a *reason*,
+#: not an exemption: the answer is either not an answer at all (``msg()``
+#: returns the number of bytes it printed) or it is read back another way
+#: (``add_func()``'s effect, asked for with ``get_func_start()``).
+#:
+#: A key that is here and no longer discarded fails the check, so a call that
+#: starts reading its answer takes its entry with it.
+UNREAD = {
+    "ida_funcs.add_func":
+        "the effect is the answer: both callers ask get_func_start() for the "
+        "address the function now starts at, and say a sentence when it is "
+        "still BADADDR (method_classifier's tree walk, pci_port's writer)",
+    "ida_kernwin.attach_action_to_toolbar":
+        "a colour, a toolbar: the plugin works without it (item 47 in this "
+        "document), and a reload's second answer is False for a reason that is "
+        "not a failure",
+    "ida_kernwin.create_toolbar":
+        "same toolbar, same rule: the answer is cosmetic and its refusal is "
+        "what the reload produces anyway",
+    "ida_kernwin.detach_action_from_menu":
+        "the teardown of the unregister path: the entry is gone either way, "
+        "and the plugin is on its way out",
+    "ida_kernwin.msg":
+        "not an answer: the header documents the number of bytes it wrote, and "
+        "the plugin writes text with it",
+    "ida_kernwin.unregister_action":
+        "the teardown of a reload: unregistering a name IDA does not hold "
+        "answers False and there is nothing to do about it",
+    "ida_kernwin.unregister_timer":
+        "the same teardown: the timer is stopped and the registry entry dropped "
+        "whatever IDA answers about a timer that has already fired",
+}
+
+#: what a documented return value means when it is not a value at all
+VOID_RETURNS = ("void", "nothing", "none")
+
+
+def documented_return(sdk, key):
+    """What the SDK documents ``key`` to return: ``""`` when it says nothing.
+
+    The header's ``\return`` line first (``funcs.hpp:1787`` for ``add_func()``),
+    and the Python apidoc's ``:returns:`` line when the header documents
+    nothing -- the two layers are the same promise in two spellings.
+    """
+    module, _, func = key.partition(".")
+    path = header_path(sdk, module)
+    blocks = []
+    if path:
+        lines = sdk.lines(path) or []
+        for number, line in enumerate(lines):
+            if "///" in line or not re.search(r"\b%s\s*\(" % re.escape(func), line):
+                continue
+            block, back = [], number - 1
+            while back >= 0:
+                text = lines[back].strip()
+                if text.startswith("///"):
+                    block.append(text[3:])
+                elif text == "" and not block:
+                    pass
+                else:
+                    break
+                back -= 1
+            if block:
+                blocks.append(" ".join(reversed(block)))
+    for block in blocks:
+        found = re.search(r"\\return\s+(.+?)(?:\s*\\|$)", block)
+        if found and found.group(1).strip():
+            return found.group(1).strip()
+    apidoc = os.path.join(sdk.idapython, "apidoc", module + ".py")
+    if os.path.exists(apidoc):
+        text = read_text(apidoc)
+        for match in re.finditer(r"^def %s\s*\(" % re.escape(func), text, re.M):
+            doc = re.search(r'"""(.*?)"""', text[match.start():], re.S)
+            if not doc:
+                continue
+            found = re.search(r":returns?:\s*(.+)", doc.group(1))
+            if found and found.group(1).strip():
+                return found.group(1).strip()
+    return ""
+
+
+def discarded_calls():
+    """Every ``ida_x.name(...)``/``idc.name(...)`` call whose value is dropped.
+
+    A call is discarded when it is the whole of an expression statement: the
+    answer is written nowhere, so the temporary is freed with it.  The position
+    is the call's own -- line *and* column -- because one line can hold two
+    calls and only the outer one is the statement.
+    """
+    dropped = set()
+    for path in plugin_sources():
+        tree = ast.parse(read_text(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
+                func = node.value.func
+                if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) \
+                        and (func.value.id.startswith("ida_") or func.value.id == "idc"):
+                    dropped.add((os.path.basename(path), node.value.lineno,
+                                 node.value.col_offset))
+    return dropped
+
+
+def check_answers(sdk, verbose=False):
+    """The documented answers of the calls the plugin drops, and the reasons.
+
+    ``calls`` asks whether the arguments fit; this asks whether the *answer* is
+    read.  A call of a function whose header documents a return value, written
+    as a statement, is one of two things: a doubt (nobody can say what the
+    plugin does when the answer is False) or a decision somebody made.  The
+    decisions are in ``UNREAD``, each with its reason, and this check holds the
+    code to them in both directions: a discard with no entry fails, and an
+    entry whose call has started reading its answer fails too.
+    """
+    modules = shipped_modules(sdk)
+    dropped = discarded_calls()
+    sites = call_sites()
+    seen, problems, documented = {}, [], 0
+    for name, lineno, key, node in sites:
+        if (name, node.lineno, node.col_offset) not in dropped:
+            continue
+        if key.split(".")[0] not in modules:
+            continue
+        answer = documented_return(sdk, key)
+        if not answer or answer.strip(".").lower() in VOID_RETURNS:
+            continue
+        documented += 1
+        seen.setdefault(key, []).append((name, lineno))
+        if key not in UNREAD:
+            problems.append("%s:%d calls %s, which returns %r, and keeps nothing"
+                            % (name, lineno, key, answer[:60]))
+    for key in sorted(UNREAD):
+        if key not in seen:
+            problems.append("%s is in UNREAD and no call of it drops the answer "
+                            "any more" % key)
+    unexplained = [p for p in problems if "keeps nothing" in p]
+    stale = [p for p in problems if "any more" in p]
+    for problem in problems:
+        print("  ! " + problem)
+    if verbose:
+        for key in sorted(seen):
+            print("    %-38s %d call(s): %s" % (key, len(seen[key]),
+                                                UNREAD.get(key, "NO REASON")))
+    print("answers: %d dropped answers over %d calls, %d with a reason, %d "
+          "without; %d entries no longer apply"
+          % (documented, len(seen), len(seen) - len(unexplained),
+             len(unexplained), len(stale)))
+    return 1 if problems else 0
+
+
 def check_coverage(sdk, verbose=False):
     """Does the API document mention every IDAPython name the plugin calls?
 
@@ -2301,7 +2455,7 @@ def check_controls(sdk, verbose=False):
 # quotes, and the documentation is edited by hand
 # --------------------------------------------------------------------------
 #: the line each check prints first, and the only one `counts` compares.
-SUMMARY = re.compile(r"^(arguments|calls|surface|constants|coverage|"
+SUMMARY = re.compile(r"^(arguments|calls|surface|constants|coverage|answers|"
                      r"signatures|citations|form|controls): ")
 
 #: the block in the documentation that holds that output verbatim.
@@ -2319,6 +2473,7 @@ def _runners():
         ("surface", lambda sdk, v: check_surface(sdk, v)),
         ("constants", lambda sdk, v: check_constants(sdk)),
         ("coverage", lambda sdk, v: check_coverage(sdk, v)),
+        ("answers", lambda sdk, v: check_answers(sdk, v)),
         ("signatures", lambda sdk, v: check_signatures(sdk, v)),
         ("citations", lambda sdk, v: check_citations(sdk, v)),
         ("form", lambda sdk, v: check_form(sdk, v)),
@@ -2528,7 +2683,7 @@ def main(argv=None):
     parser.add_argument("check", nargs="?", default="all",
                         choices=("all", "arguments", "calls", "surface", "constants",
                                  "coverage", "signatures", "citations", "form",
-                                 "controls", "counts"))
+                                 "controls", "answers", "counts"))
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--update", action="store_true",
                         help="with `counts`: rewrite the documentation's block")

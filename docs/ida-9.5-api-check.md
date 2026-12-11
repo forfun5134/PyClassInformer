@@ -44,7 +44,7 @@ comes from (§4.15). A name is only checked when it was found in the headers
 
 These checks are a script since round 66: `tools/sdk_check.py --sdk <sdk>/src`
 runs all of them against a checkout of the SDK and prints a number, so the next
-round does not have to trust this file. It has nine checks, and a tenth
+round does not have to trust this file. It has ten checks, and an eleventh
 (`counts`) that compares what they print with the block below them *and*
 with the numbers the table quotes:
 
@@ -56,11 +56,12 @@ with the numbers the table quotes:
 | `signatures` | every callable the mock defines (273) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (121) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the one round 77 found is fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), 28 compared directly and **18 through their `idc` name** (§4.37), 224 not resolvable (173 names the Python layer never mentions, 39 Python protocol methods, 12 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 121 module-level functions exists** (106 in the export list, 15 only in the Python source, §4.36) |
 | `arguments` | every parameter the model declares and never reads (62, in 38 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (88) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1380 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **967 name a symbol their module exports**, 124 are the comment for the parameter the sentence names, 289 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **103 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1381 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **967 name a symbol their module exports**, 125 are the comment for the parameter the sentence names, 289 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **103 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
 | `form` | the options dialog's format string, compiled by the SDK's own `pywraps/py_kernwin_askform.py` -- imported under the mock `ida_*` modules -- against the string the mock's model of `CompileEx()` writes for the same text | **the two agree character for character** (§4.97); the SDK's string gives every field its own id (15 of 15), one `%/` and no colon in a label -- the three things round 149's text broke |
 | `controls` | the mock's two group controls (a radio group and a checkbox group) against the SDK's own classes in `pywraps/py_kernwin_askform.py`: six writes, and what each group, each item and the group's integer answer after every one of them | **the two answer the same** (§4.99) -- which they did not: a radio item kept a flag of its own in the mock, so `alldata.selected = False` was an answer the SDK does not have, and the dialog opened on "All data sections" for every run |
+| `answers` | every `ida_xxx.name(...)`/`idc.name(...)` call of a function whose header documents what it returns, whose answer is thrown away -- the call is the whole of an expression statement -- against the `UNREAD` list of decisions: a call whose answer is not read is either a doubt (what does the plugin do when the answer is ``False``?) or a reason (a channel, a teardown, an effect read back another way) | **31 dropped answers over 7 calls, all 7 with a reason, 0 without** (§158): `add_func()` twice (the effect is the answer: `get_func_start()` says whether the function is there), the toolbar pair (cosmetic, and a reload's second answer is ``False`` without being a failure), the teardown's `unregister_action()`/`detach_action_from_menu()`/`unregister_timer()`, and `msg()` -- whose header documents the number of bytes it wrote, which is not an answer at all; an entry whose call starts reading its answer fails the check, so the list cannot outlive its reason |
 
-The block below is what the nine checks print on this tree, verbatim; the column
+The block below is what the ten checks print on this tree, verbatim; the column
 above is the same numbers in prose.  `counts` compares the block line by line and
 every figure of the column against what its check prints -- the column was
 compared with nothing until round 90, by which time the `calls` row said 253 call
@@ -78,9 +79,10 @@ calls: 8 of the 88 called functions carry a deprecation note (8 only in fallback
 surface: 616 names the model exposes, 90 of them not in the SDK, 0 of them unexplained (26 private, 5 double, 1 module, 27 database, 29 written, 2 table)
 constants: 308 names in the model, 269 integers compared (4 through their OBSOLETE_* original), 261 agree, 0 disagree, 8 not found in a header, 0 of them unexplained; 39 are not numbers, 0 of them where the SDK has one
 coverage: 88 IDAPython names are called, 88 of them are named in the documentation, 0 are not
+answers: 31 dropped answers over 7 calls, 7 with a reason, 0 without; 0 entries no longer apply
 signatures: 273 callables in the model: 28 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 0 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 224 not resolvable (173 names the Python layer never mentions, 39 Python protocol methods, 12 a name that belongs elsewhere)
 signatures: of the 121 module-level functions the model defines, 106 are in the export list, 15 only in the SDK's Python source, 0 nowhere: 
-citations: 1380 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 967 name a symbol their module exports, 124 are the comment for the parameter the sentence names, 289 point into code (behaviour, not a name); 103 quoted phrases, 103 of them in the cited file; 0 worth a look
+citations: 1381 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 967 name a symbol their module exports, 125 are the comment for the parameter the sentence names, 289 point into code (behaviour, not a name); 103 quoted phrases, 103 of them in the cited file; 0 worth a look
 form: 15 fields, 15 with an id of their own, 1 '%/', the model agrees with the SDK
 controls: 6 steps, 0 the mock and the SDK answer differently
 ```
@@ -4840,7 +4842,7 @@ them was a wrong *explanation* rather than a wrong call.
      are 98 assertions rather than 97 and a paragraph.
 
 116. **The documentation's own copy of the numbers (round 181).** The block
-     near the top of this document is a verbatim copy of what the nine checks
+     near the top of this document is a verbatim copy of what the ten checks
      print, and `sdk_check.py counts` compares it line by line with a fresh run.
      Round 175 grew the model by two names and two functions; the block kept
      saying **611** names, **271** callables and **119** module-level functions
@@ -5914,6 +5916,41 @@ them was a wrong *explanation* rather than a wrong call.
      `tests/test_docs.py`, two in `tests/test_utils.py`).  No statement of the
      package changed -- the coverage is round 200's run -- and no walk finding,
      row or citation moved.
+
+158. **The answers nobody read, as a check (round 203).** The documentation has
+     stated the rule since round 98 -- an answer nothing reads is an answer
+     that cannot be checked -- and nothing counted it.  A call of a function
+     whose header documents what it returns, written as the whole of an
+     expression statement, throws the answer away: what the plugin does when
+     the answer is ``False`` is then a question with no answer in the code.
+
+     The walk is `answers`, and it found the rule *mostly* kept: **31 dropped
+     answers over 7 calls**.  Four are decisions the document already made --
+     `add_func()` twice, where the effect is the answer (`get_func_start()`
+     says whether the function is there, and both callers print a sentence when
+     it is not), the toolbar pair (`create_toolbar()`/`attach_action_to_
+     toolbar()`: "a colour, a toolbar: the plugin works without it", item 47),
+     and the teardown's `unregister_action()`, `detach_action_from_menu()` and
+     `unregister_timer()`, where the entry is gone either way and the plugin is
+     on its way out.  The fifth is not an answer at all: `msg()` returns "number
+     of bytes output" (kernwin.hpp:7757), which is what a channel returns, and
+     the plugin writes text with it.
+
+     The list is `UNREAD` in `tools/sdk_check.py`, one reason per key, and the
+     check holds it in both directions -- a discard with no entry fails, and an
+     entry whose call has started reading its answer fails too, so the list
+     cannot outlive its reason.  A call of a function the header documents as
+     returning ``void`` is not a discard of anything: `free_custom_icon()`,
+     `reset_cache()` and the six `ida_compat` warppers of this rule are out of
+     the walk by construction, and the calls to this repository's own modules
+     are not answers of IDA's.
+
+     The numbers: 1894 tests became 1901, seven of them new, all in
+     `tests/test_sdk_check.py` (`TestTheAnswersNobodyReads`), on a stand-in
+     header with a documented ``\\return success``, one with ``void`` and one
+     returning a count.  The block below §1's table grew a line (13 summary
+     lines became 14), the table grew its tenth row, and the README says ten
+     checks.
 
 ## 5. The message channel (`print`)
 
