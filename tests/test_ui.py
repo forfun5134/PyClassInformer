@@ -980,6 +980,40 @@ class TestThePathsNoRunHadTaken(unittest.TestCase):
             idautils.DataRefsTo = saved
             harness.reset_modules()
 
+    def test_the_model_answers_the_data_walk_the_fallback_stands_on(self):
+        """The mock's own ``DataRefsTo()``, which only a patched copy had run.
+
+        The fallback test below replaces it (`idautils.DataRefsTo = lambda ...`),
+        so the model's walk over the reference store was never executed by
+        anything: the round-215 measurement of `tests/mock_ida` found it among
+        the twenty-two model functions no line reached then (twenty-one now),
+        and a model that is only ever replaced cannot be wrong in a way a test
+        would see.  Asking it
+        directly found that it was: the real function yields from
+        ``xrefblk_t.drefs_to()`` (idautils.py:80-94), the generator `xref.i:43`
+        builds from ``get_first_dref_to()``/``get_next_dref_to()`` yields the
+        from-address of *every* data reference type (`dr_O` = 1 through `dr_I` =
+        5, xref.hpp:66-84), and the model asked for ``dr_O`` alone -- so the
+        write reference a constructor makes to the vftable was dropped.
+        """
+        import idautils
+        import pyclassinformer.method_classifier as mc
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        result = harness.quiet(harness.parse, img)
+        vftables = sorted(result)
+        vftable = vftables[0]
+        #: one constructor from each of the fixture's two classes: the model
+        #: must answer both, whichever kind of reference each one is
+        first = sorted(result[vftables[0]].refeas)[0]
+        second = sorted(result[vftables[1]].refeas)[0]
+        img.img.add_xref(first, vftable, 1)     # dr_O: a data offset
+        img.img.add_xref(second, vftable, 2)    # dr_W: a data write
+        img.img.add_xref(vftable, first, 0x12)  # fl_CF: code, not data
+        self.assertEqual({first, second}, set(idautils.DataRefsTo(vftable)))
+        #: and the package's fallback, which is where the model is used
+        result[vftable].refeas = []
+        self.assertEqual({first, second}, set(mc.get_ref_funcs(result, vftable)))
+
     def test_data_that_still_has_its_refeas_is_answered_from_them(self):
         import pyclassinformer.method_classifier as mc
         img, _expected = harness.build(harness.SI_CLASSES, x64=True)

@@ -56,7 +56,7 @@ with the numbers the table quotes:
 | `signatures` | every callable the mock defines (273) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; then every module-level function it defines (121) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the three round 207 found, `Form`'s three, are fixed), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), **45 compared directly** and **18 through their `idc` name** (§4.37), 1 accepting fewer arguments than the SDK (the model's `Choose` takes 5 of the 15), 207 not resolvable (157 names the Python layer never mentions, 36 Python protocol methods, 14 a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 121 module-level functions exists** (106 in the export list, 15 only in the Python source, §4.36); since round 207 the classes of `pywraps/` are read too, which is what put the model's own `Form` next to the SDK's (§162) |
 | `arguments` | every parameter the model declares and never reads (62, in 38 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (88) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1426 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **994 name a symbol their module exports**, 125 are the comment for the parameter the sentence names, 307 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **105 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1440 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **1000 name a symbol their module exports**, 125 are the comment for the parameter the sentence names, 315 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **106 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
 | `form` | the options dialog's format string, compiled by the SDK's own `pywraps/py_kernwin_askform.py` -- imported under the mock `ida_*` modules -- against the string the mock's model of `CompileEx()` writes for the same text | **the two agree character for character** (§4.97); the SDK's string gives every field its own id (15 of 15), one `%/` and no colon in a label -- the three things round 149's text broke |
 | `controls` | the mock's two group controls (a radio group and a checkbox group) against the SDK's own classes in `pywraps/py_kernwin_askform.py`: six writes, and what each group, each item and the group's integer answer after every one of them | **the two answer the same** (§4.99) -- which they did not: a radio item kept a flag of its own in the mock, so `alldata.selected = False` was an answer the SDK does not have, and the dialog opened on "All data sections" for every run |
 | `answers` | every `ida_xxx.name(...)`/`idc.name(...)` call of a function whose header documents what it returns, every `alias.name(...)` call of this repository's own modules whose function returns a value at all, and every `self.method()`/`cls.method()` a class makes of its own methods, written as the whole of an expression statement -- an answer nobody reads -- against the three lists of decisions, `UNREAD`, `UNREAD_LOCAL` and `UNREAD_METHOD`: what the plugin does when an answer is ``False`` must be either visible in the code or written down | **31 dropped answers of IDA's over 7 calls, 17 of the package's own over 9 functions and 13 of its methods over 2, all 18 keys with a reason, 0 without** (§158, §159, §160): `add_func()` twice (the effect is the answer: `get_func_start()` says whether the function is there), the toolbar pair (cosmetic, item 47), the teardown's `unregister_action()`/`detach_action_from_menu()`/`unregister_timer()`, and `msg()` -- whose header documents the number of bytes it wrote, which is not an answer at all; of the package's own, `apply_struct()` (the answers are kept in `_UNTYPED`), `apply_member_types()` (cosmetic by its own docstring), `ensure_dir()`, `show_pci_chooser_t()` (the window keeps the reference), `pci_config.save()` and `remember_export()` (both print their own warning), `pci_report.export()` and `export_last()` (the sentence is inside them) and `run_pci()` (a compatibility path); of the methods, `mc_tree_t.add_item()` -- its two answers each print one line per answer and per database -- and `pci_plugin_t.make_the_menu()` -- the answer is recorded in `_MENU_ANSWER` and said when the menu is refused; an entry whose call starts reading its answer fails the check, in all three lists, so none of them can outlive its reason |
@@ -83,7 +83,7 @@ coverage: 88 IDAPython names are called, 88 of them are named in the documentati
 answers: 31 dropped answers of IDA's over 7 calls, 17 of the package's own over 9 functions and 13 of its methods over 2; 18 of the 18 keys have a reason, 0 do not; 0 entries no longer apply
 signatures: 273 callables in the model: 45 compared with a documented signature, 18 compared with the same function documented under another module's name, 0 with a different number of required arguments, 1 with different parameter names, 1 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 207 not resolvable (157 names the Python layer never mentions, 36 Python protocol methods, 14 a name that belongs elsewhere)
 signatures: of the 121 module-level functions the model defines, 106 are in the export list, 15 only in the SDK's Python source, 0 nowhere: 
-citations: 1426 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 994 name a symbol their module exports, 125 are the comment for the parameter the sentence names, 307 point into code (behaviour, not a name); 105 quoted phrases, 105 of them in the cited file; 0 worth a look
+citations: 1440 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 1000 name a symbol their module exports, 125 are the comment for the parameter the sentence names, 315 point into code (behaviour, not a name); 106 quoted phrases, 106 of them in the cited file; 0 worth a look
 form: 15 fields, 15 with an id of their own, 1 '%/', the model agrees with the SDK
 controls: 6 steps, 0 the mock and the SDK answer differently
 overrides: 12 classes derive from an IDA class; 48 of their 80 methods are the base's, 32 their own (28 named elsewhere, 2 a protocol, 2 on the list, 0 neither); 0 names that differ only by case; 7 pure virtuals of 3 C++ bases, 0 not implemented; 15 class attributes, 5 of them fields the kernel reads, 0 of the 42 own names unexplained; 8 of the base's are constructors and 40 are compared with a shape (31 a Python signature, 7 the C++ declaration, 2 the SDK's own examples), 0 differently shaped, 0 with no shape
@@ -3829,9 +3829,9 @@ them was a wrong *explanation* rather than a wrong call.
       added later is covered the day it is added), and asks for the name where
       the document put it: an attribute of that module, or a method of a class
       the module defines -- the document writes ``pci_chooser.OnPopup()`` for a
-      method, which is where a reader would look for it.  It is 130 names over 16
-      modules today (17 in the README, 84 in this document, 3 in
-      `docs/real-ida-checks.md`, 26 in `docs/inventory.md`), and the failure
+      method, which is where a reader would look for it.  It is 133 names over 16
+      modules today (17 in the README, 86 in this document, 3 in
+      `docs/real-ida-checks.md`, 27 in `docs/inventory.md`), and the failure
       names the line:
       "ida-9.5-api-check.md:1610 names pyclassinformer.run(), which
       pyclassinformer/pyclassinformer.py does not have".  Those five numbers are
@@ -6533,6 +6533,122 @@ them was a wrong *explanation* rather than a wrong call.
      The numbers: 1966 tests became **1972** (six of the new checks), the section
      count went from 168 to **169**, and no statement and no branch of the
      package changed.
+
+170. **The two surfaces no round had measured: the model, and the layer's own
+     branches (round 215).**  Every round reports the *package's* coverage.  The
+     tests do not run on IDA: they run on a model of it (20 modules under
+     `tests/mock_ida`) and, under the model, on `ida_compat.py`, the file that
+     decides what an IDA 7.x and an IDA 9.5 have in common.  Neither had been
+     measured for itself.
+
+     The model, with ``coverage run --branch --source=tests/mock_ida
+     tests/run_tests.py``:
+
+     | Module | Statements (missed) | Branches (partial) | Cover |
+     | --- | --- | --- | --- |
+     | `ida_search` | 19 (7) | 6 (0) | 48% |
+     | `ida_ida` | 19 (7) | 4 (0) | 52% |
+     | `ida_loader` | 16 (5) | 6 (1) | 55% |
+     | `idc` | 62 (19) | 18 (6) | 64% |
+     | `structstore` | 66 (11) | 20 (4) | 76% |
+     | `ida_typeinf` | 334 (51) | 86 (17) | 83% |
+     | `ida_auto` | 6 (1) | 0 (0) | 83% |
+     | `idautils` | 32 (3) | 16 (2) | 85% |
+     | `ida_bytes` | 127 (14) | 22 (3) | 86% |
+     | `ida_dirtree` | 189 (20) | 50 (7) | 87% |
+     | `ida_nalt` | 40 (5) | 0 (0) | 88% |
+     | `image` | 167 (15) | 44 (7) | 89% |
+     | `ida_idaapi` | 37 (4) | 2 (0) | 90% |
+     | `ida_segment` | 74 (5) | 10 (0) | 94% |
+     | `ida_name` | 110 (4) | 42 (4) | 95% |
+     | `ida_kernwin` | 490 (15) | 128 (10) | 96% |
+     | `ida_funcs` | 93 (1) | 18 (1) | 98% |
+     | `ida_idp`, `ida_pro`, `ida_xref` | 7, 1, 14 (0) | 0 (0) | 100% |
+     | **all 20** | 1903 (187) | 472 (62) | **88%** |
+
+     A line of the model that nothing runs is a claim about IDA that nothing
+     checks, and **21** module-level model functions never execute at all.  The
+     package calls exactly one of them -- `idautils.DataRefsTo()`, the fallback
+     in `method_classifier.get_ref_funcs()` -- and asking the model directly
+     found that it was wrong.  The real function is three lines: a
+     ``xrefblk_t`` and ``yield from xref.drefs_to(ea)`` (idautils.py:80-94); the
+     generator the SWIG layer builds that from (xref.i:43) steps
+     ``get_first_dref_to()``/``get_next_dref_to()`` (xref.hpp:301-311) and
+     yields the from-address of every *data* reference -- ``dr_O`` = 1 through
+     ``dr_I`` = 5, the ``dref_t`` enum (xref.hpp:66-84).  The model asked for
+     ``xref.type == 1``, which is ``dr_O`` alone, so it dropped ``dr_W`` and
+     ``dr_R``: exactly the write reference a constructor makes when it stores
+     the vftable into ``this``, and the read the code makes when it looks the
+     class up again.  Nothing saw it because the only test that reaches the
+     function replaced it with a lambda -- a model that is only ever replaced
+     cannot be wrong in a way a test would see.
+
+     Fixed the way the SDK puts it: the model's ``DataRefsTo()`` now takes one
+     argument (as ``idautils.py:80`` does) and delegates to its own
+     ``XrefsTo(ea, XREF_DATA)`` -- one window for one question, instead of two
+     filters that disagreed.  The model's data window stays ``dr_O``..``dr_I``;
+     ``dr_S`` (xref.hpp:84, "reference to enum member") is outside it, and a
+     vftable or an RTTI structure is never reached by one, which is the
+     narrowing the model states rather than hides.
+     `TestThePathsNoRunHadTaken.test_the_model_answers_the_data_walk_the_fallback_stands_on`
+     asks the model, then asks the package's fallback on the same data: a
+     `dr_O` and a `dr_W` reference come back, a code reference does not.
+
+     The layer, the same way: `ida_compat.py` was at **616 statements, 19
+     missed, 224 branches, 23 partial (95%)**, and it is now at **1 missed and 2
+     partial (99%)**:
+
+     | Line(s) | What it answers | The test that reaches it |
+     | --- | --- | --- |
+     | `177` | `import ida_struct` succeeding -- the module IDA 9.0 removed, and the flag that picks the backend | a reload of the module with one put in `sys.modules`, and a reload with it taken away again |
+     | `301`, `304`, `307` | `base_class_names()`: not a struct, no details, no details on the type id | a `tinfo_t()` that is not a UDT, and a struct whose `get_udt_details()` answers False |
+     | `336` | `_udm_index()` on a type with no member list | `_set_member_type()` on such a type |
+     | `351`, `355` | `_ptr_to()`: `create_ptr()` refused, plain and `ptr32` | `create_ptr` patched False |
+     | `382`, `397`, `403` | `_set_member_type()`: no such member, `set_udm_type()` False, the four-argument form raising and the two-argument one refusing | the four cases, one each |
+     | `434`, `449` | `get_func_comment()`/`set_func_comment()` without the `_ea` forms | the two attributes deleted from the model |
+     | `868` | `chcol()` without `ida_kernwin.Choose` | the attribute deleted |
+     | `1030`, `1045` | `_create_struct_typeinf()`: `create_udt()` False, `add_udm()` False | both patched |
+     | `1099` | `_existing_struct_matches()`: the right size, no readable member list | `get_udt_details` patched False |
+     | `1209` | `apply_member_types()` with no structure | called with `None` |
+     | `1313` | `apply_struct()`: `create_struct()` refused and `get_type_by_tid()` False | both patched, and the address recorded as untyped with both reasons |
+     | `992`, `707` | two branches nothing can take -- see below | one test each, asserting the invariant that makes them dead |
+
+     Two branches of the layer are **unreachable**, and the round is the two
+     tests that say why rather than a line deleted to make a number look better.
+     `_create_struct_legacy()` ends its member walk with an ``else: code = 0``
+     for a kind it does not know, and ``compute_layout()`` has already raised a
+     ``KeyError`` for that kind one function earlier
+     (`ida_compat.py:253`) -- so no caller can produce the input, and the day
+     the lookup becomes permissive the test that asserts the ``KeyError`` is
+     what fails.  `register_menu_action()`'s ``if registered:`` is reached only
+     after a first `register_action()` that answered False was tried again and
+     answered True -- a second False returns before the attach -- so the branch
+     that would skip giving the name back has no input either, and
+     `test_a_name_that_never_registered_never_reaches_the_attach` is the
+     early return it stands on.
+
+     Two of the eleven tests written first were **wrong in the way this file
+     exists to catch**, and the run said so: ``harness.define_class_type(name,
+     ())`` builds a structure with no members, so ``_set_member_type(..., "m")``
+     answered False at ``_udm_index()``'s −1 and never reached the shimmed API
+     -- one test passed for the wrong reason and its twin failed for the right
+     one.  Both now build the structure with ``ida_compat.create_struct()`` and
+     a real member list, and reach the line they name.
+
+     The rest of the number: the package went from 5787 statements, 87 missed,
+     2328 branches, 141 partial (97%) to **5787, 69 missed, 2328 branches, 120
+     partial (98%)** -- 18 statements and 21 branch sides, none of them by a
+     line added or removed.  The walks read the new tests too: **3527 calls, 0
+     wrong**, **808 templates, 724 countable and all filled, 84 the walk cannot
+     count**, and **277 names over 17 modules, 631 calls, 26 probes, 0
+     missing**.  Three of the four buckets are where round 214 left them -- §1
+     of the inventory is still **6**, §5 still **24**, §6 still **8** with **7**
+     open and probed, and the unknown list is the SDK comparison's three -- and
+     the round is the measurement of the two surfaces those buckets were never
+     asked about.
+
+     The numbers: 1972 tests became **1996**, the section count went from 169 to
+     **170**, and no statement and no branch of the package changed hands.
 
 ## 5. The message channel (`print`)
 

@@ -1284,6 +1284,49 @@ class TestAMenuEntryThatIsHalfThere(CompatTestCase):
         self.assertIn(("PyClassInformer/", "pyclassinformer:execute"),
                       ida_kernwin.MENU_ATTACHMENTS)
 
+    def test_a_name_that_never_registered_never_reaches_the_attach(self):
+        """The other side of ``if registered:`` (ida_compat.py:707) cannot be taken.
+
+        A first ``register_action()`` that answers False is tried again once
+        after the take-back, and a second False returns before the attach -- so
+        by the time that line is reached the action *is* registered, and the
+        branch that would skip giving the name back has no input.  This test is
+        the reason, and it is what fails if a third answer ever appears.
+        """
+        import ida_kernwin
+        saved = ida_kernwin.register_action
+        ida_kernwin.register_action = lambda desc: False
+        try:
+            outcome = self.ida_compat.register_menu_action(
+                "pyclassinformer:execute", "PyClassInformer: run", self.handler(),
+                "PyClassInformer/", 0x0)
+        finally:
+            ida_kernwin.register_action = saved
+        self.assertFalse(outcome[0])
+        self.assertIn("another action may already be using that name", outcome[1])
+        self.assertNotIn("pyclassinformer:execute", ida_kernwin.ACTIONS)
+
+    def test_an_action_with_no_menu_entry_gives_its_name_back(self):
+        """The registration took and the attach did not: the name is released.
+
+        ``register_menu_action()`` answers False for the attach, and the action
+        it just registered is unregistered again -- the SDK's own helper does
+        that (kernwin.hpp:5823-5826), because an action with no entry is a name
+        nobody can reach and the next load would find it taken.
+        """
+        import ida_kernwin
+        saved = ida_kernwin.attach_action_to_menu
+        ida_kernwin.attach_action_to_menu = lambda *a, **k: False
+        try:
+            outcome = self.ida_compat.register_menu_action(
+                "pyclassinformer:execute", "PyClassInformer: run", self.handler(),
+                "PyClassInformer/", 0x0)
+        finally:
+            ida_kernwin.attach_action_to_menu = saved
+        self.assertFalse(outcome[0])
+        self.assertIn("its menu entry could not be added", outcome[1])
+        self.assertNotIn("pyclassinformer:execute", ida_kernwin.ACTIONS)
+
     def test_a_detached_entry_that_could_not_be_put_back_is_forgotten(self):
         import ida_kernwin
         self.ida_compat.register_menu_action(
@@ -1570,6 +1613,350 @@ class TestTheFolderTreeProbe(unittest.TestCase):
             self.assertFalse(self.load().tree_categorize)
         finally:
             ida_dirtree.dirtree_t.find_entry = saved
+
+
+class _RefusingType(object):
+    """A ``tinfo_t`` whose every answer is "no".
+
+    The defensive lines of `ida_compat` exist for a type the database will not
+    describe, and no fixture in this suite builds one: a UDT either is one, with
+    its details, or is not a UDT at all.  These three answers are the third case,
+    and they are what the module is written to survive.
+    """
+
+    def __init__(self, struct=True, details=False, size=16):
+        self._struct = struct
+        self._details = details
+        self._size = size
+
+    def is_struct(self):
+        return self._struct
+
+    def get_udt_details(self, udt):
+        return self._details
+
+    def get_size(self):
+        return self._size
+
+    def get_tid(self):
+        raise RuntimeError("no tid for a type that has no details")
+
+
+class TestWhatTheCompatibilityLayerSaysWhenIDAHasNothing(CompatTestCase):
+    """The lines of `ida_compat` no test had entered (round 215).
+
+    Measured, not guessed: ``coverage`` over the suite left 19 statements and 23
+    branch sides of `ida_compat` unentered -- 95% of the module that makes the
+    plugin run on seven IDA versions.  They are all the same shape: an answer
+    for a database (or an IDA) that has nothing, and the sentence after them is
+    usually "the plugin carries on".  A line like that never fails loudly, so
+    nothing had ever made it answer.  The module is at 99% now, and the two
+    branch sides that are left cannot be taken at all -- the tests below say
+    why, one for each (``ida_compat.py:707`` and ``:992``).
+    """
+
+    def test_a_type_that_is_not_a_udt_has_no_bases(self):
+        """``base_class_names()``: nothing, a non-UDT, and a UDT without details."""
+        import ida_typeinf
+        self.assertEqual([], self.ida_compat.base_class_names(None))
+        self.assertEqual([], self.ida_compat.base_class_names(ida_typeinf.tinfo_t()))
+        self.assertEqual([], self.ida_compat.base_class_names(_RefusingType()))
+
+    def test_a_type_without_members_has_no_member_index(self):
+        import ida_typeinf
+        self.assertEqual(-1, self.ida_compat._udm_index(ida_typeinf.tinfo_t(), "x"))
+        self.assertEqual(-1, self.ida_compat._udm_index(_RefusingType(), "x"))
+
+    def test_a_function_comment_without_the_address_form(self):
+        """IDA <= 8.4 has ``get_func_cmt(func_t *, ...)`` and no ``_ea`` form."""
+        import ida_funcs
+        saved = (ida_funcs.get_func_cmt_ea, ida_funcs.set_func_cmt_ea)
+        del ida_funcs.get_func_cmt_ea
+        del ida_funcs.set_func_cmt_ea
+        try:
+            self.assertEqual("", self.ida_compat.get_func_comment(0, False))
+            self.assertFalse(self.ida_compat.set_func_comment(0, "text", False))
+        finally:
+            ida_funcs.get_func_cmt_ea, ida_funcs.set_func_cmt_ea = saved
+
+    def test_a_colour_constant_without_the_Choose_class(self):
+        """IDA 7.4 has the colours at module level, not on ``Choose``."""
+        import ida_kernwin
+        saved = ida_kernwin.Choose
+        del ida_kernwin.Choose
+        try:
+            self.assertEqual(7, self.ida_compat.chcol("NAME", 7))
+        finally:
+            ida_kernwin.Choose = saved
+
+    def test_the_type_api_that_has_no_udt(self):
+        """``udt_type_data_t`` is IDA 7.0+: without it the backend is not there."""
+        import ida_typeinf
+        saved = ida_typeinf.udt_type_data_t
+        del ida_typeinf.udt_type_data_t
+        try:
+            self.assertIsNone(self.ida_compat._create_struct_typeinf(
+                "NoSuchStruct", self.members, True))
+        finally:
+            ida_typeinf.udt_type_data_t = saved
+
+    def test_a_structure_whose_member_the_type_api_refuses(self):
+        """``add_udm()`` answering False: the type is not created, and nothing raises."""
+        import ida_typeinf
+        saved = ida_typeinf.tinfo_t.add_udm
+        ida_typeinf.tinfo_t.add_udm = lambda self, udm, flags=0: False
+        try:
+            self.assertIsNone(self.ida_compat._create_struct_typeinf(
+                "NoSuchStruct", self.members, True))
+        finally:
+            ida_typeinf.tinfo_t.add_udm = saved
+
+    def test_a_pointer_the_type_api_cannot_build(self):
+        """``create_ptr()`` answering False is a member left with no type."""
+        import ida_typeinf
+        saved = ida_typeinf.tinfo_t.create_ptr
+        ida_typeinf.tinfo_t.create_ptr = lambda self, *args, **kwargs: False
+        try:
+            self.assertIsNone(self.ida_compat._ptr_to(ida_typeinf.tinfo_t()))
+            self.assertIsNone(self.ida_compat._ptr_to(ida_typeinf.tinfo_t(),
+                                                     ptr32=True))
+            #: a member whose type cannot be built is left alone, not half set
+            self.ida_compat.create_struct("Pointer215", self.members, True)
+            self.assertFalse(self.ida_compat._set_member_type(
+                self.ida_compat._tinfo_by_name("Pointer215"), "type", None, True))
+        finally:
+            ida_typeinf.tinfo_t.create_ptr = saved
+
+    def test_a_member_type_the_database_refuses(self):
+        """``set_udm_type()`` answering False: the cosmetic step gives up."""
+        self.ida_compat.create_struct("Refuse215", self.members, True)
+        import ida_typeinf
+        saved = ida_typeinf.tinfo_t.set_udm_type
+        ida_typeinf.tinfo_t.set_udm_type = lambda self, *args, **kwargs: False
+        try:
+            self.assertFalse(self.ida_compat._set_member_type(
+                self.ida_compat._tinfo_by_name("Refuse215"), "type", None, True))
+        finally:
+            ida_typeinf.tinfo_t.set_udm_type = saved
+
+    def test_an_ida_that_takes_no_value_representation(self):
+        """The four-argument form raises on older IDA; the two-argument one works."""
+        self.ida_compat.create_struct("Older215", self.members, True)
+        import ida_typeinf
+        saved = ida_typeinf.tinfo_t.set_udm_type
+        calls = []
+
+        def set_udm_type(self, idx, new_type, *rest):
+            calls.append(len(rest))
+            if rest:
+                raise TypeError("this IDA takes no value representation")
+            return True
+
+        ida_typeinf.tinfo_t.set_udm_type = set_udm_type
+        try:
+            self.assertTrue(self.ida_compat._set_member_type(
+                self.ida_compat._tinfo_by_name("Older215"), "type", None, True))
+            self.assertEqual([2, 0], calls, calls)
+        finally:
+            ida_typeinf.tinfo_t.set_udm_type = saved
+
+    def test_an_ida_that_refuses_the_second_form_too(self):
+        """Both ``set_udm_type()`` forms refused: the member keeps its type."""
+        self.ida_compat.create_struct("Refused215", self.members, True)
+        import ida_typeinf
+        saved = ida_typeinf.tinfo_t.set_udm_type
+
+        def set_udm_type(self, idx, new_type, *rest):
+            if rest:
+                raise TypeError("this IDA takes no value representation")
+            return False
+
+        ida_typeinf.tinfo_t.set_udm_type = set_udm_type
+        try:
+            self.assertFalse(self.ida_compat._set_member_type(
+                self.ida_compat._tinfo_by_name("Refused215"), "type", None, True))
+        finally:
+            ida_typeinf.tinfo_t.set_udm_type = saved
+
+    def test_a_structure_the_type_api_will_not_open(self):
+        """``create_udt()`` answering False: the backend gives up, nothing raises."""
+        import ida_typeinf
+        saved = ida_typeinf.tinfo_t.create_udt
+        ida_typeinf.tinfo_t.create_udt = lambda self, *args, **kwargs: False
+        try:
+            self.assertIsNone(self.ida_compat._create_struct_typeinf(
+                "NoSuchStruct", self.members, True))
+        finally:
+            ida_typeinf.tinfo_t.create_udt = saved
+
+    def test_a_string_member_the_legacy_api_refuses(self):
+        """A ``STRLIT`` member is cosmetic: a refusal is not a lost member.
+
+        ``idc.add_struc_member()`` raises on some databases for a zero sized
+        member, and the walk of the legacy backend answers "0 = fine" rather
+        than dropping the structure because a comment field is missing.
+        """
+        members = list(self.members) + [
+            {"name": "name", "kind": self.ida_compat.MEMBER_STRLIT}]
+        import idc
+        saved = idc.add_struc_member
+
+        def add_struc_member(sid, name, *args):
+            if name == "name":
+                raise TypeError("a zero sized member")
+            return 0
+
+        idc.add_struc_member = add_struc_member
+        try:
+            info = self.ida_compat.create_struct("Legacy215", members, True,
+                                                 prefer_legacy=True)
+            #: the structure is still created: a refused string member is not
+            #: a refused structure, and the member walk carries on past it
+            self.assertNotEqual(self.ida_compat.ida_idaapi.BADADDR, info.tid)
+            self.assertEqual("legacy", info.backend)
+        finally:
+            idc.add_struc_member = saved
+
+    def test_an_existing_type_of_another_size_is_not_the_one(self):
+        """``_existing_struct_matches()`` compares the size before it reuses a type."""
+        harness.define_class_type("Sized215", ())
+        offsets = {"m": 0}
+        self.assertIsNone(self.ida_compat._existing_struct_matches(
+            "Sized215", offsets, 4096))
+        self.assertIsNone(self.ida_compat._existing_struct_matches(
+            "NoSuchType215", offsets, 4))
+
+    def test_a_type_whose_members_cannot_be_read_is_not_the_one(self):
+        """The right size and no readable member list is still not a match."""
+        import ida_typeinf
+        self.ida_compat.create_struct("Details215", self.members, True)
+        size = self.ida_compat._tinfo_by_name("Details215").get_size()
+        saved = ida_typeinf.tinfo_t.get_udt_details
+        ida_typeinf.tinfo_t.get_udt_details = lambda self, udt: False
+        try:
+            self.assertIsNone(self.ida_compat._existing_struct_matches(
+                "Details215", {"signature": 0}, size))
+        finally:
+            ida_typeinf.tinfo_t.get_udt_details = saved
+
+    def test_a_structure_the_database_refuses_to_type(self):
+        """Both routes refused: the address is recorded as untyped, and said."""
+        info = self.ida_compat.create_struct("Untyped215", self.members, True)
+        import ida_bytes
+        import ida_typeinf
+        saved = (ida_bytes.create_struct, ida_typeinf.tinfo_t.get_type_by_tid)
+        ida_bytes.create_struct = lambda *args: False
+        ida_typeinf.tinfo_t.get_type_by_tid = lambda self, tid: False
+        try:
+            self.assertFalse(self.ida_compat.apply_struct(0x1000, info.size, info))
+            said = self.ida_compat._UNTYPED[0x1000][1]
+            self.assertIn("create_struct() answered False", said)
+            self.assertIn("get_type_by_tid() answered False", said)
+        finally:
+            ida_bytes.create_struct, ida_typeinf.tinfo_t.get_type_by_tid = saved
+
+    def test_the_legacy_struct_module_is_what_changes_the_answer(self):
+        """``HAS_IDA_STRUCT`` follows ``import ida_struct``, and IDA 9.0 has none.
+
+        The suite models 9.5, so the module is *absent* in every other test and
+        the legacy backend is the one it never sees.  This is the line that
+        decides which backend a database gets.
+        """
+        import importlib
+        import sys
+        import types
+        module = self.ida_compat
+        self.assertFalse(module.HAS_IDA_STRUCT)
+        sys.modules["ida_struct"] = types.ModuleType("ida_struct")
+        try:
+            self.assertTrue(importlib.reload(module).HAS_IDA_STRUCT)
+        finally:
+            sys.modules.pop("ida_struct", None)
+            self.assertFalse(importlib.reload(module).HAS_IDA_STRUCT)
+
+    def test_a_named_type_that_is_not_a_structure(self):
+        """The name is there and it is something else: not a structure to reuse."""
+        self.ida_compat.create_struct("NotAStruct215", self.members, True)
+        import ida_typeinf
+        saved = (ida_typeinf.tinfo_t.is_struct, ida_typeinf.tinfo_t.get_named_type)
+        ida_typeinf.tinfo_t.is_struct = lambda self: False
+        #: the fast path answers any named type (an enum as well as a struct, and
+        #: `get_struct_tid()` wants a type id whichever it is), so the second
+        #: chance -- the type id -- is the one that asks, and it asks for a struct
+        ida_typeinf.tinfo_t.get_named_type = lambda self, *args, **kwargs: False
+        try:
+            self.assertIsNone(self.ida_compat._tinfo_by_name("NotAStruct215"))
+        finally:
+            ida_typeinf.tinfo_t.is_struct, ida_typeinf.tinfo_t.get_named_type = saved
+
+    def test_an_array_the_type_api_will_not_make(self):
+        """``create_array()`` refused: the plain pointer is still the answer.
+
+        The array is what the RTTI layout wants for a vftable member; a pointer
+        to the first of them occupies the same bytes, so a database that cannot
+        build the array gets the pointer rather than no member at all.
+        """
+        self.ida_compat.create_struct("Array215", self.members, True)
+        import ida_typeinf
+        target = ida_typeinf.tinfo_t(ida_typeinf.BTF_INT64)
+        saved = ida_typeinf.tinfo_t.create_array
+        ida_typeinf.tinfo_t.create_array = lambda self, *args, **kwargs: False
+        try:
+            plain = self.ida_compat._ptr_to(target)
+            as_array = self.ida_compat._ptr_to(target, array=True)
+            self.assertIsNotNone(as_array)
+            self.assertEqual(plain.get_size(), as_array.get_size())
+        finally:
+            ida_typeinf.tinfo_t.create_array = saved
+
+    def test_a_type_the_database_will_not_register(self):
+        """``set_named_type()`` answering a ``terr_t`` that is not ok.
+
+        Two shapes: the three-argument one (7.x and later) and the two-argument
+        one the older databases take -- the round-160 failure one form early, in
+        the other direction.  Both leave the tid unset, and the layout still
+        computed, which is what the caller reads.
+        """
+        import ida_idaapi
+        import ida_typeinf
+        saved = ida_typeinf.tinfo_t.set_named_type
+        ida_typeinf.tinfo_t.set_named_type = lambda self, *args, **kwargs: 1
+        try:
+            tid, size = self.ida_compat._create_struct_typeinf(
+                "Unregistered215", self.members, True)
+            self.assertEqual(ida_idaapi.BADADDR, tid)
+            self.assertGreater(size, 0)
+
+            def older(self, *args):
+                if len(args) > 2:
+                    raise TypeError("this IDA takes no flags")
+                return 1
+
+            ida_typeinf.tinfo_t.set_named_type = older
+            tid, size = self.ida_compat._create_struct_typeinf(
+                "Unregistered216", self.members, True)
+            self.assertEqual(ida_idaapi.BADADDR, tid)
+            self.assertGreater(size, 0)
+        finally:
+            ida_typeinf.tinfo_t.set_named_type = saved
+
+    def test_the_kind_nothing_can_have_is_refused_before_the_walk(self):
+        """The one line of this module no input reaches, and why it cannot.
+
+        ``_create_struct_legacy()`` ends its member walk with an ``else: code = 0``
+        for a kind it does not know -- and ``compute_layout()`` has already
+        raised a ``KeyError`` for that kind before the backend is called, so no
+        caller can produce the input.  It is a branch that claims to handle a
+        case the module refuses one function earlier; this test is the claim's
+        proof, and it is what would fail if the lookup became permissive.
+        """
+        with self.assertRaises(KeyError):
+            self.ida_compat.compute_layout([{"name": "x", "kind": 99}], True)
+
+    def test_the_member_types_of_a_structure_that_was_not_created(self):
+        """``apply_member_types(None, ...)`` is the answer for a refused structure."""
+        self.assertFalse(self.ida_compat.apply_member_types(None, self.members, True))
+
 
 if __name__ == "__main__":
     unittest.main()

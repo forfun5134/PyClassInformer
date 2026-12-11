@@ -57,7 +57,17 @@ def Functions(start=None, end=None):
             yield ea
 
 
-def DataRefsTo(ea, flags=0):
-    for xref in XrefsTo(ea, flags):
-        if xref.type == 1:
-            yield xref.frm
+def DataRefsTo(ea):
+    """``idautils.py:80-94`` -- the data references to ``ea``, as from-addresses.
+
+    The real one is a generator over ``xrefblk_t.drefs_to()`` (``:94``), which
+    the SWIG layer builds from ``get_first_dref_to()``/``get_next_dref_to()``
+    (xref.i:43); it yields the from-address of *every* data reference type,
+    ``dr_O`` = 1 through ``dr_I`` = 5 (xref.hpp:66-84).  Asking for ``dr_O``
+    alone -- which is what this line did until round 215 -- dropped the write
+    and read references, the ones a constructor makes when it stores the
+    vftable pointer into ``this``, and no test could see it: the only caller
+    that reaches this function is tested with it replaced by a lambda.
+    """
+    for xref in XrefsTo(ea, ida_xref.XREF_DATA):
+        yield xref.frm
