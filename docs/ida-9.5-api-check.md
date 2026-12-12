@@ -2452,7 +2452,7 @@ them was a wrong *explanation* rather than a wrong call.
     | 5 | the hierarchy the database's types know | a PDB that brings types | ``test_inheritance`` | 4.1-4.4 |
     | 6 | the result list (columns, rows, double-click jump, right-click menu) | the run opens ``[PyClassInformer] N vftables`` | ``test_ui.TestChooser`` and the list tests | 6.1, 6.5, 9.31 |
     | 7 | the Output dump, the summary, the verbose dump | ``rtti``, ``summary``, ``verbose`` | ``test_report`` (122) | 8.1-8.6, 8.10-8.11 |
-    | 8 | comments on the vftables, the ctors/dtors and the structures | ``annotate`` | ``test_annotation`` (95) | 2.3, 8.13, 9.9-9.10, 9.35 |
+    | 8 | comments on the vftables, the ctors/dtors and the structures | ``annotate`` | ``test_annotation`` (96) | 2.3, 8.13, 9.9-9.10, 9.35 |
     | 9 | renaming the virtual methods and the possible ctors/dtors | ``rnvm``, ``rncd`` | ``test_ui.TestMethodClassifier`` | 6.8, 9.4, 9.26-9.28 |
     | 10 | the class folders of *Functions*/*Names*, and the tree window | ``exana``, ``mvvm``, ``mvcd`` | ``test_ui`` (the folder and tree classes) | 6.2-6.3, 6.6-6.7 |
     | 11 | library classes: the ``FUNC_LIB`` flag and the colours | automatic | ``test_utils``, ``test_colors``, ``lib_classes.json``'s own rules test | 5.7-5.8, 9.14, 9.34, 9.37 |
@@ -5410,7 +5410,7 @@ them was a wrong *explanation* rather than a wrong call.
      citation checker has to tell a citation of an SDK header or of the Python
      layer from a citation of *this* repository.  It did that with
      ``LOCAL_FILES``, twenty-two hand-written names of the package's modules --
-     and the round that wrote ``test_utils.py:408-414`` and
+     and the round that wrote ``test_utils.py:447-453`` and
      ``test_qtutils.py:124`` into §5 of `docs/inventory.md` was told "no such
      file in the SDK", because the vocabulary of SDK names is built from the
      headers and anything else with a line number was assumed to be one.  The

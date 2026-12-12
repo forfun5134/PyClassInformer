@@ -21,7 +21,15 @@ should happen:
   number ("no test reads a width", "no test reads it"), so the mutation must
   leave the tests green.  That direction is a claim too: a test that started
   reading a cosmetic width would freeze a layout IDA is free to change, and
-  the row would be wrong the other way round.
+  the row would be wrong the other way round;
+* ``same`` -- only the edge table uses it: the moved operator cannot change
+  the answer at all, and the case carries the proof.  A mutant like that is not
+  a missing test, and a reader who sees it "survive" is owed the reason.
+
+The numbers are moved by ``run``; ``edges`` moves the other half of each bound,
+the comparison itself (``<`` to ``<=``, ``>`` to ``>=``), because a number can
+be load-bearing and its edge still wrong by one -- a scan that reads the byte
+past the limit, a hierarchy that refuses the largest count it allows.
 
 ``check`` holds the table to the tree and to §5 -- every site line must still
 hold the literal, every test module must exist, every case must name a row that
@@ -216,6 +224,76 @@ CASES = (
 )
 
 
+#: The same rows again, with the *operator* moved instead of the number.  A
+#: bound has two halves: the value (round 225) and the edge (< or <=, > or >=).
+#: The value can be load-bearing and the edge still wrong by one -- a name of
+#: exactly 240 characters that gets shortened, an 8192nd slot that is read
+#: anyway, a parent chain that walks one step too far.  Each case below flips
+#: one comparison and names the row it belongs to; unlike the numbers, none of
+#: them is allowed to survive, because no row of §5 says its edge is untested.
+EDGES = (
+    Case("`mc_tree.MAX_FOLDER_NAME`", "a name of exactly 240",
+         [("pyclassinformer/mc_tree.py", 84,
+           "if len(name) > MAX_FOLDER_NAME:", "if len(name) >= MAX_FOLDER_NAME:")],
+         ["test_ui"], expect="same",
+         why="`name[:240]` of a 240 character name is that name, so `name !="
+             " wanted` is still false and no digest is appended -- the longer"
+             " comparison cuts nothing"),
+    Case("`pci_utils.get_vtbl_methods(max_entries=8192)`", "the 8193rd slot",
+         [("pyclassinformer/pci_utils.py", 291, "and n < max_entries:",
+           "and n <= max_entries:")],
+         ["test_utils", "test_report"]),
+    Case("`pci_utils.get_vtbl_methods(max_entries=8192)`", "the cut at 8192",
+         [("pyclassinformer/pci_utils.py", 317, "if n >= max_entries:",
+           "if n > max_entries:")],
+         ["test_utils", "test_report"]),
+    Case("`pci_utils.utils.get_strlit(max_len=8192)`", "8192 bytes of string",
+         [("pyclassinformer/pci_utils.py", 498, "if len(b) > max_len:",
+           "if len(b) >= max_len:")],
+         ["test_utils"]),
+    Case("`pci_utils.utils.get_strlen(max_len=8192)`", "the 8193rd byte",
+         [("pyclassinformer/pci_utils.py", 507, "while length < max_len:",
+           "while length <= max_len:")],
+         ["test_utils"]),
+    Case("`pci_utils.utils.get_strlen(max_len=8192)`", "the length at 8192",
+         [("pyclassinformer/pci_utils.py", 514, "if length >= max_len:",
+           "if length > max_len:")],
+         ["test_utils"]),
+    Case("`msvc_rtti.MAX_BASE_CLASSES`", "0x4000 base classes",
+         [("pyclassinformer/msvc_rtti.py", 1135,
+           "1 <= self.nb_classes <= MAX_BASE_CLASSES",
+           "1 <= self.nb_classes < MAX_BASE_CLASSES")],
+         ["test_rtti"]),
+    Case("`qtutils.get_widget(max_try=100)`", "the hundredth parent",
+         [("pyclassinformer/qtutils.py", 97, "while i < max_try and",
+           "while i <= max_try and")],
+         ["test_qtutils"]),
+    Case("`MAX_WARNINGS` in two modules", "the fifth warning",
+         [("pyclassinformer/pci_port.py", 2144,
+           'if counters["hierarchy_differs"] <= MAX_WARNINGS:',
+           'if counters["hierarchy_differs"] < MAX_WARNINGS:')],
+         ["test_port"]),
+    Case("`MAX_WARNINGS` in two modules", "the classifier's fifth",
+         [("pyclassinformer/method_classifier.py", 214,
+           "if count <= MAX_WARNINGS:", "if count < MAX_WARNINGS:")],
+         ["test_ui"]),
+    Case("`pci_annotate.MAX_ROLES`", "exactly three roles",
+         [("pyclassinformer/pci_annotate.py", 530,
+           "if len(texts) > MAX_ROLES:", "if len(texts) >= MAX_ROLES:")],
+         ["test_annotation"]),
+    Case("`qtutils._import_qt()`", "IDA 9.2 exactly",
+         [("pyclassinformer/qtutils.py", 60, "if ida_sdk_version() < 920:",
+           "if ida_sdk_version() <= 920:")],
+         ["test_qtutils"]),
+    Case("`qtutils.dark_mode_checker_t._is_dark_mode(threshold=128)`",
+         "exactly 0x808080",
+         [("pyclassinformer/qtutils.py", 298,
+           "if red < threshold and green < threshold and blue < threshold:",
+           "if red <= threshold and green <= threshold and blue <= threshold:")],
+         ["test_qtutils"]),
+)
+
+
 def rows(root):
     """The 24 table rows of §5, as written."""
     text = (pathlib.Path(root) / "docs" / "inventory.md").read_text(
@@ -275,6 +353,32 @@ def problems(root):
             if not (root / "tests" / (module + ".py")).is_file():
                 out.append("%s: there is no test module %s"
                            % (case.title, module))
+    for case in EDGES:
+        if case.expect not in ("killed", "same"):
+            out.append("%s: an edge is either killed or provably the same, "
+                       "not %r" % (case.title, case.expect))
+        if case.expect == "same" and not case.why:
+            out.append("%s: a mutation that changes nothing has to say why"
+                       % case.title)
+        if case.row not in text:
+            out.append("%s: §5 no longer names %r" % (case.title, case.row))
+        for path, line, old, new in case.edits:
+            full = root / path
+            if not full.is_file():
+                out.append("%s: there is no %s" % (case.title, path))
+                continue
+            lines = full.read_text(encoding="utf-8").split("\n")
+            if not 1 <= line <= len(lines):
+                out.append("%s: %s has no line %d" % (case.title, path, line))
+                continue
+            if old not in lines[line - 1]:
+                out.append("%s: %s:%d does not say %r (%r)"
+                           % (case.title, path, line, old,
+                              lines[line - 1].strip()))
+        for module in case.modules:
+            if not (root / "tests" / (module + ".py")).is_file():
+                out.append("%s: there is no test module %s"
+                           % (case.title, module))
     for row in table:
         if row not in covered:
             cell = row.split("|")[1].strip()
@@ -319,7 +423,7 @@ def _run(root, case):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("command", choices=("check", "run"), nargs="?",
+    parser.add_argument("command", choices=("check", "run", "edges"), nargs="?",
                         default="check")
     parser.add_argument("--root", default=".")
     parser.add_argument("--only", default="",
@@ -334,24 +438,28 @@ def main(argv=None):
     for complaint in complaints:
         print("  ! " + complaint)
     if arguments.command == "check":
-        print("%d mutations, %d §5 rows, %d complaints"
-              % (len(CASES), len(rows(root)), len(complaints)))
+        print("%d numbers and %d edges moved, %d §5 rows, %d complaints"
+              % (len(CASES), len(EDGES), len(rows(root)), len(complaints)))
         return 1 if complaints else 0
     if complaints:
         return 1
-    wrong = 0
-    for case in CASES:
+    cases = EDGES if arguments.command == "edges" else CASES
+    wrong = ran = 0
+    for case in cases:
         if arguments.only and arguments.only not in case.title:
             continue
         actual, failed = _run(str(root), case)
-        agrees = actual == case.expect
+        wanted = "survives" if case.expect == "same" else case.expect
+        agrees = actual == wanted
         wrong += 0 if agrees else 1
+        ran += 1
         print("%-28s %-8s %s" % (case.title, actual,
-                                 "" if agrees else "the row says %s -- %s"
-                                 % (case.expect, case.why)))
+                                 ("-- " + case.why) if case.expect == "same"
+                                 else ("" if agrees else "the row says %s -- %s"
+                                       % (case.expect, case.why))))
         if failed:
             print("    " + failed[0][:100])
-    print("%d of %d agree with their row" % (len(CASES) - wrong, len(CASES)))
+    print("%d of %d agree with their row" % (ran - wrong, ran))
     return 1 if wrong else 0
 
 

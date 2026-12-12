@@ -4103,6 +4103,24 @@ class TestFolderNames(unittest.TestCase):
         # the same name always gives the same folder
         self.assertEqual(one, mc_tree.sanitize_name(first))
 
+    def test_a_name_of_exactly_the_limit_is_kept_whole(self):
+        """``MAX_FOLDER_NAME`` is the longest name kept, not the longest cut.
+
+        The comparison is ``len(name) > MAX_FOLDER_NAME``, and moving it to
+        ``>=`` shortened a 240 character class name for nothing: a digest was
+        appended to a name that had not been cut.  Nothing noticed, because
+        every long name the tests build is 300 characters.
+        """
+        import pyclassinformer.mc_tree as mc_tree
+        self.assertEqual(240, mc_tree.MAX_FOLDER_NAME)
+        name = "A" * mc_tree.MAX_FOLDER_NAME
+        self.assertEqual(name, mc_tree.sanitize_name(name))
+        self.assertEqual("A" * 239, mc_tree.sanitize_name("A" * 239))
+        # one character more, and the name is cut and carries a digest
+        longer = mc_tree.sanitize_name("A" * 241)
+        self.assertTrue(longer.startswith(name + "+"), longer[-12:])
+        self.assertEqual(240 + 1 + 8, len(longer))
+
     def test_a_long_name_with_a_separator_does_not_meet_its_twin(self):
         """The digest is of the name, not of the name after it was changed."""
         import pyclassinformer.mc_tree as mc_tree
