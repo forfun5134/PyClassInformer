@@ -118,11 +118,18 @@ class RTTIImage(object):
         return self.img.read_uint(ea, size)
 
     # ------------------------------------------------------------------
-    def add_function(self, name, size=0x10):
+    def add_function(self, name, size=0x10, kind="user"):
+        """Define a function; ``kind`` is the name kind IDA would give it.
+
+        A function the analysis creates carries a ``dummy`` name (``sub_...``),
+        which is what ``method_classifier.rename_func()`` may replace; the
+        fixture's own constructors are named by hand, so they keep ``user``
+        (round 233).
+        """
         ea = self.text_alloc.alloc(size, 0x10)
         self.img.define(ea, KIND_CODE, size)
         if self.name_functions:
-            self.img.set_name(ea, name)
+            self.img.set_name(ea, name, kind)
         import ida_funcs
         self.img.funcs[ea] = ida_funcs.func_t(ea, ea + size)
         self.func_eas[name] = ea

@@ -103,37 +103,50 @@ def change_dir_of_ctors_dtors(paths, data, dirtree):
     moved = 0
     created = set()
 
-    # move virtual functions to its class folder
+    # the folder of every class comes first, so that a class without a candidate
+    # still has its folder; ensure_dir() also creates "/classes" and any level
+    # that is still missing
+    folders = {}
     for vftable_ea in paths:
         path = paths[vftable_ea]
         if not path:
             continue
 
-        # get the class name that owns the vftable, which is the last entry of the path.
-        class_name = path[-1].name
-
-        # make a directory with a class name; ensure_dir() also creates
-        # "/classes" and any level that is still missing
-        dst_path = dirtree_utils.ensure_dir(
+        # the class that owns the vftable: the locator's name, not the last
+        # entry of the path (a secondary vftable's path ends at its base
+        # subobject, round 233)
+        class_name = data[vftable_ea].name
+        folders[class_name] = dirtree_utils.ensure_dir(
             dirtree, path_prefix + class_name + "/possible ctors or dtors/", created)
 
-        for funcea in get_ref_funcs(data, vftable_ea):
-            # ida_compat.func_name(): "no function at this address" is the empty
-            # answer, not None (funcs.hpp:516, round 85)
-            func_name = ida_compat.func_name(funcea)
-            if not func_name:
-                continue
+    # a function that writes the vftables of a base and of a derived class goes
+    # into the folder of the derived one -- not into the folder of the first
+    # vftable of the section, and nowhere when the two are unrelated (round 233)
+    bases = class_bases(paths, data)
+    for funcea, candidates in vftable_owners(paths, data).items():
+        class_name = most_derived(candidates, bases)
+        if class_name is None:
+            continue
+        dst_path = folders.get(class_name)
+        if not dst_path:
+            continue
 
-            # if the vfunc is at the top level, move it into the vftables folder.
-            func_path = "/" + func_name
+        # ida_compat.func_name(): "no function at this address" is the empty
+        # answer, not None (funcs.hpp:516, round 85)
+        func_name = ida_compat.func_name(funcea)
+        if not func_name:
+            continue
 
-            # get the func path in the dir tree.
-            dirtree_path = dirtree_utils.get_abs_path_by_inode(dirtree, funcea)
+        # if the function is at the top level, move it into the class folder.
+        func_path = "/" + func_name
 
-            # check if the function is at the top level or not.
-            if func_path == dirtree_path:
-                if move_into(dirtree, func_path, funcea, dst_path):
-                    moved += 1
+        # get the func path in the dir tree.
+        dirtree_path = dirtree_utils.get_abs_path_by_inode(dirtree, funcea)
+
+        # check if the function is at the top level or not
+        if func_path == dirtree_path:
+            if move_into(dirtree, func_path, funcea, dst_path):
+                moved += 1
     return moved
 
 
@@ -148,8 +161,10 @@ def change_dir_of_vfuncs(paths, data, dirtree):
         if not path:
             continue
 
-        # get the class name that owns the vftable, which is the last entry of the path.
-        class_name = path[-1].name
+        # the class that owns the vftable: the locator's name, not the last
+        # entry of the path, which is the base subobject for a secondary
+        # vftable (round 233)
+        class_name = data[vftable_ea].name
         vfunc_eas = data[vftable_ea].vfeas
 
         # make a directory with a class name
@@ -268,27 +283,88 @@ def rename_func(ea, prefix="", fn="", is_lib=False, counters=None):
     return renamed
 
 
-def rename_vftable_ref_funcs(paths, data, counters=None):
-    if counters is None:
-        counters = {}
-    for vftable_ea in paths:
-        path = paths[vftable_ea]
+def class_bases(paths, data):
+    """``{class name: the names of the class's own base classes}``.
+
+    Every vftable of a class counts, because the path of a *secondary* vftable
+    holds only the subobject chain -- the second vftable of ``Derived`` (the
+    one at ``+0x8``) carries ``[Base2]`` and not ``[Derived, Base1, Base2]``,
+    so its last entry, which is what the renamers used to read, is a base class
+    (round 233).
+    """
+    bases = {}
+    for vftable_ea, path in paths.items():
+        col = data[vftable_ea]
+        name = col.name
+        short = name.split("<")[0]
+        entry = bases.setdefault(name, set())
+        for bcd in path:
+            base = bcd.name.split("<")[0]
+            if base != short:
+                entry.add(base)
+    return bases
+
+
+def vftable_owners(paths, data):
+    """The classes whose vftables each function refers to.
+
+    ``{funcea: {class name: (vftable_ea, is_lib)}}``.  The class of a vftable is
+    the one its locator names (``col.name``): the last entry of the hierarchy
+    path is the *subobject* for the second and further vftables of a class.
+
+    A function can refer to more than one vftable without being anything
+    unusual: the constructor of a derived class stores the vftable of *every*
+    subobject it has (its own, then the one of each base), and its destructor
+    does the same on the way out.  The class such a function belongs to is the
+    most derived of the ones it writes, which is why the answers are collected
+    before a name is written (round 233).
+    """
+    owners = {}
+    for vftable_ea, path in paths.items():
         if not path:
             continue
         col = data[vftable_ea]
-
-        # get the class name that owns the vftable, which is the last entry of the path.
-        class_name = path[-1].name
-
-        # check the class is a part of standard library classes such as STL and MFC
-        is_lib = (col.libflag == col.LIBLIB)
-
-        # get the func eas that refer to vftables and rename them
+        # the class that owns the vftable, and a part of the standard library
+        # classes such as STL and MFC
+        entry = (vftable_ea, col.libflag == col.LIBLIB)
         for funcea in get_ref_funcs(data, vftable_ea):
-            if rename_func(funcea, class_name.split("<")[0] + "::",
-                           "possible_ctor_or_dtor", is_lib=is_lib,
-                           counters=counters):
-                counters["ctors"] = counters.get("ctors", 0) + 1
+            owners.setdefault(funcea, {}).setdefault(col.name, entry)
+    return owners
+
+
+def most_derived(candidates, bases):
+    """The one class every other class of ``candidates`` derives from, or None.
+
+    ``None`` is the answer for a function that refers to the vftables of two
+    classes where neither is a base of the other -- the constructor of a class
+    inlined into a method of another one, or a body two unrelated classes share.
+    Naming it after one of the two would be a guess, and the caller leaves it
+    alone instead (round 233).
+    """
+    if len(candidates) == 1:
+        return next(iter(candidates))
+    winners = [name for name in candidates
+               if all(other.split("<")[0] in bases.get(name, ())
+                      for other in candidates if other != name)]
+    return winners[0] if len(winners) == 1 else None
+
+
+def rename_vftable_ref_funcs(paths, data, counters=None):
+    """Name the functions that write a vftable after the class that owns it."""
+    if counters is None:
+        counters = {}
+    bases = class_bases(paths, data)
+    for funcea, candidates in vftable_owners(paths, data).items():
+        class_name = most_derived(candidates, bases)
+        if class_name is None:
+            # not this class's function: counted, and said once by the caller
+            counters["ctors_ambiguous"] = counters.get("ctors_ambiguous", 0) + 1
+            continue
+        _vftable_ea, is_lib = candidates[class_name]
+        if rename_func(funcea, class_name.split("<")[0] + "::",
+                       "possible_ctor_or_dtor", is_lib=is_lib,
+                       counters=counters):
+            counters["ctors"] = counters.get("ctors", 0) + 1
 
 
 def rename_funcs(func_eas, prefix="", is_lib=False, counters=None):
@@ -308,9 +384,11 @@ def rename_vfuncs(paths, data, counters=None):
             continue
         col = data[vftable_ea]
 
-        # get the class name that owns the vftable, which is the last entry of the path.
-        class_name = path[-1].name
-        vfunc_eas = data[vftable_ea].vfeas
+        # the class that owns the vftable is the one its locator names: the last
+        # entry of the path is the base subobject for a secondary vftable, and a
+        # method of that vftable is the derived class's method (round 233)
+        class_name = col.name
+        vfunc_eas = col.vfeas
 
         # check the class is a part of standard library classes such as STL and MFC
         is_lib = (col.libflag == col.LIBLIB)
@@ -391,6 +469,14 @@ def method_classifier(data, config=None, icon=-1,
         # way the port file's hierarchy warnings end
         print("[PyClassInformer] Warning: and {} more functions IDA would not "
               "mark as library.".format(refused - MAX_WARNINGS))
+    ambiguous = counters.get("ctors_ambiguous", 0)
+    if ambiguous:
+        # a name here would be a guess: the same function writes the vftables of
+        # two classes and neither is a base of the other -- the constructor of
+        # one class inlined into a method of the other one (round 233)
+        print("[PyClassInformer] Warning: {} left unnamed: the name of a function "
+              "that writes the vftables of two classes that are not in one chain "
+              "would be a guess.".format(msvc_rtti.plural(ambiguous, "function")))
     message = done_message(counters.get("vfuncs", 0), counters.get("ctors", 0),
                            moved_vfuncs + moved_ctors)
     if message:

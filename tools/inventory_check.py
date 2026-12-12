@@ -592,6 +592,12 @@ ACCOUNTED.update({
         "The slot count of a vftable whose end the walk could not find may be "
         "long; the count is not hidden -- ``walk_stopped`` and "
         "``structure_check_failed`` travel with the row and say so.",
+    ("comments", "pyclassinformer/method_classifier.py", "a name here would be a"):
+        "A name is a guess when no class owns the function: a function that "
+        "writes the vftables of two classes where neither is a base of the "
+        "other is not a constructor of either, so no name is written and the "
+        "run counts the ones it left alone (round 233, "
+        "`test_ui.py` builds both cases).",
     ("comments", "pyclassinformer/msvc_rtti.py", "vftable ends, so the slots of"):
         "The same admission in its second line: the slots of the next "
         "structure may be in the list, which is what the report says.",
