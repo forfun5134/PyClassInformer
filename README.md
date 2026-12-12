@@ -477,6 +477,15 @@ PyClassInformer can also rename functions that refer to vftables to "class name"
   
 ![automatically renaming possible ctors and dtors](/images/auto_renmaing2.png)  
 
+The class in the name is the one the vftable's locator names -- for a class with
+two base classes, the vftable at `+8` belongs to the class, not to the base whose
+subobject it is. A constructor or destructor of a derived class writes the
+vftable of every subobject it has, and it is named after the most derived of the
+classes it writes. A function that writes the vftables of two classes that are
+not in one chain -- the inlined case above, or a body two classes share -- keeps
+its name, and the run says once how many it left alone, because a name for it
+would be a guess.
+
 ### Comments and pseudocode annotations
 Renaming answers "which class owns this function", but the question that comes
 up while reading a function is "which vftable is this". Therefore every piece

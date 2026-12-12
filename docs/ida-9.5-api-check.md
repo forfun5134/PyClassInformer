@@ -2697,7 +2697,7 @@ them was a wrong *explanation* rather than a wrong call.
 
     On this tree, verbatim::
 
-        sentences: 139 in 15 files: 97 quoted whole, 25 partly, 17 with no twelve letters in a test (10 of them skeletons)
+        sentences: 140 in 15 files: 98 quoted whole, 25 partly, 17 with no twelve letters in a test (10 of them skeletons)
 
     The 25 *partly* sentences are printed one per line with the window that is
     in a test (``'ParsingtheRT'``, ``'thiscannotbe'``, ...), so a reader can see
@@ -3844,9 +3844,9 @@ them was a wrong *explanation* rather than a wrong call.
       added later is covered the day it is added), and asks for the name where
       the document put it: an attribute of that module, or a method of a class
       the module defines -- the document writes ``pci_chooser.OnPopup()`` for a
-      method, which is where a reader would look for it.  It is 138 names over 16
+      method, which is where a reader would look for it.  It is 141 names over 16
       modules today (17 in the README, 86 in this document, 3 in
-      `docs/real-ida-checks.md`, 32 in `docs/inventory.md`), and the failure
+      `docs/real-ida-checks.md`, 35 in `docs/inventory.md`), and the failure
       names the line:
       "ida-9.5-api-check.md:1610 names pyclassinformer.run(), which
       pyclassinformer/pyclassinformer.py does not have".  Those five numbers are
@@ -4433,7 +4433,7 @@ them was a wrong *explanation* rather than a wrong call.
      | --- | --- |
      | `bodies` | 12: three callback bodies of the tree, eight constant properties of the symbol-only stand-in, and the chooser's `OnInit()` |
      | `parameters` | 16: the arguments IDA's own interfaces hand over (dirtree, the action handlers, the form, the plugmod), and the stand-in's two signatures |
-     | `comments` | 16 `#` comments that use the words an admission is made with -- eight are admissions, five are the report saying a list may be long, three matched a placeholder or a plain fact (round 194 added `might`, `i think` and `sometimes` to the words, which is where the last five come from) |
+     | `comments` | 17 `#` comments that use the words an admission is made with -- nine are admissions (round 233 added the one above the warning for the functions no class owns), five are the report saying a list may be long, three matched a placeholder or a plain fact (round 194 added `might`, `i think` and `sometimes` to the words) |
      | `literals` | 19: eight integer default arguments and eleven integers a
        comparison holds something to -- the boundary a `len()` is compared with,
        the width of a member, the bitness of a segment (round 196 added the second
@@ -4448,7 +4448,7 @@ them was a wrong *explanation* rather than a wrong call.
 
      ```text
        ? pyclassinformer/qtutils.py get_qver -- not on the list
-     inventory: 124 findings, 123 accounted, 1 unaccounted, 0 stale, ...
+     inventory: 125 findings, 124 accounted, 1 unaccounted, 0 stale, ...
      ```
 
      That line is the round's control: a `pass` body added to the tree in a
@@ -6243,7 +6243,7 @@ them was a wrong *explanation* rather than a wrong call.
      which is what `kernwin.hpp:7462` and `:7438` take, and it calls
      `get_chooser_obj()` nowhere), and a class was said to be guessed from the
      longest matching prefix (no such guess exists: the class comes from the
-     parse, `method_classifier.py:288`).  Both rows stay -- the live question
+     parse, `method_classifier.py:390`).  Both rows stay -- the live question
      each one asks is real -- and both now say what the code does, with a test
      behind the new sentence (`test_colors.py` holds the caption and the absence
      of the object form).

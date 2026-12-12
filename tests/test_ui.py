@@ -4437,6 +4437,230 @@ class TestDirtreeMoves(unittest.TestCase):
         self.assertFalse([p for p in paths if p.startswith("/classes/")], paths)
 
 
+class TestTheClassACtorBelongsTo(unittest.TestCase):
+    """Which class a "``possible_ctor_or_dtor``" is named after (round 233).
+
+    A constructor of a derived class stores the vftable of *every* subobject it
+    has, so one function refers to the vftables of several classes.  The class
+    it belongs to is the most derived of them, and the class the tool used to
+    take was the first vftable of the section -- the base one, in these images.
+    A function whose two vftables belong to unrelated classes is not a
+    constructor of either, and is left alone.
+    """
+
+    def setUp(self):
+        harness.reset_modules()
+
+    def _image(self, extra):
+        """The MI image (``Base1``, ``Base2``, ``Derived``: ``Base1, Base2``).
+
+        ``extra`` is a list of ``(name, [class, ...])``: a function with a
+        dummy name that refers to the vftable of each class in turn.
+        """
+        img, expected = harness.build(harness.MI_CLASSES, x64=True)
+        vftables = {}
+        for ea, record in expected["vftables"].items():
+            vftables.setdefault(record["class"], []).append(ea)
+        eas = {}
+        for name, classes in extra:
+            ea = img.add_function("sub_" + name, kind="dummy")
+            for i, klass in enumerate(classes):
+                img._define_offset(ea + 4 + i * 8, sorted(vftables[klass])[0])
+            eas[name] = ea
+        result = harness.quiet(harness.parse, img)
+        import pyclassinformer.method_classifier as mc
+        return img, eas, result, mc.get_base_classes(result)
+
+    def test_the_ctor_of_a_derived_class_is_named_after_the_derived_class(self):
+        img, eas, result, paths = self._image([
+            ("derived_ctor", ["Base1", "Derived"])])
+        import ida_name
+        import pyclassinformer.method_classifier as mc
+        counters = {}
+        harness.quiet(mc.rename_vftable_ref_funcs, paths, result, counters)
+        self.assertEqual("Derived::possible_ctor_or_dtor",
+                         ida_name.get_name(eas["derived_ctor"]))
+        self.assertEqual(1, counters.get("ctors"))
+        self.assertNotIn("ctors_ambiguous", counters)
+
+    def test_two_vftables_of_one_class_are_one_class(self):
+        """``Derived`` has two vftables; writing both is still one class."""
+        img, eas, result, paths = self._image([("derived_ctor", ["Derived"])])
+        import ida_name
+        import pyclassinformer.method_classifier as mc
+        derived = [ea for ea, col in result.items() if col.name == "Derived"]
+        self.assertEqual(2, len(derived))
+        # the second vftable of the class, through the path the image has
+        img._define_offset(eas["derived_ctor"] + 8, sorted(derived)[1])
+        result = harness.quiet(harness.parse, img)
+        paths = mc.get_base_classes(result)
+        harness.quiet(mc.rename_vftable_ref_funcs, paths, result)
+        self.assertEqual("Derived::possible_ctor_or_dtor",
+                         ida_name.get_name(eas["derived_ctor"]))
+
+    def test_a_function_of_two_unrelated_classes_is_left_alone(self):
+        """Neither class owns it, so the name is not a guess (round 233)."""
+        img, eas, result, paths = self._image([("inline", ["Base1", "Base2"])])
+        import ida_name
+        import pyclassinformer.method_classifier as mc
+        counters = {}
+        harness.quiet(mc.rename_vftable_ref_funcs, paths, result, counters)
+        self.assertEqual("sub_inline", ida_name.get_name(eas["inline"]))
+        self.assertEqual(1, counters.get("ctors_ambiguous"))
+        self.assertNotIn("ctors", counters)
+
+    def test_the_count_of_the_ones_left_alone_is_said_in_a_line(self):
+        img, eas, result, paths = self._image([
+            ("inline", ["Base1", "Base2"]), ("other", ["Base2", "Base1"])])
+        import pyclassinformer.method_classifier as mc
+        import pyclassinformer.pci_config as pci_config
+        _r, out = harness.capture_stdout(
+            mc.method_classifier, result,
+            config=pci_config.pci_config(rncd=True, rnvm=False))
+        self.assertIn(
+            "[PyClassInformer] Warning: 2 functions left unnamed: the name of a "
+            "function that writes the vftables of two classes that are not in "
+            "one chain would be a guess.", out)
+
+    def test_a_name_given_by_hand_is_not_replaced(self):
+        """The class of a name is not the tool's to change (round 83)."""
+        img, eas, result, paths = self._image([("by_hand", ["Derived", "Base1"])])
+        img.img.name_kinds[eas["by_hand"]] = "user"
+        import ida_name
+        import pyclassinformer.method_classifier as mc
+        counters = {}
+        harness.quiet(mc.rename_vftable_ref_funcs, paths, result, counters)
+        self.assertEqual("sub_by_hand", ida_name.get_name(eas["by_hand"]))
+        self.assertNotIn("ctors", counters)
+
+    def test_the_folder_of_a_derived_ctor_is_the_derived_class(self):
+        img, expected = harness.build(harness.MI_CLASSES, x64=True)
+        vftables = {}
+        for ea, record in expected["vftables"].items():
+            vftables.setdefault(record["class"], []).append(ea)
+        ea = img.add_function("sub_derived_ctor", kind="dummy")
+        img._define_offset(ea + 4, sorted(vftables["Base1"])[0])
+        img._define_offset(ea + 12, sorted(vftables["Derived"])[0])
+        import pyclassinformer.pyclassinformer as pci
+        import pyclassinformer.pci_config as pci_config
+        harness.capture_stdout(
+            pci.run_pci, config=pci_config.pci_config(rncd=True, mvcd=True))
+        import ida_dirtree
+        import pyclassinformer.dirtree_utils as dirtree_utils
+        tree = ida_dirtree.get_std_dirtree(ida_dirtree.DIRTREE_FUNCS)
+        paths = {path for path, de, cur in
+                 dirtree_utils.get_full_paths(tree, recurse=True)}
+        self.assertIn("/classes/Derived/possible ctors or dtors/"
+                      "Derived::possible_ctor_or_dtor", paths)
+        self.assertFalse([p for p in paths if p.startswith(
+            "/classes/Base1/possible ctors or dtors/Derived::")], paths)
+
+    def test_the_second_vftable_of_a_class_is_still_that_class(self):
+        """``Derived``'s second vftable is the ``Base2`` subobject, not ``Base2``.
+
+        The hierarchy *path* of that vftable is just ``[Base2]``, so its last
+        entry -- what the renamers used to read -- is the base class; a function
+        that writes the vftable of the ``Base2`` subobject of a ``Derived`` is
+        still a ``Derived`` constructor (round 233).
+        """
+        img, expected = harness.build(harness.MI_CLASSES, x64=True)
+        derived = sorted(ea for ea, record in expected["vftables"].items()
+                         if record["class"] == "Derived")
+        ea = img.add_function("sub_second", kind="dummy")
+        img._define_offset(ea + 4, derived[1])
+        result = harness.quiet(harness.parse, img)
+        import ida_name
+        import pyclassinformer.method_classifier as mc
+        paths = mc.get_base_classes(result)
+        # the path of that vftable really does end at the base class
+        self.assertEqual("Base2", paths[derived[1]][-1].name)
+        harness.quiet(mc.rename_vftable_ref_funcs, paths, result)
+        self.assertEqual("Derived::possible_ctor_or_dtor",
+                         ida_name.get_name(ea))
+
+    def test_a_method_of_the_second_vftable_is_named_after_the_class(self):
+        """``Derived::b1`` is a method of ``Derived``, not of ``Base2``."""
+        img, expected = harness.build(harness.MI_CLASSES, x64=True)
+        method = sorted(ea for ea, record in expected["vftables"].items()
+                        if record["class"] == "Derived")[1]
+        result = harness.quiet(harness.parse, img)
+        col = result[method]
+        slot = col.vfeas[0]
+        img.img.set_name(slot, "sub_140001070", "dummy")
+        import ida_name
+        import pyclassinformer.method_classifier as mc
+        paths = mc.get_base_classes(result)
+        harness.quiet(mc.rename_vfuncs, paths, result)
+        self.assertEqual("Derived::sub_140001070", ida_name.get_name(slot))
+
+    def test_the_folder_of_a_second_vftable_is_the_class(self):
+        img, expected = harness.build(harness.MI_CLASSES, x64=True)
+        method = sorted(ea for ea, record in expected["vftables"].items()
+                        if record["class"] == "Derived")[1]
+        result = harness.quiet(harness.parse, img)
+        slot = result[method].vfeas[0]
+        img.img.set_name(slot, "sub_140001070", "dummy")
+        import pyclassinformer.method_classifier as mc
+        import ida_dirtree
+        tree = ida_dirtree.get_std_dirtree(ida_dirtree.DIRTREE_FUNCS)
+        paths = mc.get_base_classes(result)
+        mc.change_dir_of_vfuncs(paths, result, tree)
+        import pyclassinformer.dirtree_utils as dirtree_utils
+        path = dirtree_utils.get_abs_path_by_inode(tree, slot)
+        self.assertTrue(path.startswith("/classes/Derived/virtual methods/"), path)
+
+    def test_a_folder_that_could_not_be_made_takes_no_function(self):
+        """No folder, no move -- and no warning about a folder nobody has."""
+        img, expected = harness.build(harness.MI_CLASSES, x64=True)
+        result = harness.quiet(harness.parse, img)
+        import ida_dirtree
+        import pyclassinformer.dirtree_utils as dirtree_utils
+        import pyclassinformer.method_classifier as mc
+        tree = ida_dirtree.get_std_dirtree(ida_dirtree.DIRTREE_FUNCS)
+        saved = dirtree_utils.ensure_dir
+        dirtree_utils.ensure_dir = lambda *args, **kwargs: ""
+        try:
+            moved = mc.change_dir_of_ctors_dtors(mc.get_base_classes(result),
+                                                 result, tree)
+        finally:
+            dirtree_utils.ensure_dir = saved
+        self.assertEqual(0, moved)
+
+    def test_a_second_run_finds_the_library_flag_already_set(self):
+        """The flag is set once; a function that has it is left as it is."""
+        img, expected = harness.build(classes_mixed(), x64=True,
+                                      name_functions=False)
+        result = harness.quiet(harness.parse, img)
+        import pyclassinformer.lib_classes_checker as libchk
+        libchk.set_libflag(result)
+        import pyclassinformer.method_classifier as mc
+        import pyclassinformer.pci_config as pci_config
+        config = pci_config.pci_config()
+        harness.quiet(mc.method_classifier, result, config=config)
+        import ida_funcs
+        vector = [col for col in result.values() if col.name == "std::vector"][0]
+        names = [ida_funcs.get_func_name(ea) for ea in vector.vfeas]
+        _tree, out = harness.capture_stdout(mc.method_classifier, result,
+                                            config=config)
+        self.assertNotIn("refused", out)
+        self.assertEqual(names, [ida_funcs.get_func_name(ea) for ea in vector.vfeas])
+
+    def test_the_comment_lists_both_classes_rather_than_pick_one(self):
+        """The annotation says what the function refers to, all of it."""
+        img, eas, result, paths = self._image([("derived_ctor", ["Base1", "Derived"])])
+        import pyclassinformer.pci_annotate as pci_annotate
+        roles = {}
+        for col in result.values():
+            pci_annotate.collect_roles(col, roles)
+        texts = roles[eas["derived_ctor"]]
+        self.assertTrue([x for x in texts
+                         if x.startswith("possible constructor/destructor of Base1")],
+                        texts)
+        self.assertTrue([x for x in texts
+                         if x.startswith("possible constructor/destructor of Derived")],
+                        texts)
+
+
 if __name__ == "__main__":
     unittest.main()
 

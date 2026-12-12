@@ -164,7 +164,7 @@ CASES = (
     Case("`MAX_WARNINGS` in two modules", "MAX_WARNINGS 5",
          [("pyclassinformer/pci_port.py", 153, "MAX_WARNINGS = 5",
            "MAX_WARNINGS = 2"),
-          ("pyclassinformer/method_classifier.py", 199, "MAX_WARNINGS = 5",
+          ("pyclassinformer/method_classifier.py", 214, "MAX_WARNINGS = 5",
            "MAX_WARNINGS = 2")],
          ["test_port", "test_ui"]),
     # 15 -- the cosmetic rule above a class's dump: the row says no test reads
@@ -280,7 +280,7 @@ EDGES = (
            'if counters["hierarchy_differs"] < MAX_WARNINGS:')],
          ["test_port"]),
     Case("`MAX_WARNINGS` in two modules", "the classifier's fifth",
-         [("pyclassinformer/method_classifier.py", 215,
+         [("pyclassinformer/method_classifier.py", 230,
            "if count <= MAX_WARNINGS:", "if count < MAX_WARNINGS:")],
          ["test_ui"]),
     Case("`pci_annotate.MAX_ROLES`", "exactly three roles",
