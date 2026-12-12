@@ -23,14 +23,18 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 WORKFLOWS = os.path.join(ROOT, ".github", "workflows")
 
-#: The offline gates, and the command of each.  ``sdk_check.py`` is not here on
-#: purpose: it needs a checkout of the SDK (30 MB, not vendored), and the
-#: documentation says the hand run is where it happens.
+#: The offline gates, and the command of each.  ``sdk_check.py`` is not among
+#: them: it needs a checkout of the SDK (300 MB, not vendored).  Since round 229
+#: it is a job of its own (``sdk/sdk.yml``), which fetches exactly the commit
+#: the documentation names -- see ``TestTheSdkJob`` below.
 GATES = ("tests/run_tests.py",
          "tools/inventory_check.py check",
          "tools/rows_check.py check",
          "tools/sentences.py --check",
          "tools/inventory_check.py counts")
+
+#: the job that fetches the SDK, and the only one allowed to download anything
+SDK_JOB = "sdk.yml"
 
 #: The three words IDA and this repository spell their own way (round 182).
 IGNORED = "struc,ptd,referers"
@@ -124,6 +128,50 @@ class TestTheOrderOfTheSuite(unittest.TestCase):
         self.assertIn('"--seed"', text)
 
 
+class TestTheSdkJob(unittest.TestCase):
+    """The one job that downloads: the SDK, at the commit the document names.
+
+    Round 229 found that the comparison had drifted -- two call sites, and the
+    prose figure beside them -- because it was the one gate nobody ran.  The
+    answer was not "run it by hand more often": it was a job, with the pin and
+    the document held to each other here.
+    """
+
+    def setUp(self):
+        self.text = read(SDK_JOB)
+
+    def test_the_job_runs_the_whole_comparison(self):
+        ran = commands(self.text)
+        self.assertIn("python3 tools/sdk_check.py --sdk /tmp/ida-sdk/src all", ran)
+
+    def test_the_only_remote_is_the_official_sdk(self):
+        self.assertIn("https://github.com/HexRaysSA/ida-sdk", self.text)
+        urls = re.findall(r"https://\S+", self.text)
+        self.assertEqual(["https://github.com/HexRaysSA/ida-sdk"], urls)
+
+    def test_the_commit_is_pinned_to_the_one_the_document_names(self):
+        """A pin that moves without the document, or the document without the
+        pin, is the same defect: two places saying which SDK this is."""
+        pinned = re.search(r"IDA_SDK_COMMIT:\s*([0-9a-f]{40})", self.text)
+        self.assertIsNotNone(pinned, "the job does not pin the commit")
+        with open(os.path.join(ROOT, "docs", "ida-9.5-api-check.md"),
+                  encoding="utf-8") as handle:
+            doc = handle.read()
+        named = re.search(r"`([0-9a-f]{7})`, 2026-", doc)
+        self.assertIsNotNone(named, "the document no longer names a commit")
+        self.assertTrue(pinned.group(1).startswith(named.group(1)),
+                        "the job fetches %s and the document names %s"
+                        % (pinned.group(1), named.group(1)))
+        # and the fetch asks for that commit by name, not for a branch that
+        # happens to point at it
+        self.assertIn('fetch --quiet --depth 1 origin "$IDA_SDK_COMMIT"',
+                      " ".join(commands(self.text)))
+        self.assertNotIn("--branch", self.text)
+
+    def test_the_fetch_is_shallow(self):
+        self.assertIn("--depth 1", self.text)
+
+
 class TestTheWorkflowsAreFilesSomethingReads(unittest.TestCase):
     def test_every_workflow_has_a_name_and_a_trigger(self):
         self.assertTrue(files(), "the repository has no workflow at all")
@@ -137,6 +185,11 @@ class TestTheWorkflowsAreFilesSomethingReads(unittest.TestCase):
         for name in files():
             for command in commands(read(name)):
                 words = command.split()
+                if name == SDK_JOB and not words[0].startswith("python3"):
+                    # the one job that fetches the SDK: its shell steps are the
+                    # fetch, and TestTheSdkJob holds them to one pinned commit
+                    self.assertIn(words[0], ("git",), command)
+                    continue
                 self.assertEqual("python3", words[0],
                                  "%s runs %r, and the job has no other Python"
                                  % (name, command))
@@ -146,8 +199,14 @@ class TestTheWorkflowsAreFilesSomethingReads(unittest.TestCase):
                                 % (name, script))
 
     def test_the_job_is_the_standard_library_and_nothing_else(self):
-        """No ``pip``, no download, no ``curl``: the job must be reproducible."""
+        """No ``pip``, no download, no ``curl``: the offline job must be reproducible.
+
+        The SDK job is the exception, and it is exactly one exception: it fetches
+        the SDK at a pinned commit and nothing else (``TestTheSdkJob``).
+        """
         for name in files():
+            if name == SDK_JOB:
+                continue
             text = read(name)
             for command in commands(text):
                 for word in ("pip", "curl", "wget", "git "):
@@ -163,12 +222,16 @@ class TestTheWorkflowsAreFilesSomethingReads(unittest.TestCase):
         # ... and the suite is run once with the unclosed-file rule turned on
         self.assertIn("-W error::ResourceWarning tests/run_tests.py", ran)
 
-    def test_the_sdk_comparison_is_not_claimed_as_done_here(self):
+    def test_the_sdk_comparison_is_a_job_of_its_own(self):
+        """The offline job does not claim it; one job does it, from the SDK."""
         for name in files():
             for command in commands(read(name)):
+                if name == SDK_JOB:
+                    continue
                 self.assertNotIn("sdk_check.py", command,
-                                 "%s runs the SDK comparison, which needs a "
-                                 "checkout the job does not have" % name)
+                                 "%s runs the SDK comparison, which belongs to "
+                                 "the %s job" % (name, SDK_JOB))
+        self.assertIn(SDK_JOB, files())
 
     def test_the_two_files_use_one_version_of_each_action(self):
         """``checkout@v3`` and ``checkout@v4`` in one repository is one to update.

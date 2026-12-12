@@ -1827,8 +1827,12 @@ on every push and pull request -- once as it is, once with an unclosed file
 turned into an error, and once in another order (`--shuffle`, round 188: the
 file order had hidden four tests that only passed because of what the test
 before them left behind) -- and then the four gates below that need no SDK, one
-step each.  The SDK comparison is not part of that job, because it needs a checkout of
-the SDK; it stays the hand run this file describes.
+step each.  The SDK comparison is a job of its own (`.github/workflows/sdk.yml`),
+because it needs a checkout of the 300 MB SDK: that job fetches the pinned commit
+the API document names and runs the whole comparison, so the numbers below are
+read on every push instead of by a hand that may not make the run (round 229
+found them two call sites stale).  The commands stay runnable by hand, which is
+what the panel below is for.
 
 The other half of the check needs the SDK itself, and is a separate script (it
 is not part of the suite, because the SDK is not vendored here):
@@ -1839,6 +1843,7 @@ There is a second script for the *words* instead of the calls:
 ```bash
 git clone https://github.com/HexRaysSA/ida-sdk /tmp/ida-sdk      # commit 04c0a98
 python3 tools/sdk_check.py --sdk /tmp/ida-sdk/src                # all eleven checks, and counts
+# the same thing the `sdk` job runs: exactly the commit docs/ida-9.5-api-check.md names
 python3 tools/sdk_check.py --sdk /tmp/ida-sdk/src citations -v   # the citations into code
 ```
 
