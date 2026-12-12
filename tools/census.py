@@ -56,7 +56,7 @@ DECIDING = ("default", "compare", "call", "arith", "assign", "return", "other")
 #: The two tables that account for deciding literals: §5 (the bounds) and §9.4
 #: (the literals that bound a run without being one).  A citation is a module
 #: name and a line -- ``qtutils.get_widget(max_try=100)`` (``:85``) in §5,
-#: ``pci_utils.py:182`` in §9.4 -- so the reader accepts both spellings.
+#: ``pci_utils.py:194`` in §9.4 -- so the reader accepts both spellings.
 BUCKETS = (("## 5.", "## 6."), ("### 9.4", "### 9.5"))
 
 

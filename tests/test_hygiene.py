@@ -390,7 +390,7 @@ def section_five(text):
 def five_sites(text):
     """``{(module, line)}``: every line of the package §5's table cites.
 
-    A row cites its site three ways -- ``pci_utils.py:554``, the bare ``:1323``
+    A row cites its site three ways -- ``pci_utils.py:588``, the bare ``:1323``
     that continues the file named before it, and the range ``:294-297`` -- and
     all three are read here, because the question a site answers is which line
     the number is on (round 209).
@@ -623,8 +623,8 @@ class TestTheTestsSectionFiveNames(unittest.TestCase):
 
     The first column was compared with the code in round 199 and the site of
     each row in round 209; the *test* the row offers as its proof was never
-    read.  24 rows name 30 test files, functions, classes and line numbers, and
-    every one of them is asked here for the thing it claims.
+    read.  25 rows name the test files, functions, classes and line numbers that
+    hold them, and every one of them is asked here for the thing it claims.
     """
 
     def setUp(self):
@@ -637,7 +637,7 @@ class TestTheTestsSectionFiveNames(unittest.TestCase):
 
     def test_the_walk_reads_every_row(self):
         rows = section_five(self.text)
-        self.assertEqual(24, len(rows))
+        self.assertEqual(25, len(rows))
         named = [cells for cells in rows if "test_" in cells[4] or "Test" in cells[4]]
         self.assertGreaterEqual(len(named), 20)
 
@@ -690,8 +690,8 @@ class TestTheMutationsOfSectionFive(unittest.TestCase):
         self.assertEqual([], self.bounds_check.problems(ROOT))
 
     def test_every_row_of_the_table_has_a_mutation(self):
-        self.assertEqual(24, len(self.bounds_check.CASES))
-        self.assertEqual(24, len(self.bounds_check.rows(ROOT)))
+        self.assertEqual(25, len(self.bounds_check.CASES))
+        self.assertEqual(25, len(self.bounds_check.rows(ROOT)))
 
     def test_every_edit_of_a_multi_site_row_is_its_own_mutation(self):
         """A case that moves three lines cannot say which one the test saw.
@@ -743,7 +743,7 @@ class TestTheMutationsOfSectionFive(unittest.TestCase):
             complaints = self.bounds_check.problems(os.path.join(folder, "tree"))
             self.assertEqual(1, len(complaints), complaints)
             self.assertIn("does not say", complaints[0])
-            self.assertIn("pci_utils.py:554", complaints[0])
+            self.assertIn("pci_utils.py:588", complaints[0])
             # and a row taken out of §5 leaves a case with no row
             table = os.path.join(folder, "tree", "docs", "inventory.md")
             doc = read(table)
