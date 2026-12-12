@@ -4724,6 +4724,255 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class TestTwoInstancesOfOneTemplate(unittest.TestCase):
+    """``Box<int>`` and ``Box<char>``: one short name, two classes (round 236).
+
+    Every name the plugin writes was ``class_name.split("<")[0] + "::"``, so the
+    template arguments were dropped from the prefix: two instances of one
+    template became one prefix, and since a name is one address's, the second
+    instance's constructor was refused by IDA -- counted by nothing and printed
+    by nothing, because ``taken`` was keyed by the whole class name and the
+    instance that lost never entered it.  The folder these methods are moved
+    into has always been the whole name (``/classes/Box<int>/virtual methods/``),
+    so the database carried the same class under two names.
+    """
+
+    def _instances(self, names, methods=True):
+        """An image of ``names``, one vftable each, and a ctor candidate each."""
+        classes = []
+        for name in names:
+            classes.append({"name": name, "bases": [], "vftables": [
+                {"offset": 0, "methods": [name + "::get"] if methods else []}]})
+        img, expected = harness.build(classes, x64=True)
+        by_class = {}
+        for ea, record in expected["vftables"].items():
+            by_class.setdefault(record["class"], []).append(ea)
+        eas = {}
+        for number, name in enumerate(names):
+            ea = img.add_function("sub_ctor_" + str(number), kind="dummy")
+            img._define_offset(ea + 4, sorted(by_class[name])[0])
+            eas[name] = ea
+        result = harness.quiet(harness.parse, img)
+        import pyclassinformer.method_classifier as mc
+        return img, eas, result, mc.get_base_classes(result)
+
+    def test_each_instance_is_named_with_its_own_arguments(self):
+        img, eas, result, paths = self._instances(["Box<int>", "Box<char>"])
+        import ida_name
+        import pyclassinformer.method_classifier as mc
+        counters = {}
+        harness.quiet(mc.rename_vftable_ref_funcs, paths, result, counters)
+        self.assertEqual(["Box<int>::possible_ctor_or_dtor",
+                          "Box<char>::possible_ctor_or_dtor"],
+                         [ida_name.get_name(eas[name])
+                          for name in ("Box<int>", "Box<char>")])
+        self.assertEqual(2, counters.get("ctors"))
+        self.assertNotIn("ctors_kept", counters)
+
+    def test_the_second_instance_is_not_dropped_without_a_word(self):
+        """The round-236 failure: one name, two classes, one of them nameless."""
+        img, eas, result, paths = self._instances(["Box<int>", "Box<char>"])
+        import ida_name
+        import pyclassinformer.method_classifier as mc
+        harness.quiet(mc.rename_vftable_ref_funcs, paths, result)
+        names = [ida_name.get_name(eas[name]) for name in eas]
+        self.assertFalse([n for n in names if n.startswith("sub_")], names)
+        self.assertEqual(len(names), len(set(names)), names)
+
+    def test_a_class_with_no_sibling_keeps_the_short_name(self):
+        img, eas, result, paths = self._instances(["Box<int>"])
+        import ida_name
+        import pyclassinformer.method_classifier as mc
+        harness.quiet(mc.rename_vftable_ref_funcs, paths, result)
+        self.assertEqual("Box::possible_ctor_or_dtor",
+                         ida_name.get_name(eas["Box<int>"]))
+
+    def test_a_plain_class_beside_an_instance_is_contested_too(self):
+        """``Box`` and ``Box<int>`` share the short name; neither may take it."""
+        img, eas, result, paths = self._instances(["Box", "Box<int>"])
+        import ida_name
+        import pyclassinformer.method_classifier as mc
+        harness.quiet(mc.rename_vftable_ref_funcs, paths, result)
+        self.assertEqual(["Box<int>::possible_ctor_or_dtor",
+                          "Box::possible_ctor_or_dtor"],
+                         [ida_name.get_name(eas["Box<int>"]),
+                          ida_name.get_name(eas["Box"])])
+
+    def test_the_virtual_methods_of_an_instance_keep_their_arguments(self):
+        img, expected = harness.build([
+            {"name": "Box<int>", "bases": [], "vftables": [
+                {"offset": 0, "methods": ["Box<int>::get"]}]},
+            {"name": "Box<char>", "bases": [], "vftables": [
+                {"offset": 0, "methods": ["Box<char>::get"]}]},
+        ], x64=True, name_functions=False)
+        result = harness.quiet(harness.parse, img)
+        import ida_name
+        import pyclassinformer.method_classifier as mc
+        paths = mc.get_base_classes(result)
+        counters = {}
+        harness.quiet(mc.rename_vfuncs, paths, result, counters)
+        self.assertEqual(2, counters.get("vfuncs"))
+        for col in result.values():
+            for vfea in col.vfeas:
+                self.assertTrue(ida_name.get_name(vfea).startswith(col.name + "::"),
+                                (col.name, ida_name.get_name(vfea)))
+
+    def test_the_folder_and_the_name_of_an_instance_agree(self):
+        img, expected = harness.build([
+            {"name": "Box<int>", "bases": [], "vftables": [
+                {"offset": 0, "methods": ["Box<int>::get"]}]},
+            {"name": "Box<char>", "bases": [], "vftables": [
+                {"offset": 0, "methods": ["Box<char>::get"]}]},
+        ], x64=True, name_functions=False)
+        result = harness.quiet(harness.parse, img)
+        import ida_dirtree
+        import pyclassinformer.method_classifier as mc
+        tree = ida_dirtree.get_std_dirtree(ida_dirtree.DIRTREE_FUNCS)
+        paths = mc.get_base_classes(result)
+        harness.quiet(mc.rename_vfuncs, paths, result)
+        harness.quiet(mc.change_dir_of_vfuncs, paths, result, tree)
+        self.assertIn("/classes/Box<int>/virtual methods", tree.dirs)
+        self.assertIn("/classes/Box<char>/virtual methods", tree.dirs)
+
+    def test_a_name_two_classes_share_is_the_whole_name_in_the_prefix(self):
+        """The two helpers, without an image: what a prefix is written from."""
+        import pyclassinformer.method_classifier as mc
+
+        class Col(object):
+            def __init__(self, name):
+                self.name = name
+
+        data = {1: Col("Box<int>"), 2: Col("Box<char>"), 3: Col("Dog")}
+        contested = mc.contested_names(data)
+        self.assertEqual({"Box"}, contested)
+        self.assertEqual("Box<int>::", mc.class_prefix("Box<int>", contested))
+        self.assertEqual("Dog::", mc.class_prefix("Dog", contested))
+
+    def test_one_instance_of_a_template_is_not_contested(self):
+        import pyclassinformer.method_classifier as mc
+
+        class Col(object):
+            def __init__(self, name):
+                self.name = name
+
+        contested = mc.contested_names({1: Col("Box<int>"), 2: Col("Dog")})
+        self.assertEqual(set(), contested)
+        self.assertEqual("Box::", mc.class_prefix("Box<int>", contested))
+
+
+class TestANameTheDatabaseRefused(unittest.TestCase):
+    """``set_name()`` answers 0 and the run said nothing (round 236).
+
+    A name can be refused for reasons the caller cannot see: another address
+    already holds it (a stale name from an earlier analysis, a name the plugin
+    wrote last run under a different rule), a character ``ida.cfg`` does not
+    accept, a name past ``MAXNAMELEN``.  ``rename_func()`` returned ``False`` and
+    the function kept its name in silence, which is the same shape as the
+    template instance of this round: a name that was there to lose, and no
+    sentence that said so.
+    """
+
+    def test_a_refused_name_is_counted_and_said(self):
+        img, expected = harness.build(harness.SI_CLASSES, x64=True)
+        one = img.add_function("sub_one", kind="dummy")
+        two = img.add_function("sub_two", kind="dummy")
+        harness.quiet(harness.parse, img)
+        import pyclassinformer.method_classifier as mc
+        counters = {}
+        # a prefix no class of the image has: "Dog::speak" is already the name
+        # of the image's own method, and a stale name is the case the count is
+        # for (a name this run gave away is `ctors_kept`)
+        self.assertTrue(harness.quiet(mc.rename_func, one, "Cat::", "purr",
+                                      False, counters))
+        self.assertFalse(harness.quiet(mc.rename_func, two, "Cat::", "purr",
+                                       False, counters))
+        self.assertEqual(1, counters.get("name_refused"))
+
+    def test_the_line_names_the_name_and_the_address(self):
+        img, expected = harness.build(harness.SI_CLASSES, x64=True)
+        one = img.add_function("sub_one", kind="dummy")
+        two = img.add_function("sub_two", kind="dummy")
+        harness.quiet(harness.parse, img)
+        import pyclassinformer.method_classifier as mc
+        harness.quiet(mc.rename_func, one, "Cat::", "purr", False, {})
+        _answer, out = harness.capture_stdout(
+            mc.rename_func, two, "Cat::", "purr", False, {})
+        self.assertIn('IDA refused the name "Cat::purr" for the function at '
+                      '{:#x}; it keeps the name it had.'.format(two), out)
+
+    def test_a_name_the_analyst_set_is_not_a_refusal(self):
+        """Nothing was attempted, so nothing was lost (the round-83 rule)."""
+        img, expected = harness.build(harness.SI_CLASSES, x64=True)
+        one = img.add_function("sub_one", kind="dummy")
+        harness.quiet(harness.parse, img)
+        import ida_name
+        import pyclassinformer.method_classifier as mc
+        self.assertTrue(ida_name.set_name(one, "my_own_name",
+                                          ida_name.SN_NOCHECK))
+        counters = {}
+        self.assertFalse(harness.quiet(mc.rename_func, one, "Dog::", "speak",
+                                       False, counters))
+        self.assertNotIn("name_refused", counters)
+
+    def test_the_candidates_of_one_class_are_kept_and_not_called_refusals(self):
+        """The r234 answer is known before the write, so it is not a surprise."""
+        img, expected = harness.build(harness.SI_CLASSES, x64=True)
+        animal = sorted(ea for ea, record in expected["vftables"].items()
+                        if record["class"] == "Animal")[0]
+        for i in range(4):
+            ea = img.add_function("sub_candidate" + str(i), kind="dummy")
+            img._define_offset(ea + 4, animal)
+        result = harness.quiet(harness.parse, img)
+        import pyclassinformer.method_classifier as mc
+        paths = mc.get_base_classes(result)
+        counters = {}
+        harness.quiet(mc.rename_vftable_ref_funcs, paths, result, counters)
+        self.assertEqual(1, counters.get("ctors"))
+        self.assertEqual(3, counters.get("ctors_kept"))
+        self.assertNotIn("name_refused", counters)
+
+    def test_a_stale_name_of_the_class_is_counted_once_per_function(self):
+        """Seven candidates, one stale name: the count is what the run reports."""
+        img, expected = harness.build(harness.SI_CLASSES, x64=True)
+        animal = sorted(ea for ea, record in expected["vftables"].items()
+                        if record["class"] == "Animal")[0]
+        stale = img.add_function("sub_stale", kind="dummy")
+        for i in range(7):
+            ea = img.add_function("sub_late" + str(i), kind="dummy")
+            img._define_offset(ea + 4, animal)
+        result = harness.quiet(harness.parse, img)
+        import ida_name
+        import pyclassinformer.method_classifier as mc
+        self.assertTrue(ida_name.set_name(stale, "Animal::possible_ctor_or_dtor",
+                                          ida_name.SN_NOCHECK))
+        paths = mc.get_base_classes(result)
+        counters = {}
+        harness.quiet(mc.rename_vftable_ref_funcs, paths, result, counters)
+        self.assertEqual(7, counters.get("name_refused"))
+        self.assertNotIn("ctors", counters)
+
+    def test_the_run_says_how_many_more_names_it_could_not_take(self):
+        img, expected = harness.build(harness.SI_CLASSES, x64=True)
+        animal = sorted(ea for ea, record in expected["vftables"].items()
+                        if record["class"] == "Animal")[0]
+        stale = img.add_function("sub_stale", kind="dummy")
+        for i in range(7):
+            ea = img.add_function("sub_late" + str(i), kind="dummy")
+            img._define_offset(ea + 4, animal)
+        result = harness.quiet(harness.parse, img)
+        import ida_name
+        import pyclassinformer.method_classifier as mc
+        import pyclassinformer.pci_config as pci_config
+        ida_name.set_name(stale, "Animal::possible_ctor_or_dtor",
+                          ida_name.SN_NOCHECK)
+        _tree, out = harness.capture_stdout(
+            mc.method_classifier, result,
+            config=pci_config.pci_config(rncd=True, rnvm=False, mvcd=False))
+        self.assertEqual(5, out.count("IDA refused the name"), out)
+        self.assertIn("[PyClassInformer] Warning: and 2 more names IDA refused.",
+                      out)
+
+
 class TestOneStepFailing(unittest.TestCase):
     """One failing step is reported by name, and the others still run.
 

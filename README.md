@@ -489,6 +489,17 @@ constructor, its destructor, the deleting destructors -- and the name is only
 one: the first takes it, the others keep the names they had, and the run says
 once how many of them it could not name.
 
+The prefix is the class's short name -- `Box<int>` is written `Box::` -- for as
+long as one class of the database carries it. When two do, the whole name is
+written for both: `Box<int>::possible_ctor_or_dtor` and
+`Box<char>::possible_ctor_or_dtor`, because `Box::possible_ctor_or_dtor` is one
+address's name and the second instance would be refused it. The folder these
+methods are moved into has always been the whole name
+(`/classes/Box<int>/virtual methods/`), so the database now carries one class
+under one name. A name IDA refuses anyway -- a stale name another address
+holds, a character `ida.cfg` does not accept -- is counted and printed (up to
+five, then as a count), instead of leaving the function silently unnamed.
+
 ### Comments and pseudocode annotations
 Renaming answers "which class owns this function", but the question that comes
 up while reading a function is "which vftable is this". Therefore every piece
