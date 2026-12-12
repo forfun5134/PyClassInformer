@@ -16,6 +16,7 @@ import contextlib
 import glob
 import io
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -1128,12 +1129,30 @@ class TestTheDeclarationIsASignatureToo(unittest.TestCase):
         self.assertEqual(1, status)
         self.assertIn("the model accepts 3, the SDK accepts 2", out)
 
-    def test_a_name_neither_route_knows_stays_unknown(self):
-        """In the export list, in no header and behind no wrapper: still unknown."""
+    def test_a_public_name_no_route_knows_is_unclassified(self):
+        """Not in the export list, no header, no wrapper, no rule of the model's.
+
+        Round 223: this used to print "no documented signature" and exit 0, which
+        is how a lump grows.  A name the SDK does not export and no rule of the
+        model owns is a name the model invented, and the check says so.
+        """
+        status, out = self.run_check("def invented(a):\n    return a\n")
+        self.assertEqual(1, status)
+        self.assertIn("1 not resolvable", out)
+        self.assertIn("1 of them unclassified", out)
+
+    def test_a_name_the_export_list_has_is_listed(self):
+        """The other half of round 223: the name is the SDK's, the silence is not."""
         status, out = self.run_check("def plain(a):\n    return a\n")
         self.assertEqual(0, status)
-        self.assertIn("1 not resolvable", out)
-        self.assertIn("neither the Python layer nor a header", out)
+        self.assertIn("1 the SDK exports by name", out)
+        self.assertIn("0 of them unclassified", out)
+
+    def test_a_private_name_is_the_models_own(self):
+        status, out = self.run_check("def _plain(a):\n    return a\n")
+        self.assertEqual(0, status)
+        self.assertIn("1 the model's own", out)
+        self.assertIn("1 by one of three rules", out)
 
     def test_a_method_is_read_from_the_class_its_key_names(self):
         """Round 217: `ida_typeinf.tinfo_t.get_size` is `class tinfo_t`'s."""
@@ -2261,6 +2280,62 @@ class TestWhichSignatureBelongsToWhichName(unittest.TestCase):
         # a different class with the same method name is a different function
         self.assertIsNone(sdk_check.resolve_signature(
             "ida_dirtree.other_t.get_name", signatures))
+
+
+class TestTheNamesTheSdkDocumentsNowhere(unittest.TestCase):
+    """Round 223: "not resolvable" was one lump with one label.
+
+    The summary said *41 names neither the Python layer nor a header mentions*,
+    and three of those names are in the SDK's own export list -- the list
+    `check_surface()` decides "the SDK has this name" with.  Two walks, one name,
+    two answers.  The rest were the model's own, and nothing said so.  Now every
+    unresolved callable is `listed`, `own`, `protocol` or `elsewhere`, and a name
+    that is none of the four fails the check.
+    """
+
+    def test_a_knob_of_the_model_is_its_own(self):
+        for key in ("ida_kernwin.Form.MOCK_check_form",
+                    "ida_kernwin.Form._MOCK_check_group",
+                    "ida_kernwin._MOCK_Radio.selected",
+                    "ida_kernwin._MOCK_Check.checked"):
+            self.assertEqual("mock", sdk_check.own_callable(key)[0], key)
+
+    def test_a_private_helper_is_the_models_own(self):
+        for key in ("ida_bytes._kind", "ida_name._free_variation",
+                    "ida_typeinf.tinfo_t._load_entry"):
+            self.assertEqual("private", sdk_check.own_callable(key)[0], key)
+
+    def test_a_member_of_a_private_class_is_the_models_own(self):
+        for key in ("ida_dirtree._StdDirtree.find_entry",
+                    "ida_dirtree._StdDirtree.resolve_cursor"):
+            self.assertEqual("private-class", sdk_check.own_callable(key)[0], key)
+
+    def test_one_public_name_needs_a_sentence(self):
+        """`udt_type_data_t.append`: the mock's way of building a structure."""
+        rule, why = sdk_check.own_callable("ida_typeinf.udt_type_data_t.append")
+        self.assertEqual("named", rule)
+        self.assertIn("add_member", why)
+
+    def test_a_public_name_with_no_rule_is_not_owned(self):
+        for key in ("ida_kernwin.Form.thirteen", "ida_bytes.get_everything",
+                    "ida_typeinf.udt_type_data_t.prepend"):
+            self.assertEqual((None, None), sdk_check.own_callable(key), key)
+
+    def test_every_name_the_summary_counts_has_a_rule(self):
+        """The three rules and the table are the whole answer, and it adds up.
+
+        The walk itself is run by hand with an SDK; what a run of the suite can
+        hold is the arithmetic: the rules and the named table have to account for
+        the *model's own* names in the document's own sentence.
+        """
+        with open(os.path.join(ROOT, "docs", "ida-9.5-api-check.md"),
+                  encoding="utf-8") as handle:
+            text = " ".join(handle.read().split())
+        match = re.search(r"(\d+) the model's own \((\d+) by one of "
+                          r"three rules, (\d+) named one by one\)", text)
+        self.assertIsNotNone(match, "the signatures summary lost its split")
+        own, by_rule, named = (int(group) for group in match.groups())
+        self.assertEqual(own, by_rule + named)
 
 
 class TestTheModelReadsItsParameters(unittest.TestCase):

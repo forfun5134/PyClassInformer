@@ -517,13 +517,19 @@ class TestTheFourLists(unittest.TestCase):
             self.assertEqual(number, table[name],
                              "item 164 says %s for %s" % (table[name], name))
         # the fourth list is the one the SDK comparison prints, so it is added
-        # up here rather than recounted: 80 callables + 90 names + 6 constants
+        # up here rather than recounted: 78 callables + 90 names + 6 constants
         # (round 216 took it from 305 -- the C++ declaration is a signature too
-        # -- round 217 from 229, reading a method out of its class's body, and
-        # round 218 from 178 by reading `ea_t(-1)` as the number it is)
-        self.assertEqual(176, table["unknown"])
-        for number in ("80", "90", "6"):
+        # -- round 217 from 229, reading a method out of its class's body, round
+        # 218 from 178 by reading `ea_t(-1)` as the number it is, and round 223
+        # from 176 by removing two names the model had invented on SDK types)
+        self.assertEqual(174, table["unknown"])
+        for number in ("78", "90", "6"):
             self.assertIn("**%s**" % number, text)
+        # and the parts of the 78 are on the same line as the 78, so a reader is
+        # not left with a lump: 3 the SDK exports, 36 the model's own (35 by
+        # rule, 1 named), 36 protocol methods, 3 a name that belongs elsewhere
+        for number in ("3", "36", "35", "1"):
+            self.assertIn("**" + number + "**", text)
 
     def test_the_open_doubts_are_the_probes(self):
         import sys

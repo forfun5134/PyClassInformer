@@ -2665,6 +2665,48 @@ def model_name_routes(sdk):
             if key.count(".") == 1 and not key.rsplit(".", 1)[-1].startswith("_")]
 
 
+#: How a callable the SDK documents nowhere is still accounted for.  Round 223
+#: asked the 41 names the summary called "neither the Python layer nor a header
+#: mentions" what each of them *was*, and three answers came back: three the SDK
+#: exports by name (its export list has them, and no header or Python file states
+#: a signature -- the same list `check_surface()` trusts), thirty-five the model's
+#: own by one of the three rules below, and three public names on an SDK type
+#: that only a sentence can explain.
+OWN_RULES = (
+    ("mock", "a knob for the tests: `MOCK_`/`_MOCK_` in the name"),
+    ("private", "a private helper of the model: the name starts with `_`"),
+    ("private-class", "a member of a private class of the model, `_StdDirtree`"),
+)
+
+#: the model's own public names on an SDK type that no rule reaches, one each
+OWN_CALLABLES = {
+    "ida_typeinf.udt_type_data_t.append":
+        "the model's own list-like append, which is how the mock builds a "
+        "`udt_type_data_t` (`ida_typeinf.py:329`); the SDK's `udt_type_data_t` "
+        "is a `qvector` typedef and exports `add_member()`, no `append`",
+}
+
+
+def own_callable(key):
+    """``(rule, why)`` for a callable the SDK documents nowhere, else ``(None, None)``.
+
+    A name the SDK's export list has is not one of these: it is `listed`, and the
+    model's spelling of it is the SDK's own (round 223).
+    """
+    parts = key.split(".")
+    short = parts[-1]
+    owner = parts[-2] if len(parts) > 2 else ""
+    if "MOCK_" in key:
+        return OWN_RULES[0][0], OWN_RULES[0][1]
+    if short.startswith("_"):
+        return OWN_RULES[1][0], OWN_RULES[1][1]
+    if owner.startswith("_"):
+        return OWN_RULES[2][0], OWN_RULES[2][1]
+    if key in OWN_CALLABLES:
+        return "named", OWN_CALLABLES[key]
+    return None, None
+
+
 def check_signatures(sdk, verbose=False):
     """Does the model accept the arguments the SDK's *documented* signature takes?
 
@@ -2677,6 +2719,9 @@ def check_signatures(sdk, verbose=False):
     """
     signatures = harvest_signatures(sdk)
     wrappers = wrapper_signatures(sdk)
+    #: the SDK's own registry of exported names -- the source `check_surface()`
+    #: already decides "the SDK has this name" with (round 223)
+    exported = sdk.brief()
     compared, required_diff, name_diff, unknown, swig = 0, [], [], [], []
     declared, declared_diff = [], []
     legacy_compared, narrow = [], []
@@ -2715,12 +2760,21 @@ def check_signatures(sdk, verbose=False):
                                           declarations, reason))
                 continue
             short = key.rsplit(".", 1)[-1]
+            # A protocol method and a name documented elsewhere keep their own
+            # label: the export list has them too, and what tells a reader
+            # something is that SWIG gives the one its shape and that the SDK
+            # spells the other in another module.
             if short.startswith("__") and short.endswith("__"):
                 kind = "protocol"
             elif short in mentioned:
                 kind = "elsewhere"
+            elif key in exported:
+                # the SDK exports the name; it is the silence of the headers and
+                # the Python layer that is unexplained, not the name (round 223)
+                kind = "listed"
             else:
-                kind = "never"
+                rule, _why = own_callable(key)
+                kind = "own" if rule else "unclassified"
             unknown.append((key, where, kind))
             continue
         if not signature[0] and signature[2]:
@@ -2742,6 +2796,10 @@ def check_signatures(sdk, verbose=False):
         elif names[:len(sdk_names)] != sdk_names[:len(names)]:
             name_diff.append((key, where, names, sdk_names))
     kinds = [kind for _key, _where, kind in unknown]
+    own_by_rule = sum(1 for key, _where, kind in unknown
+                      if kind == "own" and own_callable(key)[0] != "named")
+    own_named = sum(1 for key, _where, kind in unknown
+                    if kind == "own" and own_callable(key)[0] == "named")
     by_wrapper = sum(1 for _k, _w, route, _d in declared if route == "wrapper")
     by_class = sum(1 for _k, _w, route, _d in declared if route == "class")
     print("signatures: %d callables in the model: %d compared with a documented "
@@ -2752,15 +2810,17 @@ def check_signatures(sdk, verbose=False):
           "declared and %d of the documented with a "
           "different number of required arguments, %d with different parameter "
           "names, %d accepting fewer arguments than the SDK, %d are SWIG "
-          "`*args`, %d not resolvable (%d names neither the Python layer nor a "
-          "header mentions, %d Python protocol methods, %d a name that belongs "
-          "elsewhere)"
+          "`*args`, %d not resolvable (%d the SDK exports by name and no header "
+          "or Python file gives a signature, %d the model's own (%d by one of "
+          "three rules, %d named one by one), %d Python protocol methods, %d a "
+          "name that belongs elsewhere), and %d of them unclassified"
           % (len(_mock_definitions()), compared, len(legacy_compared),
              len(declared), by_wrapper, by_class, len(declared_diff),
              len(required_diff),
              len(name_diff), len(narrow), len(swig),
-             len(unknown), kinds.count("never"), kinds.count("protocol"),
-             kinds.count("elsewhere")))
+             len(unknown), kinds.count("listed"), kinds.count("own"),
+             own_by_rule, own_named, kinds.count("protocol"),
+             kinds.count("elsewhere"), kinds.count("unclassified")))
     for key, where, route, names, required, shape, reason in declared_diff:
         print("  ! %-34s %-22s %s: model takes %d, requires %d -- %s"
               % (key, where, route, len(names), required, reason))
@@ -2791,12 +2851,22 @@ def check_signatures(sdk, verbose=False):
                   % (key, where, route,
                      ", ".join(str(shape[:3]) for shape in declarations[:3])))
         for key, where, kind in unknown:
+            if kind == "own":
+                why = own_callable(key)[1]
+            elif kind == "listed":
+                why = ("the export list has the name; no header or Python file "
+                       "states a signature")
+            elif kind == "protocol":
+                why = "a Python protocol method: no signature is documented"
+            elif kind == "elsewhere":
+                why = "the name is documented, with another signature"
+            else:
+                why = "NOT ACCOUNTED FOR: the SDK does not export it, no rule owns it"
             print("  %s %-34s %-22s %s"
-                  % ({"never": "?", "protocol": "~", "elsewhere": ">"}[kind], key, where,
-                     {"never": "no documented signature",
-                      "protocol": "a Python protocol method: no signature is documented",
-                      "elsewhere": "the name is documented, with another signature"}[kind]))
-    return 1 if (required_diff or nowhere or declared_diff) else 0
+                  % ({"listed": "+", "own": "=", "protocol": "~", "elsewhere": ">",
+                      "unclassified": "!"}[kind], key, where, why))
+    return 1 if (required_diff or nowhere or declared_diff
+                 or kinds.count("unclassified")) else 0
 
 
 # --------------------------------------------------------------------------

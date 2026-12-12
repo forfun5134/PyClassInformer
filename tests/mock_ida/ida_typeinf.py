@@ -152,9 +152,6 @@ class udm_t(object):
         self.repr = vrepr
         return True
 
-    def is_varmember(self):
-        return False
-
     #: a base class is a member too: IDA stores inheritance that way, so
     #: ``get_udt_details()`` returns the base classes together with the fields
     def is_baseclass(self):
