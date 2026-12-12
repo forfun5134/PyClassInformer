@@ -18,6 +18,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+TOOLS_DIR = os.path.join(ROOT, "tools")
 
 #: what a scope can be: a name imported in one is used if it is loaded in it or
 #: in a scope nested inside it (a function body uses the module's imports)
@@ -664,6 +665,70 @@ class TestTheTestsSectionFiveNames(unittest.TestCase):
         complaints = five_test_complaints(broken, self.tests)
         self.assertEqual(1, len(complaints), complaints)
         self.assertIn("past the end of test_rtti.py", complaints[0][1])
+
+
+class TestTheMutationsOfSectionFive(unittest.TestCase):
+    """Move each number of §5, and the row's own test has to notice (round 225).
+
+    Round 218 asked whether the test each row names is still *there*.  A test
+    can be there and not hold the number: the row for the alignment mask named
+    a test that wrote a locator pointer whose low bits were ``10``, which ``& 3``
+    and ``& 7`` both refuse, so the mask could have been the wrong one and the
+    test would have gone on passing.  ``tools/bounds_check.py`` is the table of
+    24 mutations that answers it -- 22 rows must go red, and the two whose rows
+    say no test reads the number must stay green -- and ``check`` (the table
+    against the tree and against §5, no test run) is what these tests call.
+    """
+
+    def setUp(self):
+        import sys
+        sys.path.insert(0, TOOLS_DIR)
+        import bounds_check
+        self.bounds_check = bounds_check
+
+    def test_the_table_holds_the_tree(self):
+        self.assertEqual([], self.bounds_check.problems(ROOT))
+
+    def test_every_row_of_the_table_has_a_mutation(self):
+        self.assertEqual(24, len(self.bounds_check.CASES))
+        self.assertEqual(24, len(self.bounds_check.rows(ROOT)))
+
+    def test_only_the_two_cosmetic_rows_are_meant_to_survive(self):
+        survivors = [case.title for case in self.bounds_check.CASES
+                     if case.expect == "survives"]
+        self.assertEqual(["a column width", "the 78-column rule"], survivors)
+
+    def test_a_site_line_that_no_longer_holds_its_literal_is_refused(self):
+        import shutil
+        import tempfile
+        folder = tempfile.mkdtemp(prefix="bounds-teeth-")
+        try:
+            shutil.copytree(ROOT, os.path.join(folder, "tree"),
+                            ignore=shutil.ignore_patterns(".git", "__pycache__",
+                                                          "*.pyc"))
+            dirty = os.path.join(folder, "tree", "pyclassinformer", "pci_utils.py")
+            text = read(dirty).replace("return (colptr & 3) == 0",
+                                       "return (colptr & 3) == 1", 1)
+            with open(dirty, "w") as handle:
+                handle.write(text)
+            complaints = self.bounds_check.problems(os.path.join(folder, "tree"))
+            self.assertEqual(1, len(complaints), complaints)
+            self.assertIn("does not say", complaints[0])
+            self.assertIn("pci_utils.py:554", complaints[0])
+            # and a row taken out of §5 leaves a case with no row
+            table = os.path.join(folder, "tree", "docs", "inventory.md")
+            doc = read(table)
+            start = doc.index("| `128` |")
+            end = doc.index("\n", start) + 1
+            with open(table, "w") as handle:
+                handle.write(doc[:start] + doc[end:])
+            complaints = self.bounds_check.problems(os.path.join(folder, "tree"))
+            self.assertEqual(2, len(complaints), complaints)
+            self.assertTrue(any("§5 no longer names" in _ for _ in complaints),
+                            complaints)
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
 
 
 class TestTheValuesOfSectionFive(unittest.TestCase):

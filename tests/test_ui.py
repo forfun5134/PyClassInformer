@@ -2063,6 +2063,28 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         self.assertEqual(self.plugin.WATCH_INTERVAL_MS, timer.callback())
         self.assertEqual(1000, self.plugin.WATCH_INTERVAL_MS)
 
+    def test_the_watch_looks_ten_times_and_then_stops(self):
+        """``WATCH_LOOKS``: ten looks at one a second, and the tenth is the last.
+
+        The test above pins the *interval*; the *count* had nothing.  A watch
+        built the plain way carries the constant as a default argument, so
+        nothing said what the number was, and the timer would have stopped a
+        look early or late without a word.  What it waits for is one event --
+        IDA collecting the plugin object of an older copy -- and a load is over
+        long before ten seconds are up, so the ninth look still asks to be
+        called again and the tenth does not.
+        """
+        watch = self.plugin._entry_watch_t(self.entry)
+        self.assertEqual(10, self.plugin.WATCH_LOOKS)
+        self.assertEqual(self.plugin.WATCH_LOOKS, watch.looks)
+        try:
+            for look in range(1, 10):
+                self.assertEqual(self.plugin.WATCH_INTERVAL_MS, watch.tick(),
+                                 "look %d of ten still asks for another" % (look,))
+            self.assertEqual(-1, watch.tick(), "the tenth look is the last")
+        finally:
+            watch.stop()
+
     def test_a_watch_of_an_older_load_leaves_a_newer_one_alone(self):
         """A tick can land after a newer load has registered the entries.
 
