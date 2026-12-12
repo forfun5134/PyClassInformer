@@ -83,7 +83,7 @@ class Case(object):
 CASES = (
     # 1 -- the folder name cut
     Case("`mc_tree.MAX_FOLDER_NAME`", "MAX_FOLDER_NAME 240",
-         [("pyclassinformer/mc_tree.py", 63, "MAX_FOLDER_NAME = 240",
+         [("pyclassinformer/mc_tree.py", 64, "MAX_FOLDER_NAME = 240",
            "MAX_FOLDER_NAME = 200")],
          ["test_ui"]),
     # 2 -- the slots read from one vftable
@@ -134,24 +134,24 @@ CASES = (
          ["test_utils", "test_rtti"]),
     # 10 -- the bit-to-byte unit, at all four sites that convert
     Case("the bit-to-byte unit of a member offset", "bits to bytes",
-         [("pyclassinformer/ida_compat.py", 326, '"offset", 0) // 8',
+         [("pyclassinformer/ida_compat.py", 342, '"offset", 0) // 8',
            '"offset", 0) // 4'),
-          ("pyclassinformer/ida_compat.py", 1040, "* 8", "* 4"),
-          ("pyclassinformer/ida_compat.py", 1102, "udm.offset // 8",
+          ("pyclassinformer/ida_compat.py", 1056, "* 8", "* 4"),
+          ("pyclassinformer/ida_compat.py", 1118, "udm.offset // 8",
            "udm.offset // 4"),
           ("pyclassinformer/pci_utils.py", 595, "member.offset // 8",
            "member.offset // 4")],
          ["test_ida_compat", "test_rtti", "test_utils"]),
     # 11 -- the two decimal digits of the SDK version
     Case("`ida_compat.get_ida_version()`", "the version digits",
-         [("pyclassinformer/ida_compat.py", 158,
+         [("pyclassinformer/ida_compat.py", 174,
            "return (ver // 100, (ver % 100) // 10)",
            "return (ver // 1000, (ver % 100) // 100)")],
          ["test_ida_compat"]),
     # 12 -- the nine column widths: presentation, and the row says no test
     # reads one, so the mutation has to leave the suite green
     Case("the tree's column list", "a column width",
-         [("pyclassinformer/mc_tree.py", 33, '"EA",         15',
+         [("pyclassinformer/mc_tree.py", 34, '"EA",         15',
            '"EA",         14')],
          ["test_ui"], expect="survives",
          why="a width is the chooser's layout and no reader depends on it"),
@@ -164,7 +164,7 @@ CASES = (
     Case("`MAX_WARNINGS` in two modules", "MAX_WARNINGS 5",
          [("pyclassinformer/pci_port.py", 153, "MAX_WARNINGS = 5",
            "MAX_WARNINGS = 2"),
-          ("pyclassinformer/method_classifier.py", 198, "MAX_WARNINGS = 5",
+          ("pyclassinformer/method_classifier.py", 199, "MAX_WARNINGS = 5",
            "MAX_WARNINGS = 2")],
          ["test_port", "test_ui"]),
     # 15 -- the cosmetic rule above a class's dump: the row says no test reads
@@ -213,7 +213,7 @@ CASES = (
          ["test_ui"]),
     # 23 -- the four member kinds
     Case("`ida_compat.MEMBER_DWORD`", "the four member kinds",
-         [("pyclassinformer/ida_compat.py", 110, "MEMBER_STRLIT = 3",
+         [("pyclassinformer/ida_compat.py", 126, "MEMBER_STRLIT = 3",
            "MEMBER_STRLIT = 2")],
          ["test_ida_compat", "test_rtti"]),
     # 24 -- the inheritance bits
@@ -235,7 +235,7 @@ CASES = (
 #: them is allowed to survive, because no row of §5 says its edge is untested.
 EDGES = (
     Case("`mc_tree.MAX_FOLDER_NAME`", "a name of exactly 240",
-         [("pyclassinformer/mc_tree.py", 84,
+         [("pyclassinformer/mc_tree.py", 85,
            "if len(name) > MAX_FOLDER_NAME:", "if len(name) >= MAX_FOLDER_NAME:")],
          ["test_ui"], expect="same",
          why="`name[:240]` of a 240 character name is that name, so `name !="
@@ -276,7 +276,7 @@ EDGES = (
            'if counters["hierarchy_differs"] < MAX_WARNINGS:')],
          ["test_port"]),
     Case("`MAX_WARNINGS` in two modules", "the classifier's fifth",
-         [("pyclassinformer/method_classifier.py", 214,
+         [("pyclassinformer/method_classifier.py", 215,
            "if count <= MAX_WARNINGS:", "if count < MAX_WARNINGS:")],
          ["test_ui"]),
     Case("`pci_annotate.MAX_ROLES`", "exactly three roles",

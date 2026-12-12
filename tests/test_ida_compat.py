@@ -1285,7 +1285,7 @@ class TestAMenuEntryThatIsHalfThere(CompatTestCase):
                       ida_kernwin.MENU_ATTACHMENTS)
 
     def test_a_name_that_never_registered_never_reaches_the_attach(self):
-        """The other side of ``if registered:`` (ida_compat.py:707) cannot be taken.
+        """The other side of ``if registered:`` (ida_compat.py:723) cannot be taken.
 
         A first ``register_action()`` that answers False is tried again once
         after the take-back, and a second False returns before the attach -- so
@@ -1675,7 +1675,7 @@ class TestWhatTheCompatibilityLayerSaysWhenIDAHasNothing(CompatTestCase):
     usually "the plugin carries on".  A line like that never fails loudly, so
     nothing had ever made it answer.  The module is at 99% now, and the two
     branch sides that are left cannot be taken at all -- the tests below say
-    why, one for each (``ida_compat.py:707`` and ``:992``).
+    why, one for each (``ida_compat.py:723`` and ``:992``).
     """
 
     def test_a_type_that_is_not_a_udt_has_no_bases(self):

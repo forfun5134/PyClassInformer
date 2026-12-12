@@ -2337,10 +2337,10 @@ def shape_verdict(parameters, required, sdk_parameters, sdk_required):
 #: package does mention now is stale.
 OWN = {
     "pci_chooser_t.get_hierarychy":
-        "kept for backwards compatibility (pci_chooser.py:322): an API of the "
+        "kept for backwards compatibility (pci_chooser.py:325): an API of the "
         "chooser that a script outside this repository may still call",
     "pci_chooser_t.get_hierarychy_order":
-        "the same, one line below (pci_chooser.py:327)",
+        "the same, one line below (pci_chooser.py:330)",
 }
 
 

@@ -12,6 +12,7 @@ ida_idaapi.require("pyclassinformer.msvc_rtti")
 ida_idaapi.require("pyclassinformer.dirtree_utils")
 import pyclassinformer.dirtree_utils as dirtree_utils
 import pyclassinformer.ida_compat as ida_compat
+import pyclassinformer.get_func_colors as get_func_colors
 import pyclassinformer.msvc_rtti as msvc_rtti
 import pyclassinformer.pci_utils as pci_utils
 
@@ -198,7 +199,8 @@ TREE_FLAGS = (_kernwin_flag("CH_HAS_DIRTREE") | _kernwin_flag("CH_TM_FULL_TREE")
 class mc_tree_t(ida_kernwin.Choose):
 
     def __init__(self, title, data, base_class_paths, icon=-1,
-                 libcolor=0xffffffe9, defcolor=0xffffffff):
+                 libcolor=get_func_colors.DEFAULT_LIB_COLOR,
+                 defcolor=get_func_colors.DEFAULT_GEN_COLOR):
         self.dirspec = my_dirspec_t(self)
         self.dirtree = ida_dirtree.dirtree_t(self.dirspec)
 
@@ -539,7 +541,8 @@ class mc_tree_t(ida_kernwin.Choose):
 
 
 def show_mc_tree_t(data, paths, icon=-1, modal=False,
-                   libcolor=0xffffffe9, defcolor=0xffffffff):
+                   libcolor=get_func_colors.DEFAULT_LIB_COLOR,
+                   defcolor=get_func_colors.DEFAULT_GEN_COLOR):
     tree = mc_tree_t("[MethodClassifier] " + msvc_rtti.plural(len(data), "vftable"),
                      data, paths, icon,
                      libcolor=libcolor, defcolor=defcolor)

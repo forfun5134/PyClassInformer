@@ -96,6 +96,22 @@ class SaidOnce(object):
 
 
 # --------------------------------------------------------------------------
+# The width of a pointer
+# --------------------------------------------------------------------------
+#: The width of a pointer in a database of each bitness (round 228).  It was
+#: written at three places -- twice in ``create_struct()`` and twice in
+#: ``pci_utils.utils.__init__`` -- and a database whose pointers changed size
+#: would have found one of them unchanged.  Both modules read it here now.
+PTR_SIZE_32 = 4
+PTR_SIZE_64 = 8
+
+
+def ptr_size(x64):
+    """The width of a pointer: eight bytes in a 64-bit database, four in a 32-bit."""
+    return PTR_SIZE_64 if x64 else PTR_SIZE_32
+
+
+# --------------------------------------------------------------------------
 # Member kinds used by the RTTI structure description
 # --------------------------------------------------------------------------
 #: A 4 byte integer (signature, offset, cdOffset, numBaseClasses, mdisp, ...)
@@ -957,7 +973,7 @@ def _create_struct_legacy(name, members, x64):
         return None
 
     ptr_type = ida_bytes.FF_QWORD if x64 else ida_bytes.FF_DWORD
-    ptr_size = 8 if x64 else 4
+    width = ptr_size(x64)
 
     refused = []
     for m in members:
@@ -968,7 +984,7 @@ def _create_struct_legacy(name, members, x64):
                                         ida_bytes.FF_DATA | ida_bytes.FF_DWORD, -1, 4)
         elif kind == MEMBER_PTR_FULL:
             code = idc.add_struc_member(sid, mname, -1,
-                                        ida_bytes.FF_DATA | ptr_type, -1, ptr_size)
+                                        ida_bytes.FF_DATA | ptr_type, -1, width)
         elif kind == MEMBER_PTR:
             # FF_0OFF: an offset member.  For such a member the ``typeid``
             # argument is the offset *base* (idc.py:4200), not a type - a base

@@ -255,7 +255,7 @@ class TestIDACompat(unittest.TestCase):
         self.assertEqual(ida_compat.get_struct_tid("does_not_exist"), ida_compat.ida_idaapi.BADADDR)
 
     def test_a_struct_info_says_what_it_is(self):
-        """``StructInfo.__repr__`` (``ida_compat.py:241``) had never been called.
+        """``StructInfo.__repr__`` (``ida_compat.py:257``) had never been called.
 
         Round 191 counted the definitions whose body no run has ever executed;
         this was one of the ten.  Nothing in the package calls it -- Python does
