@@ -1451,6 +1451,29 @@ class TestTheHierarchyCount(unittest.TestCase):
                 if col.name == "Derived" and not col.offset][0]
         self.assertEqual([], kept.bases)
 
+    def test_the_base_class_array_is_four_bytes_a_base_class(self):
+        """The array's size is `4 * nb_classes`, and IDA is handed that size.
+
+        One 4-byte RVA per base class: the size is what ``apply_struct()``
+        un-defines and creates the structure over, and what
+        ``collect_struct_eas()`` hands to the re-apply pass.  Moving the 4 to 8
+        left every test green -- the map was never compared with a number, so a
+        structure twice as long could be applied to the database and nothing said
+        so (round 227, found by moving each site of §5's row on its own).
+        """
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        eas = msvc_rtti.rtti_parser.collect_struct_eas(self.result)
+        seen = 0
+        for col in self.result.values():
+            bca = col.chd.bca if col.chd is not None else None
+            if bca is None:
+                continue
+            seen += 1
+            self.assertEqual(4 * col.chd.nb_classes,
+                             eas[msvc_rtti.BCA_NAME][bca.ea],
+                             "the array of %s" % (col.name,))
+        self.assertGreater(seen, 0, "no hierarchy in the image")
+
     def test_the_count_at_the_bound_is_accepted(self):
         """Exactly ``0x4000`` base classes is a hierarchy; one more is not.
 
