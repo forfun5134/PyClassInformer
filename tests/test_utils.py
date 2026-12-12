@@ -426,6 +426,32 @@ class TestPCIUtils(unittest.TestCase):
             self.assertFalse(u.is_vtable(ea))
         self.assertEqual(harness.quiet(harness.parse, img), {})
 
+    def test_the_alignment_mask_is_the_two_low_bits(self):
+        """The locator pointer is dword aligned -- two bits, not three.
+
+        A COL is a struct, so its address is a multiple of four; on a
+        32-bit database (4-byte pointers) nothing makes it a multiple of
+        eight.  The check in front of a vftable screens *that*: a stray
+        pointer with the low bits set is refused, a 4-aligned one is not.
+        The two inlined copies of these checks in the parser can only be
+        exercised negatively -- a locator that moved by four bytes cannot
+        be read -- so the mask itself is pinned here, both ways round.
+        """
+        for low_bits, wanted in ((4, True), (2, False), (1, False)):
+            def write(img, low_bits=low_bits):
+                for info in img.expected["vftables"].values():
+                    img.img.write_uint(info["col_ptr"], info["col"] | low_bits,
+                                       img.ptr_size)
+
+            img, expected = harness.build(harness.SI_CLASSES, x64=True,
+                                          extra_setup=write)
+            u = self.pci_utils.utils.get(refresh=True)
+            for ea in expected["vftables"]:
+                self.assertEqual(
+                    wanted, u.is_vtable(ea),
+                    "a locator pointer ending in %02x should %s a vftable "
+                    "(%#x)" % (low_bits, "make" if wanted else "not make", ea))
+
     def test_a_rtti_pointer_into_code_is_not_a_vftable(self):
         def into_text(img):
             for info in img.expected["vftables"].values():
