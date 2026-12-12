@@ -1749,6 +1749,102 @@ class TestTheAnswersNobodyAsked(unittest.TestCase):
         # pointer), which is where IDA puts a vftable symbol
         self.assertTrue(ida_name.get_name(vtable - 8).startswith("vtable__"))
 
+    def test_a_type_descriptor_whose_name_cannot_be_read(self):
+        """The three ``return``s of ``RTTITypeDescriptor.__init__``.
+
+        §12 called them inputs the corpus does not contain -- no sample has a
+        type descriptor with no name, an empty one or a name that is not a
+        mangling, nor a database whose structure layout is not known.  Each is a
+        database thing, and a database can be written: the bytes of a name, or
+        the layout of the structure (round 222).
+        """
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        result = harness.quiet(harness.parse, img)
+        vtable = sorted(result)[0]
+        td = img.expected["vftables"][vtable]["td"]
+        self.assertEqual("Animal", msvc_rtti.RTTITypeDescriptor(td).class_name)
+        name_off = msvc_rtti.RTTITypeDescriptor.moff("name")
+        self.assertGreater(name_off, 0)
+
+        # 1. an empty name: the string is the NULL byte and nothing else, and
+        #    the reader answers "no string" rather than ""
+        import pyclassinformer.pci_utils as pci_utils
+        img.img.write(td + name_off, b"\x00")
+        self.assertIsNone(pci_utils.utils.get().get_strlit(td + name_off))
+        self.assertIsNone(msvc_rtti.RTTITypeDescriptor(td).class_name)
+
+        # 2. a name that is not a type mangling at all
+        img.img.write(td + name_off, b"hello\x00")
+        self.assertIsNone(msvc_rtti.RTTITypeDescriptor(td).class_name)
+
+        # 3. a database whose structure layout was never read: no offsets, so
+        #    the name member has none either
+        saved = msvc_rtti.RTTITypeDescriptor.offsets
+        msvc_rtti.RTTITypeDescriptor.offsets = {}
+        try:
+            column = msvc_rtti.RTTITypeDescriptor(td)
+        finally:
+            msvc_rtti.RTTITypeDescriptor.offsets = saved
+        self.assertIsNone(column.class_name)
+        self.assertIsNone(column.mangled)
+
+    def test_a_locator_over_a_type_descriptor_with_no_name(self):
+        """``RTTICompleteObjectLocator.__init__``: not a locator after all.
+
+        A locator points at a type descriptor, and one that points at bytes which
+        do not describe a class is not a locator: the constructor returns before
+        it applies the structure, and the parse then reports the *other*
+        vftable of the image and not this one.  The bytes are written before the
+        database is opened, which is the only moment they are read (round 222).
+        """
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        first, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        self.assertEqual(2, len(harness.quiet(harness.parse, first)))
+        name_off = msvc_rtti.RTTITypeDescriptor.moff("name")
+
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True, use=False)
+        msvc_rtti._TD_CACHE.clear()
+        vtable = min(img.expected["vftables"])
+        img.img.write(img.expected["vftables"][vtable]["td"] + name_off, b"\x00")
+        img.use()
+        result = harness.quiet(harness.parse, img)
+        self.assertEqual([max(img.expected["vftables"])], sorted(result))
+
+    def test_a_section_no_longer_than_a_pointer_holds_no_rtti(self):
+        """``parse()``'s ``data_size <= u.PTR_SIZE``, asked of a real range."""
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        result = harness.quiet(harness.parse, img)
+        vtable = sorted(result)[0]
+        self.assertEqual({}, msvc_rtti.rtti_parser.parse(vtable, vtable + 8))
+        self.assertTrue(msvc_rtti.rtti_parser.parse(vtable, vtable + 64))
+
+    def test_a_path_recorded_for_another_vftable(self):
+        """``fix_offset_final()``'s ``pass``: the path is not the recorded one.
+
+        A virtual base appears in several vftables, and the path of one is not
+        the path of another; the loop compares them by name and does nothing
+        when they differ (the path is new, so it belongs to this vftable).  §12
+        called it an input the corpus lacks -- it is a structure of the
+        database's own objects, which a test can hand in (round 222).
+        """
+        import pyclassinformer.msvc_rtti as msvc_rtti
+
+        class Bcd(object):
+            def __init__(self, name, pdisp):
+                self.name = name
+                self.pdisp = pdisp
+
+        class Col(object):
+            offset = 0
+
+        array = msvc_rtti.RTTIBaseClassArray(0, 1)
+        recorded = {8: [Bcd("another class", 0)]}
+        self.assertEqual(0, array.fix_offset_final(
+            [0, 8], [Bcd("this class", 0)], 0, recorded, Col()))
+        self.assertEqual(["this class"], [bcd.name for bcd in recorded[0]])
+
     def test_an_address_with_no_name_is_not_a_pure_stub(self):
         import pyclassinformer.msvc_rtti as msvc_rtti
         harness.build(harness.SI_CLASSES, x64=True)

@@ -1056,9 +1056,9 @@ class RTTITypeDescriptor(RTTIStruc):
         # handler here for a class whose name is not UTF-8 (round 169: the one
         # that stood here could not be entered, and the coverage walk said so)
         mangled = data.decode("utf-8", "replace")
-        if not mangled:
-            return
-
+        # the empty check that stood here could not run: get_strlit() answers
+        # None where a string is empty, so mangled is never "" -- a name that
+        # decodes and does not demangle is the check below (round 222)
         demangled = demangle_rtti_name(mangled)
         if not demangled:
             return

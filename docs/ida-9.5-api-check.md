@@ -2452,7 +2452,7 @@ them was a wrong *explanation* rather than a wrong call.
     | 10 | the class folders of *Functions*/*Names*, and the tree window | ``exana``, ``mvvm``, ``mvcd`` | ``test_ui`` (the folder and tree classes) | 6.2-6.3, 6.6-6.7 |
     | 11 | library classes: the ``FUNC_LIB`` flag and the colours | automatic | ``test_utils``, ``test_colors``, ``lib_classes.json``'s own rules test | 5.7-5.8, 9.14, 9.34, 9.37 |
     | 12 | the exports: JSON, CSV, text | three menu entries and three in the list's right-click menu | ``test_report`` | 7.1-7.4 |
-    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (299) | 9.1-9.51, 9.52-9.74 open |
+    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (300) | 9.1-9.51, 9.52-9.74 open |
     | 14 | the seven menu entries, the hotkey and the toolbar | the menu bar menu, ``Alt+Shift+L``, the toolbar | ``test_ui``, ``test_qtutils`` | 9.70-9.78 |
     | 15 | every sentence the plugin says | the Output window | ``test_the_sentences`` (26), ``test_sentences_tool`` (25), items 65 and 69 | 8.1-8.13 |
     | 16 | the IDA 9.5 layer itself: the 9.5 calls, the older ones, ARM/ARM64 | all of the above | ``test_ida_9_5_api``, ``test_ida_compat``, ``test_apidocs``, ``test_sdk_check`` | every row of §1-§9 |
@@ -6986,6 +6986,32 @@ them was a wrong *explanation* rather than a wrong call.
      The figures: 2070 tests became **2081**, the section count 175 became
      **176**, and the package is two statements smaller -- **5783 / 11** (was
      5787 / 26), **2324 / 62** branches (was 2328 / 77), **99%**.
+
+177. **The last word was a word too, and one of the lines under it was a guard
+     that could not guard (round 222).**  Round 221 emptied two of the four
+     words of §12 and left `input` with seven lines, all of them described as "a
+     database the corpus does not contain".  A database is bytes, and this suite
+     writes bytes: the seven were asked one at a time, and six of them were a
+     test nobody had written.
+
+     | The line | The database the test writes | The test |
+     | --- | --- | --- |
+     | `msvc_rtti.py:1047` | a type descriptor whose name member is not in the structure's layout at all (`offsets = {}`) | the name cannot be read |
+     | `msvc_rtti.py:1064` | a name that is `hello`, not `?AVDog@@` | the name demangles to nothing |
+     | `msvc_rtti.py:1507` | a locator whose type descriptor has no name, so the parse reports the *other* vftable of the image | a locator that is not one |
+     | `msvc_rtti.py:1900` | a range of eight bytes, one pointer and no more | `rtti_parser.parse()` says `{}` |
+     | `msvc_rtti.py:1295` | a base class array whose path names a different vftable | the path is new, so nothing is compared |
+     | `pci_port.py:2306` | a plan with a `hierarchy_text` comment, previewed with `dry_run=True` | the counter says `1` |
+
+     **The seventh was not an input but dead code, and it was removed.**
+     `msvc_rtti.py:1060` was `if not mangled: return`, and `mangled` is
+     `data.decode(...)` where `data` came from `u.get_strlit()`.  That reader
+     answers `None` for an empty string -- the model's `get_strlit()` does it in
+     one place, and the empty-name test above holds it there -- so `data` is
+     never `b""`, `mangled` is never `""`, and the line could not be entered.
+     A guard that cannot guard is worse than an excuse: it looks like a check
+     and the check is in the reader.  The comment above it says so now, and the
+     suite has the test that keeps the reader's answer `None`.
 
 ## 5. The message channel (`print`)
 

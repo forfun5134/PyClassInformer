@@ -5036,6 +5036,25 @@ class TestTheShapesTheParsersWereNeverAsked(unittest.TestCase):
             ida_compat.func_start = saved
         self.assertEqual({}, counters)
 
+    def test_a_dry_run_counts_the_hierarchy_it_would_write(self):
+        """``apply_plan()``: a plan with a hierarchy comment, previewed.
+
+        The branch is the dry-run half of "write the class hierarchy": nothing
+        is written, and the counter says the run would have.  A plan is a dict,
+        so a test can hand in the one shape the corpus does not produce (a
+        class whose hierarchy differs, in a preview) -- round 222.
+        """
+        import pyclassinformer.pci_port as pci_port
+        harness.build(harness.SI_CLASSES, x64=True)
+        answer = {"matched": [{"vftable": 0x140003000, "class": "Dog", "slots": 0,
+                               "actions": [], "hierarchy_text": "Animal"}],
+                  "unmatched": []}
+        options = pci_port.port_options(comments=True)
+        counters, out = harness.capture_stdout(
+            pci_port.apply_plan, answer, options, dry_run=True)
+        self.assertEqual(1, counters["hierarchy"])
+        self.assertEqual("", out)
+
     def test_a_column_with_no_class_name_is_not_a_row(self):
         """``collect()`` leaves out what ``plan()`` would have to call unnamed.
 
