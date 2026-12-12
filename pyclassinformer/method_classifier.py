@@ -4,6 +4,7 @@ import ida_name
 import idautils
 
 import pyclassinformer.ida_compat as ida_compat
+import pyclassinformer.get_func_colors as get_func_colors
 
 tree_categorize = True
 try:
@@ -343,7 +344,8 @@ def get_base_classes(data):
 
 
 def method_classifier(data, config=None, icon=-1,
-                      libcolor=0xffffffe9, defcolor=0xffffffff):
+                      libcolor=get_func_colors.DEFAULT_LIB_COLOR,
+                      defcolor=get_func_colors.DEFAULT_GEN_COLOR):
     if config is None:
         config = pci_config.pci_config()
 

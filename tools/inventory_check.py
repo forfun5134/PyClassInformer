@@ -638,7 +638,7 @@ ACCOUNTED.update({
         "is built from.",
     ("strings", "pyclassinformer/msvc_rtti.py", "'user'"):
         "``library_state()`` answers it (msvc_rtti.py:780) and ``ida_compat`` "
-        "asks the same word of a name's source (ida_compat.py:535): two "
+        "asks the same word of a name's source (ida_compat.py:551): two "
         "vocabularies that share it, kept apart by which function answers.",
     ("strings", "pyclassinformer/pci_port.py", "'class'"):
         "``class_path_kind()``'s answer for a name path that names a class, "

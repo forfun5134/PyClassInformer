@@ -395,12 +395,12 @@ class utils(object):
         if self.x64:
             self.PTR_TYPE = ida_bytes.FF_QWORD
             self.REF_OFF = ida_nalt.REF_OFF64
-            self.PTR_SIZE = 8
+            self.PTR_SIZE = ida_compat.ptr_size(self.x64)
             self.get_ptr = ida_bytes.get_64bit
         else:
             self.PTR_TYPE = ida_bytes.FF_DWORD
             self.REF_OFF = ida_nalt.REF_OFF32
-            self.PTR_SIZE = 4
+            self.PTR_SIZE = ida_compat.ptr_size(self.x64)
             self.get_ptr = ida_bytes.get_32bit
 
         # ARM (32 bit) stores the Thumb state in the lowest bit of function

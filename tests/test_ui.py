@@ -977,7 +977,7 @@ class TestThePathsNoRunHadTaken(unittest.TestCase):
         """A caller that passes data from an older version has no ``refeas``.
 
         ``method_classifier.get_ref_funcs()`` then asks the database for the data
-        references to the vftable -- the branch (`method_classifier.py:89-97`)
+        references to the vftable -- the branch (`method_classifier.py:90-97`)
         that no run had ever executed: the two call sites and the one test that
         read it all pass a parse result, whose ``refeas`` is there.
         """

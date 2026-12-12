@@ -621,9 +621,9 @@ them was a wrong *explanation* rather than a wrong call.
 
     | Deprecated call | Header | Where it survives | Verdict |
     | --- | --- | --- | --- |
-    | `ida_funcs.get_func` | funcs.hpp:326, "use `get_func_start()` or `get_func_entry_info()`" | `ida_compat.func_start()` (ida_compat.py:471) and the two comment helpers (ida_compat.py:373, ida_compat.py:388) | **fallback** -- 9.5 takes `get_func_start()` (:822); round 69 moved the last 13 call sites onto the helper, because every one of them only ever wanted `func_t.start_ea` or to know whether there is a function at the address |
-    | `ida_funcs.get_func_cmt` | funcs.hpp:392 | `ida_compat.get_func_comment` (ida_compat.py:374) | **fallback** -- `get_func_cmt_ea()` (:958) when it exists |
-    | `ida_funcs.set_func_cmt` | funcs.hpp:403 | `ida_compat.set_func_comment` (ida_compat.py:389) | **fallback** -- `set_func_cmt_ea()` (:968) |
+    | `ida_funcs.get_func` | funcs.hpp:326, "use `get_func_start()` or `get_func_entry_info()`" | `ida_compat.func_start()` (ida_compat.py:487) and the two comment helpers (ida_compat.py:389, ida_compat.py:404) | **fallback** -- 9.5 takes `get_func_start()` (:822); round 69 moved the last 13 call sites onto the helper, because every one of them only ever wanted `func_t.start_ea` or to know whether there is a function at the address |
+    | `ida_funcs.get_func_cmt` | funcs.hpp:392 | `ida_compat.get_func_comment` (ida_compat.py:390) | **fallback** -- `get_func_cmt_ea()` (:958) when it exists |
+    | `ida_funcs.set_func_cmt` | funcs.hpp:403 | `ida_compat.set_func_comment` (ida_compat.py:405) | **fallback** -- `set_func_cmt_ea()` (:968) |
     | `ida_funcs.getn_func` | funcs.hpp:343 | `get_func_colors.get_func_ea` (get_func_colors.py:62) | **fallback** -- `get_func_ea_by_num()` (:865) |
     | `ida_segment.getseg` | segment.hpp:989 | `pci_utils.get_segment_at` (pci_utils.py:79) | **fallback** -- `get_segment_info()` (:1012) |
     | `ida_segment.getnseg` | segment.hpp:1038 | `pci_utils.get_segment_by_num` (pci_utils.py:89) | **fallback** -- `get_segment_info_by_num()` (:1048) |
@@ -723,7 +723,7 @@ them was a wrong *explanation* rather than a wrong call.
 | `ida_kernwin.Choose.__init__(popup_names)` | The model's choosers are initialised by the plugin's subclass. | harmless |
 | `ida_kernwin.Choose.Show(modal)` | The model runs `OnGetSize`/`OnGetLine` directly instead of opening a dialog. | harmless |
 | `ida_kernwin._MOCK_Radio.selected(value)` | The SDK's own setter ignores its argument: writing a radio item *selects* it (py_kernwin_askform.py:387-393). The model has to ignore it too, or the dialog's `alldata.selected = False` would be an answer the SDK has no room for (§99, round 154). | harmless -- the model is more faithful for it |
-| `ida_dirtree.dirspec_t.rename_inode(inode, newname)` | The plugin's own `dirspec_t` (`mc_tree.py:97`) overrides it; the mock base answers `True`. | harmless |
+| `ida_dirtree.dirspec_t.rename_inode(inode, newname)` | The plugin's own `dirspec_t` (`mc_tree.py:98`) overrides it; the mock base answers `True`. | harmless |
 | `ida_dirtree._StdDirtree.chdir(path)` | This fake keeps folders in `self.folders` and finds them by `_path()`, so no working directory is needed. | harmless inside the fake; a test of `chdir()` itself would be blind |
 | `ida_dirtree._StdDirtree.link(inode)` | Same fake: an entry's folder comes from `_path()`, not from `cwd`. | harmless inside the fake |
 | `ida_bytes.get_bytes(gmb_flags)` | The fixture image is fully readable, so `GMB_READALL`'s "`None` if not all bytes could be read" cannot happen here. | blind spot for the failure mode; every caller checks the length it got back |
@@ -735,7 +735,7 @@ them was a wrong *explanation* rather than a wrong call.
 | `ida_name.demangle_name(disable_mask, demangle)` | The mini demangler always does the full job, and the plugin passes `0` (`DQT_FULL`). | harmless for the plugin's call; a `DQT_COMPILER` caller would get the wrong answer |
 | `ida_search.find_data(flags)` | The model always searches down, which is what the plugin used to ask for. | harmless in that direction; `SEARCH_UP` would be wrong |
 | `idautils.XrefsFrom(flags)` | `XREF_EXACT` (9.5) decides what a pointer to a *Thumb* function means, and the model has no Thumb code. | blind spot; the plugin passes the flag anyway, so a 9.5 database is where it gets tested (§7) |
-| `ida_typeinf.apply_tinfo(flags)` | `TINFO_DEFINITE` makes IDA refuse a type it is not sure fits; the model applies it. The plugin passes the flag (`ida_compat.py:747`). | **blind spot**: a test cannot show IDA refusing, and the plugin treats `False` as "not applied" and reports it |
+| `ida_typeinf.apply_tinfo(flags)` | `TINFO_DEFINITE` makes IDA refuse a type it is not sure fits; the model applies it. The plugin passes the flag (`ida_compat.py:763`). | **blind spot**: a test cannot show IDA refusing, and the plugin treats `False` as "not applied" and reports it |
 | `ida_typeinf.tinfo_t.create_udt(decl_type)` | Only structs are modelled -- there is no union or enum declaration type. | harmless |
 | `ida_typeinf.tinfo_t.set_udm_type(etf_flags)` | `ETF_*` decides how existing type references are rewritten; the model just replaces the member's type. | harmless |
 | `ida_typeinf.tinfo_t.find_udm(strmem_flags)` | The flag changes how a member *string* is matched; the model matches by name. | harmless |
@@ -1010,7 +1010,7 @@ them was a wrong *explanation* rather than a wrong call.
     The alias case is what a `def` scan misses: `idc.jumpto` is not a function
     in `python/idc.py`, it is one line at :573 -- `jumpto = ida_kernwin.jumpto`
     -- and the plugin called it twice, through `ida_compat.jump_to()` now
-    (mc_tree.py:34, pci_chooser.py:36). The first draft of this round's scan said it was
+    (mc_tree.py:35, pci_chooser.py:37). The first draft of this round's scan said it was
     missing; the parser that reads assignment targets says it is there. Round 90
     followed the alias to its home: the function is `jumpto(ea_t, int, int)`
     (kernwin.hpp:5337), the model defines it in `ida_kernwin` and leaves `idc`
@@ -1030,7 +1030,7 @@ them was a wrong *explanation* rather than a wrong call.
     (kernwin.hpp:1424, and `api_contents.brief` lists it under `ida_kernwin`);
     `ida_idaapi` has never had it. The mock had **both** -- the real one at
     `tests/mock_ida/ida_kernwin.py`, line 136, which the plugin uses
-    (ida_compat.py:102) and the tests patch, and an unused copy on the wrong
+    (ida_compat.py:118) and the tests patch, and an unused copy on the wrong
     module. It was not harmless: it was one of the 151 names
     `signatures` reported as "the Python layer never mentions", i.e. it sat in
     the one bucket where an invented name and an undocumented one look the
@@ -2054,7 +2054,7 @@ them was a wrong *explanation* rather than a wrong call.
       entries, whether or not they were the ones that were gone.  The repair
       uses `_put_back_export_actions()` and `_put_back_port_actions()`, plain
       imports of modules the load has already reloaded, with the set
-      (`register_export_actions(register=True, only={...})`, pci_chooser.py:70;
+      (`register_export_actions(register=True, only={...})`, pci_chooser.py:71;
       the port twin at pci_port.py:2566).
     * a step that raises is said once per distinct failure, not once per pass,
       and it stops neither the other steps nor the next pass.
@@ -2387,7 +2387,7 @@ them was a wrong *explanation* rather than a wrong call.
       ``except`` lines of ``init()`` (``pyclassinformer_plugin.py:832`` and
       ``:842``), the note of a session without ``ida_dirtree``
       (``pci_config.py:142``), the three folder sentences
-      (``method_classifier.py:167``, ``:179`` and ``:388``), and the two
+      (``method_classifier.py:168``, ``:179`` and ``:388``), and the two
       structure failures (``msvc_rtti.py:984`` and ``:1922``).  Coverage went
       from 374 missed statements to 355 at 5381, still 93 % of the whole.
 
@@ -3839,9 +3839,9 @@ them was a wrong *explanation* rather than a wrong call.
       added later is covered the day it is added), and asks for the name where
       the document put it: an attribute of that module, or a method of a class
       the module defines -- the document writes ``pci_chooser.OnPopup()`` for a
-      method, which is where a reader would look for it.  It is 133 names over 16
+      method, which is where a reader would look for it.  It is 138 names over 16
       modules today (17 in the README, 86 in this document, 3 in
-      `docs/real-ida-checks.md`, 27 in `docs/inventory.md`), and the failure
+      `docs/real-ida-checks.md`, 32 in `docs/inventory.md`), and the failure
       names the line:
       "ida-9.5-api-check.md:1610 names pyclassinformer.run(), which
       pyclassinformer/pyclassinformer.py does not have".  Those five numbers are
@@ -4515,7 +4515,7 @@ them was a wrong *explanation* rather than a wrong call.
      The third rule found this repository's two oldest loose ends on its first
      run.  "The dock rows of `real-ida-checks.md`" pointed at a file rather than
      at a row (the row is 9.68), and "a real binary where two prefixes fit"
-     pointed at nothing at all: `method_classifier.py:241` names a class after
+     pointed at nothing at all: `method_classifier.py:242` names a class after
      the longest prefix that matches a symbol, and no row asked what the guess
      picks when two prefixes fit.  Row 9.90 now does, with the expected answer
      (`FooBar`, not `Foo`) and the shape of the binary that asks it.
@@ -4532,8 +4532,8 @@ them was a wrong *explanation* rather than a wrong call.
 
      | Handler | How it was settled |
      | --- | --- |
-     | `method_classifier.py:13` -- no `ida_dirtree` (IDA 7.4/7.5) | `tree_categorize` is `False`, held by loading the module again with the module blocked |
-     | `method_classifier.py:16` -- no `dirtree_t.find_entry()` (7.6) | `tree_categorize` is `False`, held the same way with the method deleted from the mock's class |
+     | `method_classifier.py:14` -- no `ida_dirtree` (IDA 7.4/7.5) | `tree_categorize` is `False`, held by loading the module again with the module blocked |
+     | `method_classifier.py:17` -- no `dirtree_t.find_entry()` (7.6) | `tree_categorize` is `False`, held the same way with the method deleted from the mock's class |
      | `pyclassinformer_plugin.py:1149` -- a teardown step raises | the other four steps still run and the menu still goes away |
      | `pyclassinformer_plugin.py:1154` -- `free_custom_icon()` refuses | nothing is reported, and the teardown finishes |
      | `msvc_rtti.py:1056` -- `data.decode("utf-8", "replace")` raises | **removed**: `bytes.decode()` with `errors="replace"` cannot fail on the bytes, only on a bad encoding *name*, and the name is a literal |
@@ -5296,8 +5296,8 @@ them was a wrong *explanation* rather than a wrong call.
 140. **Two colours written twice (round 190).** ``DEFAULT_GEN_COLOR`` and
      ``DEFAULT_LIB_COLOR`` are named once (`get_func_colors.py:11-12`) and
      spelled again as decimal literals in five default arguments of four other
-     modules (`mc_tree.py:222`, `:559`, `method_classifier.py:346`,
-     `pci_chooser.py:252`, `:429`).  The copies agree, and the *reason* they are
+     modules (`mc_tree.py:224`, `:559`, `method_classifier.py:347`,
+     `pci_chooser.py:253`, `:429`).  The copies agree, and the *reason* they are
      copies is worth writing down: a signature cannot ask the session whether the
      theme is dark, so the default is the **light** colour, chosen per session
      only by ``default_colors()`` -- which is what the plugin's own callers pass
@@ -6047,7 +6047,7 @@ them was a wrong *explanation* rather than a wrong call.
      helper the class or another module calls), two are Python protocol methods
      (`__del__`, which the interpreter calls), and two are the chooser's
      `get_hierarychy()` and `get_hierarychy_order()`, kept for backwards
-     compatibility since their own comment says so (`pci_chooser.py:322`) and
+     compatibility since their own comment says so (`pci_chooser.py:325`) and
      called by nothing in this tree: the first two entries of `OWN`, with that
      reason.  Fifteen class attributes, five of them the fields the kernel reads
      (`flags`, `comment`, `wanted_name`, `wanted_hotkey`, `help`), which is why
@@ -6233,7 +6233,7 @@ them was a wrong *explanation* rather than a wrong call.
      which is what `kernwin.hpp:7462` and `:7438` take, and it calls
      `get_chooser_obj()` nowhere), and a class was said to be guessed from the
      longest matching prefix (no such guess exists: the class comes from the
-     parse, `method_classifier.py:287`).  Both rows stay -- the live question
+     parse, `method_classifier.py:288`).  Both rows stay -- the live question
      each one asks is real -- and both now say what the code does, with a test
      behind the new sentence (`test_colors.py` holds the caption and the absence
      of the object form).
@@ -6628,7 +6628,7 @@ them was a wrong *explanation* rather than a wrong call.
      `_create_struct_legacy()` ends its member walk with an ``else: code = 0``
      for a kind it does not know, and ``compute_layout()`` has already raised a
      ``KeyError`` for that kind one function earlier
-     (`ida_compat.py:253`) -- so no caller can produce the input, and the day
+     (`ida_compat.py:269`) -- so no caller can produce the input, and the day
      the lookup becomes permissive the test that asserts the ``KeyError`` is
      what fails.  `register_menu_action()`'s ``if registered:`` is reached only
      after a first `register_action()` that answered False was tried again and
@@ -6961,7 +6961,7 @@ them was a wrong *explanation* rather than a wrong call.
 
      | The line | What the test makes the double do |
      | --- | --- |
-     | `ida_compat.py:992` | hands in a member kind the legacy backend does not write |
+     | `ida_compat.py:1008` | hands in a member kind the legacy backend does not write |
      | `msvc_rtti.py:461` | a demangler that answers for `??_7Dog@@6B@` |
      | `msvc_rtti.py:961` | a `func_name()` that cannot name the address at all |
      | `msvc_rtti.py:1564` | a `get_name()` that answers `None` |
@@ -7266,14 +7266,14 @@ quoted whole or explained, so a sentence is not what the number is missing.  Wha
 is missing falls in four groups:
 
 * **what only a database answers.** The struct and type writes need a real
-  kernel: `ida_compat.py:984` takes `tinfo_t.create_udt()` at its word when a
+  kernel: `ida_compat.py:1000` takes `tinfo_t.create_udt()` at its word when a
   real type system refuses the type, and nothing in the model can make one
   refuse.  The model answers the calls it has, not the ones it does not, so
   these lines are the ones a real 9.5 would run first.
 * **what only a window answers.** A chooser's `OnClose()`
-  (`pci_chooser.py:404`), a menu's title
+  (`pci_chooser.py:407`), a menu's title
   (`qtutils.py:156`), and the tree's `OnInsertLine`,
-  `OnDeleteLine` and `OnEditLine` (`mc_tree.py:448`) are called
+  `OnDeleteLine` and `OnEditLine` (`mc_tree.py:450`) are called
   by Qt or by IDA's own tree, not by the suite.
 * **what only a plugin load answers.** The load IDA itself performs --
   `init()`, then `finish_the_load()`, then the watch ticking until the entries
@@ -7326,20 +7326,20 @@ Round 158 took the rest of what a `raise` can reach: the string and byte reads o
 `class_name_from_vftable_symbol()`, `symbol_vftables()` and `in_ranges()`
 (`msvc_rtti.py:167`, `:905`, `:952`, `:458`, `:849`, `:871`), the annotation's
 own walks (`pci_annotate.py:420`, `:444`, `:474`), the port's comment write
-(`pci_port.py:1830`), the list's export entry (`pci_chooser.py:136`), the menu
+(`pci_port.py:1830`), the list's export entry (`pci_chooser.py:137`), the menu
 walk (`qtutils.py:156`), the colours (`get_func_colors.py:148`, `:150`, `:159`,
 `:163`), the per-database context (`pci_utils.py:411`) and the version and module
-probes of the compatibility layer (`ida_compat.py:139`, `:188`).
+probes of the compatibility layer (`ida_compat.py:155`, `:188`).
 
 Round 159 took the questions the model *answers* instead of failing:
-`_type_exists()` (`ida_compat.py:1039`), the two reads of
+`_type_exists()` (`ida_compat.py:1055`), the two reads of
 `_existing_struct_matches()` (`:1057`, `:1064`), the three behind
 `get_struct_tid()` (`:1293`), the key `RTTIStruc.ensure_registered()` caches on
 (`msvc_rtti.py:1001`) and the hierarchy descriptor's own read (`:1119`).  Only
 the last one behaves differently: the descriptor now records why it could not be
 read, so the warning says `could not be read (OSError: ...)` where it used to
 say `ignored (unknown reason)`.  The legacy backend's two refusals
-(`ida_compat.py:942`, `:970`) were entered in the same pass.
+(`ida_compat.py:958`, `:970`) were entered in the same pass.
 
 Round 160 took the type system's own second chances, all of them in
 `ida_compat.py`: the two-argument `set_named_type()` of IDA 7.x (`:1005`) and
@@ -7354,7 +7354,7 @@ the answers where they are, which is what a handler that was never run cannot
 say for itself.
 
 Round 161 took the last ones the model can still reach: the menu the teardown
-deletes (`ida_compat.py:639`) and the detach/attach pair that puts an entry back
+deletes (`ida_compat.py:655`) and the detach/attach pair that puts an entry back
 into a menu (`:834`, `:839`), the four attribute copies of `copy_udm()`
 (`pci_utils.py:122`, `:133`), and the parser's own three -- the member-type pass
 of `prepare()` (`msvc_rtti.py:1828`), the offsets `parse()` asks a locator for

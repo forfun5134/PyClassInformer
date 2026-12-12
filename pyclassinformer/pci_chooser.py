@@ -10,6 +10,7 @@ ida_idaapi.require("pyclassinformer.ida_compat")
 ida_idaapi.require("pyclassinformer.pci_utils")
 ida_idaapi.require("pyclassinformer.pci_report")
 import pyclassinformer.ida_compat as ida_compat
+import pyclassinformer.get_func_colors as get_func_colors
 import pyclassinformer.pci_utils as pci_utils
 import pyclassinformer.pci_report as pci_report
 import pyclassinformer.msvc_rtti as msvc_rtti
@@ -249,7 +250,9 @@ chcol = ida_compat.chcol
 
 class pci_chooser_t(ida_kernwin.Choose):
 
-    def __init__(self, title, data, icon=-1, libcolor=0xffffffe9, defcolor=0xffffffff):
+    def __init__(self, title, data, icon=-1,
+                 libcolor=get_func_colors.DEFAULT_LIB_COLOR,
+                 defcolor=get_func_colors.DEFAULT_GEN_COLOR):
         cols = []
         for column in pci_report.COLUMNS:
             cols.append([column["title"], column["width"] | chcol(column["chcol"])])
@@ -409,7 +412,9 @@ class pci_chooser_t(ida_kernwin.Choose):
             CURRENT["chooser"] = None
 
 
-def show_pci_chooser_t(data, icon=-1, modal=False, libcolor=0xffffffe9, defcolor=0xffffffff):
+def show_pci_chooser_t(data, icon=-1, modal=False,
+                       libcolor=get_func_colors.DEFAULT_LIB_COLOR,
+                       defcolor=get_func_colors.DEFAULT_GEN_COLOR):
     title = "[PyClassInformer] " + msvc_rtti.plural(len(data), "vftable")
     c = pci_chooser_t(title, data, icon, libcolor, defcolor)
     c.Show(modal=modal)

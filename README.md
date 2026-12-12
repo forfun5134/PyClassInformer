@@ -1862,6 +1862,7 @@ python3 tools/inventory_check.py counts      # the table of §9 of docs/inventor
 python3 tools/inventory_check.py executed --coverage /tmp/cov.json   # no unrun body
 python3 tools/inventory_check.py branches --coverage /tmp/cov.json   # §10's table
 python3 tools/inventory_check.py missed --coverage /tmp/cov.json     # §12's table
+python3 tools/census.py check                # every integer literal, and what accounts for it
 python3 tools/rows_check.py check            # the rows of docs/real-ida-checks.md
 # and, inside a real IDA: File > Script file > tools/ida_probe.py -- the seven open
 # doubts of §6 of docs/inventory.md, as one script that prints its evidence

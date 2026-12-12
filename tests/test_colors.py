@@ -94,8 +94,8 @@ class TestTheDefaultColoursWrittenTwice(unittest.TestCase):
 
     `get_func_colors.py:11-12` names `DEFAULT_GEN_COLOR` and `DEFAULT_LIB_COLOR`,
     and the signatures of the two result lists and of the Method Classifier write
-    the same two numbers again (`mc_tree.py:222`, `:559`,
-    `method_classifier.py:346`, `pci_chooser.py:252`, `:429`).  The values agree
+    the same two numbers again (`mc_tree.py:224`, `:559`,
+    `method_classifier.py:347`, `pci_chooser.py:253`, `:429`).  The values agree
     today; nothing held them together, and the copies are the *light* theme ones
     -- a caller in a dark session that says nothing gets them, which is why the
     plugin's own callers always pass what `default_colors()` answered
