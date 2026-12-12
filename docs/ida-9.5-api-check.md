@@ -2697,7 +2697,7 @@ them was a wrong *explanation* rather than a wrong call.
 
     On this tree, verbatim::
 
-        sentences: 141 in 15 files: 99 quoted whole, 25 partly, 17 with no twelve letters in a test (10 of them skeletons)
+        sentences: 143 in 15 files: 101 quoted whole, 25 partly, 17 with no twelve letters in a test (10 of them skeletons)
 
     The 25 *partly* sentences are printed one per line with the window that is
     in a test (``'ParsingtheRT'``, ``'thiscannotbe'``, ...), so a reader can see

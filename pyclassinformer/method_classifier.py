@@ -232,6 +232,24 @@ def _flag_refused(ea, counters):
               "{:#x} as a library function; it is still user code.".format(ea))
 
 
+def _name_refused(ea, wanted, counters):
+    """One name ``set_name()`` refused: counted, and said once.
+
+    A name can be refused for reasons the caller cannot see -- another address
+    already holds it, a character the database's ``ida.cfg`` does not accept, a
+    name past the maximum -- and until round 236 the answer was a bare ``False``:
+    the function kept its name and no run said there had been a name to lose.
+    The counted answer is one line, like the flag ``set_func_flags()`` refuses.
+    """
+    if counters is None:
+        return
+    count = counters.get("name_refused", 0) + 1
+    counters["name_refused"] = count
+    if count <= MAX_WARNINGS:
+        print("[PyClassInformer] Warning: IDA refused the name \"{}\" for the "
+              "function at {:#x}; it keeps the name it had.".format(wanted, ea))
+
+
 def rename_func(ea, prefix="", fn="", is_lib=False, counters=None):
     func_name = ida_compat.func_name(ea)
 
@@ -271,6 +289,9 @@ def rename_func(ea, prefix="", fn="", is_lib=False, counters=None):
         if ida_name.set_name(at, wanted, ida_name.SN_NOWARN) \
                 and (ida_name.get_name(at) or "") == wanted:
             renamed = True
+        else:
+            # the write failed, or wrote something else: a name was there to lose
+            _name_refused(at, wanted, counters)
 
     # add FUNC_LIB to make ida recognize the function as a part of static linked libraries
     # (funcs.hpp:884/917: the address form; func_t.flags + update_func() is
@@ -332,6 +353,36 @@ def vftable_owners(paths, data):
     return owners
 
 
+def contested_names(data):
+    """The short class names that two or more classes of the database share.
+
+    A name is written ``class_name.split("<")[0] + "::"``, so the template
+    arguments are dropped: ``Box<int>`` and ``Box<char>`` both become ``Box::``,
+    and the questions a template instantiates separately are one prefix.  That
+    is fine while one class carries the name -- and it is not fine for a
+    template, where ``Box::possible_ctor_or_dtor`` is one address's name and the
+    other instance's constructor has nowhere to go (round 236).  A name in this
+    set belongs to no single class, so the renamers write the whole one.
+    """
+    short = {}
+    for vftable_ea in data:
+        name = data[vftable_ea].name
+        short.setdefault(name.split("<")[0], set()).add(name)
+    return {key for key, names in short.items() if len(names) > 1}
+
+
+def class_prefix(class_name, contested):
+    """``"Box::"``, or the whole ``"Box<int>::"`` when another class is ``Box``.
+
+    The folder a class's methods are moved into has always been the whole name
+    (`/classes/Box<int>/virtual methods/`), and the name written into the
+    database was the short one: the same class under two names, and for a
+    template instance a name that may belong to its sibling (round 236).
+    """
+    short = class_name.split("<")[0]
+    return (class_name if short in contested else short) + "::"
+
+
 def most_derived(candidates, bases):
     """The one class every other class of ``candidates`` derives from, or None.
 
@@ -362,6 +413,7 @@ def rename_vftable_ref_funcs(paths, data, counters=None):
     if counters is None:
         counters = {}
     bases = class_bases(paths, data)
+    contested = contested_names(data)
     taken = {}
     for funcea, candidates in vftable_owners(paths, data).items():
         class_name = most_derived(candidates, bases)
@@ -370,15 +422,20 @@ def rename_vftable_ref_funcs(paths, data, counters=None):
             counters["ctors_ambiguous"] = counters.get("ctors_ambiguous", 0) + 1
             continue
         _vftable_ea, is_lib = candidates[class_name]
-        if rename_func(funcea, class_name.split("<")[0] + "::",
-                       "possible_ctor_or_dtor", is_lib=is_lib,
+        prefix = class_prefix(class_name, contested)
+        if taken.get(prefix) is not None:
+            # this run already gave the class's name to another function: a name
+            # is one address's, so this one keeps what it had (round 234).  The
+            # key is the prefix, so a second *instance* of a template is a class
+            # of its own and is not counted here (round 236).  The rename is not
+            # attempted and the refusal it would draw is not counted: an answer
+            # this file already knows is not a surprise to report (round 236)
+            counters["ctors_kept"] = counters.get("ctors_kept", 0) + 1
+            continue
+        if rename_func(funcea, prefix, "possible_ctor_or_dtor", is_lib=is_lib,
                        counters=counters):
             counters["ctors"] = counters.get("ctors", 0) + 1
-            taken[class_name] = funcea
-        elif taken.get(class_name) is not None:
-            # this run already gave the class's name to another function: a name
-            # is one address's, so this one keeps what it had (round 234)
-            counters["ctors_kept"] = counters.get("ctors_kept", 0) + 1
+            taken[prefix] = funcea
 
 
 def rename_funcs(func_eas, prefix="", is_lib=False, counters=None):
@@ -392,6 +449,7 @@ def rename_funcs(func_eas, prefix="", is_lib=False, counters=None):
 def rename_vfuncs(paths, data, counters=None):
     if counters is None:
         counters = {}
+    contested = contested_names(data)
     for vftable_ea in paths:
         path = paths[vftable_ea]
         if not path:
@@ -408,7 +466,7 @@ def rename_vfuncs(paths, data, counters=None):
         is_lib = (col.libflag == col.LIBLIB)
 
         counters["vfuncs"] = counters.get("vfuncs", 0) + rename_funcs(
-            vfunc_eas, class_name.split("<")[0] + "::", is_lib=is_lib,
+            vfunc_eas, class_prefix(class_name, contested), is_lib=is_lib,
             counters=counters)
 
 
@@ -483,6 +541,11 @@ def method_classifier(data, config=None, icon=-1,
         # way the port file's hierarchy warnings end
         print("[PyClassInformer] Warning: and {} more functions IDA would not "
               "mark as library.".format(refused - MAX_WARNINGS))
+    names = counters.get("name_refused", 0)
+    if names > MAX_WARNINGS:
+        # the first MAX_WARNINGS names have their own lines; the rest is a count
+        print("[PyClassInformer] Warning: and {} more names IDA "
+              "refused.".format(names - MAX_WARNINGS))
     kept = counters.get("ctors_kept", 0)
     if kept:
         # a class has several constructor candidates and one name: the others
