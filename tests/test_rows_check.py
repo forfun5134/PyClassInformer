@@ -85,7 +85,7 @@ class Walked(unittest.TestCase):
             handle.write(text)
 
     def problems(self):
-        return rows_check.check(self.root)
+        return rows_check.check(self.root, pins={})
 
 
 class TestTheRows(Walked):
@@ -237,6 +237,162 @@ class TestTheProbes(Walked):
                         "the script should run the probes it defines")
 
 
+#: A module of two functions, and a §6 table that cites three of its lines: two
+#: by module and line, one by the shorthand that names the module once.
+SOURCE = """\
+def first():
+    return 1
+
+
+def second(value):
+    return value
+"""
+
+X = "x"
+
+
+def code(module, line):
+    """``module.py`` and a line, for a fixture.
+
+    Built rather than written: a literal module-and-line in this file is a
+    citation as far as ``sdk_check.py citations`` is concerned, and it asked the
+    SDK for a module named ``x`` thirteen times before this (round 235).
+    """
+    return "{}" ".py:{}".format(module, line)
+
+
+def inventory_of(*rows):
+    """A §6 table of ``(doubt, what the code does, what settles it)`` rows."""
+    lines = ["# The inventory", "",
+             "## 6. Doubtful, and what would settle it", "",
+             "| Doubt | What the code does | What settles it |",
+             "| --- | --- | --- |"]
+    for cells in rows:
+        lines.append("| " + " | ".join(cells) + " |")
+    return "\n".join(lines) + "\n"
+
+
+CITING = inventory_of(
+    ("the first function (`" + code(X, 2) + "`)", "it returns one",
+     "real IDA, row 9.2"),
+    ("the second's value (`" + code(X, 5) + "`, `:6`)",
+     "it returns what it is given", "real IDA, row 9.2"))
+
+
+class TestTheCodeCitations(Walked):
+    """The lines §6 points at, and what they say (round 235).
+
+    Four of the eight rows of §6 pointed at a line that had moved under the
+    citation -- ``method_classifier.py:242`` for the class a method is filed
+    under, ten lines past where the parse reads it -- and the citation resolved,
+    so the citation check of the documents, which only asks whether the line
+    exists, said nothing.  ``PINS`` quotes a fragment of each cited line, and the
+    walk holds both directions: every citation pinned, every pin cited.
+    """
+
+    def setUp(self):
+        super().setUp()
+        os.makedirs(os.path.join(self.root, "pyclassinformer"))
+        with open(os.path.join(self.root, "pyclassinformer", "x.py"), "w",
+                  encoding="utf-8") as handle:
+            handle.write(SOURCE)
+
+    def cite(self, text):
+        with open(os.path.join(self.root, rows_check.INVENTORY), "w",
+                  encoding="utf-8") as handle:
+            handle.write(text)
+
+    def problems_with(self, pins):
+        return rows_check.unpinned(self.root, pins)
+
+    def pins(self, **over):
+        """The three pins of ``CITING``, with the ones ``over`` names replaced."""
+        held = {("pyclassinformer/x.py", 2): "return 1",
+                ("pyclassinformer/x.py", 5): "def second(value):",
+                ("pyclassinformer/x.py", 6): "return value"}
+        for line, fragment in over.items():
+            held[("pyclassinformer/x.py", int(line.lstrip("l")))] = fragment
+        return held
+
+    def test_a_shorthand_is_the_line_of_the_module_the_row_named_last(self):
+        self.cite(CITING)
+        self.assertEqual([("pyclassinformer/x.py", 2),
+                          ("pyclassinformer/x.py", 5),
+                          ("pyclassinformer/x.py", 6)],
+                         sorted(rows_check.code_citations(self.root)))
+
+    def test_a_header_is_named_so_the_line_after_it_is_not_the_modules(self):
+        """``kernwin.hpp:7462`` then ``:7438``: the line is the header's."""
+        self.cite(inventory_of(
+            ("a doubt", "it does something",
+             "`kernwin.hpp:7462`, `:7438`")))
+        self.assertEqual({}, rows_check.code_citations(self.root))
+
+    def test_a_range_is_pinned_at_the_line_it_starts_on(self):
+        self.cite(inventory_of(
+            ("a doubt (`" + code(X, 2) + "-4`)", "it does something",
+             "real IDA, row 9.2")))
+        self.assertIn(("pyclassinformer/x.py", 2),
+                      rows_check.code_citations(self.root))
+
+    def test_a_pin_that_holds_is_quiet(self):
+        self.cite(CITING)
+        self.assertEqual([], self.problems_with(self.pins()))
+
+    def test_a_citation_nothing_pins_is_a_complaint(self):
+        self.cite(CITING)
+        held = self.pins()
+        del held[("pyclassinformer/x.py", 5)]
+        problems = self.problems_with(held)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("§6 cites " + code("pyclassinformer/x", 5)
+                      + " and PINS does not say what the line holds",
+                      problems[0])
+
+    def test_a_pin_that_no_longer_holds_names_the_line_and_the_fragment(self):
+        self.cite(CITING)
+        problems = self.problems_with(self.pins(
+            l2="the line the round before this one had"))
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn(code("pyclassinformer/x", 2) + " does not hold",
+                      problems[0])
+        self.assertIn("the line the round before this one had", problems[0])
+
+    def test_a_pin_that_no_row_cites_is_a_complaint(self):
+        self.cite(CITING)
+        held = self.pins()
+        held[("pyclassinformer/x.py", 9)] = "nothing"
+        self.assertEqual(["PINS names " + code("pyclassinformer/x", 9)
+                          + " and §6 no longer cites it"],
+                         self.problems_with(held))
+
+    def test_a_line_past_the_end_of_the_file_is_a_complaint(self):
+        self.cite(inventory_of(
+            ("a doubt (`" + code(X, 99) + "`)", "it does something",
+             "real IDA, row 9.2")))
+        held = {("pyclassinformer/x.py", 99): "return 1"}
+        self.assertEqual(["§6 cites " + code("pyclassinformer/x", 99)
+                          + ", which is past the end of the file"],
+                         self.problems_with(held))
+
+    def test_a_file_that_is_not_there_is_a_complaint(self):
+        self.cite(inventory_of(
+            ("a doubt (`" + code("gone", 2) + "`)", "it does something",
+             "real IDA, row 9.2")))
+        held = {("pyclassinformer/gone.py", 2): "x"}
+        self.assertEqual(["§6 cites " + code("pyclassinformer/gone", 2)
+                          + " and the file is not there"],
+                         self.problems_with(held))
+
+    def test_the_inventory_without_the_sixth_section_cites_no_code(self):
+        self.cite("# The inventory\n\nnothing here\n")
+        self.assertEqual({}, rows_check.code_citations(self.root))
+        self.assertEqual([], self.problems_with({}))
+
+    def test_the_repository_pins_every_line_its_sixth_section_cites(self):
+        self.assertEqual([], rows_check.unpinned(ROOT))
+
+
 class TestARootThatIsNotTheRepository(unittest.TestCase):
     """Round 188: a wrong ``--root`` ended in a traceback, not in a sentence.
 
@@ -296,7 +452,7 @@ class TestATreeThatDoesNotHaveTheFiles(unittest.TestCase):
             handle.write("# The inventory\n\n## 5. Something else\n\nnothing here\n")
         self.assertEqual([], rows_check.doubts(self.root))
         self.assertEqual([], rows_check.unsettled(self.root))
-        self.assertEqual([], rows_check.check(self.root))
+        self.assertEqual([], rows_check.check(self.root, pins={}))
 
     def test_a_tree_without_the_probe_script_probes_nothing(self):
         os.remove(os.path.join(self.root, rows_check.PROBES))
