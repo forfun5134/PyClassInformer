@@ -1,0 +1,43 @@
+name: sdk
+# The comparison against the official IDA 9.5 SDK, which no offline gate can run.
+#
+# Round 187 kept `sdk_check.py` out of the workflows on purpose: the job has no
+# SDK checkout, and a gate that downloads 300 MB on every push was not what the
+# repository wanted.  Round 229 counted what that cost: the comparison's own
+# document had drifted two call sites behind the source (329 where the script
+# said 331, `79` where it said 77) and nothing had said so, because the only
+# thing that reads those numbers is the hand run nobody had made.
+#
+# The SDK is public, so this is a job of its own rather than a step in `tests`:
+# a network failure here reddens the SDK job alone and leaves the offline gate
+# exactly as it was.  The commit is pinned to the one the documentation names
+# (`docs/ida-9.5-api-check.md`), and `tests/test_workflows.py` holds the two
+# together -- a pin that moves without the document is a red test, and the
+# document's own numbers are checked by the last step.
+on: [pull_request, push]
+jobs:
+  sdk:
+    runs-on: ubuntu-latest
+    env:
+      #: the commit `docs/ida-9.5-api-check.md` names, fetched shallow (300 MB)
+      IDA_SDK_COMMIT: 04c0a982c80fd08388e7a3c26ff711fc1c38344d
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          # like the tests job: the standard library only
+          python-version: "3.12"
+      # the fetch, in four steps a reader can run by hand
+      - name: the SDK repository
+        run: git init --quiet /tmp/ida-sdk
+      - name: its one remote
+        run: git -C /tmp/ida-sdk remote add origin https://github.com/HexRaysSA/ida-sdk
+      - name: the pinned commit, shallow
+        run: git -C /tmp/ida-sdk fetch --quiet --depth 1 origin "$IDA_SDK_COMMIT"
+      - name: and only that commit
+        run: git -C /tmp/ida-sdk checkout --quiet FETCH_HEAD
+      # every check, and the counts of the document: `all` is the same list a
+      # hand run makes, so the eleven checks and the 15 summary lines are one
+      # command here
+      - name: the eleven checks against IDA 9.5 (and the document's counts)
+        run: python3 tools/sdk_check.py --sdk /tmp/ida-sdk/src all
