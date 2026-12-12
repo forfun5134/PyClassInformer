@@ -69,7 +69,7 @@ ROOT = os.path.dirname(HERE)
 #: walk does not follow to its assignment).  40 -- 39 of the second kind and one
 #: of the first -- and a number that changes when the code does, which is the
 #: point of holding it.
-UNCANNOT_COUNT = 86
+UNCANNOT_COUNT = 87
 
 #: A name a ``getattr()`` probe asks the model for and the model deliberately
 #: keeps elsewhere.  The model's ``ida_idaapi`` has no ``IDA_SDK_VERSION``: the
@@ -762,7 +762,7 @@ class TestThePlaceholders(unittest.TestCase):
         self.assertEqual([], self.problems,
                          "a template nothing fills: " + repr(self.problems[:4]))
 
-    def test_the_templates_it_cannot_count_are_eighty_six(self):
+    def test_the_templates_it_cannot_count_are_eighty_seven(self):
         """The blind spot is named, counted, and each one is a template.
 
         A `%` whose right-hand side is a name is a tuple the walk does not

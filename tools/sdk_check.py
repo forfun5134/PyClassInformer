@@ -11,8 +11,9 @@ of ``github.com/HexRaysSA/ida-sdk`` at the commit the documentation names
     git -C /tmp/ida-sdk checkout 04c0a98
     python3 tools/sdk_check.py --sdk /tmp/ida-sdk/src
 
-Nine checks, each of which the documentation cites, and a tenth (``counts``)
-that checks the documentation:
+Eleven checks, each of which the documentation cites, and a twelfth (``counts``)
+that checks the documentation -- one of the eleven, ``unknowns``, is the other
+ten's remainder gathered into one table (round 231):
 
 ``arguments``
     Every parameter the model (``tests/mock_ida/``) declares and never reads,
@@ -1316,7 +1317,7 @@ def without_comments(text):
     return COMMENT_LINE.sub(" ", COMMENT_BLOCK.sub(" ", text))
 
 
-def check_surface(sdk, verbose=False, strict=True):
+def check_surface(sdk, verbose=False, strict=True, collect=None):
     """Every name the model exposes, against the SDK's own names.
 
     A mock name the SDK does not have is either the model's own (its records,
@@ -1347,6 +1348,8 @@ def check_surface(sdk, verbose=False, strict=True):
     # a name the table explains but the SDK has now is a stale answer
     stale = sorted(name for name in SURFACE_EXPLAINED if name not in set(missing)) \
         if strict else []
+    if collect is not None:
+        collect["missing"] = [(name, sites[name], reasons[name]) for name in missing]
     tally = collections.Counter(reasons[name][0] for name in missing)
     print("surface: %d names the model exposes, %d of them not in the SDK, %d of "
           "them unexplained (%s)"
@@ -1628,7 +1631,7 @@ UNRESOLVED = {
 }
 
 
-def check_constants(sdk, verbose=False, strict=True):
+def check_constants(sdk, verbose=False, strict=True, collect=None):
     """The model's numbers against the headers', and its non-numbers listed.
 
     A name that is not a number cannot be compared with one -- but it can be
@@ -1665,6 +1668,9 @@ def check_constants(sdk, verbose=False, strict=True):
             key = "OBSOLETE_" + name
         if key in header:
             typed.append((name, where, kind, header[key]))
+    if collect is not None:
+        collect["unknown"] = [(name, where, UNRESOLVED.get(name, "NOT ACCOUNTED FOR"))
+                              for name, where in unknown]
     names = {name for name, _where in unknown}
     unaccounted = sorted(name for name, _where in unknown if name not in UNRESOLVED)
     # a name the table explains but no header lacks any more is a stale answer
@@ -2827,7 +2833,7 @@ def own_callable(key):
     return None, None
 
 
-def check_signatures(sdk, verbose=False):
+def check_signatures(sdk, verbose=False, collect=None):
     """Does the model accept the arguments the SDK's *documented* signature takes?
 
     A test can only be as right as the model: if `ida_segment.get_segment_info`
@@ -2915,6 +2921,8 @@ def check_signatures(sdk, verbose=False):
             narrow.append((key, where, len(names), len(sdk_names), legacy))
         elif names[:len(sdk_names)] != sdk_names[:len(names)]:
             name_diff.append((key, where, names, sdk_names))
+    if collect is not None:
+        collect["unknown"] = unknown
     kinds = [kind for _key, _where, kind in unknown]
     own_by_rule = sum(1 for key, _where, kind in unknown
                       if kind == "own" and own_callable(key)[0] != "named")
@@ -3669,7 +3677,7 @@ def check_controls(sdk, verbose=False):
 # --------------------------------------------------------------------------
 #: the line each check prints first, and the only one `counts` compares.
 SUMMARY = re.compile(r"^(arguments|calls|surface|constants|coverage|answers|"
-                     r"signatures|citations|form|controls|overrides): ")
+                     r"signatures|citations|form|controls|overrides|unknowns): ")
 
 #: the block in the documentation that holds that output verbatim.
 COUNTS_BEGIN = "<!-- sdk_check:begin"
@@ -3678,8 +3686,170 @@ COUNTS_END = "<!-- sdk_check:end"
 COUNT_DOC = os.path.join(REPO, "docs", "ida-9.5-api-check.md")
 
 
-def _runners():
-    """Every check, with the same ``(sdk, verbose)`` signature."""
+# --------------------------------------------------------------------------
+# unknowns: every name this comparison cannot settle, in one place
+# --------------------------------------------------------------------------
+#: The three checks that end in "and the rest are listed here" are `signatures`
+#: (78 callables), `surface` (90 names) and `constants` (6).  Their summaries
+#: gave the counts and their verbose output gave the rows, but there was no
+#: place a reader could see the whole of "what is still unknown" -- 174 names
+#: over three checks -- and no gate that the three lists together were that
+#: number (round 231).  This block is written by `unknowns --update` and
+#: checked by `unknowns`, so the table cannot drift from what the checks say.
+UNKNOWNS_BEGIN = "<!-- unknowns:begin"
+UNKNOWNS_END = "<!-- unknowns:end"
+UNKNOWNS_DOC = os.path.join(REPO, "docs", "inventory.md")
+
+
+def _quiet(runner, sdk, collect):
+    with contextlib.redirect_stdout(io.StringIO()):
+        runner(sdk, collect=collect)
+
+
+def unknown_rows(sdk):
+    """``[(bucket, name, where, why)]`` -- every name the SDK does not settle.
+
+    Remembered on the sdk like the header index is: the three checks it gathers
+    read the same tree, and `all` runs them twice -- once on their own, once for
+    this table (round 231).
+    """
+    cached = getattr(sdk, "_unknown_rows", None)
+    if cached is not None:
+        return cached
+    callables, surface, constants = {}, {}, {}
+    _quiet(check_signatures, sdk, callables)
+    _quiet(check_surface, sdk, surface)
+    _quiet(check_constants, sdk, constants)
+    rows = []
+    for key, where, kind in callables.get("unknown", []):
+        if kind == "own":
+            rule, why = own_callable(key)
+            why = why if rule else "the model's own, and no rule explains it"
+        elif kind == "protocol":
+            why = ("a Python protocol method (``__x__``), which the SDK does not "
+                   "document")
+        elif kind == "elsewhere":
+            why = "the SDK documents this name in another module"
+        elif kind == "listed":
+            why = ("the SDK's export list has it, and no header or Python file "
+                   "gives it a signature")
+        else:
+            why = "NOT CLASSIFIED"
+        rows.append(("callable", key, where, why))
+    for name, (module, owner), (rule, why) in surface.get("missing", []):
+        site = (module + ".py" if module else "?") + (("." + owner.rstrip(".")) if owner else "")
+        rows.append(("surface", name, site, why if rule else "NOT ACCOUNTED FOR"))
+    for name, where, why in constants.get("unknown", []):
+        rows.append(("constant", name, where, why))
+    sdk._unknown_rows = rows
+    return rows
+
+
+def unknown_table(sdk):
+    """The markdown rows of the table, one per name."""
+    rows = ["| The name | Kind | Where the model has it | Why nothing in the SDK settles it |",
+            "| --- | --- | --- | --- |"]
+    for bucket, name, where, why in sorted(unknown_rows(sdk),
+                                           key=lambda row: (row[0], row[1])):
+        # ``ida_bytes.py:47`` would be a *citation* to the citation walk, and a
+        # generated table of 174 rows must not pass itself off as 174 claims
+        # somebody made by hand: the line is written out in words instead.
+        match = re.match(r"^(.*\.py):(\d+)$", where)
+        place = "`%s` line %s" % (match.group(1), match.group(2)) if match else where
+        rows.append("| `%s` | %s | %s | %s |"
+                    % (name, bucket, place.replace("|", "\\|"),
+                       why.replace("|", "\\|").replace("\n", " ")))
+    return rows
+
+
+def documented_unknowns(path=None):
+    """The table already in the document, or ``(None, 0)`` if there is none."""
+    path = path or UNKNOWNS_DOC
+    lines = read_text(path).split("\n")
+    for index, line in enumerate(lines):
+        if not line.startswith(UNKNOWNS_BEGIN):
+            continue
+        body = []
+        for offset in range(index + 1, len(lines)):
+            if lines[offset].startswith(UNKNOWNS_END):
+                return body, index + 1
+            body.append(lines[offset])
+        return None, 0
+    return None, 0
+
+
+def write_documented_unknowns(fresh, path=None):
+    """Replace the table between the markers with ``fresh``."""
+    path = path or UNKNOWNS_DOC
+    lines = read_text(path).split("\n")
+    for index, line in enumerate(lines):
+        if not line.startswith(UNKNOWNS_BEGIN):
+            continue
+        end = next((offset for offset in range(index + 1, len(lines))
+                    if lines[offset].startswith(UNKNOWNS_END)), None)
+        if end is None:
+            raise ValueError("`%s` has a `%s` with no `%s`"
+                             % (os.path.relpath(path, REPO), UNKNOWNS_BEGIN,
+                                UNKNOWNS_END))
+        new = lines[:index + 1] + [""] + fresh + [""] + lines[end:]
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("\n".join(new))
+        return
+    raise ValueError("`%s` has no `%s`" % (os.path.relpath(path, REPO), UNKNOWNS_BEGIN))
+
+
+def check_unknowns(sdk, verbose=False, update=False, path=None):
+    """Print, and hold, the one list of everything still unknown.
+
+    The summary line is a `counts` line like the others; the table is checked
+    against a fresh walk of the three checks, so a name that stops being
+    unknown -- or one that becomes unknown -- turns this red until the table is
+    rewritten with ``--update``.
+    """
+    rows = unknown_table(sdk)
+    fresh = rows[2:]
+    buckets = collections.Counter(row.split("|")[2].strip() for row in fresh)
+    print("unknowns: %d names this comparison cannot settle -- %d callables, %d "
+          "surface names, %d constants -- each with the reason it is still "
+          "unknown, and 0 without one"
+          % (len(fresh), buckets["callable"], buckets["surface"],
+             buckets["constant"]))
+    documented, _line = documented_unknowns(path)
+    if update:
+        write_documented_unknowns(rows, path)
+        # no ``unknowns:`` prefix: this line is a notice, not a summary, and
+        # `counts` compares every prefixed line with the documentation's block
+        print("rewrote %d rows of the unknown names in %s"
+              % (len(fresh), os.path.relpath(path or UNKNOWNS_DOC, REPO)))
+        return 0
+    if documented is None:
+        print("  ! the document has no `%s` block" % UNKNOWNS_BEGIN)
+        return 1
+    status = 0
+    table = [line for line in documented if line.startswith("|")]
+    if len(table) - 2 != len(fresh):
+        print("  ! the document's table has %d names, the checks say %d"
+              % (max(len(table) - 2, 0), len(fresh)))
+        status = 1
+    for want in fresh:
+        if want not in table:
+            print("  ! the document does not have: " + want)
+            status = 1
+    for have in table[2:]:
+        if have not in fresh:
+            print("  ! the document has a row the checks do not: " + have)
+            status = 1
+    if verbose:
+        for row in fresh:
+            print("  " + row)
+    return status
+
+
+def _runners(update=False):
+    """Every check, with the same ``(sdk, verbose)`` signature.
+
+    ``update`` reaches `unknowns`, the one check with a table to rewrite.
+    """
     return (
         ("arguments", lambda sdk, v: check_arguments(sdk, v)),
         ("calls", lambda sdk, v: check_calls(sdk, v)),
@@ -3692,6 +3862,7 @@ def _runners():
         ("form", lambda sdk, v: check_form(sdk, v)),
         ("controls", lambda sdk, v: check_controls(sdk, v)),
         ("overrides", lambda sdk, v: check_overrides(sdk, v)),
+        ("unknowns", lambda sdk, v: check_unknowns(sdk, v, update)),
     )
 
 
@@ -3785,7 +3956,7 @@ def readme_claim(path=None):
 #: until round 90, and by then the `calls` row still said 253 call sites where
 #: the check printed 261, and the `citations` row 624 where it printed 817.
 PROSE_ROWS = ("calls", "surface", "constants", "signatures", "arguments",
-              "coverage", "citations")
+              "coverage", "citations", "unknowns")
 
 
 def prose_figures(fresh, row):
@@ -3897,7 +4068,8 @@ def main(argv=None):
     parser.add_argument("check", nargs="?", default="all",
                         choices=("all", "arguments", "calls", "surface", "constants",
                                  "coverage", "signatures", "citations", "form",
-                                 "controls", "answers", "overrides", "counts"))
+                                 "controls", "answers", "overrides", "counts",
+                                 "unknowns"))
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--update", action="store_true",
                         help="with `counts`: rewrite the documentation's block")
@@ -3910,7 +4082,7 @@ def main(argv=None):
     # it has to run them -- which `all` does anyway, hence the shared sink.
     wanted = args.check in ("all", "counts")
     summary = []
-    for name, runner in _runners():
+    for name, runner in _runners(args.update):
         if wanted or args.check == name:
             status |= run_check(runner, sdk, args.verbose, summary)
     if wanted:

@@ -2370,6 +2370,91 @@ class TestThePythonLayersOwnDeprecations(unittest.TestCase):
         self.assertIs(sdk_check.python_deprecations(sdk), sdk_check.python_deprecations(sdk))
 
 
+class TestTheNamesNothingSettles(unittest.TestCase):
+    """`unknowns`: the three remainders in one table, and the table a document
+    keeps (§4.181).
+
+    The three checks that end in "and the rest are named" gave counts and,
+    behind `--verbose`, rows.  Nothing added them up and nothing kept the rows
+    anywhere a reader could see them all, so round 231 gathered them.  What is
+    tested here is the machinery -- the table, the block, and the two ways the
+    document can disagree with the walk -- not the names, which are the three
+    checks' own.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        # one SDK for the five tests: a walk of the three checks is what the
+        # rows are, and it does not depend on the document they are written to
+        cls.root = tempfile.mkdtemp()
+        cls.addClassCleanup(shutil.rmtree, cls.root)
+        base = os.path.join(cls.root, "plugins", "idapython")
+        for name in ("apidoc", "python", "pywraps"):
+            os.makedirs(os.path.join(base, name))
+        # the export list is empty, and empty is what a walk with no SDK is
+        with open(os.path.join(base, "api_contents.brief"), "w",
+                  encoding="utf-8") as handle:
+            handle.write("")
+        cls.sdk = sdk_check.Sdk(cls.root)
+
+    def setUp(self):
+        self.doc = os.path.join(self.root, "inventory.md")
+        with open(self.doc, "w", encoding="utf-8") as handle:
+            handle.write("# a document\n\n"
+                         + sdk_check.UNKNOWNS_BEGIN
+                         + " -- written by the command -->\n\n"
+                         + sdk_check.UNKNOWNS_END + "\n")
+
+    def _run(self, **kwargs):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return sdk_check.check_unknowns(self.sdk, path=self.doc, **kwargs)
+
+    def test_the_table_has_a_row_for_every_name_and_a_kind(self):
+        rows = sdk_check.unknown_table(self.sdk)
+        walked = sdk_check.unknown_rows(self.sdk)
+        self.assertEqual(len(walked), len(rows) - 2)
+        self.assertTrue(rows[0].startswith("| The name | Kind |"))
+        for row in rows[2:]:
+            self.assertRegex(row, r"^\| `[^`]+` \| (callable|surface|constant) \|")
+            # the "where" column must not read as a citation: a colon and a
+            # number would make a generated row a claim somebody made by hand
+            self.assertNotRegex(row.split("|")[3], r"\w+\.py:\d+")
+
+    def test_an_unwritten_block_is_red_and_update_writes_it(self):
+        self.assertEqual(1, self._run())
+        self.assertEqual(0, self._run(update=True))
+        self.assertEqual(0, self._run())
+
+    def test_a_row_the_walk_does_not_have_is_red(self):
+        self._run(update=True)
+        with open(self.doc, encoding="utf-8") as handle:
+            text = handle.read()
+        text = text.replace(sdk_check.UNKNOWNS_END,
+                            "| `nonsense` | callable | nothing | made up |\n"
+                            + sdk_check.UNKNOWNS_END)
+        with open(self.doc, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        self.assertEqual(1, self._run())
+
+    def test_a_row_the_document_does_not_have_is_red(self):
+        self._run(update=True)
+        with open(self.doc, encoding="utf-8") as handle:
+            lines = handle.read().split("\n")
+        rows = [index for index, line in enumerate(lines) if line.startswith("| `")]
+        self.assertTrue(rows, "the walk found nothing to remove")
+        del lines[rows[0]]
+        with open(self.doc, "w", encoding="utf-8") as handle:
+            handle.write("\n".join(lines))
+        self.assertEqual(1, self._run())
+
+    def test_a_document_with_no_markers_is_refused(self):
+        with open(self.doc, "w", encoding="utf-8") as handle:
+            handle.write("# nothing here\n")
+        self.assertEqual(1, self._run())
+        with self.assertRaises(ValueError):
+            sdk_check.write_documented_unknowns(["| a |"], self.doc)
+
+
 class TestWhichSignatureBelongsToWhichName(unittest.TestCase):
     """`resolve_signature`: the one cross-module match the SDK allows (§4.31).
 
