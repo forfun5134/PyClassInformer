@@ -380,21 +380,21 @@ and the absence of the object form; `test_docs` counts the rows).
 
 ## 7. What this did to the numbers
 
-| Figure | Round 163 | Round 164 | Round 165 | Round 166 | Round 167 | Round 168 | Round 169 | Round 170 | Round 171 | Round 172 | Round 173 | Round 174 | Round 175 | Round 176 | Round 177 | Round 178 | Round 179 | Round 180 | Round 181 | Round 182 | Round 183 | Round 184 | Round 185 | Round 186 | Round 187 | Round 188 | Round 189 | Round 190 | Round 191 | Round 192 | Round 193 | Round 194 | Round 195 | Round 196 | Round 197 | Round 198 | Round 199 | Round 200 | Round 201 | Round 202 | Round 203 | Round 204 | Round 205 | Round 206 | Round 207 | Round 208 | Round 209 | Round 210 | Round 211 | Round 212 | Round 213 | Round 214 | Round 215 | Round 216 | Round 217 | Round 218 | Round 219 | Round 220 | Round 221 | Round 222 | Round 223 | Round 224 | Round 225 | Round 226 | Round 227 | Round 228 | Round 229 | Round 230 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| tests | 1560 | 1565 | 1572 | 1606 | 1610 | 1621 | 1626 | 1629 | 1634 | 1637 | 1641 | 1643 | 1646 | 1650 | 1658 | 1667 | 1679 | 1687 | 1692 | 1697 | 1709 | 1711 | 1714 | 1723 | 1731 | 1750 | 1771 | 1791 | 1820 | 1825 | 1836 | 1838 | 1845 | 1850 | 1861 | 1873 | 1880 | 1886 | 1891 | 1894 | 1901 | 1904 | 1907 | 1920 | 1932 | 1935 | 1940 | 1947 | 1956 | 1960 | 1966 | 1972 | 1996 | 2004 | 2008 | 2014 | 2035 | 2070 | 2081 | 2086 | 2094 | 2099 | 2105 | 2110 | 2113 | 2139 | 2143 | 2150 |
-| statements / missed | 5806 / 181 | 5806 / 181 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5812 / 153 | 5814 / 148 | 5814 / 148 | 5814 / 148 | 5823 / 148 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5819 / 109 | 5819 / 109 | 5811 / 100 | 5804 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5787 / 87 | 5787 / 87 | 5787 / 87 | 5787 / 87 | 5787 / 87 | 5787 / 87 | 5787 / 87 | 5787 / 69 | 5787 / 69 | 5787 / 69 | 5787 / 69 | 5787 / 60 | 5787 / 26 | 5783 / 11 | 5781 / 4 | 5781 / 4 | 5781 / 0 | 5781 / 0 | 5781 / 0 | 5781 / 0 | 5788 / 0 | 5788 / 0 | 5788 / 0 |
-| branches / partial | 2338 / 175 | 2338 / 175 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 168 | 2340 / 168 | 2340 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2342 / 156 | 2342 / 156 | 2334 / 145 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 141 | 2328 / 141 | 2328 / 141 | 2328 / 141 | 2328 / 141 | 2328 / 141 | 2328 / 141 | 2328 / 120 | 2328 / 120 | 2328 / 120 | 2328 / 120 | 2328 / 111 | 2328 / 77 | 2324 / 62 | 2322 / 55 | 2322 / 55 | 2322 / 53 | 2322 / 51 | 2322 / 51 | 2322 / 51 | 2322 / 51 | 2322 / 51 | 2322 / 51 |
-| coverage | 95% | 95% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 98% | 98% | 98% | 98% | 98% | 99% | 99% | 99% | 99% | 99% | 99% | 99% | 99% | 99% | 99% | 99% |
-| `except` handlers never entered (of them silent) | 21 (15) | 21 (15) | 15 (9) | 15 (9) | 15 (9) | 15 (9) | 10 (4) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) |
-| silent handlers on the list | 92 | 92 | 98 | 98 | 98 | 98 | 98 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 |
-| findings of the walks (of them accounted for) | -- | -- | -- | 56 (56) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 113 (113) | 113 (113) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) |
-| citations into the SDK, resolved | 1254 | 1257 | 1257 | 1283 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1324 | 1324 | 1324 | 1324 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1330 | 1335 | 1335 | 1335 | 1340 (267 into code) | 1361 (288 into code) | 1364 (289 into code) | 1374 (289 into code) | 1380 (289 into code) | 1380 (289 into code) | 1380 (289 into code) | 1380 (289 into code) | 1380 (289 into code) | 1380 (289 into code) | 1380 (289 into code) | 1381 (289 into code) | 1381 (289 into code) | 1381 (289 into code) | 1382 (289 into code) | 1396 (300 into code) | 1400 (300 into code) | 1411 (300 into code) | 1416 (991 name a symbol, 300 into code) | 1416 (991 name a symbol, 300 into code) | 1426 (994 name a symbol, 307 into code) | 1426 (994 name a symbol, 307 into code) | 1426 (994 name a symbol, 307 into code) | 1443 (1001 name a symbol, 317 into code) | 1451 (1007 name a symbol, 319 into code) | 1457 (1013 name a symbol, 319 into code) | 1463 (1019 name a symbol, 319 into code) | 1465 (1021 name a symbol, 319 into code) | 1465 (1021 name a symbol, 319 into code) | 1465 (1021 name a symbol, 319 into code) | 1465 (1021 name a symbol, 319 into code) | 1472 (1023 name a symbol, 324 into code) | 1472 (1023 name a symbol, 324 into code) | 1472 (1023 name a symbol, 324 into code) | 1472 (1023 name a symbol, 324 into code) | 1472 (1023 name a symbol, 324 into code) | 1472 (1023 name a symbol, 324 into code) | 1472 (1023 name a symbol, 324 into code) | 1476 (1023 name a symbol, 328 into code) |
-| uppercase names of the model accounted for | 269 integers | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) |
-| names of the model against the SDK (not in it / unexplained) | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 614 (90 / 0) | 614 (90 / 0) | 614 (90 / 0) | 614 (90 / 0) | 614 (90 / 0) | 614 (90 / 0) | 614 (90 / 0) | 614 (90 / 0) |
-| rows of `docs/real-ida-checks.md` (of them cited) | -- | -- | 137 (23) | 137 (23) | 137 (23) | 138 (27) | 138 (27) | 138 (27) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 140 (29) | 140 (29) | 140 (29) | 140 (29) | 140 (29) | 140 (31) | 140 (30) | 140 (31) | 140 (30) | 140 (31) | 140 (30) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) |
-| open doubts with a probe in `tools/ida_probe.py` | -- | -- | -- | -- | -- | -- | -- | -- | 0 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 |
-| definitions whose body no measured line reaches (of them removed) | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | 0 (1) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) |
+| Figure | Round 163 | Round 164 | Round 165 | Round 166 | Round 167 | Round 168 | Round 169 | Round 170 | Round 171 | Round 172 | Round 173 | Round 174 | Round 175 | Round 176 | Round 177 | Round 178 | Round 179 | Round 180 | Round 181 | Round 182 | Round 183 | Round 184 | Round 185 | Round 186 | Round 187 | Round 188 | Round 189 | Round 190 | Round 191 | Round 192 | Round 193 | Round 194 | Round 195 | Round 196 | Round 197 | Round 198 | Round 199 | Round 200 | Round 201 | Round 202 | Round 203 | Round 204 | Round 205 | Round 206 | Round 207 | Round 208 | Round 209 | Round 210 | Round 211 | Round 212 | Round 213 | Round 214 | Round 215 | Round 216 | Round 217 | Round 218 | Round 219 | Round 220 | Round 221 | Round 222 | Round 223 | Round 224 | Round 225 | Round 226 | Round 227 | Round 228 | Round 229 | Round 230 | Round 231 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| tests | 1560 | 1565 | 1572 | 1606 | 1610 | 1621 | 1626 | 1629 | 1634 | 1637 | 1641 | 1643 | 1646 | 1650 | 1658 | 1667 | 1679 | 1687 | 1692 | 1697 | 1709 | 1711 | 1714 | 1723 | 1731 | 1750 | 1771 | 1791 | 1820 | 1825 | 1836 | 1838 | 1845 | 1850 | 1861 | 1873 | 1880 | 1886 | 1891 | 1894 | 1901 | 1904 | 1907 | 1920 | 1932 | 1935 | 1940 | 1947 | 1956 | 1960 | 1966 | 1972 | 1996 | 2004 | 2008 | 2014 | 2035 | 2070 | 2081 | 2086 | 2094 | 2099 | 2105 | 2110 | 2113 | 2139 | 2143 | 2150 | 2159 |
+| statements / missed | 5806 / 181 | 5806 / 181 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5813 / 169 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5810 / 153 | 5812 / 153 | 5814 / 148 | 5814 / 148 | 5814 / 148 | 5823 / 148 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5823 / 146 | 5819 / 109 | 5819 / 109 | 5811 / 100 | 5804 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5803 / 99 | 5787 / 87 | 5787 / 87 | 5787 / 87 | 5787 / 87 | 5787 / 87 | 5787 / 87 | 5787 / 87 | 5787 / 69 | 5787 / 69 | 5787 / 69 | 5787 / 69 | 5787 / 60 | 5787 / 26 | 5783 / 11 | 5781 / 4 | 5781 / 4 | 5781 / 0 | 5781 / 0 | 5781 / 0 | 5781 / 0 | 5788 / 0 | 5788 / 0 | 5788 / 0 | 5788 / 0 |
+| branches / partial | 2338 / 175 | 2338 / 175 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 174 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 173 | 2340 / 168 | 2340 / 168 | 2340 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2344 / 168 | 2342 / 156 | 2342 / 156 | 2334 / 145 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 142 | 2328 / 141 | 2328 / 141 | 2328 / 141 | 2328 / 141 | 2328 / 141 | 2328 / 141 | 2328 / 141 | 2328 / 120 | 2328 / 120 | 2328 / 120 | 2328 / 120 | 2328 / 111 | 2328 / 77 | 2324 / 62 | 2322 / 55 | 2322 / 55 | 2322 / 53 | 2322 / 51 | 2322 / 51 | 2322 / 51 | 2322 / 51 | 2322 / 51 | 2322 / 51 | 2322 / 51 |
+| coverage | 95% | 95% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 96% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 97% | 98% | 98% | 98% | 98% | 98% | 99% | 99% | 99% | 99% | 99% | 99% | 99% | 99% | 99% | 99% | 99% | 99% |
+| `except` handlers never entered (of them silent) | 21 (15) | 21 (15) | 15 (9) | 15 (9) | 15 (9) | 15 (9) | 10 (4) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 6 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) |
+| silent handlers on the list | 92 | 92 | 98 | 98 | 98 | 98 | 98 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 | 97 |
+| findings of the walks (of them accounted for) | -- | -- | -- | 56 (56) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 108 (108) | 113 (113) | 113 (113) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) | 124 (124) |
+| citations into the SDK, resolved | 1254 | 1257 | 1257 | 1283 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1318 | 1324 | 1324 | 1324 | 1324 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1328 | 1330 | 1335 | 1335 | 1335 | 1340 (267 into code) | 1361 (288 into code) | 1364 (289 into code) | 1374 (289 into code) | 1380 (289 into code) | 1380 (289 into code) | 1380 (289 into code) | 1380 (289 into code) | 1380 (289 into code) | 1380 (289 into code) | 1380 (289 into code) | 1381 (289 into code) | 1381 (289 into code) | 1381 (289 into code) | 1382 (289 into code) | 1396 (300 into code) | 1400 (300 into code) | 1411 (300 into code) | 1416 (991 name a symbol, 300 into code) | 1416 (991 name a symbol, 300 into code) | 1426 (994 name a symbol, 307 into code) | 1426 (994 name a symbol, 307 into code) | 1426 (994 name a symbol, 307 into code) | 1443 (1001 name a symbol, 317 into code) | 1451 (1007 name a symbol, 319 into code) | 1457 (1013 name a symbol, 319 into code) | 1463 (1019 name a symbol, 319 into code) | 1465 (1021 name a symbol, 319 into code) | 1465 (1021 name a symbol, 319 into code) | 1465 (1021 name a symbol, 319 into code) | 1465 (1021 name a symbol, 319 into code) | 1472 (1023 name a symbol, 324 into code) | 1472 (1023 name a symbol, 324 into code) | 1472 (1023 name a symbol, 324 into code) | 1472 (1023 name a symbol, 324 into code) | 1472 (1023 name a symbol, 324 into code) | 1472 (1023 name a symbol, 324 into code) | 1472 (1023 name a symbol, 324 into code) | 1476 (1023 name a symbol, 328 into code) | 1477 (1023 name a symbol, 329 into code) |
+| uppercase names of the model accounted for | 269 integers | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) | 308 (269 numbers, 39 not) |
+| names of the model against the SDK (not in it / unexplained) | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 616 (90 / 0) | 614 (90 / 0) | 614 (90 / 0) | 614 (90 / 0) | 614 (90 / 0) | 614 (90 / 0) | 614 (90 / 0) | 614 (90 / 0) | 614 (90 / 0) | 614 (90 / 0) |
+| rows of `docs/real-ida-checks.md` (of them cited) | -- | -- | 137 (23) | 137 (23) | 137 (23) | 138 (27) | 138 (27) | 138 (27) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 139 (28) | 140 (29) | 140 (29) | 140 (29) | 140 (29) | 140 (29) | 140 (31) | 140 (30) | 140 (31) | 140 (30) | 140 (31) | 140 (30) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) | 140 (31) |
+| open doubts with a probe in `tools/ida_probe.py` | -- | -- | -- | -- | -- | -- | -- | -- | 0 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 |
+| definitions whose body no measured line reaches (of them removed) | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | 0 (1) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) |
 
 Round 163's nine tests are the two of the hygiene rule, the three of
 `MAX_BASE_CLASSES` and the four of the tree's callbacks; the fifteen statements
@@ -751,6 +751,47 @@ one place.  A list is a claim like any other: the rows are the answer, and the
 number above them is what a round has to keep true.
 
 ## 8. What the gate now holds
+
+Round 231 asked for the four buckets to be counted once more, and for the one
+that had never been written out to be written out: **not implemented** (§1), **hard
+coded** (§5) and **doubtful** (§6) each had their rows and a test per row, but
+**unknown** -- 174 names -- had only three numbers in three summaries.  The
+three checks that end in "the rest are named, one by one" (`signatures`,
+`surface`, `constants`) each printed their rows behind `--verbose` and nothing
+added the three up, so 78 + 90 + 6 was a sum nobody had made.
+
+It is a check now, and a table: `sdk_check.py unknowns` gathers the three lists
+into one table -- **174** rows, each with its kind, where the model has it and
+the reason it is not the SDK's -- writes it into §13 with `--update`, and
+compares the document with a fresh walk on every run.  A name that stops being
+unknown, or one that becomes unknown, is red until the table is rewritten.  The
+`unknowns:` line joined the block of §1 (17 lines became 18) and the table's
+figures joined the prose column (7 rows became 8), so the sum is checked twice:
+once against its own parts, once against the document.
+
+**What the 174 are.**  None of them is a defect, and this is what each group is:
+
+| The group | How many | What a row is |
+| --- | --- | --- |
+| callables no header, Python file or wrapper gives a signature to | **78** | a private helper, a `MOCK_*` name, a Python protocol method, or a name the SDK documents in another module |
+| names the model exposes and the SDK does not have | **90** | a record the model keeps, a database class of `tests/mock_ida/`, a private name, a double, a name written by a test |
+| constants no header gives a number to | **6** | the model's own `KIND_*`, `MOCK_EXECUTE_RESULT`, `WAIT_CALLS` |
+
+The other three buckets were re-read against the code in the same pass and did
+not move: §1's **6** sites each answer the type the SDK's own line asks for,
+§5's **24** literals are each a bound or a fact with the test that holds it, and
+§6's **8** doubts are **7** open, every one of them a question about a live IDA
+with a probe behind it.
+
+The numbers: 2154 tests became **2159** (the five of `TestTheNamesNothingSettles`),
+and the package did not change, so statements stay **5788 / 0** and branches
+**2322 / 51** -- coverage still prints **99%**.  The walks read them: **3800
+calls, 0 wrong**, **885 templates, 798 countable and all filled, 87 the walk
+cannot count**, **277 names over 17 modules, 633 calls, 26 probes, 0 missing**;
+the citations became **1477** (one more, from the hand-written reason of
+`udt_type_data_t.append` that the table now quotes), all resolved, none worth a
+look.  The API document's section count 180 became **181** and its block 17
+lines became **18**.
 
 Round 230 carried "the latest API" one layer further, and found that the check of
 the previous rounds was looking at the wrong half of the SDK.  The header marks a
@@ -2396,3 +2437,204 @@ executed, in a `Why` column the command refuses to leave empty.
 | **0** | | | |
 
 <!-- missed:end -->
+
+## 13. The names nothing in the SDK settles
+
+The four lists above are the plugin's own account of what it does not know.  This
+one is the SDK's: every name the model exposes or the plugin calls that the
+official 9.5 SDK does not settle, which the comparison of
+[`docs/ida-9.5-api-check.md`](/docs/ida-9.5-api-check.md) can only *explain*
+rather than check.  There are three groups of them -- the callables the model
+defines that no header, Python file or wrapper gives a signature to (`signatures`),
+the names the model exposes that the SDK does not have (`surface`), and the
+constants no header gives a number to (`constants`) -- and until round 231 each
+printed its own count and its own rows, so no reader could see the whole of
+"what is still unknown" and no gate could hold the three together.
+
+The numbers are the three checks' own: **78 + 90 + 6 = 174**, and the reason
+column is the one each check already gives.  A row is not a defect: a private
+helper of the model, a Python protocol method, a record the model keeps for the
+tests, a database class that only exists under `tests/mock_ida/` -- each is
+something the SDK is right not to have, and what makes it safe is that it is
+*listed*, with the reason, and that the list is a command's.
+
+<!-- unknowns:begin -- written by `sdk_check.py unknowns --update`, checked by `sdk_check.py unknowns` (run by `all`, and by the `sdk` job of CI) -->
+
+| The name | Kind | Where the model has it | Why nothing in the SDK settles it |
+| --- | --- | --- | --- |
+| `ida_bytes._ea` | callable | `ida_bytes.py` line 47 | a private helper of the model: the name starts with `_` |
+| `ida_bytes._kind` | callable | `ida_bytes.py` line 42 | a private helper of the model: the name starts with `_` |
+| `ida_bytes.flags_t.__init__` | callable | `ida_bytes.py` line 29 | a Python protocol method (``__x__``), which the SDK does not document |
+| `ida_bytes.flags_t.__int__` | callable | `ida_bytes.py` line 32 | a Python protocol method (``__x__``), which the SDK does not document |
+| `ida_dirtree._StdDirtree.__init__` | callable | `ida_dirtree.py` line 180 | a Python protocol method (``__x__``), which the SDK does not document |
+| `ida_dirtree._StdDirtree._all_inodes` | callable | `ida_dirtree.py` line 188 | a private helper of the model: the name starts with `_` |
+| `ida_dirtree._StdDirtree._children` | callable | `ida_dirtree.py` line 232 | a private helper of the model: the name starts with `_` |
+| `ida_dirtree._StdDirtree._path` | callable | `ida_dirtree.py` line 192 | a private helper of the model: the name starts with `_` |
+| `ida_dirtree._StdDirtree.chdir` | callable | `ida_dirtree.py` line 217 | a member of a private class of the model, `_StdDirtree` |
+| `ida_dirtree._StdDirtree.find_entry` | callable | `ida_dirtree.py` line 201 | a member of a private class of the model, `_StdDirtree` |
+| `ida_dirtree._StdDirtree.get_abspath` | callable | `ida_dirtree.py` line 204 | a member of a private class of the model, `_StdDirtree` |
+| `ida_dirtree._StdDirtree.get_name` | callable | `ida_dirtree.py` line 210 | the SDK documents this name in another module |
+| `ida_dirtree._StdDirtree.get_parent_cursor` | callable | `ida_dirtree.py` line 207 | a member of a private class of the model, `_StdDirtree` |
+| `ida_dirtree._StdDirtree.link` | callable | `ida_dirtree.py` line 220 | a member of a private class of the model, `_StdDirtree` |
+| `ida_dirtree._StdDirtree.mkdir` | callable | `ida_dirtree.py` line 214 | a member of a private class of the model, `_StdDirtree` |
+| `ida_dirtree._StdDirtree.rename` | callable | `ida_dirtree.py` line 223 | the SDK documents this name in another module |
+| `ida_dirtree._StdDirtree.resolve_cursor` | callable | `ida_dirtree.py` line 251 | a member of a private class of the model, `_StdDirtree` |
+| `ida_dirtree._norm` | callable | `ida_dirtree.py` line 65 | a private helper of the model: the name starts with `_` |
+| `ida_dirtree.direntry_t.__init__` | callable | `ida_dirtree.py` line 34 | a Python protocol method (``__x__``), which the SDK does not document |
+| `ida_dirtree.dirspec_t.__init__` | callable | `ida_dirtree.py` line 58 | a Python protocol method (``__x__``), which the SDK does not document |
+| `ida_dirtree.dirtree_cursor_t.__init__` | callable | `ida_dirtree.py` line 42 | a Python protocol method (``__x__``), which the SDK does not document |
+| `ida_dirtree.dirtree_cursor_t.__repr__` | callable | `ida_dirtree.py` line 45 | a Python protocol method (``__x__``), which the SDK does not document |
+| `ida_dirtree.dirtree_iterator_t.__init__` | callable | `ida_dirtree.py` line 52 | a Python protocol method (``__x__``), which the SDK does not document |
+| `ida_dirtree.dirtree_t.__init__` | callable | `ida_dirtree.py` line 71 | a Python protocol method (``__x__``), which the SDK does not document |
+| `ida_dirtree.dirtree_t._children` | callable | `ida_dirtree.py` line 122 | a private helper of the model: the name starts with `_` |
+| `ida_funcs.func_t.__init__` | callable | `ida_funcs.py` line 35 | a Python protocol method (``__x__``), which the SDK does not document |
+| `ida_funcs.func_t.__repr__` | callable | `ida_funcs.py` line 40 | a Python protocol method (``__x__``), which the SDK does not document |
+| `ida_kernwin.Form.MOCK_check_compiled` | callable | `ida_kernwin.py` line 819 | a knob for the tests: `MOCK_`/`_MOCK_` in the name |
+| `ida_kernwin.Form.MOCK_check_form` | callable | `ida_kernwin.py` line 687 | a knob for the tests: `MOCK_`/`_MOCK_` in the name |
+| `ida_kernwin.Form.MOCK_compile` | callable | `ida_kernwin.py` line 784 | a knob for the tests: `MOCK_`/`_MOCK_` in the name |
+| `ida_kernwin.Form.MOCK_ids` | callable | `ida_kernwin.py` line 763 | a knob for the tests: `MOCK_`/`_MOCK_` in the name |
+| `ida_kernwin.Form._MOCK_check_group` | callable | `ida_kernwin.py` line 732 | a knob for the tests: `MOCK_`/`_MOCK_` in the name |
+| `ida_kernwin.Form._MOCK_spans` | callable | `ida_kernwin.py` line 808 | a knob for the tests: `MOCK_`/`_MOCK_` in the name |
+| `ida_kernwin.Form._MOCK_title` | callable | `ida_kernwin.py` line 846 | a knob for the tests: `MOCK_`/`_MOCK_` in the name |
+| `ida_kernwin.UI_Hooks.__init__` | callable | `ida_kernwin.py` line 415 | a Python protocol method (``__x__``), which the SDK does not document |
+| `ida_kernwin.UI_Hooks.hook` | callable | `ida_kernwin.py` line 418 | the SDK's export list has it, and no header or Python file gives it a signature |
+| `ida_kernwin.UI_Hooks.unhook` | callable | `ida_kernwin.py` line 422 | the SDK's export list has it, and no header or Python file gives it a signature |
+| `ida_kernwin._MOCK_Check.__init__` | callable | `ida_kernwin.py` line 638 | a Python protocol method (``__x__``), which the SDK does not document |
+| `ida_kernwin._MOCK_Check.checked` | callable | `ida_kernwin.py` line 643 | a knob for the tests: `MOCK_`/`_MOCK_` in the name |
+| `ida_kernwin._MOCK_Check.checked` | callable | `ida_kernwin.py` line 647 | a knob for the tests: `MOCK_`/`_MOCK_` in the name |
+| `ida_kernwin._MOCK_Group.__init__` | callable | `ida_kernwin.py` line 607 | a Python protocol method (``__x__``), which the SDK does not document |
+| `ida_kernwin._MOCK_Radio.__init__` | callable | `ida_kernwin.py` line 621 | a Python protocol method (``__x__``), which the SDK does not document |
+| `ida_kernwin._MOCK_Radio.selected` | callable | `ida_kernwin.py` line 626 | a knob for the tests: `MOCK_`/`_MOCK_` in the name |
+| `ida_kernwin._MOCK_Radio.selected` | callable | `ida_kernwin.py` line 630 | a knob for the tests: `MOCK_`/`_MOCK_` in the name |
+| `ida_kernwin._timer_t.__init__` | callable | `ida_kernwin.py` line 226 | a Python protocol method (``__x__``), which the SDK does not document |
+| `ida_kernwin._timer_t.__repr__` | callable | `ida_kernwin.py` line 230 | a Python protocol method (``__x__``), which the SDK does not document |
+| `ida_kernwin.action_desc_t.__init__` | callable | `ida_kernwin.py` line 349 | a Python protocol method (``__x__``), which the SDK does not document |
+| `ida_kernwin.chooser_item_attrs_t.__init__` | callable | `ida_kernwin.py` line 270 | a Python protocol method (``__x__``), which the SDK does not document |
+| `ida_kernwin.chooser_row_info_t.__init__` | callable | `ida_kernwin.py` line 277 | a Python protocol method (``__x__``), which the SDK does not document |
+| `ida_kernwin.chooser_row_info_vec_t.__init__` | callable | `ida_kernwin.py` line 324 | a Python protocol method (``__x__``), which the SDK does not document |
+| `ida_kernwin.chooser_row_info_vec_t.__iter__` | callable | `ida_kernwin.py` line 333 | a Python protocol method (``__x__``), which the SDK does not document |
+| `ida_kernwin.chooser_row_info_vec_t.clear` | callable | `ida_kernwin.py` line 330 | the SDK documents this name in another module |
+| `ida_kernwin.chooser_row_info_vec_t.size` | callable | `ida_kernwin.py` line 327 | the SDK's export list has it, and no header or Python file gives it a signature |
+| `ida_nalt.opinfo_t.__init__` | callable | `ida_nalt.py` line 61 | a Python protocol method (``__x__``), which the SDK does not document |
+| `ida_nalt.refinfo_t.__init__` | callable | `ida_nalt.py` line 36 | a Python protocol method (``__x__``), which the SDK does not document |
+| `ida_name._auto_name` | callable | `ida_name.py` line 103 | a private helper of the model: the name starts with `_` |
+| `ida_name._fix_name` | callable | `ida_name.py` line 84 | a private helper of the model: the name starts with `_` |
+| `ida_name._free_variation` | callable | `ida_name.py` line 123 | a private helper of the model: the name starts with `_` |
+| `ida_name._is_tail_byte` | callable | `ida_name.py` line 88 | a private helper of the model: the name starts with `_` |
+| `ida_name._is_valid_name` | callable | `ida_name.py` line 58 | a private helper of the model: the name starts with `_` |
+| `ida_segment.segment_info_t.__init__` | callable | `ida_segment.py` line 25 | a Python protocol method (``__x__``), which the SDK does not document |
+| `ida_segment.segment_info_t.__repr__` | callable | `ida_segment.py` line 67 | a Python protocol method (``__x__``), which the SDK does not document |
+| `ida_segment.segment_info_t._load` | callable | `ida_segment.py` line 35 | a private helper of the model: the name starts with `_` |
+| `ida_typeinf._ptr_bytes` | callable | `ida_typeinf.py` line 103 | a private helper of the model: the name starts with `_` |
+| `ida_typeinf.ptr_type_data_t.__init__` | callable | `ida_typeinf.py` line 134 | a Python protocol method (``__x__``), which the SDK does not document |
+| `ida_typeinf.tinfo_t.__repr__` | callable | `ida_typeinf.py` line 497 | a Python protocol method (``__x__``), which the SDK does not document |
+| `ida_typeinf.tinfo_t._copy_from` | callable | `ida_typeinf.py` line 208 | a private helper of the model: the name starts with `_` |
+| `ida_typeinf.tinfo_t._load_entry` | callable | `ida_typeinf.py` line 451 | a private helper of the model: the name starts with `_` |
+| `ida_typeinf.tinfo_t._parse_decl` | callable | `ida_typeinf.py` line 216 | a private helper of the model: the name starts with `_` |
+| `ida_typeinf.udm_t.__repr__` | callable | `ida_typeinf.py` line 163 | a Python protocol method (``__x__``), which the SDK does not document |
+| `ida_typeinf.udt_type_data_t.__getitem__` | callable | `ida_typeinf.py` line 178 | a Python protocol method (``__x__``), which the SDK does not document |
+| `ida_typeinf.udt_type_data_t.__init__` | callable | `ida_typeinf.py` line 169 | a Python protocol method (``__x__``), which the SDK does not document |
+| `ida_typeinf.udt_type_data_t.__iter__` | callable | `ida_typeinf.py` line 175 | a Python protocol method (``__x__``), which the SDK does not document |
+| `ida_typeinf.udt_type_data_t.__len__` | callable | `ida_typeinf.py` line 172 | a Python protocol method (``__x__``), which the SDK does not document |
+| `ida_typeinf.udt_type_data_t.append` | callable | `ida_typeinf.py` line 181 | the model's own list-like append, which is how the mock builds a `udt_type_data_t` (`ida_typeinf.py:329`); the SDK's `udt_type_data_t` is a `qvector` typedef and exports `add_member()`, no `append` |
+| `ida_typeinf.value_repr_t.__init__` | callable | `ida_typeinf.py` line 115 | a Python protocol method (``__x__``), which the SDK does not document |
+| `ida_typeinf.value_repr_t.__repr__` | callable | `ida_typeinf.py` line 129 | a Python protocol method (``__x__``), which the SDK does not document |
+| `idautils.Xref.__init__` | callable | `idautils.py` line 7 | a Python protocol method (``__x__``), which the SDK does not document |
+| `KIND_CODE` | constant | `image.py` line 16 | the model's own item kind (image.py), not IDA's |
+| `KIND_DATA` | constant | `image.py` line 17 | the model's own item kind (image.py), not IDA's |
+| `KIND_STRUCT` | constant | `image.py` line 18 | the model's own item kind (image.py), not IDA's |
+| `KIND_UNKNOWN` | constant | `image.py` line 15 | the model's own item kind (image.py), not IDA's |
+| `MOCK_EXECUTE_RESULT` | constant | `ida_kernwin.py` line 658 | the model's own knob: what Form.Execute() answers |
+| `WAIT_CALLS` | constant | `ida_auto.py` line 3 | the model's own counter: how often the analysis wait was asked |
+| `ACTIONS` | surface | ida_kernwin.py | a record the model keeps, written at `tests/mock_ida/ida_kernwin.py`, `tests/test_ui.py` |
+| `ASKED` | surface | ida_kernwin.py | a record the model keeps, written at `tests/mock_ida/ida_kernwin.py` |
+| `ASKED_FILES` | surface | ida_kernwin.py | a record the model keeps, written at `tests/mock_ida/ida_kernwin.py` |
+| `ASK_YN_ANSWER` | surface | ida_kernwin.py | a record the model keeps, written at `tests/harness.py`, `tests/test_apidocs.py` |
+| `CHOOSER_ROWS` | surface | ida_kernwin.py | a record the model keeps, written at `tests/harness.py`, `tests/test_apidocs.py` |
+| `CHOSERS` | surface | ida_kernwin.py | a record the model keeps, written at `tests/mock_ida/ida_kernwin.py`, `tests/test_ida_probes.py` |
+| `DISABLED` | surface | ida_kernwin.py.Form | a record the model keeps, written at `tests/mock_ida/ida_kernwin.py` |
+| `DOCK_CALLS` | surface | ida_kernwin.py | a record the model keeps, written at `tests/mock_ida/ida_kernwin.py`, `tests/test_apidocs.py` |
+| `EXECUTED` | surface | ida_kernwin.py.Form | a record the model keeps, written at `tests/mock_ida/ida_kernwin.py` |
+| `FILE_ANSWER` | surface | ida_kernwin.py | a record the model keeps, written at `tests/test_apidocs.py`, `tests/test_port.py` |
+| `FREED` | surface | ida_kernwin.py.Form | a record the model keeps, written at `tests/mock_ida/ida_kernwin.py` |
+| `HEADLESS` | surface | ida_kernwin.py | a record the model keeps, written at `tests/harness.py`, `tests/test_ui.py` |
+| `IDB_PATH` | surface | ida_loader.py | a knob of the model's own: the path the tests move the session to (`tests/harness.py`) |
+| `IMAGE` | surface | image.py | a member of the model's own database, not a name IDA has |
+| `JUMPED` | surface | ida_kernwin.py | a record the model keeps, written at `tests/mock_ida/ida_kernwin.py` |
+| `JUMP_CALLS` | surface | ida_kernwin.py | a record the model keeps, written at `tests/mock_ida/ida_kernwin.py` |
+| `KIND_CODE` | surface | image.py | a member of the model's own database, not a name IDA has |
+| `KIND_DATA` | surface | image.py | a member of the model's own database, not a name IDA has |
+| `KIND_UNKNOWN` | surface | image.py | a member of the model's own database, not a name IDA has |
+| `LOADED` | surface | ida_idaapi.py | a record the model keeps, written at `tests/mock_ida/ida_idaapi.py` |
+| `MENUS` | surface | ida_kernwin.py | a record the model keeps, written at `tests/harness.py`, `tests/mock_ida/ida_kernwin.py` |
+| `MENU_ATTACHMENTS` | surface | ida_kernwin.py | a record the model keeps, written at `tests/mock_ida/ida_kernwin.py`, `tests/test_ui.py` |
+| `MESSAGES` | surface | ida_kernwin.py | a record the model keeps, written at `tests/mock_ida/ida_kernwin.py`, `tests/test_apidocs.py` |
+| `MOCK_EXECUTE_RESULT` | surface | ida_kernwin.py.Form | the double's own machinery, named ``MOCK_`` so it cannot be taken for IDA's |
+| `MOCK_check_compiled` | surface | ida_kernwin.py.Form | the double's own machinery, named ``MOCK_`` so it cannot be taken for IDA's |
+| `MOCK_check_form` | surface | ida_kernwin.py.Form | the double's own machinery, named ``MOCK_`` so it cannot be taken for IDA's |
+| `MOCK_compile` | surface | ida_kernwin.py.Form | the double's own machinery, named ``MOCK_`` so it cannot be taken for IDA's |
+| `MOCK_ids` | surface | ida_kernwin.py.Form | the double's own machinery, named ``MOCK_`` so it cannot be taken for IDA's |
+| `NAME_CHARS` | surface | ida_name.py | a rule of the model's own: the characters it allows in a name |
+| `POPUP_ATTACHMENTS` | surface | ida_kernwin.py | a record the model keeps, written at `tests/mock_ida/ida_kernwin.py` |
+| `REFRESHED` | surface | ida_kernwin.py.Choose | a record the model keeps, written at `tests/mock_ida/ida_kernwin.py` |
+| `REFUSED_COMMENTS` | surface | ida_bytes.py | a record the model keeps, written at `tests/mock_ida/ida_bytes.py` |
+| `REFUSED_JUMPS` | surface | ida_kernwin.py | a record the model keeps, written at `tests/harness.py`, `tests/test_ida_9_5_api.py` |
+| `REFUSED_MEMBERS` | surface | idc.py | a record the model keeps, written at `tests/harness.py`, `tests/test_ida_compat.py` |
+| `STD_TREES` | surface | ida_dirtree.py | a record the model keeps, written at `tests/harness.py`, `tests/mock_ida/ida_dirtree.py` |
+| `STRUCTS` | surface | structstore.py | a member of the model's own database, not a name IDA has |
+| `TIMERS` | surface | ida_kernwin.py | a record the model keeps, written at `tests/harness.py`, `tests/mock_ida/ida_kernwin.py` |
+| `TOOLBARS` | surface | ida_kernwin.py | a record the model keeps, written at `tests/mock_ida/ida_kernwin.py` |
+| `TOOLBAR_ATTACHMENTS` | surface | ida_kernwin.py | a record the model keeps, written at `tests/mock_ida/ida_kernwin.py` |
+| `UPDATED_ICONS` | surface | ida_kernwin.py | a record the model keeps, written at `tests/mock_ida/ida_kernwin.py` |
+| `WAIT_CALLS` | surface | ida_auto.py | a record the model keeps, written at `tests/mock_ida/ida_auto.py` |
+| `_BADADDR` | surface | ida_bytes.py | the model's own, spelled with the leading underscore its copies of IDA's names do not use |
+| `_BY_TID` | surface | structstore.py | the model's own, spelled with the leading underscore its copies of IDA's names do not use |
+| `_CHOOSER_CALLBACKS` | surface | ida_kernwin.py | the model's own, spelled with the leading underscore its copies of IDA's names do not use |
+| `_MOCK_Check` | surface | ida_kernwin.py | the model's own, spelled with the leading underscore its copies of IDA's names do not use |
+| `_MOCK_Group` | surface | ida_kernwin.py | the model's own, spelled with the leading underscore its copies of IDA's names do not use |
+| `_MOCK_Radio` | surface | ida_kernwin.py | the model's own, spelled with the leading underscore its copies of IDA's names do not use |
+| `_MOCK_check_group` | surface | ida_kernwin.py.Form | the model's own, spelled with the leading underscore its copies of IDA's names do not use |
+| `_MOCK_spans` | surface | ida_kernwin.py.Form | the model's own, spelled with the leading underscore its copies of IDA's names do not use |
+| `_MOCK_title` | surface | ida_kernwin.py.Form | the model's own, spelled with the leading underscore its copies of IDA's names do not use |
+| `_NEXT_TID` | surface | structstore.py | the model's own, spelled with the leading underscore its copies of IDA's names do not use |
+| `_RAW_SIZES` | surface | ida_typeinf.py | the model's own, spelled with the leading underscore its copies of IDA's names do not use |
+| `_StdDirtree` | surface | ida_dirtree.py | the model's own, spelled with the leading underscore its copies of IDA's names do not use |
+| `_XREF_TYPE_MASK` | surface | idautils.py | the model's own, spelled with the leading underscore its copies of IDA's names do not use |
+| `_all_inodes` | surface | ida_dirtree.py._StdDirtree | the model's own, spelled with the leading underscore its copies of IDA's names do not use |
+| `_auto_name` | surface | ida_name.py | the model's own, spelled with the leading underscore its copies of IDA's names do not use |
+| `_children` | surface | ida_dirtree.py.dirtree_t | the model's own, spelled with the leading underscore its copies of IDA's names do not use |
+| `_fix_name` | surface | ida_name.py | the model's own, spelled with the leading underscore its copies of IDA's names do not use |
+| `_free_variation` | surface | ida_name.py | the model's own, spelled with the leading underscore its copies of IDA's names do not use |
+| `_is_tail_byte` | surface | ida_name.py | the model's own, spelled with the leading underscore its copies of IDA's names do not use |
+| `_is_valid_name` | surface | ida_name.py | the model's own, spelled with the leading underscore its copies of IDA's names do not use |
+| `_load_entry` | surface | ida_typeinf.py.tinfo_t | the model's own, spelled with the leading underscore its copies of IDA's names do not use |
+| `_new_tid` | surface | structstore.py | the model's own, spelled with the leading underscore its copies of IDA's names do not use |
+| `_norm` | surface | ida_dirtree.py | the model's own, spelled with the leading underscore its copies of IDA's names do not use |
+| `_parse_decl` | surface | ida_typeinf.py.tinfo_t | the model's own, spelled with the leading underscore its copies of IDA's names do not use |
+| `_ptr_bytes` | surface | ida_typeinf.py | the model's own, spelled with the leading underscore its copies of IDA's names do not use |
+| `_timer_t` | surface | ida_kernwin.py | the model's own, spelled with the leading underscore its copies of IDA's names do not use |
+| `add_segment` | surface | image.py.Image | a member of the model's own database, not a name IDA has |
+| `add_xref` | surface | image.py.Image | a member of the model's own database, not a name IDA has |
+| `apply_struct` | surface | image.py.Image | a member of the model's own database, not a name IDA has |
+| `clear_items` | surface | image.py.Image | a member of the model's own database, not a name IDA has |
+| `delete_name` | surface | image.py.Image | a member of the model's own database, not a name IDA has |
+| `delete_struct` | surface | structstore.py | a member of the model's own database, not a name IDA has |
+| `get_by_name` | surface | structstore.py | a member of the model's own database, not a name IDA has |
+| `get_by_tid` | surface | structstore.py | a member of the model's own database, not a name IDA has |
+| `get_item` | surface | image.py.Image | a member of the model's own database, not a name IDA has |
+| `get_segment` | surface | image.py.Image | a member of the model's own database, not a name IDA has |
+| `get_segment_by_name` | surface | image.py.Image | a member of the model's own database, not a name IDA has |
+| `get_xrefs_to` | surface | image.py.Image | a member of the model's own database, not a name IDA has |
+| `item_size` | surface | image.py.Image | a member of the model's own database, not a name IDA has |
+| `name_kind` | surface | image.py.Image | a member of the model's own database, not a name IDA has |
+| `new_struct` | surface | structstore.py | a member of the model's own database, not a name IDA has |
+| `next_item` | surface | image.py.Image | a member of the model's own database, not a name IDA has |
+| `owner_of_name` | surface | image.py.Image | a member of the model's own database, not a name IDA has |
+| `read_uint` | surface | image.py.Image | a member of the model's own database, not a name IDA has |
+| `rename_struct` | surface | structstore.py | a member of the model's own database, not a name IDA has |
+| `struct_size` | surface | structstore.py | a member of the model's own database, not a name IDA has |
+| `structstore` | surface | structstore.py | a module of the model, not a module of IDA |
+| `write_string` | surface | image.py.Image | a member of the model's own database, not a name IDA has |
+| `write_uint` | surface | image.py.Image | a member of the model's own database, not a name IDA has |
+
+<!-- unknowns:end -->

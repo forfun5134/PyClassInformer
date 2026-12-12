@@ -107,10 +107,10 @@ class TheGatesAsPrograms(unittest.TestCase):
     an empty repository.  ``subprocess`` is the only way to see that, because
     ``sys.exit()`` takes the interpreter with it.
 
-    Coverage of ``tools/`` is 82% (round 230): these five lines were the ones a
+    Coverage of ``tools/`` is 83% (round 231): these five lines were the ones a
     coverage run could not see, because the suite cannot follow a subprocess --
     invisible rather than unimplemented.  The larger part of what is left is
-    ``tools/sdk_check.py``, whose readers need an SDK checkout (78%, §4.180).
+    ``tools/sdk_check.py``, whose readers need an SDK checkout (§4.180).
     """
 
     def run_program(self, name, *arguments, **kwargs):
