@@ -350,10 +350,19 @@ def most_derived(candidates, bases):
 
 
 def rename_vftable_ref_funcs(paths, data, counters=None):
-    """Name the functions that write a vftable after the class that owns it."""
+    """Name the functions that write a vftable after the class that owns it.
+
+    A class usually has more than one such function -- its constructor, its
+    destructor, the deleting destructor, the vbase destructor -- and a name can
+    only be on one address, so the first that takes it is the only one that has
+    it.  The rest keep the names they had, which are counted in
+    ``counters["ctors_kept"]`` and said once by the caller: the class folder and
+    the function comment still list every candidate (round 234).
+    """
     if counters is None:
         counters = {}
     bases = class_bases(paths, data)
+    taken = {}
     for funcea, candidates in vftable_owners(paths, data).items():
         class_name = most_derived(candidates, bases)
         if class_name is None:
@@ -365,6 +374,11 @@ def rename_vftable_ref_funcs(paths, data, counters=None):
                        "possible_ctor_or_dtor", is_lib=is_lib,
                        counters=counters):
             counters["ctors"] = counters.get("ctors", 0) + 1
+            taken[class_name] = funcea
+        elif taken.get(class_name) is not None:
+            # this run already gave the class's name to another function: a name
+            # is one address's, so this one keeps what it had (round 234)
+            counters["ctors_kept"] = counters.get("ctors_kept", 0) + 1
 
 
 def rename_funcs(func_eas, prefix="", is_lib=False, counters=None):
@@ -469,6 +483,14 @@ def method_classifier(data, config=None, icon=-1,
         # way the port file's hierarchy warnings end
         print("[PyClassInformer] Warning: and {} more functions IDA would not "
               "mark as library.".format(refused - MAX_WARNINGS))
+    kept = counters.get("ctors_kept", 0)
+    if kept:
+        # a class has several constructor candidates and one name: the others
+        # keep theirs, and the folder and the comment still list them
+        print("[PyClassInformer] Warning: {} not renamed: "
+              "\"possible_ctor_or_dtor\" is one name per class, and the comment "
+              "and the folder still list every candidate.".format(
+                  msvc_rtti.plural(kept, "function")))
     ambiguous = counters.get("ctors_ambiguous", 0)
     if ambiguous:
         # a name here would be a guess: the same function writes the vftables of

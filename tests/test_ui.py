@@ -4609,6 +4609,65 @@ class TestTheClassACtorBelongsTo(unittest.TestCase):
         path = dirtree_utils.get_abs_path_by_inode(tree, slot)
         self.assertTrue(path.startswith("/classes/Derived/virtual methods/"), path)
 
+    def _three_candidates(self, count=3):
+        """One class, ``count`` functions with a dummy name that write its vftable."""
+        img, expected = harness.build(harness.SI_CLASSES, x64=True)
+        animal = sorted(ea for ea, record in expected["vftables"].items()
+                        if record["class"] == "Animal")[0]
+        eas = []
+        for i in range(count):
+            ea = img.add_function("sub_candidate" + str(i), kind="dummy")
+            img._define_offset(ea + 4, animal)
+            eas.append(ea)
+        result = harness.quiet(harness.parse, img)
+        import pyclassinformer.method_classifier as mc
+        return img, eas, result, mc.get_base_classes(result)
+
+    def test_a_class_takes_the_name_once_and_the_others_are_counted(self):
+        """A constructor, a destructor and a deleting destructor: three, one name."""
+        img, eas, result, paths = self._three_candidates()
+        import ida_name
+        import pyclassinformer.method_classifier as mc
+        counters = {}
+        harness.quiet(mc.rename_vftable_ref_funcs, paths, result, counters)
+        names = [ida_name.get_name(ea) for ea in eas]
+        self.assertEqual(["Animal::possible_ctor_or_dtor",
+                          "sub_candidate1", "sub_candidate2"], names)
+        self.assertEqual(1, counters.get("ctors"))
+        self.assertEqual(2, counters.get("ctors_kept"))
+
+    def test_the_ones_that_could_not_take_the_name_are_said_once(self):
+        img, eas, result, paths = self._three_candidates()
+        import pyclassinformer.method_classifier as mc
+        import pyclassinformer.pci_config as pci_config
+        _tree, out = harness.capture_stdout(
+            mc.method_classifier, result,
+            config=pci_config.pci_config(rncd=True, rnvm=False, mvcd=False))
+        self.assertIn(
+            '[PyClassInformer] Warning: 2 functions not renamed: '
+            '"possible_ctor_or_dtor" is one name per class, and the comment and '
+            'the folder still list every candidate.', out)
+
+    def test_one_function_that_could_not_take_the_name_is_one_function(self):
+        img, eas, result, paths = self._three_candidates(count=2)
+        import pyclassinformer.method_classifier as mc
+        import pyclassinformer.pci_config as pci_config
+        _tree, out = harness.capture_stdout(
+            mc.method_classifier, result,
+            config=pci_config.pci_config(rncd=True, rnvm=False, mvcd=False))
+        self.assertIn("[PyClassInformer] Warning: 1 function not renamed: ", out)
+
+    def test_a_second_run_says_nothing_about_the_name_it_could_not_take(self):
+        """The count is of this run's renames: nothing renamed, nothing said."""
+        img, eas, result, paths = self._three_candidates()
+        import pyclassinformer.method_classifier as mc
+        import pyclassinformer.pci_config as pci_config
+        config = pci_config.pci_config(rncd=True, rnvm=False, mvcd=False)
+        harness.capture_stdout(mc.method_classifier, result, config=config)
+        _tree, out = harness.capture_stdout(mc.method_classifier, result,
+                                            config=config)
+        self.assertNotIn("not renamed", out)
+
     def test_a_folder_that_could_not_be_made_takes_no_function(self):
         """No folder, no move -- and no warning about a folder nobody has."""
         img, expected = harness.build(harness.MI_CLASSES, x64=True)
