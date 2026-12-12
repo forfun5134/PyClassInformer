@@ -484,7 +484,10 @@ vftable of every subobject it has, and it is named after the most derived of the
 classes it writes. A function that writes the vftables of two classes that are
 not in one chain -- the inlined case above, or a body two classes share -- keeps
 its name, and the run says once how many it left alone, because a name for it
-would be a guess.
+would be a guess. A class has several functions that write its vftable -- its
+constructor, its destructor, the deleting destructors -- and the name is only
+one: the first takes it, the others keep the names they had, and the run says
+once how many of them it could not name.
 
 ### Comments and pseudocode annotations
 Renaming answers "which class owns this function", but the question that comes
@@ -1962,7 +1965,7 @@ defines, and `MAX_BASE_CLASSES` -- the one bound no test had ever reached.
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
 export list, the official examples and the Python layer's own deprecation table
-of 134 names), with the file and line that documents each one — and the 182 things that comparison fixed. Round 112 also turned the
+of 134 names), with the file and line that documents each one — and the 183 things that comparison fixed. Round 112 also turned the
 sweep on `pyclassinformer_plugin.py` itself: the file IDA loads was outside it,
 so its calls and citations were the only ones nobody had compared, and the two
 names it had never mentioned (`detach_action_from_toolbar`, `unregister_timer`)
