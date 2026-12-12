@@ -1019,30 +1019,23 @@ def branches(root=None, coverage=None, update=False):
 #: name §12 prints (``?`` for a module-level line).  Every missed line has to
 #: find an entry and every entry has to be used, both ways, so the table cannot
 #: describe code that is no longer there nor leave a line unexplained (round
-#: 220).  The two words left after round 221 are:
+#: 220).  One word is left, and it is the only one that holds:
 #:
-#: * ``input`` -- a database or a port file the corpus does not contain (a type
-#:   descriptor with no name, a data section shorter than a pointer)
-#: * ``guard`` -- a line that runs in the places a test cannot be: the script's
-#:   ``__main__`` and the plugin's own menu actions
+#: * ``guard`` -- a line that runs where a test cannot be: the script's
+#:   ``__main__``, the ``sys.path`` line IDA runs when it imports the plugin,
+#:   and the two actions IDA's own UI starts
 #:
-#: Round 220 also used ``refusal`` (IDA will not answer and the double cannot
-#: make it not answer) for five lines and ``second`` (a check the caller has
-#: already made) for two.  Both words were wrong: making the double refuse
-#: reached every one of the five, and the two "second looks" were code no
-#: document can reach -- one was a check on a dict that is made three lines
-#: above it, the other a refusal of a plan the caller has already refused --
-#: and both were removed (round 221).
+#: The three words that went were each tried against a database or a double
+#: before they were dropped.  ``refusal`` (five lines: "IDA will not answer and
+#: the double cannot make it not answer") fell to a double that refuses -- an
+#: answer for a vftable symbol, an address nothing can name, a ``func_start()``
+#: that raises (round 221).  ``second`` (two lines: "the caller already
+#: checked") was code no document can reach and was removed (round 221).
+#: ``input`` (seven lines: "a database the corpus does not contain") fell to a
+#: database that can be written -- a type descriptor with no name, an empty one
+#: or one that is not a mangling, a range no longer than a pointer, a path
+#: recorded for another vftable, a preview of a hierarchy comment (round 222).
 MISSED_SHAPES = {
-    ("msvc_rtti", "__init__"): (
-        "input", "a type descriptor whose name member, name or mangling is not "
-                 "there (three lines, one shape)"),
-    ("msvc_rtti", "fix_offset_final"): (
-        "input", "a virtual base path the corpus does not contain"),
-    ("msvc_rtti", "parse"): (
-        "input", "a data section no longer than a pointer"),
-    ("pci_port", "apply_plan"): (
-        "input", "a dry run of a plan that carries hierarchy comments"),
     ("pyclassinformer", "?"): (
         "guard", "the script's __main__: it runs when IDA runs the file"),
     ("pyclassinformer_plugin", "?"): (
@@ -1053,7 +1046,6 @@ MISSED_SHAPES = {
 
 #: what the report prints for each shape
 MISSED_SHAPE_TEXT = {
-    "input": "an input the corpus does not contain",
     "guard": "a guard a script has and a test cannot reach",
 }
 
