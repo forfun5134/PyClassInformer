@@ -88,16 +88,16 @@ CASES = (
          ["test_ui"]),
     # 2 -- the slots read from one vftable
     Case("`pci_utils.get_vtbl_methods(max_entries=8192)`", "max_entries 8192",
-         [("pyclassinformer/pci_utils.py", 267, "max_entries=8192",
+         [("pyclassinformer/pci_utils.py", 279, "max_entries=8192",
            "max_entries=1")],
          ["test_utils", "test_report"]),
     # 3 -- the bytes of one mangled name
     Case("`pci_utils.utils.get_strlit(max_len=8192)`", "get_strlit 8192",
-         [("pyclassinformer/pci_utils.py", 484, "max_len=8192", "max_len=8")],
+         [("pyclassinformer/pci_utils.py", 518, "max_len=8192", "max_len=8")],
          ["test_utils"]),
     # 4 -- and the same for the length
     Case("`pci_utils.utils.get_strlen(max_len=8192)`", "get_strlen 8192",
-         [("pyclassinformer/pci_utils.py", 524, "max_len=8192", "max_len=8")],
+         [("pyclassinformer/pci_utils.py", 558, "max_len=8192", "max_len=8")],
          ["test_utils"]),
     # 5 -- the hierarchy count
     Case("`msvc_rtti.MAX_BASE_CLASSES`", "MAX_BASE_CLASSES 0x4000",
@@ -120,16 +120,16 @@ CASES = (
            "self.size = 8 * nb_classes"),
           ("pyclassinformer/msvc_rtti.py", 1323, "bcdoff = ea + i * 4",
            "bcdoff = ea + i * 8"),
-          ("pyclassinformer/pci_utils.py", 693, "off = 4", "off = 8")],
+          ("pyclassinformer/pci_utils.py", 742, "off = 4", "off = 8")],
          ["test_rtti", "test_utils", "test_report"]),
     # 9 -- the two low bits of an address the parser accepts, and its two
     # inlined copies in the parser itself
-    Case("`pci_utils.py:554`", "the alignment mask",
-         [("pyclassinformer/pci_utils.py", 554, "return (colptr & 3) == 0",
+    Case("`pci_utils.py:588`", "the alignment mask",
+         [("pyclassinformer/pci_utils.py", 588, "return (colptr & 3) == 0",
            "return (colptr & 7) == 0"),
           ("pyclassinformer/msvc_rtti.py", 1327, "(bcdea & 3) != 0",
            "(bcdea & 7) != 0"),
-          ("pyclassinformer/msvc_rtti.py", 1924, "(colea & 3) == 0",
+          ("pyclassinformer/msvc_rtti.py", 1939, "(colea & 3) == 0",
            "(colea & 7) == 0")],
          ["test_utils", "test_rtti"]),
     # 10 -- the bit-to-byte unit, at all four sites that convert
@@ -139,7 +139,7 @@ CASES = (
           ("pyclassinformer/ida_compat.py", 1056, "* 8", "* 4"),
           ("pyclassinformer/ida_compat.py", 1118, "udm.offset // 8",
            "udm.offset // 4"),
-          ("pyclassinformer/pci_utils.py", 595, "member.offset // 8",
+          ("pyclassinformer/pci_utils.py", 629, "member.offset // 8",
            "member.offset // 4")],
          ["test_ida_compat", "test_rtti", "test_utils"]),
     # 11 -- the two decimal digits of the SDK version
@@ -157,7 +157,7 @@ CASES = (
          why="a width is the chooser's layout and no reader depends on it"),
     # 13 -- the signed RVA
     Case("`pci_utils.to_signed32()`", "to_signed32",
-         [("pyclassinformer/pci_utils.py", 558, "n = n & 0xffffffff",
+         [("pyclassinformer/pci_utils.py", 592, "n = n & 0xffffffff",
            "n = n & 0x7fffffff")],
          ["test_utils"]),
     # 14 -- the printed warnings, in both modules that cap them
@@ -170,7 +170,7 @@ CASES = (
     # 15 -- the cosmetic rule above a class's dump: the row says no test reads
     # it, so this one must survive too
     Case("the rule above a class's dump", "the 78-column rule",
-         [("pyclassinformer/msvc_rtti.py", 2292, '"=" * 78', '"=" * 60')],
+         [("pyclassinformer/msvc_rtti.py", 2307, '"=" * 78', '"=" * 60')],
          ["test_ui", "test_report"], expect="survives",
          why="the width is cosmetic and no reader depends on it"),
     # 16 -- the Qt binding boundary
@@ -223,6 +223,10 @@ CASES = (
           ("pyclassinformer/msvc_rtti.py", 49, "BCD_NOTVISIBLE = 0x00000001",
            "BCD_NOTVISIBLE = 0x00000002")],
          ["test_facts", "test_rtti"]),
+    Case("`0x10000`", "the scan block",
+         [("pyclassinformer/pci_utils.py", 23, "SCAN_BLOCK = 0x10000",
+           "SCAN_BLOCK = 0x10")],
+         ["test_rtti"]),
 )
 
 
@@ -242,23 +246,23 @@ EDGES = (
              " wanted` is still false and no digest is appended -- the longer"
              " comparison cuts nothing"),
     Case("`pci_utils.get_vtbl_methods(max_entries=8192)`", "the 8193rd slot",
-         [("pyclassinformer/pci_utils.py", 291, "and n < max_entries:",
+         [("pyclassinformer/pci_utils.py", 303, "and n < max_entries:",
            "and n <= max_entries:")],
          ["test_utils", "test_report"]),
     Case("`pci_utils.get_vtbl_methods(max_entries=8192)`", "the cut at 8192",
-         [("pyclassinformer/pci_utils.py", 317, "if n >= max_entries:",
+         [("pyclassinformer/pci_utils.py", 329, "if n >= max_entries:",
            "if n > max_entries:")],
          ["test_utils", "test_report"]),
     Case("`pci_utils.utils.get_strlit(max_len=8192)`", "8192 bytes of string",
-         [("pyclassinformer/pci_utils.py", 498, "if len(b) > max_len:",
+         [("pyclassinformer/pci_utils.py", 532, "if len(b) > max_len:",
            "if len(b) >= max_len:")],
          ["test_utils"]),
     Case("`pci_utils.utils.get_strlen(max_len=8192)`", "the 8193rd byte",
-         [("pyclassinformer/pci_utils.py", 507, "while length < max_len:",
+         [("pyclassinformer/pci_utils.py", 541, "while length < max_len:",
            "while length <= max_len:")],
          ["test_utils"]),
     Case("`pci_utils.utils.get_strlen(max_len=8192)`", "the length at 8192",
-         [("pyclassinformer/pci_utils.py", 514, "if length >= max_len:",
+         [("pyclassinformer/pci_utils.py", 548, "if length >= max_len:",
            "if length > max_len:")],
          ["test_utils"]),
     Case("`msvc_rtti.MAX_BASE_CLASSES`", "0x4000 base classes",
@@ -297,7 +301,7 @@ EDGES = (
 
 
 def rows(root):
-    """The 24 table rows of §5, as written."""
+    """The 25 table rows of §5, as written."""
     text = (pathlib.Path(root) / "docs" / "inventory.md").read_text(
         encoding="utf-8")
     section = text.split(SECTION)[1].split(NEXT)[0]
@@ -391,7 +395,7 @@ def problems(root):
 def sites(root):
     """The number table again, one *edit* at a time.
 
-    Three of the 24 rows guard more than one line -- the RVA of row 8, the mask
+    Three of the 25 rows guard more than one line -- the RVA of row 8, the mask
     of row 9, the bit-to-byte unit of row 10 -- and a case that moves all of them
     together cannot say which one the test saw: the first site to break the test
     hides the rest.  A site nobody's test can see is a site the table does not

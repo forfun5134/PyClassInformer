@@ -1,3 +1,5 @@
+import struct
+
 import idautils
 import ida_bytes
 import ida_idaapi
@@ -9,6 +11,16 @@ import ida_idp
 ida_idaapi.require("pyclassinformer")
 ida_idaapi.require("pyclassinformer.ida_compat")
 import pyclassinformer.ida_compat as ida_compat
+
+#: How many bytes one pass of the RTTI scan reads from IDA at a time.
+#:
+#: The scan looks at every pointer slot of a data section, and it used to ask
+#: IDA for one pointer per slot: an 8 MB `.rdata` was one million `get_64bit()`
+#: calls, each with the SDK's own overhead.  A block is read once
+#: (`ida_bytes.get_bytes`, one call) and unpacked in Python, so the same bytes
+#: cost 128 calls; a block IDA cannot hand back whole falls back to the per-slot
+#: read, which is what every slot used to cost (round 232).
+SCAN_BLOCK = 0x10000
 
 
 class segment_view(object):
@@ -397,11 +409,14 @@ class utils(object):
             self.REF_OFF = ida_nalt.REF_OFF64
             self.PTR_SIZE = ida_compat.ptr_size(self.x64)
             self.get_ptr = ida_bytes.get_64bit
+            #: the same read for a whole block of slots at once (round 232)
+            self.ptr_format = struct.Struct("<Q")
         else:
             self.PTR_TYPE = ida_bytes.FF_DWORD
             self.REF_OFF = ida_nalt.REF_OFF32
             self.PTR_SIZE = ida_compat.ptr_size(self.x64)
             self.get_ptr = ida_bytes.get_32bit
+            self.ptr_format = struct.Struct("<I")
 
         # ARM (32 bit) stores the Thumb state in the lowest bit of function
         # pointers, as well as RTTI vftable entries.
@@ -480,6 +495,25 @@ class utils(object):
             return ida_nalt.get_imagebase()
         else:
             return 0
+
+    def read_block(self, ea, size):
+        """``size`` bytes at ``ea`` in one SDK call, or ``None`` where IDA will not.
+
+        ``ida_bytes.get_bytes`` answers ``None`` for a range it cannot read out
+        whole -- a gap, an unloaded byte, the end of a segment -- and the scan
+        then reads that block slot by slot, which is what it used to do for
+        every slot (round 232).
+        """
+        if size <= 0:
+            return None
+        data = ida_bytes.get_bytes(ea, size)
+        if data is None or len(data) != size:
+            return None
+        return data
+
+    def block_pointers(self, data):
+        """The pointer values of a whole block, as a list."""
+        return [item[0] for item in self.ptr_format.iter_unpack(data)]
 
     def get_strlit(self, addr, max_len=8192):
         """Return the NUL terminated string at ``addr`` as bytes, or None.
@@ -646,31 +680,46 @@ class utils(object):
                 if same_td or same_chd:
                     cols[other.ea] = other
 
-        # xref based detection, as a fallback for caller provided COL objects
+        # xref based detection, as a fallback for caller provided COL objects.
+        # The locators are looked up by their address instead of walking every
+        # vftable for every class, which was quadratic in the number of
+        # vftables (round 232).
+        by_ea = self._col_index(vftables)
         try:
             x = set(self.get_refs_to(col.tdea))
             y = set(self.get_refs_to(col.tid))
-            for other in vftables.values():
-                if other.ea in (x & y):
-                    cols[other.ea] = other
+            for ea in x & y:
+                other = by_ea.get(ea)
+                if other is not None:
+                    cols[ea] = other
         except Exception:
             pass
 
         return sorted(cols.values(), key=lambda c: (c.offset, c.ea))
 
+    def _col_index(self, vftables):
+        """Cache of ``col.ea -> col`` for the given result dictionary."""
+        return self._col_tables(vftables)[1]
+
     def _col_groups(self, vftables):
         """Cache of ``(tdea, chdea) -> [COL]`` for the given result dictionary."""
+        return self._col_tables(vftables)[0]
+
+    def _col_tables(self, vftables):
+        """The two lookups of a result dictionary, built once and kept together."""
         cache = getattr(self, "_cols_cache", None)
         if cache is not None and cache[0] is vftables:
-            return cache[1]
+            return cache[1], cache[2]
 
         groups = {}
+        by_ea = {}
         for other in vftables.values():
             tdea = getattr(other, "tdea", None)
             chdea = getattr(other, "chdea", None)
             groups.setdefault((tdea, chdea), []).append(other)
-        self._cols_cache = (vftables, groups)
-        return groups
+            by_ea[getattr(other, "ea", None)] = other
+        self._cols_cache = (vftables, groups, by_ea)
+        return groups, by_ea
 
     def get_col_offs_by_cols(self, cols):
         col_offs = []

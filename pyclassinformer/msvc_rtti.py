@@ -1901,9 +1901,14 @@ class rtti_parser(object):
 
         # The scan runs over every pointer slot of the section, so it is the
         # hot loop of the parser: the checks of utils.is_vtable() are inlined
-        # here with local bindings (roughly 30-40% faster on large sections).
+        # here with local bindings (roughly 30-40% faster on large sections),
+        # and the slots come a *block* at a time (round 232): one
+        # `ida_bytes.get_bytes` per 64 KB instead of one `get_64bit()` per
+        # pointer, which is 8,192 slots, and the unpacking is `struct`'s.
         ptr_size = u.PTR_SIZE
         get_ptr = u.get_ptr
+        read_block = u.read_block
+        block_pointers = u.block_pointers
         within = u.within
         valid_ranges = u.valid_ranges
         has_text = u.text is not None
@@ -1913,22 +1918,32 @@ class rtti_parser(object):
         last = end - ptr_size
         vtable = start
         while vtable <= last:
-            # is_vtable(): the slot points to code and the slot in front of it
-            # points into a data section (that is the RTTI pointer) and is
-            # dword aligned -- keep this in sync with utils.is_vtable()
-            target = get_ptr(vtable)
-            if u.is_arm32:
-                target &= ~1
-            if (text_start <= target < text_end) or not has_text:
-                colea = get_ptr(vtable - ptr_size)
-                if within(colea, valid_ranges) and (colea & 3) == 0:
-                    col = RTTICompleteObjectLocator(colea, vtable)
-                    # add rcol to the results
-                    if col.name is not None:
-                        col.refaddrs = rtti_parser.get_ref_addrs(vtable)
-                        col.refeas = rtti_parser.get_refeas(vtable, col.refaddrs)
-                        result[vtable] = col
-            vtable += ptr_size
+            size = min(pci_utils.SCAN_BLOCK, end - vtable)
+            size -= size % ptr_size
+            slots = block_pointers(read_block(vtable, size) or b"")
+            if not slots:
+                # a block IDA will not read out whole: one slot at a time, the
+                # way every slot used to be read
+                slots = [get_ptr(vtable + index * ptr_size)
+                         for index in range(size // ptr_size)]
+            for index, target in enumerate(slots):
+                # is_vtable(): the slot points to code and the slot in front of
+                # it points into a data section (that is the RTTI pointer) and
+                # is dword aligned -- keep this in sync with utils.is_vtable()
+                if u.is_arm32:
+                    target &= ~1
+                if (text_start <= target < text_end) or not has_text:
+                    # the RTTI pointer is the slot *in front of* the vftable,
+                    # which the first slot of a block has to read on its own
+                    colea = slots[index - 1] if index else get_ptr(vtable - ptr_size)
+                    if within(colea, valid_ranges) and (colea & 3) == 0:
+                        col = RTTICompleteObjectLocator(colea, vtable + index * ptr_size)
+                        # add rcol to the results
+                        if col.name is not None:
+                            col.refaddrs = rtti_parser.get_ref_addrs(vtable + index * ptr_size)
+                            col.refeas = rtti_parser.get_refeas(vtable + index * ptr_size, col.refaddrs)
+                            result[vtable + index * ptr_size] = col
+            vtable += len(slots) * ptr_size
 
         # may be this is a bug on IDA.
         # ida fails to apply a structure type to bytes under some conditions, although

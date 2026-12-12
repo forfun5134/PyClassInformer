@@ -975,7 +975,7 @@ class TestTheTwoOtherKindsOfInheritance(unittest.TestCase):
 
     `CHD_MULTINH` is the one the fixtures had: a class with two vftables.  The
     other two bits of the hierarchy descriptor -- ``CHD_VIRTINH`` (0x02) and
-    ``CHD_AMBIGUOUS`` (0x04) -- are read at `msvc_rtti.py:2116-2119` and counted
+    ``CHD_AMBIGUOUS`` (0x04) -- are read at `msvc_rtti.py:2161-2164` and counted
     into the summary's ``virtual_inheritance``/``ambiguous_inheritance``, and no
     run had ever set either: the body of both ``if``s was the half of the branch
     the coverage never took.  A class whose hierarchy says so now builds, and the
@@ -1630,6 +1630,108 @@ class TestTheParsersOwnFallbacks(unittest.TestCase):
                          sorted(col.name for col in result.values()))
         self.assertGreater(counts.get("raise", 0), counts.get("answer", 0))
 
+
+
+class TestTheBlocksTheScanReads(unittest.TestCase):
+    """The scan reads the pointer slots a 64 KB block at a time (round 232).
+
+    ``parse()`` used to ask the database for one pointer per slot, which is
+    1,052,160 calls for an 8 MB section.  It now asks for a block
+    (``pci_utils.SCAN_BLOCK``) and unpacks it in Python, falls back to the slot
+    read where the database will not hand a block back, and must find exactly
+    the same vftables as before -- including a locator pointer that sits in the
+    block in front of the slot that points at it.
+    """
+
+    def _result(self, classes=None):
+        img, expected = harness.build(classes or harness.MI_CLASSES, x64=True)
+        result = harness.quiet(harness.parse, img)
+        return {ea: (col.name, list(col.refaddrs), list(col.refeas))
+                for ea, col in result.items()}
+
+    def test_a_block_is_the_pointer_of_every_slot_in_it(self):
+        """``read_block()`` and ``block_pointers()`` are the slot read, whole."""
+        import pyclassinformer.pci_utils as pci_utils
+        img, expected = harness.build(harness.MI_CLASSES, x64=True)
+        u = pci_utils.utils.get()
+        vtable = sorted(expected["vftables"])[0]
+        data = u.read_block(vtable, 3 * u.PTR_SIZE)
+        self.assertEqual(len(data), 3 * u.PTR_SIZE)
+        self.assertEqual(u.block_pointers(data),
+                         [u.get_ptr(vtable + i * u.PTR_SIZE) for i in range(3)])
+        self.assertEqual(u.block_pointers(b""), [])
+        # a range the database cannot give whole is None, not a short read:
+        # that is what sends the scan back to one slot at a time
+        self.assertIsNone(u.read_block(u.rdata.end_ea - u.PTR_SIZE, 2 * u.PTR_SIZE))
+        self.assertIsNone(u.read_block(vtable, 0))
+
+    def test_the_block_is_whole_pointers_wide(self):
+        """Both bitnesses divide the block evenly, so no block splits a slot."""
+        import pyclassinformer.pci_utils as pci_utils
+        self.assertEqual(pci_utils.SCAN_BLOCK % 8, 0)
+        self.assertEqual(pci_utils.SCAN_BLOCK % 4, 0)
+
+    def test_a_block_of_one_slot_finds_the_same_vftables(self):
+        """Every slot its own block: no locator pointer may be lost at a seam."""
+        import pyclassinformer.pci_utils as pci_utils
+        wanted = self._result()
+        saved = pci_utils.SCAN_BLOCK
+        pci_utils.SCAN_BLOCK = pci_utils.utils.get().PTR_SIZE
+        try:
+            got = self._result()
+        finally:
+            pci_utils.SCAN_BLOCK = saved
+        self.assertEqual(len(got), 4)
+        self.assertEqual(got, wanted)
+
+    def test_an_odd_block_size_finds_the_same_vftables(self):
+        """A block that is not a power of two, and a last block that is short."""
+        import pyclassinformer.pci_utils as pci_utils
+        wanted = self._result()
+        for slots in (3, 7, 1000):
+            saved = pci_utils.SCAN_BLOCK
+            pci_utils.SCAN_BLOCK = slots * pci_utils.utils.get().PTR_SIZE
+            try:
+                self.assertEqual(self._result(), wanted, slots)
+            finally:
+                pci_utils.SCAN_BLOCK = saved
+
+    def test_a_block_the_database_refuses_is_read_slot_by_slot(self):
+        import pyclassinformer.pci_utils as pci_utils
+        wanted = self._result()
+        # the class, not one instance: ``get()`` hands out an instance per
+        # database and the parser keeps the one of the module it runs in
+        saved = pci_utils.utils.read_block
+        pci_utils.utils.read_block = lambda self, ea, size: None
+        try:
+            self.assertEqual(self._result(), wanted)
+        finally:
+            pci_utils.utils.read_block = saved
+
+    def test_the_scan_asks_the_database_for_blocks_not_slots(self):
+        """The measured property: the calls follow the blocks, not the slots."""
+        import pyclassinformer.pci_utils as pci_utils
+        img, expected = harness.build(harness.MI_CLASSES, x64=True)
+        u = pci_utils.utils.get()
+        reads = []
+        saved_block = pci_utils.utils.read_block
+
+        def read_block(self, ea, size):
+            reads.append((ea, size))
+            return saved_block(self, ea, size)
+
+        pci_utils.utils.read_block = read_block
+        try:
+            result = harness.quiet(harness.parse, img)
+        finally:
+            pci_utils.utils.read_block = saved_block
+        self.assertEqual(len(result), 4)
+        slots = (u.rdata.end_ea - u.rdata.start_ea) // u.PTR_SIZE
+        self.assertGreater(slots, 1000)
+        # one block per SCAN_BLOCK of the section, and no slot read for them
+        self.assertLessEqual(len(reads), slots // 100)
+        self.assertEqual(reads[0][0], u.rdata.start_ea)
+        self.assertLessEqual(reads[0][1], pci_utils.SCAN_BLOCK)
 
 
 class TestTheAnswersNobodyAsked(unittest.TestCase):

@@ -508,7 +508,7 @@ class TestTheFourLists(unittest.TestCase):
             "doubtful": len(self.rows_of("## 6. ", "## 7. ", "| Doubt")),
         }
         self.assertEqual(6, counted["not implemented"])
-        self.assertEqual(24, counted["hard-coded"])
+        self.assertEqual(25, counted["hard-coded"])
         self.assertEqual(8, counted["doubtful"])
         text, table = self.item()
         self.assertEqual({"not implemented", "hard-coded", "doubtful", "unknown"},

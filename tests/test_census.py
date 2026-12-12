@@ -134,8 +134,8 @@ class TestThisRepository(unittest.TestCase):
     def test_the_walk_finds_the_package(self):
         found = census.literals(ROOT)
         self.assertGreater(len(found), 100)
-        self.assertEqual(132, len(found))
-        self.assertEqual(33, len(set(v for _f, _l, v, _r, _s in found)))
+        self.assertEqual(134, len(found))
+        self.assertEqual(34, len(set(v for _f, _l, v, _r, _s in found)))
 
     def test_a_note_is_written_for_a_literal_that_is_here(self):
         """A note keyed by file, scope and value cannot go stale silently."""

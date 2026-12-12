@@ -3069,6 +3069,41 @@ class TestTheAnswersTheCorpusNeverAsks(unittest.TestCase):
         self.assertEqual([1, 2, 3],
                          [other.ea for other in u.get_cols_by_col(col, vftables)])
 
+    def test_the_xref_fallback_does_not_walk_every_vftable(self):
+        """``get_cols_by_col()``: the locators are looked up, not walked.
+
+        The xref fallback used to scan every vftable of the database for every
+        locator, which is quadratic in the number of vftables (round 232).  It
+        now looks the candidates up in a ``col.ea -> col`` index built once per
+        result dictionary -- so the answers are the same and the number of
+        passes over the dictionary does not follow the number of locators.
+        """
+        import pyclassinformer.pci_utils as pci_utils
+
+        class Counting(dict):
+            values_calls = 0
+
+            def values(self):
+                Counting.values_calls += 1
+                return dict.values(self)
+
+        img, _expected = harness.build(harness.MI_CLASSES, x64=True)
+        result = harness.quiet(harness.parse, img)
+        u = pci_utils.utils.get()
+        u._cols_cache = None
+        counting = Counting(result)
+        answers = {ea: [col.ea for col in u.get_cols_by_col(col, counting)]
+                   for ea, col in result.items()}
+        self.assertEqual(4, len(answers))
+        for eas in answers.values():
+            self.assertTrue(eas)
+        # one pass for the two lookups of the whole dictionary, not one per COL
+        self.assertEqual(1, Counting.values_calls)
+        u._cols_cache = None
+        self.assertEqual(answers,
+                         {ea: [col.ea for col in u.get_cols_by_col(col, result)]
+                          for ea, col in result.items()})
+
     def test_a_virtual_base_is_in_the_path(self):
         """``get_col_bases()``: a base class descriptor with ``pdisp >= 0``.
 
