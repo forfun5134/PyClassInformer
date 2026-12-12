@@ -47,9 +47,6 @@ class refinfo_t(object):
         self.tdelta = tdelta
         return True
 
-    def reftype(self):
-        return self.flags & 0x0F
-
     def is_rvaoff(self):
         return bool(self.flags & REFINFO_RVAOFF)
 
