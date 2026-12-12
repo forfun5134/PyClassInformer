@@ -1014,6 +1014,116 @@ def branches(root=None, coverage=None, update=False):
     return 1
 
 
+#: Why a statement that no run executes is right not to have one.  Keyed by
+#: ``(module, function)`` -- the module is a file's stem, the function is the
+#: name §12 prints (``?`` for a module-level line).  Every missed line has to
+#: find an entry and every entry has to be used, both ways, so the table cannot
+#: describe code that is no longer there nor leave a line unexplained (round
+#: 220).  The four words are:
+#:
+#: * ``refusal`` -- IDA will not answer, and the double cannot make it not answer
+#:   (a ``set_cmt()`` that says ``False``, a name IDA refuses to demangle)
+#: * ``input`` -- a database or a port file the corpus does not contain (a slot
+#:   below the first address, a data section shorter than a pointer)
+#: * ``guard`` -- a line that runs in the two places a test cannot be: the
+#:   script's ``__main__`` and the plugin's own menu action
+#: * ``second`` -- a check the caller has already made, kept for a caller that
+#:   does not, so no call path inside this repository reaches it
+MISSED_SHAPES = {
+    ("ida_compat", "_create_struct_legacy"): (
+        "refusal", "the member API answered no error code at all"),
+    ("msvc_rtti", "class_name_from_vftable_symbol"): (
+        "refusal", "the double's demangler refuses the vftable form, so the "
+                   "mangled fall back is the only path a test can take"),
+    ("msvc_rtti", "is_pure_virtual"): (
+        "refusal", "the double names every address, so func_name() is never empty"),
+    ("msvc_rtti", "__init__"): (
+        "input", "a type descriptor whose name member, name or mangling is not "
+                 "there (three lines, one shape)"),
+    ("msvc_rtti", "fix_offset_final"): (
+        "input", "a virtual base path the corpus does not contain"),
+    ("msvc_rtti", "name_vftable"): (
+        "refusal", "the double's get_name() always answers"),
+    ("msvc_rtti", "parse"): (
+        "input", "a data section no longer than a pointer"),
+    ("pci_port", "_method_comment"): (
+        "input", "a slot address outside every function that has no reason to give"),
+    ("pci_port", "_library_flags"): (
+        "refusal", "_function_start() could not ask about the address"),
+    ("pci_port", "apply_plan"): (
+        "input", "a dry run of a plan that carries hierarchy comments"),
+    ("pci_port", "apply_document"): (
+        "second", "apply_plan()'s refusal of a plan, which document_problem() "
+                  "has already answered for every document that gets this far"),
+    ("pci_utils", "get_offset_fptr"): (
+        "input", "a slot whose value is the bad address"),
+    ("pci_utils", "_note_unexplored_slot"): (
+        "second", "the dict this note fills is made in utils.__init__; the "
+                  "line is for a utils object built by hand"),
+    ("pci_utils", "get_vtbl_methods"): (
+        "input", "a vftable at the very end of the code segment"),
+    ("pci_utils", "is_vtable"): (
+        "input", "a slot below the first address of an image with no headers"),
+    ("pci_utils", "get_cols_by_col"): (
+        "input", "two locators of a class that agree on only one of the two "
+                 "descriptors (two lines, one shape)"),
+    ("pci_utils", "get_col_bases"): (
+        "input", "a virtual base, which no class of the corpus has"),
+    ("pyclassinformer", "?"): (
+        "guard", "the script's __main__: it runs when IDA runs the file"),
+    ("pyclassinformer_plugin", "?"): (
+        "guard", "the path line IDA runs when it imports the plugin"),
+    ("pyclassinformer_plugin", "run"): (
+        "guard", "the plugin's own menu action, which IDA's UI starts"),
+}
+
+#: what the report prints for each shape
+MISSED_SHAPE_TEXT = {
+    "refusal": "a refusal of IDA's the double cannot make",
+    "input": "an input the corpus does not contain",
+    "guard": "a guard a script has and a test cannot reach",
+    "second": "a second look at what the caller already checked",
+}
+
+
+def missed_shape(path, function):
+    """``(shape, why)`` for one missed statement, or ``(None, None)``."""
+    key = (os.path.splitext(os.path.basename(path))[0], function)
+    return MISSED_SHAPES.get(key, (None, None))
+
+
+def unexplained_shapes(rows):
+    """``[(file, line, function)]`` of the missed lines no shape explains."""
+    out = []
+    for path, number, function, _statement in rows:
+        if missed_shape(path, function)[0] is None:
+            out.append((relative(REPO, path) if os.path.isabs(path) else path,
+                        number, function))
+    return out
+
+
+def measured_modules(coverage):
+    """The module stems a coverage JSON measured."""
+    with open(coverage, encoding="utf-8") as handle:
+        data = json.load(handle)
+    return {os.path.splitext(os.path.basename(name))[0]
+            for name in (data.get("files") or {})}
+
+
+def unused_shapes(rows, modules=None):
+    """``[(module, function)]`` of the table's entries no missed line needs.
+
+    Only an entry whose module the run *measured* can be called unused: a
+    coverage file of one module (a test's fixture) says nothing about the
+    others, and a table entry that file does not look at is not stale.
+    """
+    used = set()
+    for path, _number, function, _statement in rows:
+        used.add((os.path.splitext(os.path.basename(path))[0], function))
+    return sorted(key for key in MISSED_SHAPES
+                  if key not in used and (modules is None or key[0] in modules))
+
+
 def missed_lines(root, coverage):
     """``[(file, line, function, the statement)]``: what no run executed.
 
@@ -1054,17 +1164,22 @@ def missed_lines(root, coverage):
 
 
 def render_missed(root, coverage):
-    """The table of §12: every statement no run executed, with its function."""
+    """The table of §12: every statement no run executed, and why it did not.
+
+    The ``Why`` column is :data:`MISSED_SHAPES`'s word, and a row with no word
+    says ``unexplained`` -- which the command refuses (round 220).
+    """
     rows = missed_lines(root, coverage)
-    out = ["| Line | In | The statement |",
-           "| --- | --- | --- |"]
+    out = ["| Line | In | The statement | Why |",
+           "| --- | --- | --- | --- |"]
     for path, number, function, statement in rows:
         cell = statement.replace("|", "\\|")
         if len(cell) > 72:
             cell = cell[:69] + "..."
-        out.append("| `{}:{}` | `{}` | `{}` |".format(
-            os.path.basename(path), number, function, cell))
-    out.append("| **{}** | | |".format(len(rows)))
+        shape = missed_shape(path, function)[0] or "unexplained"
+        out.append("| `{}:{}` | `{}` | `{}` | {} |".format(
+            os.path.basename(path), number, function, cell, shape))
+    out.append("| **{}** | | | |".format(len(rows)))
     return "\n".join(out)
 
 
@@ -1087,9 +1202,30 @@ def missed(root=None, coverage=None, update=False):
         return 1
     have = text[text.index(MISSED_BEGIN) + len(MISSED_BEGIN):
                 text.index(MISSED_END)].strip()
+    missing = unexplained_shapes(rows)
+    unused = unused_shapes(rows, measured_modules(coverage))
+    if missing:
+        print("missed: {} statements no run executes, {} of them unexplained"
+              .format(len(rows), len(missing)))
+        for path, number, function in missing:
+            print("  {}:{} in {} -- no shape in MISSED_SHAPES".format(
+                os.path.basename(path), number, function))
+        return 1
+    if unused:
+        print("missed: {} statements no run executes, all explained, but "
+              "MISSED_SHAPES has {} entry(s) no line needs".format(len(rows), len(unused)))
+        for module, function in unused:
+            print("  {} {} -- the line is covered or gone".format(module, function))
+        return 1
+    tint = {}
+    for path, _number, function, _statement in rows:
+        shape = missed_shape(path, function)[0]
+        tint[shape] = tint.get(shape, 0) + 1
+    legend = ", ".join("{} {}".format(tint[key], key)
+                       for key in sorted(tint))
     if have == want:
-        print("missed: {} statements no run executes, and the table is this run"
-              .format(len(rows)))
+        print("missed: {} statements no run executes, all explained ({}), and "
+              "the table is this run".format(len(rows), legend))
         return 0
     if update:
         text = (text[:text.index(MISSED_BEGIN) + len(MISSED_BEGIN)]

@@ -1592,5 +1592,119 @@ class TestTheParsersOwnFallbacks(unittest.TestCase):
                          sorted(col.name for col in result.values()))
         self.assertGreater(counts.get("raise", 0), counts.get("answer", 0))
 
+
+
+class TestTheAnswersNobodyAsked(unittest.TestCase):
+    """The refusals and the words of the dump that the corpus never reached.
+
+    §12 of the inventory listed these as lines no run executes: a row's ``1
+    pure``, a signature that is not the value MSVC writes, the end-of-vftable
+    check that failed with no record, a mangling that is only dots.  None of
+    them needs a database -- each is a function of the objects around it -- so
+    each is a line a test can reach (round 220).
+    """
+
+    def _col(self, methods, name="Abstract"):
+        img, _expected = harness.build(
+            [{"name": name, "bases": [], "vftables": [{"offset": 0, "methods": methods}]}],
+            x64=True)
+        result = harness.quiet(harness.parse, img)
+        vtable = list(result)[0]
+        return img, vtable, result[vtable]
+
+    def test_a_row_says_how_many_slots_are_pure(self):
+        """``1 pure`` was in the docstring and had never been printed."""
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        img, vtable, col = self._col(["_purecall", "Abstract::ok"])
+        self.assertEqual(1, col.pure_virtual_count)
+        self.assertIn("1 pure", msvc_rtti._vftable_facts(col, vtable))
+
+    def test_a_chd_with_a_signature_prints_it(self):
+        """The signature is only printed when it is not the value MSVC writes."""
+        import pyclassinformer.msvc_rtti as msvc_rtti
+
+        class Chd(object):
+            problem = ""
+            sig = 0x1
+            attribute = 0
+            nb_classes = 2
+            bcaea = 0x1400030c8
+
+        text = msvc_rtti._chd_facts(Chd())
+        self.assertIn("signature 0x1", text)
+        self.assertIn("2 entries", text)
+
+    def test_a_failed_end_check_with_no_record_says_that(self):
+        """A flag per run, a record per vftable: the flag alone is a sentence."""
+        import pyclassinformer.msvc_rtti as msvc_rtti
+
+        class U(object):
+            unchecked_ends = {}
+            structure_check_failed = True
+
+        self.assertEqual("failed (" + msvc_rtti.STRUCTURE_CHECK_FAILED_TEXT + ")",
+                         msvc_rtti._end_check_text(U()))
+        U.structure_check_failed = False
+        self.assertEqual("ok", msvc_rtti._end_check_text(U()))
+
+    def test_a_skipped_vftable_whose_build_raised_is_counted(self):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+
+        class U(object):
+            symbol_vftables_skipped = [
+                {"ea": 0x1000, "class": "Dog", "symbol": "?x", "reason": "read_failed",
+                 "error": "boom"},
+                {"ea": 0x2000, "class": "Cat", "symbol": "?y",
+                 "reason": "no_readable_method"}]
+
+        text = msvc_rtti._skipped_symbols_text(U())
+        self.assertIn("1 whose build raised", text)
+        self.assertIn("1 with no readable virtual method", text)
+
+    def test_no_class_name_has_no_base_classes(self):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        self.assertEqual([], msvc_rtti.base_names_from_types(""))
+        self.assertEqual([], msvc_rtti.base_names_from_types(None))
+
+    def test_no_mangling_demangles_to_nothing(self):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        self.assertIsNone(msvc_rtti.demangle_rtti_name(""))
+        self.assertIsNone(msvc_rtti.demangle_rtti_name(None))
+        self.assertEqual("", msvc_rtti.fallback_type_name(""))
+        self.assertEqual(None, msvc_rtti.fallback_type_name(None))
+        # nothing is left once the decorations are taken off
+        self.assertEqual(".", msvc_rtti.fallback_type_name("."))
+
+    def test_a_symbol_the_demangler_refuses_is_read_from_its_mangling(self):
+        """``??_7Dog@@6B@``: two spellings name the class, and one is fallback.
+
+        The double's mini demangler refuses the vftable form -- it reads type
+        descriptors only -- so every test takes the *mangled* path, and the line
+        that takes IDA's demangled answer is one of §12's refusals.  What a
+        test can hold is that the fallback is right, which is what the corpus
+        depends on with the real IDA too: a symbol IDA does not demangle must
+        still name its class.
+        """
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        harness.build(harness.SI_CLASSES, x64=True)
+        self.assertEqual("Dog", msvc_rtti.class_name_from_vftable_symbol("??_7Dog@@6B@"))
+        self.assertIsNone(msvc_rtti.class_name_from_vftable_symbol(""))
+
+    def test_a_column_asked_for_its_referrers_asks_the_database(self):
+        """``get_refeas()`` computes the references when it is given none."""
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        result = harness.quiet(harness.parse, img)
+        col = result[sorted(result)[0]]
+        vtable = sorted(result)[0]
+        self.assertEqual(col.refeas, msvc_rtti.rtti_parser.get_refeas(vtable))
+        self.assertEqual([],
+                         msvc_rtti.rtti_parser.get_refeas(0xDEAD0000, refaddrs=[]))
+
+    def test_an_address_with_no_name_is_not_a_pure_stub(self):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        harness.build(harness.SI_CLASSES, x64=True)
+        self.assertFalse(msvc_rtti.is_pure_virtual(0xDEAD0000))
+
 if __name__ == "__main__":
     unittest.main()

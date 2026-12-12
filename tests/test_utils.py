@@ -2829,5 +2829,122 @@ class TestTheSavedOptions(unittest.TestCase):
         self.assertFalse(config.remember)
 
 
+
+
+class TestTheAnswersTheCorpusNeverAsks(unittest.TestCase):
+    """``utils``' own refusals: a bad address, a database with no code segment.
+
+    §12 of the inventory listed them as lines no run executes.  Each is a
+    guard in a helper that a database with the usual three segments never
+    reaches -- so each is a line a test reaches by asking the question the
+    guard is there for (round 220).
+    """
+
+    def setUp(self):
+        self.img, self.expected = harness.build(harness.SI_CLASSES, x64=True)
+
+    def test_an_address_that_is_nowhere_normalizes_to_itself(self):
+        import ida_idaapi
+        import pyclassinformer.pci_utils as pci_utils
+        u = pci_utils.utils.get()
+        self.assertEqual(ida_idaapi.BADADDR, u.normalize_code_ptr(ida_idaapi.BADADDR))
+
+    def test_no_address_is_no_string(self):
+        import ida_idaapi
+        import pyclassinformer.pci_utils as pci_utils
+        u = pci_utils.utils.get()
+        self.assertIsNone(u.get_strlit(None))
+        self.assertIsNone(u.get_strlit(ida_idaapi.BADADDR))
+        self.assertIsNone(u.get_strlen(None))
+
+    def test_a_database_with_no_code_segment_accepts_every_address(self):
+        """``in_text()`` answers True when there is nothing to compare with.
+
+        A packed sample can rename or drop its sections; the parser then has no
+        ``.text`` to bound the walk, and a bound it does not know must not
+        refuse every address in the database.
+        """
+        import pyclassinformer.pci_utils as pci_utils
+        u = object.__new__(pci_utils.utils)
+        u.text = None
+        self.assertTrue(u.in_text(0x401000))
+        self.assertTrue(u.in_text(0))
+
+    def test_a_method_walk_with_no_utils_instance_finds_the_one_of_the_database(self):
+        """``get_vtbl_methods(ea)`` with no ``u`` uses the open database's."""
+        import pyclassinformer.pci_utils as pci_utils
+        vtable = sorted(self.result_keys())[0]
+        methods = list(pci_utils.get_vtbl_methods(vtable))
+        self.assertTrue(methods)
+        self.assertTrue(all(isinstance(ea, int) for ea in methods))
+
+    def test_a_vftable_outside_every_segment_has_no_methods(self):
+        import pyclassinformer.pci_utils as pci_utils
+        self.assertEqual([], list(pci_utils.get_vtbl_methods(0xDEAD0000)))
+
+    def test_a_slot_that_points_at_code_is_not_reported_as_unexplored(self):
+        """``_note_unexplored_slot()`` asks before it records (a second look).
+
+        The walk calls it only after a slot failed to read as a method, and the
+        caller's check is the one this repeats: a slot that *does* point at
+        code must not be recorded as one IDA has not analysed.
+        """
+        import pyclassinformer.pci_utils as pci_utils
+        u = pci_utils.utils.get()
+        result = harness.quiet(harness.parse, self.img)
+        vtable = sorted(result)[0]
+        u.truncated_slots = {}
+        pci_utils._note_unexplored_slot(vtable, vtable, u)
+        self.assertEqual({}, u.truncated_slots)
+
+    def test_a_structure_check_that_raises_is_recorded_once(self):
+        """``_note_structure_check()`` fills its own dict when there is none."""
+        import pyclassinformer.pci_utils as pci_utils
+        u = object.__new__(pci_utils.utils)
+        u.is_arm32 = False
+        _, out = harness.capture_stdout(
+            pci_utils._note_structure_check, 0x1000, 0x1010, ValueError("boom"), u)
+        self.assertEqual({"slot": 0x1010, "error": "ValueError: boom"},
+                         u.unchecked_ends[0x1000])
+        self.assertTrue(u.structure_check_failed)
+        self.assertIn("could not be checked", out)
+
+    def test_a_walk_that_hits_the_cap_records_where_it_stopped(self):
+        """The cap is not a silent cut: the slot after it is recorded."""
+        import pyclassinformer.pci_utils as pci_utils
+        u = object.__new__(pci_utils.utils)
+        u.is_arm32 = False
+        u.text = pci_utils.utils.get().text
+        result = harness.quiet(harness.parse, self.img)
+        vtable = sorted(result)[0]
+        methods = list(pci_utils.get_vtbl_methods(vtable, u=u, max_entries=1))
+        self.assertEqual(1, len(methods))
+        self.assertEqual("limit", u.truncated_slots[vtable]["reason"])
+
+    def test_a_pointer_slot_is_read_at_its_own_width(self):
+        """A slot IDA typed as a qword/dword is read as one, without a hint.
+
+        The parser always passes ``force_bitness=True`` (it reads vftables, and
+        the segment says the width), so the branch that trusts the *flags* had
+        no coverage: a caller reading a pointer it did not locate in a vftable
+        has only the flags to go on.
+        """
+        import pyclassinformer.pci_utils as pci_utils
+        result = harness.quiet(harness.parse, self.img)
+        vtable = sorted(result)[0]
+        self.assertEqual(pci_utils.utils.get().get_ptr(vtable),
+                         pci_utils.get_offset_ptr(vtable))
+
+    def test_a_pointer_slot_of_a_32_bit_image_is_read_as_a_dword(self):
+        import pyclassinformer.pci_utils as pci_utils
+        img, _expected = harness.build(harness.SI_CLASSES, x64=False)
+        result = harness.quiet(harness.parse, img)
+        vtable = sorted(result)[0]
+        value = pci_utils.get_offset_ptr(vtable)
+        self.assertTrue(0x400000 <= value < 0x500000)
+
+    def result_keys(self):
+        return harness.quiet(harness.parse, self.img)
+
 if __name__ == "__main__":
     unittest.main()
