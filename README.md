@@ -1908,7 +1908,12 @@ every `row N.M` the docs, the tests and the tools name exists in the checklist,
 every row of §6 of [`docs/inventory.md`](/docs/inventory.md) names one --
 round 168 found two that did not -- and every `@probe` function of the script
 is one the script's `PROBES` tuple runs, because a probe that is written and
-never run is a row whose evidence exists and nothing prints (round 190).
+never run is a row whose evidence exists and nothing prints (round 190).  Since
+round 235 it also holds every `module.py:NNN` citation §6 makes against the line
+it names: `PINS` quotes a fragment of each of the twelve, a citation with no pin
+is a complaint and a pin no row cites is a complaint, because four of the eight
+rows pointed at lines the parse had moved past in rounds 233 and 234 and the
+citation check, which asks only whether the line exists, had nothing to say.
 
 It is standard library only and compares, in both directions: every IDAPython
 call in the plugin against the Python signature in the SDK's `apidoc/`,

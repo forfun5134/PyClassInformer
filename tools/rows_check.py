@@ -27,7 +27,10 @@ The invariants, and the reason for each:
 * every ``@probe`` function is in the script's ``PROBES`` tuple, and ``PROBES``
   names nothing else -- round 190: the decorator is what the first four rules
   read, and ``PROBES`` is what ``main()`` runs, so a probe could be written,
-  counted by this file and never executed by anything.
+  counted by this file and never executed by anything;
+* every ``module.py:NNN`` the table cites is in ``PINS``, and the line says the
+  fragment the pin quotes -- round 235: four of the eight rows pointed at lines
+  that had moved, and the citations still resolved, so nothing said a word.
 
 Usage::
 
@@ -58,6 +61,112 @@ CITATION = re.compile(r"\brows?\s+((?:\d+\.\d+)(?:\s*(?:-|to|and|,)\s*\d+\.\d+)*
 #: The files whose citations are checked: the documents, the README and the
 #: code.  ``docs/real-ida-checks.md`` cites no row but its own headings.
 SOURCES = ("docs/*.md", "tests/*.py", "tools/*.py", "README.md")
+
+
+#: Every code line §6 points at, and what that line says.  A citation in that
+#: table is a promise to the reader -- "this is where the code does it" -- and a
+#: round that moves the code leaves the promise standing while the line under it
+#: says something else: four of the eight rows had, and the citation check of the
+#: documents let them through, because a line that says the wrong thing is still
+#: a line (round 235).  ``PINS[(module, line)]`` is a fragment that line must
+#: contain, and both directions are checked: a citation with no pin, and a pin no
+#: row cites.
+PINS = {
+    ("pyclassinformer/get_func_colors.py", 38):
+        'def get_chooser_data(chooser="Functions")',
+    ("pyclassinformer/get_func_colors.py", 50):
+        "get_chooser_rows(cri, chooser, 0)",
+    ("pyclassinformer/get_func_colors.py", 55): "The version might have a bug",
+    ("pyclassinformer/get_func_colors.py", 59):
+        "get_chooser_rows(cri, chooser, ida_kernwin.GCRF_ALL)",
+    ("pyclassinformer/pyclassinformer.py", 148):
+        "On IDA 9.0, if the tree widget is directly docked",
+    ("pyclassinformer/method_classifier.py", 257): "a prefix is a guess",
+    ("pyclassinformer/method_classifier.py", 331):
+        "setdefault(col.name, entry)",
+    ("pyclassinformer/method_classifier.py", 373):
+        'class_name.split("<")[0] + "::"',
+    ("pyclassinformer/method_classifier.py", 404): "class_name = col.name",
+    ("pyclassinformer/msvc_rtti.py", 1486):
+        "self.sig = ida_bytes.get_32bit",
+    ("pyclassinformer/msvc_rtti.py", 1948): "may be this is a bug on IDA",
+    ("pyclassinformer/msvc_rtti.py", 1982): "may be this is a bug on IDA",
+}
+
+#: One backticked span of §6, and what a citation inside it looks like:
+#: ``method_classifier.py:404`` names a file and a line; ``:373`` names the line
+#: of the file the row named last.  Ranges (``:1486-1494``) pin their first line --
+#: the sentence that says what happens starts where the range does.
+SPAN = re.compile(r"`([^`]+)`")
+ANY_IN_SPAN = re.compile(r"^([a-z_]+(?:/[a-z_]+)?\.[a-z]+):(\d+)")
+SHORT_IN_SPAN = re.compile(r"^:(\d+)$")
+
+
+def code_citations(root):
+    """``{(module, line): doubt}``: every code line §6 cites, with the row."""
+    text = (pathlib.Path(root) / INVENTORY).read_text(encoding="utf-8")
+    if "## 6. Doubtful" not in text:
+        return {}
+    section = text.split("## 6. Doubtful")[1].split("\n## ")[0]
+    found = {}
+    for line in section.splitlines():
+        if not line.startswith("|") or line.startswith("| ---"):
+            continue
+        cells = [cell.strip() for cell in line.strip("|").split("|")]
+        if len(cells) < 3 or cells[0] == "Doubt":
+            continue
+        module = None                      # the module the row named last
+        for cell in cells:
+            for span in SPAN.finditer(cell):
+                match = ANY_IN_SPAN.match(span.group(1))
+                if match:
+                    # a header is named so the ``:NNN`` after it is not read as
+                    # the .py module's line -- ``kernwin.hpp:7462`` then ``:7438``
+                    module = match.group(1)
+                    if module.endswith(".py"):
+                        module = "pyclassinformer/" + module
+                        found.setdefault((module, int(match.group(2))),
+                                         cells[0])
+                    continue
+                match = SHORT_IN_SPAN.match(span.group(1))
+                if match and module and module.endswith(".py"):
+                    found.setdefault((module, int(match.group(1))), cells[0])
+    return found
+
+
+def unpinned(root, pins=None):
+    """``[problem]``: a citation nothing pins, a pin that does not hold, an unused pin.
+
+    ``pins`` is for the tests: they walk a throwaway tree, and the repository's
+    twelve pins would all be "no longer cited" there (``None`` is ``PINS``).
+    """
+    pins = PINS if pins is None else pins
+    problems = []
+    cited = code_citations(root)
+    for (module, number), doubt in sorted(cited.items()):
+        pin = pins.get((module, number))
+        if pin is None:
+            problems.append("§6 cites %s:%d and PINS does not say what the line "
+                            "holds (\"%s\")" % (module, number, doubt))
+            continue
+        path = pathlib.Path(root) / module
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            problems.append("§6 cites %s:%d and the file is not there"
+                            % (module, number))
+            continue
+        if number < 1 or number > len(lines):
+            problems.append("§6 cites %s:%d, which is past the end of the file"
+                            % (module, number))
+        elif pin not in lines[number - 1]:
+            problems.append("%s:%d does not hold \"%s\" (%s)"
+                            % (module, number, pin, doubt))
+    for module, number in sorted(pins):
+        if (module, number) not in cited:
+            problems.append("PINS names %s:%d and §6 no longer cites it"
+                            % (module, number))
+    return problems
 
 
 def checklist(root):
@@ -207,8 +316,8 @@ def unsettled(root):
     return loose
 
 
-def check(root):
-    """Every complaint the three invariants have, as lines of text."""
+def check(root, pins=None):
+    """Every complaint the four invariants have, as lines of text."""
     rows = checklist(root)
     problems = ["no row in the checklist"] if not rows else []
     for number in gaps(rows):
@@ -230,6 +339,7 @@ def check(root):
                 problems.append("§6's \"%s\" is row %s, and %s does not probe it"
                                 % (doubt, number, PROBES))
     problems.extend(orphans(root))
+    problems.extend(unpinned(root, pins))
     return problems
 
 
