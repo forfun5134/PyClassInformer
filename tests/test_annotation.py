@@ -31,6 +31,36 @@ class AnnotationBase(unittest.TestCase):
         return [self.func_cmts[key] for key in sorted(self.func_cmts)]
 
 
+class TestTheCountersAreOptional(AnnotationBase):
+    """The three comment writers promise a caller may pass no counters.
+
+    ``set_code_comment(ea, text, counters=None)`` and its two siblings say the
+    dict is "the caller's if it has one and this call's own if it has not", and
+    no test had ever called one without it: the three ``counters = {}`` lines
+    were among the sixty-nine statements §12 of `docs/inventory.md` lists as
+    executed by no run (round 219).
+    """
+
+    def setUp(self):
+        super(TestTheCountersAreOptional, self).setUp()
+        self.ann.annotate(self.result)
+
+    def test_a_comment_written_without_a_counter_dict(self):
+        ea = sorted(self.cmts)[0][0]
+        self.assertTrue(self.ann.set_code_comment(ea, "a second note"))
+        self.assertIn("a second note", self.cmts[(ea, False)])
+
+    def test_a_function_comment_written_without_a_counter_dict(self):
+        col = self.result[sorted(self.result)[0]]
+        vfea = col.vfeas[0]
+        self.ann.set_func_comment(vfea, "a second note")
+        self.assertIn("a second note", self.func_cmts.get((vfea, False), ""))
+
+    def test_a_type_comment_written_without_a_counter_dict(self):
+        name = self.ann.TYPE_COMMENTS[0][0]
+        self.assertTrue(self.ann.set_type_comment(name, "a second note"))
+
+
 class TestARejectedHierarchy(unittest.TestCase):
     """What the comments say when the class hierarchy had to be ignored."""
 

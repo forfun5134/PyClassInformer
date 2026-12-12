@@ -651,8 +651,8 @@ class TestTheTestsSectionFiveNames(unittest.TestCase):
     def test_a_row_whose_file_is_gone_is_refused(self):
         #: split so that the citation walk of `tools/sdk_check.py` does not read
         #: this doctored name as a citation of a file of the SDK
-        missing = "test_notations" + ".py:1072"
-        broken = self.text.replace("`test_annotation.py:1072`", "`" + missing + "`", 1)
+        missing = "test_notations" + ".py:1102"
+        broken = self.text.replace("`test_annotation.py:1102`", "`" + missing + "`", 1)
         complaints = five_test_complaints(broken, self.tests)
         self.assertEqual(1, len(complaints), complaints)
         self.assertIn("no such file: test_notations.py", complaints[0][1])

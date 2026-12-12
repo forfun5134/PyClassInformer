@@ -485,6 +485,129 @@ class TestTheBlock(Walked):
         self.assertEqual(0, value)
 
 
+class TestTheMissedStatements(Walked):
+    """missed(): §12 lists every statement no run executed.
+
+    §7 counted them since round 163 (69 of them) and no list named one: the
+    number held a line that was dead and a line that was a test nobody wrote,
+    and §10 said the same sentence about both.  The command reads the coverage
+    JSON and the syntax tree and names each with its function (round 219).
+    """
+
+    def quiet(self, call):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            value = call()
+        return value, out.getvalue()
+
+    def coverage(self, sample):
+        import json
+        path = os.path.join(self.root, "cov.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({"files": sample, "totals": {}}, handle)
+        return path
+
+    def sample(self, **entry):
+        data = {"executed_lines": [], "missing_lines": [], "missing_branches": []}
+        data.update(entry)
+        return {os.path.join(self.root, "pyclassinformer", "sample.py"): data}
+
+    def test_every_missed_statement_is_named_with_its_function(self):
+        self.module("def f(x):\n"
+                    "    if x:\n"
+                    "        return 1\n"
+                    "    return 2\n")
+        path = self.coverage(self.sample(executed_lines=[1, 2, 4],
+                                         missing_lines=[3]))
+        rows = inventory_check.missed_lines(self.root, path)
+        self.assertEqual([("pyclassinformer/sample.py", 3, "f", "return 1")], rows)
+
+    def test_the_table_holds_one_row_per_statement(self):
+        self.module("def f(x):\n"
+                    "    y = 1\n"
+                    "    return y\n")
+        path = self.coverage(self.sample(missing_lines=[2, 3]))
+        table = inventory_check.render_missed(self.root, path)
+        # the file name is split so the citation walk does not read a row here
+        name = "sample" + ".py"
+        self.assertIn("| `" + name + ":2` | `f` | `y = 1` |", table)
+        self.assertIn("| `" + name + ":3` | `f` | `return y` |", table)
+        self.assertIn("| **2** | | |", table)
+
+    def test_a_pipe_in_the_statement_does_not_break_the_row(self):
+        self.module("def f(x):\n"
+                    "    return x or 0\n")
+        path = self.coverage(self.sample(missing_lines=[2]))
+        self.assertIn("return x or 0",
+                      inventory_check.render_missed(self.root, path))
+        self.module("def g(x):\n"
+                    "    y = x if x else 0  # a | b\n"
+                    "    return y\n")
+        path = self.coverage(self.sample(missing_lines=[2]))
+        table = inventory_check.render_missed(self.root, path)
+        self.assertIn("a \\| b", table)
+
+    def test_update_writes_the_table_and_then_agrees(self):
+        self.module("def f(x):\n"
+                    "    return 1\n")
+        path = self.coverage(self.sample(missing_lines=[2]))
+        self.write("docs/inventory.md",
+                   inventory_check.MISSED_BEGIN + inventory_check.MISSED_END)
+        value, out = self.quiet(
+            lambda: inventory_check.missed(self.root, path, update=True))
+        self.assertEqual(0, value)
+        self.assertIn("rewrote the block", out)
+        value, out = self.quiet(
+            lambda: inventory_check.missed(self.root, path))
+        self.assertEqual(0, value)
+        self.assertIn("is this run", out)
+
+    def test_a_table_that_disagrees_is_stale(self):
+        self.module("def f(x):\n"
+                    "    return 1\n")
+        path = self.coverage(self.sample(missing_lines=[2]))
+        self.write("docs/inventory.md",
+                   inventory_check.MISSED_BEGIN + "\n| old | | |\n"
+                   + inventory_check.MISSED_END)
+        value, out = self.quiet(
+            lambda: inventory_check.missed(self.root, path))
+        self.assertEqual(1, value)
+        self.assertIn("stale", out)
+
+    def test_a_covered_statement_leaves_the_table(self):
+        """The table moves with the run: 60 lines today, and not 69."""
+        self.module("def f(x):\n"
+                    "    return 1\n"
+                    "def g(x):\n"
+                    "    return 2\n")
+        path = self.coverage(self.sample(missing_lines=[2, 4]))
+        self.assertEqual(2, len(inventory_check.missed_lines(self.root, path)))
+        path = self.coverage(self.sample(missing_lines=[4]))
+        self.assertEqual(1, len(inventory_check.missed_lines(self.root, path)))
+
+    def test_the_command_needs_a_coverage_file(self):
+        errors = io.StringIO()
+        with contextlib.redirect_stderr(errors):
+            self.assertEqual(2, inventory_check.missed(self.root, None))
+            self.assertEqual(2, inventory_check.missed(
+                self.root, os.path.join(self.root, "nothing.json")))
+        self.assertIn("needs --coverage", errors.getvalue())
+        self.assertIn("is not there", errors.getvalue())
+
+    def test_the_command_is_reachable_from_the_workflow_style_call(self):
+        self.module("def f(x):\n"
+                    "    return 1\n")
+        path = self.coverage(self.sample(missing_lines=[2]))
+        self.write("docs/inventory.md",
+                   inventory_check.MISSED_BEGIN + inventory_check.MISSED_END)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            value = inventory_check.main(["missed", "--root", self.root,
+                                          "--coverage", path, "--update"])
+        self.assertEqual(0, value)
+        self.assertIn("rewrote the block", out.getvalue())
+
+
 class TestTheBranchBlock(Walked):
     """branches(): the table in §10 is written by the script, and compared.
 

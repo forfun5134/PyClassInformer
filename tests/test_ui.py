@@ -950,6 +950,28 @@ class TestThePathsNoRunHadTaken(unittest.TestCase):
             self.mc_tree.dirtree_utils.get_parent_dir_by_inode = saved
         self.assertEqual([], moved)
 
+    def test_the_renamers_take_a_call_that_carries_no_counters(self):
+        """``rename_vfuncs()``/``rename_vftable_ref_funcs()`` default to none.
+
+        Both take ``counters=None`` and make their own dict, and the classifier
+        always passes one: the two lines were among the statements §12 of
+        `docs/inventory.md` lists as executed by no run (round 219).
+        """
+        import pyclassinformer.method_classifier as mc
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        result = harness.quiet(harness.parse, img)
+        paths = mc.get_base_classes(result)
+        harness.quiet(mc.rename_vfuncs, paths, result)
+        harness.quiet(mc.rename_vftable_ref_funcs, paths, result)
+        self.assertTrue(paths)
+
+    def test_a_refused_flag_with_no_counter_dict_is_still_said(self):
+        """``_flag_refused(ea, None)`` counts in a dict of its own and prints."""
+        import pyclassinformer.method_classifier as mc
+        _answer, out = harness.capture_stdout(mc._flag_refused, 0x1000, None)
+        self.assertIn("IDA refused to mark the function at 0x1000", out)
+        self.assertIn("it is still user code", out)
+
     # -- the classifier's fallback for data without `refeas` --------------
     def test_the_classifier_reads_the_xrefs_when_the_data_has_none(self):
         """A caller that passes data from an older version has no ``refeas``.
