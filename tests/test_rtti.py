@@ -1701,6 +1701,54 @@ class TestTheAnswersNobodyAsked(unittest.TestCase):
         self.assertEqual([],
                          msvc_rtti.rtti_parser.get_refeas(0xDEAD0000, refaddrs=[]))
 
+    def test_the_doubles_refusals_are_reachable_after_all(self):
+        """The five lines §12 called refusals are refusals the double can make.
+
+        Round 220 wrote ``refusal`` beside them: IDA will not answer and the
+        double cannot make it not answer.  Asking the question the other way --
+        replace the answer with the refusal IDA would give -- reaches every one
+        of them, which is what this class is (round 221).
+        """
+        import ida_funcs
+        import ida_name
+        import pyclassinformer.msvc_rtti as msvc_rtti
+
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        result = harness.quiet(harness.parse, img)
+        vtable = sorted(result)[0]
+        col = result[vtable]
+
+        # 1. IDA's demangler answers for a vftable symbol
+        saved = ida_name.demangle_name
+        ida_name.demangle_name = lambda name, mask, *rest: (
+            "const Dog::vftable" if name.startswith("??_7") else saved(name, mask, *rest))
+        try:
+            self.assertEqual("Dog",
+                             msvc_rtti.class_name_from_vftable_symbol("??_7Dog@@6B@"))
+        finally:
+            ida_name.demangle_name = saved
+
+        # 2. an address IDA cannot name at all
+        saved = (ida_funcs.get_func_name, ida_name.get_short_name)
+        ida_funcs.get_func_name = lambda ea: None
+        ida_name.get_short_name = lambda ea: None
+        try:
+            self.assertEqual(None, msvc_rtti.func_name(0x401000))
+            self.assertFalse(msvc_rtti.is_pure_virtual(0x401000))
+        finally:
+            ida_funcs.get_func_name, ida_name.get_short_name = saved
+
+        # 3. an address with no name, which is not the same as an empty one
+        saved = ida_name.get_name
+        ida_name.get_name = lambda ea: None
+        try:
+            col.name_vftable(vtable)
+        finally:
+            ida_name.get_name = saved
+        # the name goes on the slot in front of the first method (the RTTI
+        # pointer), which is where IDA puts a vftable symbol
+        self.assertTrue(ida_name.get_name(vtable - 8).startswith("vtable__"))
+
     def test_an_address_with_no_name_is_not_a_pure_stub(self):
         import pyclassinformer.msvc_rtti as msvc_rtti
         harness.build(harness.SI_CLASSES, x64=True)

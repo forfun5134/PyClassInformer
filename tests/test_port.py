@@ -4974,6 +4974,68 @@ class TestTheShapesTheParsersWereNeverAsked(unittest.TestCase):
         self.assertEqual([], records)
         self.assertEqual("", why)
 
+    def test_the_gate_in_front_of_the_plan_reads_everything_the_plan_reads(self):
+        """``document_problem()`` is a superset of ``_unreadable()``.
+
+        Round 221 removed the ``counters is None`` of ``apply_document()``: it
+        could not run, because a document that reaches the plan has already been
+        refused by ``document_problem()`` if a plan could not read it.  That is
+        an argument, so it is a test too -- a document the gate passes must be a
+        document the plan can read.
+        """
+        import pyclassinformer.pci_port as pci_port
+        documents = [{}, [], "a string", None,
+                     {"format": "not ours", "format_version": 1, "vftables": []},
+                     {"format": pci_port.KIND, "format_version": 1, "vftables": "x"},
+                     {"format": pci_port.KIND, "format_version": 1, "vftables": [1]},
+                     {"format": pci_port.KIND, "format_version": 1, "vftables": []}]
+        passed = 0
+        for document in documents:
+            if pci_port.document_problem(document):
+                continue
+            passed += 1
+            self.assertEqual("", pci_port._unreadable(document), document)
+        self.assertEqual(1, passed)
+
+    def test_a_slot_outside_every_function_has_no_comment_to_carry(self):
+        """``_method_comment()``'s ``start == BADADDR``, with no reason given.
+
+        ``_function_start()`` answers ``(BADADDR, "")`` for an address no
+        function holds -- not a question that failed, an answer that was "no
+        function here".  §12 called the line an input the corpus lacks; an
+        address outside every function is one a test can ask for (round 221).
+        """
+        import pyclassinformer.pci_port as pci_port
+        harness.build(harness.SI_CLASSES, x64=True)
+        self.assertEqual((18446744073709551615, ""),
+                         pci_port._function_start(0x140002000))
+        self.assertEqual("", pci_port._method_comment(0x140002000, False))
+        self.assertEqual("", pci_port._method_comment(0x140002000, True, {}))
+
+    def test_a_function_start_that_cannot_be_asked_says_nothing(self):
+        """``_library_flags()``'s ``continue``: the question itself failed.
+
+        §12 called it a refusal of IDA's; it is a refusal the double can make --
+        ``ida_compat.func_start()`` raising is a database whose answer never
+        comes (round 98's reason for wrapping the call), and the pass skips the
+        action instead of ending the menu entry with a traceback (round 221).
+        """
+        import pyclassinformer.ida_compat as ida_compat
+        import pyclassinformer.pci_port as pci_port
+
+        def boom(ea):
+            raise ValueError("the database did not answer")
+
+        saved = ida_compat.func_start
+        ida_compat.func_start = boom
+        try:
+            counters = {}
+            entry = {"class": "Dog", "actions": [{"ea": 0x140001000, "name": "Dog::speak"}]}
+            pci_port._library_flags(entry, counters)
+        finally:
+            ida_compat.func_start = saved
+        self.assertEqual({}, counters)
+
     def test_a_column_with_no_class_name_is_not_a_row(self):
         """``collect()`` leaves out what ``plan()`` would have to call unnamed.
 

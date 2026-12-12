@@ -2512,10 +2512,12 @@ def apply_document(document, result=None, options=None, dry_run=False):
                 os.path.basename(source) or source)):
             print("[PyClassInformer] Canceled")
             return None
+    # apply_plan() has one ``None`` answer -- a plan that carries a ``problem``
+    # -- and this function checks the same two things a plan checks before it
+    # builds one, ``document_problem()`` first (a superset of the ``_unreadable()``
+    # that puts the problem into the plan), so the answer is a dict here and the
+    # ``counters is None`` that stood here could not run (round 221)
     counters = apply_plan(answer, options, dry_run=dry_run)
-    if counters is None:
-        # the plan refused the document; apply_plan() said why
-        return None
     print("[PyClassInformer] " + format_counters(counters, dry_run=dry_run))
     return counters
 

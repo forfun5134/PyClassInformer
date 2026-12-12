@@ -1378,6 +1378,29 @@ class TestReplacedStructure(CompatTestCase):
         self.assertNotEqual(ida_idaapi.BADADDR, deleted[0])
 
 
+class TestAMemberKindTheBackendDoesNotKnow(CompatTestCase):
+    """The ``else: code = 0`` of ``_create_struct_legacy()``.
+
+    A member kind that is none of the four the legacy backend writes is not an
+    error -- the API returned no code to be one -- and §12 of the inventory
+    called the line a refusal of IDA's, which it is not: the caller hands the
+    members in, so a test can hand in a fifth kind (round 221).
+    """
+
+    def test_an_unknown_member_kind_is_not_a_refusal(self):
+        import pyclassinformer.ida_compat as ida_compat
+        members = [{"name": "signature", "kind": ida_compat.MEMBER_DWORD},
+                   {"name": "extra", "kind": "a kind this backend does not write"}]
+        answer = ida_compat._create_struct_legacy("RTTIKindThatIsNotWritten",
+                                                  members, False)
+        self.assertIsNotNone(answer)
+        # the kind it does not write is simply not there: the members it wrote
+        # are the one it knows, and the structure is short by the other
+        import structstore
+        written = structstore.STRUCTS["RTTIKindThatIsNotWritten"]["members"]
+        self.assertEqual(["signature"], [member["name"] for member in written])
+
+
 class TestTheArrayCopy(CompatTestCase):
     """``copy_udm()``, when the ``udm_t`` will not take an attribute.
 
