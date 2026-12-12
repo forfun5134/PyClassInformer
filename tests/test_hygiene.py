@@ -693,6 +693,17 @@ class TestTheMutationsOfSectionFive(unittest.TestCase):
         self.assertEqual(24, len(self.bounds_check.CASES))
         self.assertEqual(24, len(self.bounds_check.rows(ROOT)))
 
+    def test_every_edit_of_a_multi_site_row_is_its_own_mutation(self):
+        """A case that moves three lines cannot say which one the test saw.
+
+        Seven rows of §5 name more than one site, and moving them together let
+        the first site hide the rest: round 227's `sites` command moves each edit
+        alone, and two of the eighteen were held only by a sibling (round 227).
+        """
+        multi = [case for case in self.bounds_check.CASES if len(case.edits) > 1]
+        self.assertEqual(7, len(multi))
+        self.assertEqual(18, sum(len(case.edits) for case in multi))
+
     def test_the_edges_are_all_killed_but_the_one_that_cannot_differ(self):
         """The operators are moved too (round 226).
 

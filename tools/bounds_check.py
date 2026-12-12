@@ -39,8 +39,10 @@ is never touched, and takes a few minutes.
 
 Usage::
 
-    python3 tools/bounds_check.py check      # the table against the tree
-    python3 tools/bounds_check.py run        # the mutations (a copy, minutes)
+    python3 tools/bounds_check.py check      # both tables against the tree
+    python3 tools/bounds_check.py run        # the numbers (a copy, minutes)
+    python3 tools/bounds_check.py edges      # the comparisons at the edges
+    python3 tools/bounds_check.py sites      # one edit at a time, multi-site rows
     python3 tools/bounds_check.py run --only alignment
 """
 
@@ -386,6 +388,29 @@ def problems(root):
     return out
 
 
+def sites(root):
+    """The number table again, one *edit* at a time.
+
+    Three of the 24 rows guard more than one line -- the RVA of row 8, the mask
+    of row 9, the bit-to-byte unit of row 10 -- and a case that moves all of them
+    together cannot say which one the test saw: the first site to break the test
+    hides the rest.  A site nobody's test can see is a site the table does not
+    really hold, so this command moves each edit alone and says so.
+    """
+    answers = []
+    for case in CASES:
+        if len(case.edits) < 2:
+            continue
+        for path, line, old, new in case.edits:
+            one = Case(case.row, "%s (%s:%d)" % (case.title, os.path.basename(path),
+                                                 line),
+                       [(path, line, old, new)], case.modules,
+                       expect=case.expect, why=case.why)
+            actual, failed = _run(str(root), one)
+            answers.append((one, actual, failed))
+    return answers
+
+
 def _purge(folder):
     """Drop the bytecode, or a same-size edit inside one second is not seen."""
     for name in os.listdir(folder):
@@ -423,7 +448,8 @@ def _run(root, case):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("command", choices=("check", "run", "edges"), nargs="?",
+    parser.add_argument("command",
+                        choices=("check", "run", "edges", "sites"), nargs="?",
                         default="check")
     parser.add_argument("--root", default=".")
     parser.add_argument("--only", default="",
@@ -443,6 +469,16 @@ def main(argv=None):
         return 1 if complaints else 0
     if complaints:
         return 1
+    if arguments.command == "sites":
+        answers = sites(root)
+        missed = [one for one, actual, _ in answers if actual != "killed"]
+        for one, actual, failed in answers:
+            print("%-52s %s" % (one.title, actual))
+            if failed:
+                print("    " + failed[0][:100])
+        print("%d sites of multi-site rows, %d a test sees"
+              % (len(answers), len(answers) - len(missed)))
+        return 1 if missed else 0
     cases = EDGES if arguments.command == "edges" else CASES
     wrong = ran = 0
     for case in cases:

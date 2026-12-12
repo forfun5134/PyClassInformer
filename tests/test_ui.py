@@ -3324,6 +3324,14 @@ class TestMethodClassifier(unittest.TestCase):
                          mc.MAX_WARNINGS)
         self.assertIn("and {} more functions IDA would not mark as library."
                       .format(total - mc.MAX_WARNINGS), output)
+        # the numbers themselves, not only the constant: every figure above is
+        # derived from `mc.MAX_WARNINGS`, so moving it moved the test with it and
+        # the classifier's own copy of 5 was the one site of §5 no test could see
+        # (round 227).  Seven functions, five spelled out, two counted.
+        self.assertEqual(5, mc.MAX_WARNINGS)
+        self.assertEqual(8, total)
+        self.assertEqual(5, output.count("IDA refused to mark the function"))
+        self.assertIn("and 3 more functions IDA would not mark as library.", output)
 
     def test_an_empty_virtual_method_gets_the_class_prefix(self):
         """IDA names an empty function "nullsub_3": it belongs to its class too."""

@@ -605,6 +605,24 @@ class TestTheWidgetWalk(QtTestCase):
         import pyclassinformer.qtutils as qtutils
         self.assertIs(qtutils.get_qmain_window(0x1234), self.main)
 
+    def test_the_main_window_walk_has_its_own_limit(self):
+        """``get_qmain_window``'s default is the same 100, and it is a second copy.
+
+        The two walks are separate functions with separate defaults, so a table
+        row that names one site names the other too -- and moving only this one
+        changed nothing any test could see, because every chain the tests build
+        is two or three widgets deep.  A chain of fifty is under the limit and
+        over a limit of one.
+        """
+        import pyclassinformer.qtutils as qtutils
+        parent = self.main
+        for step in range(50):
+            parent = _Widget("level%d" % (step,), parent)
+        self.head = parent
+        self.assertIs(qtutils.get_qmain_window(0x1234), self.main)
+        # a limit of one is what the moved default would be, and it is not enough
+        self.assertIsNone(qtutils.get_qmain_window(0x1234, max_try=1))
+
     def test_no_widget_is_no_answer(self):
         import pyclassinformer.qtutils as qtutils
         self.head = None
