@@ -96,7 +96,7 @@ def local_files(root=None):
     """The ``.py`` files a document may cite that belong to this repository.
 
     It was a hand-written set of twenty-two names until round 192, and a round
-    that cited a *test* -- ``test_utils.py:408-414`` in §5 of
+    that cited a *test* -- ``test_utils.py:447-453`` in §5 of
     `docs/inventory.md` -- was reported as "no such file in the SDK": the tool
     builds the vocabulary of SDK names from the headers, and any other name with
     a line number was assumed to be one.  The folders are the list instead, so a

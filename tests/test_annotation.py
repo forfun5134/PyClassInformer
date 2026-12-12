@@ -1135,6 +1135,29 @@ class TestManyOwners(unittest.TestCase):
                       image.IMAGE.cmts.values())
         self.assertGreater(counters["comments"], 0)
 
+    def test_exactly_the_limit_is_listed_in_full(self):
+        """Three classes are three names; the fourth is where a count starts.
+
+        The cap is ``len(texts) > MAX_ROLES``, so the limit itself is spelled
+        out.  ``>=`` turned a method of three classes into two and "and 1
+        more" -- a comment that hides a class it had room for -- and no test
+        noticed, because the capping test builds six.
+        """
+        classes = [{"name": "C%d" % (i,), "bases": [], "vftables": [
+            {"offset": 0, "methods": ["Shared::f", "C%d::g" % (i,)]}]}
+            for i in range(3)]
+        img, expected = harness.build(classes, x64=True)
+        result = harness.quiet(harness.parse, img)
+        import image
+        import pyclassinformer.pci_annotate as pci_annotate
+        pci_annotate.annotate(result)
+        shared = [v for v in image.IMAGE.func_cmts.values()
+                  if "virtual method of C0" in v and ";" in v]
+        self.assertEqual(len(shared), 1, image.IMAGE.func_cmts)
+        self.assertEqual(shared[0],
+                         "[PyClassInformer] virtual method of C0; virtual method of C1; "
+                         "virtual method of C2")
+
     def test_class_list_is_capped(self):
         classes = [{"name": "C%d" % i, "bases": [], "vftables": [
             {"offset": 0, "methods": ["Shared::f", "C%d::g" % i]}]} for i in range(6)]

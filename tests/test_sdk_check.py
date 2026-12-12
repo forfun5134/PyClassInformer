@@ -485,7 +485,7 @@ class TestWhatIsNotAnSdkFile(unittest.TestCase):
     """The files a document may cite that are *this* repository's (round 192).
 
     ``LOCAL_FILES`` was twenty-two hand-written names, so a document that cited
-    a test -- ``test_utils.py:408-414`` in §5 of `docs/inventory.md` -- was
+    a test -- ``test_utils.py:447-453`` in §5 of `docs/inventory.md` -- was
     reported as "no such file in the SDK", because every name with a line number
     that the headers do not have was assumed to be one.  The folders are the
     list now.

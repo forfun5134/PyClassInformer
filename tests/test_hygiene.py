@@ -693,6 +693,24 @@ class TestTheMutationsOfSectionFive(unittest.TestCase):
         self.assertEqual(24, len(self.bounds_check.CASES))
         self.assertEqual(24, len(self.bounds_check.rows(ROOT)))
 
+    def test_the_edges_are_all_killed_but_the_one_that_cannot_differ(self):
+        """The operators are moved too (round 226).
+
+        A bound has two halves: the value and the comparison.  Nine of the
+        thirteen comparisons were already held at the edge by a test that drives
+        the value itself; three had no test at the edge and have one now; and
+        one -- the folder name's ``>`` -- cannot be told apart, because the cut
+        it guards would cut nothing.  That one is allowed to survive, and only
+        that one.
+        """
+        self.assertEqual(13, len(self.bounds_check.EDGES))
+        same = [case.title for case in self.bounds_check.EDGES
+                if case.expect == "same"]
+        self.assertEqual(["a name of exactly 240"], same)
+        self.assertEqual(["killed"], sorted({case.expect
+                                             for case in self.bounds_check.EDGES
+                                             if case.title != same[0]}))
+
     def test_only_the_two_cosmetic_rows_are_meant_to_survive(self):
         survivors = [case.title for case in self.bounds_check.CASES
                      if case.expect == "survives"]
@@ -723,8 +741,13 @@ class TestTheMutationsOfSectionFive(unittest.TestCase):
             with open(table, "w") as handle:
                 handle.write(doc[:start] + doc[end:])
             complaints = self.bounds_check.problems(os.path.join(folder, "tree"))
-            self.assertEqual(2, len(complaints), complaints)
-            self.assertTrue(any("§5 no longer names" in _ for _ in complaints),
+            #: the row the dark threshold is cited by is named by a number case
+            #: and by an edge case, so both lose their row -- and the site line
+            #: that was doctored is the third complaint
+            self.assertEqual(3, len(complaints), complaints)
+            self.assertEqual(2, len([_ for _ in complaints
+                                     if "§5 no longer names" in _]), complaints)
+            self.assertTrue(any("does not say" in _ for _ in complaints),
                             complaints)
         finally:
             shutil.rmtree(folder, ignore_errors=True)

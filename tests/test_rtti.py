@@ -1451,6 +1451,21 @@ class TestTheHierarchyCount(unittest.TestCase):
                 if col.name == "Derived" and not col.offset][0]
         self.assertEqual([], kept.bases)
 
+    def test_the_count_at_the_bound_is_accepted(self):
+        """Exactly ``0x4000`` base classes is a hierarchy; one more is not.
+
+        The check is ``1 <= count <= MAX_BASE_CLASSES``.  Its upper end is the
+        interesting one: ``<`` instead of ``<=`` refuses the largest hierarchy a
+        descriptor can name, and the tests only ever drove 0, 1 and 0x4001.
+        """
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        result, out = self.parse_with_count(msvc_rtti.MAX_BASE_CLASSES)
+        self.assertNotIn("is ignored", out)
+        kept = [col for col in result.values()
+                if col.name == "Derived" and not col.offset][0]
+        self.assertEqual("", kept.chd.problem)
+        self.assertEqual(msvc_rtti.MAX_BASE_CLASSES, kept.chd.nb_classes)
+
     def test_the_smallest_count_is_accepted_and_the_bound_is_pinned(self):
         """One entry is a hierarchy a corrupt descriptor can still claim."""
         import pyclassinformer.msvc_rtti as msvc_rtti

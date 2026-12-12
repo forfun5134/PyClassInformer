@@ -314,6 +314,37 @@ class TestPCIUtils(unittest.TestCase):
         self.assertIsNone(value)
         self.assertIn("longer than the 4 bytes", output)
 
+    def test_the_byte_wise_scan_reads_no_byte_past_the_cap(self):
+        """The cap bounds the *work*, not only the answer.
+
+        A byte past the limit changes nothing a caller sees -- the string is
+        refused as too long either way -- so the only witness is the read
+        itself: the scan stops before ``addr + max_len``.  Moving its
+        ``length < max_len`` to ``<=`` reads one byte more and nothing fails,
+        which is how the bound could have been off by one for eight rounds.
+        """
+        import ida_bytes
+        info = list(self.expected["vftables"].values())[0]
+        td_ea = info["td"] + 16
+        original_strlit = ida_bytes.get_strlit_contents
+        original_byte = ida_bytes.get_byte
+        reads = []
+
+        def get_byte(addr):
+            reads.append(addr)
+            return ord("A")          # never the NUL that would end the scan
+
+        ida_bytes.get_strlit_contents = lambda *a, **k: None
+        ida_bytes.get_byte = get_byte
+        try:
+            value, output = harness.capture_stdout(self.u.get_strlit, td_ea, 4)
+        finally:
+            ida_bytes.get_strlit_contents = original_strlit
+            ida_bytes.get_byte = original_byte
+        self.assertIsNone(value)
+        self.assertIn("longer than the 4 bytes", output)
+        self.assertEqual([td_ea, td_ea + 1, td_ea + 2, td_ea + 3], reads)
+
     def test_a_string_that_fits_is_read_whole(self):
         info = list(self.expected["vftables"].values())[0]
         td_ea = info["td"] + 16
