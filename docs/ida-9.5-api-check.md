@@ -2447,12 +2447,12 @@ them was a wrong *explanation* rather than a wrong call.
     | 5 | the hierarchy the database's types know | a PDB that brings types | ``test_inheritance`` | 4.1-4.4 |
     | 6 | the result list (columns, rows, double-click jump, right-click menu) | the run opens ``[PyClassInformer] N vftables`` | ``test_ui.TestChooser`` and the list tests | 6.1, 6.5, 9.31 |
     | 7 | the Output dump, the summary, the verbose dump | ``rtti``, ``summary``, ``verbose`` | ``test_report`` (122) | 8.1-8.6, 8.10-8.11 |
-    | 8 | comments on the vftables, the ctors/dtors and the structures | ``annotate`` | ``test_annotation`` (93) | 2.3, 8.13, 9.9-9.10, 9.35 |
+    | 8 | comments on the vftables, the ctors/dtors and the structures | ``annotate`` | ``test_annotation`` (95) | 2.3, 8.13, 9.9-9.10, 9.35 |
     | 9 | renaming the virtual methods and the possible ctors/dtors | ``rnvm``, ``rncd`` | ``test_ui.TestMethodClassifier`` | 6.8, 9.4, 9.26-9.28 |
     | 10 | the class folders of *Functions*/*Names*, and the tree window | ``exana``, ``mvvm``, ``mvcd`` | ``test_ui`` (the folder and tree classes) | 6.2-6.3, 6.6-6.7 |
     | 11 | library classes: the ``FUNC_LIB`` flag and the colours | automatic | ``test_utils``, ``test_colors``, ``lib_classes.json``'s own rules test | 5.7-5.8, 9.14, 9.34, 9.37 |
     | 12 | the exports: JSON, CSV, text | three menu entries and three in the list's right-click menu | ``test_report`` | 7.1-7.4 |
-    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (286) | 9.1-9.51, 9.52-9.74 open |
+    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (296) | 9.1-9.51, 9.52-9.74 open |
     | 14 | the seven menu entries, the hotkey and the toolbar | the menu bar menu, ``Alt+Shift+L``, the toolbar | ``test_ui``, ``test_qtutils`` | 9.70-9.78 |
     | 15 | every sentence the plugin says | the Output window | ``test_the_sentences`` (26), ``test_sentences_tool`` (25), items 65 and 69 | 8.1-8.13 |
     | 16 | the IDA 9.5 layer itself: the 9.5 calls, the older ones, ARM/ARM64 | all of the above | ``test_ida_9_5_api``, ``test_ida_compat``, ``test_apidocs``, ``test_sdk_check`` | every row of §1-§9 |
@@ -6906,6 +6906,44 @@ them was a wrong *explanation* rather than a wrong call.
      The figures: 2014 tests became **2035**, the section count 173 became
      **174**, and the package did not change -- only how much of it a run reaches:
      statements **5787 / 60**, branches **2328 / 111**, 98%.
+
+175. **Every statement that no run executes says why (round 220).**  Round 219
+     named the 60 (§12 of [`docs/inventory.md`](/docs/inventory.md)); a name is
+     not a reason, and a line nobody had thought about looked exactly like a
+     line that had been thought about and excused.
+
+     Thirty-four of the sixty were work, not excuses.  A parser takes strings, a
+     row builder takes objects, a walk takes an address -- so each of those is a
+     test that asks the question the line exists for, and the list is **26**.
+
+     | The question | Asked of | Examples |
+     | --- | --- | --- |
+     | what does a parser answer to a shape it does not know | `_method_from_tail`, `_class_from_rest`, `split_name`, `slot_signature`, `_paths_damaged`, `_choose`, `_candidates`, `_class_candidates` | `""`, `"?$vector@H@@UAEXXZ"`, `"Dog::"`, a chain that is not a list, two vftables that agree |
+     | what does a row builder print for a number that is not zero | `_vftable_facts`, `_chd_facts`, `_end_check_text`, `_skipped_symbols_text`, `class_name_from_vftable_symbol`, `base_names_from_types`, `fallback_type_name`, `demangle_rtti_name`, `is_pure_virtual` | `1 pure`, `signature 0x1`, a flag with no record, a mangling that is only dots |
+     | what does a helper answer for an object that was never built | `utils.__init__`'s neighbours | a `utils` with no dicts, an image with no `.text`, `get_offset_ptr` without `force_bitness`, `max_entries=1`, `_note_unexplored_slot` on a slot that is code |
+     | what does the tool do with a column it cannot name | `collect`, `plan`, `annotate`, `comment_rtti_structures`, `comment_rtti_structures`' base descriptors | a column with no class name, a base class descriptor with no `ea` |
+
+     The 26 that are left carry one of four words, and the table is checked both
+     ways -- a line with no word is refused, and a word no line needs is refused,
+     because the failure this gate is built against is a table that grows to
+     explain everything:
+
+     | The word | Lines | What it is |
+     | --- | --- | --- |
+     | `refusal` | **5** | IDA will not answer and the double cannot make it not answer -- a `set_cmt()` that says `False`, an `add_struc_member()` that answers no code, a symbol the double's demangler refuses, an address the double always names |
+     | `input` | **15** | a database or a port file the corpus does not contain -- a slot below the first address, a data section shorter than a pointer, a virtual base, two locators that agree on one descriptor only |
+     | `guard` | **4** | the four lines that run where a test cannot be: the script's `__main__`, the plugin's `sys.path`, the two actions IDA's own UI starts |
+     | `second` | **2** | a check the caller has already made (`apply_document()` after `document_problem()`, a note's own dict after `utils.__init__`), kept for a caller that has not |
+
+     `missed` prints the words and their counts, and
+     `inventory_check.py missed --coverage <json>` exits 1 on either half of a
+     mismatch.  A test holds the table's shape (a module of the package, one of
+     the four words, a sentence longer than a word) and the command's two
+     refusals (a fixture with no word, a word with no line).
+
+     The figures: 2035 tests became **2070**, the section count 174 became
+     **175**, and the package did not change -- statements **5787 / 26** (was
+     60), branches **2328 / 77** (was 111), **99%**.
 
 ## 5. The message channel (`print`)
 

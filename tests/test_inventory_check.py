@@ -494,6 +494,18 @@ class TestTheMissedStatements(Walked):
     JSON and the syntax tree and names each with its function (round 219).
     """
 
+    def setUp(self):
+        """The fixture's line needs a word, or the command refuses the table."""
+        super(TestTheMissedStatements, self).setUp()
+        self.saved = dict(inventory_check.MISSED_SHAPES)
+        inventory_check.MISSED_SHAPES[("sample", "f")] = (
+            "input", "the line the fixture of this class does not execute")
+        self.addCleanup(self.restore_shapes)
+
+    def restore_shapes(self):
+        inventory_check.MISSED_SHAPES.clear()
+        inventory_check.MISSED_SHAPES.update(self.saved)
+
     def quiet(self, call):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
@@ -606,6 +618,102 @@ class TestTheMissedStatements(Walked):
                                           "--coverage", path, "--update"])
         self.assertEqual(0, value)
         self.assertIn("rewrote the block", out.getvalue())
+
+
+class TestTheShapesOfTheMissedStatements(Walked):
+    """``MISSED_SHAPES``: every unexecuted statement says why it is.
+
+    Round 219 named the 60 (then) statements; a name is not a reason.  Round 220
+    gives each a word -- a refusal of IDA's the double cannot make, an input the
+    corpus does not contain, a guard of a script, or a second look at what the
+    caller already checked -- and the command refuses both a line with no word
+    and a word with no line.
+    """
+
+    def quiet(self, call):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            value = call()
+        return value, out.getvalue()
+
+    def coverage(self, sample):
+        import json
+        path = os.path.join(self.root, "cov.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({"files": sample, "totals": {}}, handle)
+        return path
+
+    def sample(self, **entry):
+        data = {"executed_lines": [], "missing_lines": [], "missing_branches": []}
+        data.update(entry)
+        return {os.path.join(self.root, "pyclassinformer", "sample.py"): data}
+
+    def block(self):
+        return (inventory_check.MISSED_BEGIN + "\n"
+                + inventory_check.render_missed(self.root, self.cover) + "\n"
+                + inventory_check.MISSED_END)
+
+    def setUp(self):
+        super(TestTheShapesOfTheMissedStatements, self).setUp()
+        self.module("def f(x):\n"
+                    "    return 1\n")
+        self.cover = self.coverage(self.sample(missing_lines=[2]))
+        self.saved = dict(inventory_check.MISSED_SHAPES)
+        self.addCleanup(self.restore_shapes)
+
+    def restore_shapes(self):
+        inventory_check.MISSED_SHAPES.clear()
+        inventory_check.MISSED_SHAPES.update(self.saved)
+
+    def test_a_line_with_no_shape_is_refused(self):
+        inventory_check.MISSED_SHAPES.clear()
+        self.write("docs/inventory.md", self.block())
+        value, out = self.quiet(
+            lambda: inventory_check.missed(self.root, self.cover))
+        self.assertEqual(1, value)
+        self.assertIn("1 of them unexplained", out)
+        self.assertIn("no shape in MISSED_SHAPES", out)
+
+    def test_a_shape_no_line_needs_is_refused(self):
+        """A covered line leaves §12, and its word has to leave the table."""
+        inventory_check.MISSED_SHAPES.clear()
+        inventory_check.MISSED_SHAPES[("sample", "f")] = ("input", "a corpus thing")
+        self.write("docs/inventory.md", self.block())
+        value, out = self.quiet(
+            lambda: inventory_check.missed(self.root, self.cover))
+        self.assertEqual(0, value)
+        inventory_check.MISSED_SHAPES[("sample", "gone")] = ("input", "stale")
+        inventory_check.MISSED_SHAPES.pop(("sample", "f"))
+        inventory_check.MISSED_SHAPES[("sample", "f")] = ("input", "a corpus thing")
+        value, out = self.quiet(
+            lambda: inventory_check.missed(self.root, self.cover))
+        self.assertEqual(1, value)
+        self.assertIn("no line needs", out)
+
+    def test_the_table_prints_the_word_of_each_row(self):
+        inventory_check.MISSED_SHAPES.clear()
+        inventory_check.MISSED_SHAPES[("sample", "f")] = ("guard", "a script guard")
+        self.write("docs/inventory.md", self.block())
+        value, out = self.quiet(
+            lambda: inventory_check.missed(self.root, self.cover))
+        self.assertEqual(0, value)
+        self.assertIn("1 guard", out)
+
+    def test_the_real_table_answers_the_real_modules(self):
+        """Every entry names a module, a shape and a reason, and is reachable.
+
+        The repository's own run is the one that holds the two-way check (see
+        `inventory_check missed --coverage`); what a test can hold without a
+        coverage run is that the table itself is well formed -- a module of the
+        package, a shape of the four, a sentence longer than a word.
+        """
+        modules = {os.path.splitext(os.path.basename(path))[0]
+                   for path in inventory_check.sources(inventory_check.REPO)}
+        self.assertTrue(inventory_check.MISSED_SHAPES)
+        for key, (shape, why) in inventory_check.MISSED_SHAPES.items():
+            self.assertIn(key[0], modules, key)
+            self.assertIn(shape, inventory_check.MISSED_SHAPE_TEXT, key)
+            self.assertGreater(len(why), 20, key)
 
 
 class TestTheBranchBlock(Walked):

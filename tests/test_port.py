@@ -4888,5 +4888,130 @@ class TestARunBelongsToOneDatabase(unittest.TestCase):
         self.assertEqual(out, "")
 
 
+
+class TestTheShapesTheParsersWereNeverAsked(unittest.TestCase):
+    """The answers of the name parsers that the corpus never asks for.
+
+    Every one of these is a small refusal in a function whose other answers the
+    tool reads thousands of times -- an empty tail, a class path that is a
+    template, a name with no ``@@``.  §12 of the inventory listed them as lines
+    no run executes; a parser takes strings, so each is a line a test can reach
+    without a database (round 220).
+    """
+
+    def test_an_empty_tail_names_no_method(self):
+        import pyclassinformer.pci_port as pci_port
+        for tail in (None, "", "   "):
+            self.assertEqual("", pci_port._method_from_tail(tail), tail)
+
+    def test_a_class_path_that_is_not_a_class_is_not_rebuilt(self):
+        """``?$vector@H@@`` is a template and ``?0?`` a special name."""
+        import pyclassinformer.pci_port as pci_port
+        self.assertEqual("", pci_port._class_from_rest("?$vector@H@@UAEXXZ"))
+        self.assertEqual("", pci_port._class_from_rest("?0?@@X"))
+        self.assertEqual("Dog", pci_port._class_from_rest("Dog@@UEAAXXZ"))
+
+    def test_a_demangled_name_without_a_class_is_other(self):
+        """``::speak`` has a method and no class, and ``Dog::`` the other way."""
+        import pyclassinformer.pci_port as pci_port
+        self.assertEqual(("", "", "other"), pci_port.split_name("Dog::"))
+        self.assertEqual(("", "", "other"), pci_port.split_name("::speak"))
+        self.assertEqual(("", "", "other"), pci_port.split_name("?speak@Animal"))
+
+    def test_a_mangled_name_without_the_double_at_sign_has_no_signature(self):
+        import pyclassinformer.pci_port as pci_port
+        self.assertEqual("", pci_port.slot_signature("?speak@Animal"))
+        self.assertEqual("", pci_port.slot_signature("?@Animal@@UEAAXXZ"))
+
+    def test_a_chain_that_is_not_a_list_is_damage(self):
+        """``_paths_damaged()`` reads a port file an editor may have cut."""
+        import pyclassinformer.pci_port as pci_port
+        self.assertTrue(pci_port._paths_damaged({"hierarchy": "not a list"}))
+        self.assertTrue(pci_port._paths_damaged({"hierarchy": [["a"], "b"]}))
+        self.assertFalse(pci_port._paths_damaged({"hierarchy": [["a"], []]}))
+        self.assertFalse(pci_port._paths_damaged({}))
+        self.assertTrue(pci_port._paths_damaged(
+            {"all_hierarchy_paths": [{"path": "not a list"}]}))
+
+    def test_two_vftables_that_know_the_same_methods_are_not_ambiguous(self):
+        """The same class twice in a file: a name that agrees is not a doubt."""
+        import pyclassinformer.pci_port as pci_port
+
+        class Col(object):
+            offset = 0
+            name = "Dog"
+
+        first = {"class": "Dog", "methods": ["speak"], "offset": 0}
+        second = {"class": "Dog", "methods": ["speak"], "offset": 0}
+        self.assertEqual((first, ""), pci_port._choose([first, second], Col()))
+        second["methods"] = ["bark"]
+        chosen, why = pci_port._choose([first, second], Col())
+        self.assertIsNone(chosen)
+        self.assertIn("ambiguous", why)
+
+    def test_a_base_that_is_the_class_itself_is_skipped(self):
+        """A hierarchy that names the class as its own base cannot be walked."""
+        import pyclassinformer.pci_port as pci_port
+        index = {"Animal": [{"class": "Animal", "slots": 2, "methods": ["speak"]}]}
+        records, tier, why = pci_port._candidates(
+            index, "Dog", "?Dog@@", 2, ["Dog", "Animal"], [])
+        self.assertEqual("Animal", records[0]["class"])
+        self.assertEqual("base", tier)
+        self.assertEqual("", why)
+
+    def test_a_class_the_file_files_twice_is_said_to_be_unusable(self):
+        """A row whose slot count matches but whose list is short says nothing.
+
+        ``_class_candidates()`` answers with a sentence for each way a port
+        file's class cannot be used; the last one -- the file has a row with
+        this many slots and no complete row among them -- had no coverage
+        (round 220).
+        """
+        import pyclassinformer.pci_port as pci_port
+        index = {"Dog": [{"slots": 3, "complete": True},
+                         {"slots": 2, "complete": False}]}
+        records, why = pci_port._class_candidates(index, "Dog", 2)
+        self.assertEqual([], records)
+        self.assertEqual("", why)
+
+    def test_a_column_with_no_class_name_is_not_a_row(self):
+        """``collect()`` leaves out what ``plan()`` would have to call unnamed.
+
+        The parser never produces such a column (a locator without a type
+        descriptor name is not a locator), so the guard is asked for here with a
+        hand-made one -- in both halves of the tool, because the two answer it
+        differently: ``collect()`` writes no row, ``plan()`` says why.
+        """
+        import pyclassinformer.pci_port as pci_port
+
+        class Col(object):
+            name = ""
+
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        document = pci_port.collect({0x140001000: Col()})
+        self.assertEqual([], document["vftables"])
+        planned = pci_port.plan(document, {0x140001000: Col()})
+        self.assertEqual([], planned["matched"])
+        self.assertEqual(["the vftable has no class name"],
+                         [row["reason"] for row in planned["unmatched"]])
+
+    def test_a_database_without_ask_yn_confirms(self):
+        """``_confirm()`` says yes when there is no question to ask.
+
+        A model without ``ask_yn`` is the old API (or a test double narrow
+        enough to have forgotten it): there is nobody to ask and nothing to
+        undo, so the answer is yes -- the caller that wanted a gate asked for
+        one with ``confirm=True``, which is the option this branch is under.
+        """
+        import ida_kernwin
+        import pyclassinformer.pci_port as pci_port
+        saved = ida_kernwin.ask_yn
+        del ida_kernwin.ask_yn
+        try:
+            self.assertTrue(pci_port._confirm("write 2 names?"))
+        finally:
+            ida_kernwin.ask_yn = saved
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -95,6 +95,55 @@ class TestARejectedHierarchy(unittest.TestCase):
                          "[PyClassInformer] class hierarchy descriptor of Dog "
                          "(ignored, signature 0x1, hierarchy from types: Dog -> Animal)")
 
+class TestAColumnThatSaysNothing(AnnotationBase):
+    """Two ``continue``s in the annotation that no corpus column reaches.
+
+    ``annotate()`` skips a column with no class name, and
+    ``comment_rtti_structures()`` skips a base class descriptor with no
+    address.  §12 of the inventory listed both as lines no run executes; the
+    parser never produces either, so each is asked for here on a hand-made
+    object (round 220).
+    """
+
+    def test_a_column_with_no_class_name_is_not_annotated(self):
+        class Col(object):
+            name = ""
+
+        before = len(self.cmts)
+        counters = self.ann.annotate({0x1000: Col()}, types=False)
+        self.assertEqual({}, counters)
+        self.assertEqual(before, len(self.cmts))
+
+    def test_a_base_descriptor_with_no_address_is_skipped(self):
+        class Bcd(object):
+            mdisp = 0
+            pdisp = -1
+            vdisp = 0
+            tdea = 0
+            chdea = 0
+
+        class Col(object):
+            """The real column, with a base class descriptor that has no ea."""
+
+            def __init__(self, col, bases):
+                self._col = col
+                self._bases = bases
+
+            def __getattr__(self, name):
+                return getattr(self._col, name)
+
+            @property
+            def bases(self):
+                return self._bases
+
+        real = self.result[sorted(self.result)[0]]
+        self.ann.comment_rtti_structures(Col(real, []))
+        without = set(self.cmts)
+        self.cmts.clear()
+        self.ann.comment_rtti_structures(Col(real, [Bcd()]))
+        self.assertEqual(without, set(self.cmts))
+        self.assertNotIn(0, [key[0] for key in self.cmts])
+
 
 class TestComments(AnnotationBase):
 
