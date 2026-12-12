@@ -734,6 +734,36 @@ class TestThePortFile(unittest.TestCase):
 
 
 
+class TestTheCountersOfARecordAreOptional(unittest.TestCase):
+    """`vftable_record()` and `_method_comment()` default `counters` to `None`.
+
+    Both say a caller that does not care about the losses may pass nothing, and
+    nothing had ever passed nothing: the three ``counters = {}`` lines of
+    `pci_port.py` were among the statements §12 of `docs/inventory.md` lists as
+    executed by no run (round 219).
+    """
+
+    def setUp(self):
+        self.img, self.result, _document = port_of()
+        import pyclassinformer.pci_port as pci_port
+        self.port = pci_port
+
+    def test_a_record_written_without_a_counter_dict(self):
+        vtable = sorted(self.result)[0]
+        row = self.port.vftable_record(self.result[vtable], vtable)
+        self.assertEqual(row["vftable"], vtable)
+        self.assertTrue(row["methods"])
+
+    def test_a_method_comment_read_without_a_counter_dict(self):
+        vtable = sorted(self.result)[0]
+        vfea = self.result[vtable].vfeas[0]
+        self.assertEqual("", self.port._method_comment(vfea, False))
+
+    def test_a_comment_read_without_a_counter_dict(self):
+        self.assertEqual("", self.port._read_comment(
+            lambda ea, repeatable: "", 0x1000, False, None, "a comment"))
+
+
 class TestTheSampleInTheReadme(unittest.TestCase):
     """The report the README shows is the report this code writes.
 

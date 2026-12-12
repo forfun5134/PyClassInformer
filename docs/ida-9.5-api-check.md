@@ -2447,12 +2447,12 @@ them was a wrong *explanation* rather than a wrong call.
     | 5 | the hierarchy the database's types know | a PDB that brings types | ``test_inheritance`` | 4.1-4.4 |
     | 6 | the result list (columns, rows, double-click jump, right-click menu) | the run opens ``[PyClassInformer] N vftables`` | ``test_ui.TestChooser`` and the list tests | 6.1, 6.5, 9.31 |
     | 7 | the Output dump, the summary, the verbose dump | ``rtti``, ``summary``, ``verbose`` | ``test_report`` (122) | 8.1-8.6, 8.10-8.11 |
-    | 8 | comments on the vftables, the ctors/dtors and the structures | ``annotate`` | ``test_annotation`` (90) | 2.3, 8.13, 9.9-9.10, 9.35 |
+    | 8 | comments on the vftables, the ctors/dtors and the structures | ``annotate`` | ``test_annotation`` (93) | 2.3, 8.13, 9.9-9.10, 9.35 |
     | 9 | renaming the virtual methods and the possible ctors/dtors | ``rnvm``, ``rncd`` | ``test_ui.TestMethodClassifier`` | 6.8, 9.4, 9.26-9.28 |
     | 10 | the class folders of *Functions*/*Names*, and the tree window | ``exana``, ``mvvm``, ``mvcd`` | ``test_ui`` (the folder and tree classes) | 6.2-6.3, 6.6-6.7 |
     | 11 | library classes: the ``FUNC_LIB`` flag and the colours | automatic | ``test_utils``, ``test_colors``, ``lib_classes.json``'s own rules test | 5.7-5.8, 9.14, 9.34, 9.37 |
     | 12 | the exports: JSON, CSV, text | three menu entries and three in the list's right-click menu | ``test_report`` | 7.1-7.4 |
-    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (283) | 9.1-9.51, 9.52-9.74 open |
+    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (286) | 9.1-9.51, 9.52-9.74 open |
     | 14 | the seven menu entries, the hotkey and the toolbar | the menu bar menu, ``Alt+Shift+L``, the toolbar | ``test_ui``, ``test_qtutils`` | 9.70-9.78 |
     | 15 | every sentence the plugin says | the Output window | ``test_the_sentences`` (26), ``test_sentences_tool`` (25), items 65 and 69 | 8.1-8.13 |
     | 16 | the IDA 9.5 layer itself: the 9.5 calls, the older ones, ARM/ARM64 | all of the above | ``test_ida_9_5_api``, ``test_ida_compat``, ``test_apidocs``, ``test_sdk_check`` | every row of §1-§9 |
@@ -6851,6 +6851,61 @@ them was a wrong *explanation* rather than a wrong call.
      reader is in a tool and the new gate is a test.  The citations are 1465,
      `pro.h:523` and `dirtree.hpp:52` among them now that the two rows are
      gone from `UNRESOLVED` and quoted in this item instead.
+
+174. **The statements no run executes, named (round 219).**  §7 has counted them
+     since round 163 -- 69 of them, 60 after this round -- and §10's prose argued
+     what *kind* of thing they are, but no list named one.  A count is not an
+     answer to "which code has no run taken it": one number covers a line that is
+     dead and a line that is a test nobody wrote, and the same sentence was being
+     said about both.
+
+     The list is a command's now (`inventory_check.py missed --coverage <json>`,
+     `--update` to write it), and it holds every one of the 60 with the function
+     it sits in: §12 of [`docs/inventory.md`](/docs/inventory.md).
+
+     Reading it was worth it, because the first shape it showed was a defect of
+     the tests.  Nine of the 69 were `counters = {}` -- the second half of
+     `if counters is None:`:
+
+     | Module | The functions | What their docstrings promise |
+     | --- | --- | --- |
+     | `pci_annotate.py` | `set_code_comment`, `set_func_comment`, `set_type_comment` | "``counters`` is the dict a run collects its losses in; a caller that does not care passes nothing" |
+     | `pci_port.py` | `_read_comment`, `_method_comment`, `vftable_record` | "a caller that does not care passes nothing, and the losses are still said once" |
+     | `method_classifier.py` | `_flag_refused`, `rename_vftable_ref_funcs`, `rename_vfuncs` | the counter the *Lib* column and the port file both read |
+
+     Every one of them promised that the parameter is optional and no test had
+     ever left it out: the call sites all pass a dict.  Nine tests do now, one per
+     function -- the comment writers write a second comment over their own, the
+     renamers run with no dict, `_flag_refused` prints its one line -- and the
+     nine lines are executed.  §10's branch table moved with them (120 partial
+     branches -> **111**): each of the nine was the other half of one condition.
+
+     What is left is of three kinds, and §12 names each with its function:
+
+     | Kind | Examples from the 60 | What settles it |
+     | --- | --- | --- |
+     | a refusal of IDA's the mock cannot produce | `pci_annotate`'s `set_cmt()` answering `False`, a comment read that raises, `_create_struct_legacy`'s `code = 0` | row 9.91 of `docs/real-ida-checks.md`: a mock that failed these would be saying something false about IDA |
+     | an input the corpus does not contain | `pci_utils.py:223` (a slot inside `.text` IDA has not made code), a class whose two vftables disagree, a truncated locator | the same file's rows about damaged databases |
+     | a guard a script needs and a test cannot reach | `pyclassinformer.py:210` (`__main__`), `pyclassinformer_plugin.py:11` (the `sys.path` line IDA runs on import) | nothing; they run in the two places a test cannot be |
+
+     The table is compared the way §7's and §10's are, which is the part that
+     matters more than the 60: a statement a round covers leaves it, and a new
+     missed statement cannot enter it unseen.  `TestTheTestsSectionFiveNames`
+     (round 218) and this command are the two halves of the same idea -- a number
+     in the document is only as good as the list behind it.
+
+     The same question was put to the surface gate, which explains 29 of its 90
+     SDK-less names with the word *written* -- a record the model keeps.  The
+     evidence used to be any container write anywhere under `tests/`, so a
+     test's `MESSAGES.append(1)` (a local list that shares the name) stood for
+     the model's `MESSAGES`.  It is a mock module's write now, or a write that
+     names what it writes: `ida_kernwin.MENUS.append(...)`,
+     `chooser.CURRENT[key] = ...`, `setattr(idc, "REFUSED_MEMBERS", ...)`.  All
+     29 still answer, and none of them on a local.
+
+     The figures: 2014 tests became **2035**, the section count 173 became
+     **174**, and the package did not change -- only how much of it a run reaches:
+     statements **5787 / 60**, branches **2328 / 111**, 98%.
 
 ## 5. The message channel (`print`)
 

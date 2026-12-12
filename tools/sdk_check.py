@@ -1096,6 +1096,26 @@ SURFACE_EXPLAINED = {
 }
 
 
+#: the container writes a record of the model is made of: ``NAME.append(...)``,
+#: ``NAME[key] = ...``, ``NAME += 1``
+CONTAINER_WRITE = (r"(?:\.(?:append|extend|update|clear|pop|remove|add|discard"
+                   r"|setdefault|insert)\b|\[[^\]]*\]\s*=[^=]|\+=|-=)")
+
+
+def _qualified_write(name, text):
+    """``True`` when ``text`` writes ``name`` *through* something's name.
+
+    A mock module writes its records bare -- ``JUMPED.append(...)`` -- because
+    the file *is* the module.  The same text in a test is a local variable, so
+    there the write has to say what it is writing: ``ida_kernwin.MENUS.append``,
+    ``chooser.CURRENT[key] = ...``, ``setattr(idc, "REFUSED_MEMBERS", ...)``.
+    """
+    if re.search(r"\bsetattr\([^,]+,\s*[\"']" + re.escape(name) + r"[\"']", text):
+        return True
+    return re.search(r"\b[A-Za-z_]\w*\s*\.\s*" + re.escape(name) + r"\s*"
+                     + CONTAINER_WRITE, text) is not None
+
+
 def _written_names():
     """``name -> [file]`` for the names something *writes to*, not only reads.
 
@@ -1105,18 +1125,28 @@ def _written_names():
     *container* writes: a bare ``NAME =`` is what every constant's own definition
     looks like, and ``module.NAME = f`` is how a test swaps a function out --
     neither says the name is a record (round 186).
+
+    A write counts from a mock file, which is a module of the model, or from
+    anywhere if it is qualified (round 219): a test's ``MESSAGES.append(x)`` is
+    a local list, and letting it stand for the model's ``MESSAGES`` would be the
+    rule answering with the wrong evidence -- the same text in a test means a
+    different thing than in the module.
     """
     patterns = (r"\b([A-Za-z_]\w*)\s*\.\s*(?:append|extend|update|clear|pop|"
                 r"remove|add|discard|setdefault|insert)\b",
                 r"\b([A-Za-z_]\w*)\s*\[[^\]]*\]\s*=[^=]",
                 r"\b([A-Za-z_]\w*)\s*(?:\+=|-=|\|=)",
                 r"setattr\([^,]+,\s*[\"']([A-Za-z_]\w*)[\"']")
+    mocks = set(mock_sources())
     written = {}
     for path in glob.glob(os.path.join(REPO, "tests", "**", "*.py"), recursive=True) \
             + mock_sources():
         text = read_text(path)
+        here = path in mocks
         for pattern in patterns:
             for name in re.findall(pattern, text):
+                if not here and not _qualified_write(name, text):
+                    continue
                 written.setdefault(name, set()).add(os.path.relpath(path, REPO))
     return {name: sorted(files) for name, files in written.items()}
 

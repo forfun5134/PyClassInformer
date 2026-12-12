@@ -53,11 +53,12 @@ The numbers are printed, and compared with the block in §9 of the document:
     python3 tools/inventory_check.py counts             # check the block
     python3 tools/inventory_check.py counts --update    # write the block
 
-Two commands measure a *run* rather than the source, and both take the coverage
-JSON of one (the same three lines, see §3 and §10 of the document):
+Three commands measure a *run* rather than the source, and each takes the
+coverage JSON of one (the same three lines, see §3, §10 and §12 of the document):
 
     python3 tools/inventory_check.py executed --coverage /tmp/cov.json
     python3 tools/inventory_check.py branches --coverage /tmp/cov.json --update
+    python3 tools/inventory_check.py missed --coverage /tmp/cov.json --update
 """
 
 import argparse
@@ -77,6 +78,11 @@ BRANCHES_BEGIN = ("<!-- branches:begin -- written by `inventory_check.py branche
                   "--update --coverage <json>`, checked by `inventory_check.py "
                   "branches` -->")
 BRANCHES_END = "<!-- branches:end -->"
+#: and around §12's table of the statements no run executes
+MISSED_BEGIN = ("<!-- missed:begin -- written by `inventory_check.py missed "
+                "--update --coverage <json>`, checked by `inventory_check.py "
+                "missed` -->")
+MISSED_END = "<!-- missed:end -->"
 
 KINDS = ("bodies", "parameters", "comments", "literals", "strings", "reach")
 
@@ -1008,6 +1014,95 @@ def branches(root=None, coverage=None, update=False):
     return 1
 
 
+def missed_lines(root, coverage):
+    """``[(file, line, function, the statement)]``: what no run executed.
+
+    §7 has counted the missed statements since round 163 (69 of them today) and
+    §10's prose argued what *kind* of thing they are, but no list named them.
+    A count is not an answer to "which code has no run taken it": the number can
+    hold one line that is dead and one that is a test nobody wrote, and the
+    document says the same sentence about both.  The syntax tree and the
+    coverage JSON name them (round 219), and §12 is that list.
+    """
+    with open(coverage, encoding="utf-8") as handle:
+        data = json.load(handle)
+    measured = {}
+    for name, entry in (data.get("files") or {}).items():
+        measured[os.path.basename(name)] = set(entry.get("missing_lines") or ())
+    found = []
+    for path in sources(root or REPO):
+        base = os.path.basename(path)
+        if base not in measured:
+            continue
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        tree = ast.parse(text, path)
+        lines = text.split("\n")
+        owners = {}
+        for node in ast.walk(tree):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            for sub in ast.walk(node):
+                if isinstance(sub, ast.stmt):
+                    # the innermost function wins: the walk is outermost first
+                    owners[sub.lineno] = node.name
+        for number in sorted(measured[base]):
+            statement = lines[number - 1].strip() if number <= len(lines) else ""
+            found.append((relative(root, path), number, owners.get(number, "?"),
+                          statement))
+    return found
+
+
+def render_missed(root, coverage):
+    """The table of §12: every statement no run executed, with its function."""
+    rows = missed_lines(root, coverage)
+    out = ["| Line | In | The statement |",
+           "| --- | --- | --- |"]
+    for path, number, function, statement in rows:
+        cell = statement.replace("|", "\\|")
+        if len(cell) > 72:
+            cell = cell[:69] + "..."
+        out.append("| `{}:{}` | `{}` | `{}` |".format(
+            os.path.basename(path), number, function, cell))
+    out.append("| **{}** | | |".format(len(rows)))
+    return "\n".join(out)
+
+
+def missed(root=None, coverage=None, update=False):
+    """Compare §12's table with a coverage run; ``--update`` writes it."""
+    if not coverage:
+        print("inventory_check.py: error: missed needs --coverage <file>",
+              file=sys.stderr)
+        return 2
+    if not os.path.isfile(coverage):
+        print("inventory_check.py: error: {} is not there".format(coverage),
+              file=sys.stderr)
+        return 2
+    doc_path = os.path.join(root or REPO, "docs", "inventory.md")
+    text = document(doc_path)
+    rows = missed_lines(root, coverage)
+    want = render_missed(root, coverage)
+    if MISSED_BEGIN not in text or MISSED_END not in text:
+        print("missed: the document has no `missed` block")
+        return 1
+    have = text[text.index(MISSED_BEGIN) + len(MISSED_BEGIN):
+                text.index(MISSED_END)].strip()
+    if have == want:
+        print("missed: {} statements no run executes, and the table is this run"
+              .format(len(rows)))
+        return 0
+    if update:
+        text = (text[:text.index(MISSED_BEGIN) + len(MISSED_BEGIN)]
+                + "\n\n" + want + "\n\n" + text[text.index(MISSED_END):])
+        with open(doc_path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        print("missed: rewrote the block of docs/inventory.md ({} statements)"
+              .format(len(rows)))
+        return 0
+    print("missed: the table in docs/inventory.md is stale -- run --update")
+    return 1
+
+
 def executed(root, coverage):
     """``[(file, line, name)]``: definitions whose every statement is unmeasured.
 
@@ -1102,7 +1197,8 @@ def reached(root, coverage):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("command", nargs="?", default="check",
-                        choices=("check", "counts", "executed", "branches"))
+                        choices=("check", "counts", "executed", "branches",
+                                 "missed"))
     parser.add_argument("--update", action="store_true",
                         help="rewrite the block of docs/inventory.md")
     parser.add_argument("--verbose", action="store_true")
@@ -1123,6 +1219,8 @@ def main(argv=None):
         return counts(arguments.root, arguments.update)
     if arguments.command == "branches":
         return branches(arguments.root, arguments.coverage, arguments.update)
+    if arguments.command == "missed":
+        return missed(arguments.root, arguments.coverage, arguments.update)
     return check(arguments.root, arguments.verbose)
 
 

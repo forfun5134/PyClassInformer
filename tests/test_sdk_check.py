@@ -383,6 +383,75 @@ class TestTheNamesTheModelExposes(unittest.TestCase):
                                                             {})[0])
 
 
+class TestTheWriteBehindTheWrittenRule(unittest.TestCase):
+    """``_written_names()``: what counts as evidence a name is a record.
+
+    The rule explained 29 of the model's names by pointing at a write.  A write
+    inside a mock module is the module writing its own record; the *same text* in
+    a test is a local variable that happens to share the name, so round 219 made
+    the test's evidence have to say what it writes.
+    """
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        os.makedirs(os.path.join(self.root, "tests", "mock_ida"))
+        self.mock = os.path.join(self.root, "tests", "mock_ida", "ida_kernwin.py")
+        self.test = os.path.join(self.root, "tests", "test_a_thing.py")
+        self.saved = (sdk_check.REPO, sdk_check.mock_sources)
+        sdk_check.REPO = self.root
+        sdk_check.mock_sources = lambda: [self.mock]
+        self.addCleanup(self.restore)
+
+    def restore(self):
+        sdk_check.REPO, sdk_check.mock_sources = self.saved
+        shutil.rmtree(self.root)
+
+    def write(self, path, text):
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+    def test_a_mock_writes_its_record_bare(self):
+        self.write(self.mock, "JUMPED = []\n\ndef jump(ea):\n    JUMPED.append(ea)\n")
+        self.write(self.test, "")
+        self.assertEqual({"JUMPED": ["tests/mock_ida/ida_kernwin.py"]},
+                         sdk_check._written_names())
+
+    def test_a_local_list_in_a_test_is_not_the_models_record(self):
+        self.write(self.mock, "")
+        self.write(self.test, "def test_it(self):\n"
+                              "    MESSAGES = []\n"
+                              "    MESSAGES.append(1)\n")
+        self.assertEqual({}, sdk_check._written_names())
+
+    def test_a_test_that_names_what_it_writes_is_evidence(self):
+        self.write(self.mock, "")
+        self.write(self.test, "def test_it(self):\n"
+                              "    ida_kernwin.MENUS.append(1)\n"
+                              "    chooser.CURRENT[key] = row\n"
+                              "    setattr(idc, \"REFUSED_MEMBERS\", [])\n")
+        written = sdk_check._written_names()
+        for name in ("MENUS", "CURRENT", "REFUSED_MEMBERS"):
+            self.assertEqual(["tests/test_a_thing.py"], written[name])
+
+    def test_a_qualified_write_needs_one_of_the_three_shapes(self):
+        self.assertTrue(sdk_check._qualified_write(
+            "X", "ida_kernwin.X.append(1)"))
+        self.assertFalse(sdk_check._qualified_write("X", "form.X == 1"))
+        self.assertTrue(sdk_check._qualified_write("X", "node.X += 1"))
+        self.assertFalse(sdk_check._qualified_write("X", "X.append(1)"))
+        self.assertFalse(sdk_check._qualified_write("X", "self.Y = X"))
+
+    def test_the_real_model_still_answers_every_written_name(self):
+        """29 names are a record by this rule; none of them rests on a local."""
+        sdk_check.REPO, sdk_check.mock_sources = self.saved
+        written = sdk_check._written_names()
+        for name in ("JUMPED", "TOOLBARS", "WAIT_CALLS", "REFUSED_COMMENTS"):
+            self.assertTrue(any(f.startswith("tests/mock_ida/") for f in written[name]),
+                            (name, written[name]))
+        for name in ("MENUS", "CHOOSER_ROWS"):
+            self.assertTrue("tests/harness.py" in written[name], (name, written[name]))
+
+
 class TestEveryUppercaseNameIsAccountedFor(unittest.TestCase):
     def test_the_two_scans_partition_the_models_uppercase_names(self):
         """Nothing the model defines as an uppercase name is skipped."""
