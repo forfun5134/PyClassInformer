@@ -7060,6 +7060,38 @@ them was a wrong *explanation* rather than a wrong call.
      became **614**, the unresolved 80 became **78** and the unknown bucket 176
      became **174** with **0** of its parts unexplained.
 
+179. **The last word was a word too: no statement is left (round 224).**  §12 of
+     `docs/inventory.md` had counted the statements no run executes since round
+     163 -- **181** of them -- and four rounds of asking whether a word was true
+     took it to four lines under one word, `guard`: "a line that runs where a
+     test cannot be".  The four were `pyclassinformer.py:210` (`main()` under
+     `__main__`), `pyclassinformer_plugin.py:11` (the `script_dir` fallback) and
+     the plugin's two `run()` entry points.
+
+     **All four were reachable, and the reason they were not reached is that
+     the tests stood in the wrong place.**  A test can stand where IDA stands:
+
+     | The line | Where the test stands |
+     | --- | --- |
+     | `pyclassinformer.py:210` | the *file*, executed with `__name__ == "__main__"` -- which is what `idat -S"pyclassinformer/pyclassinformer.py"` does. It runs a whole analysis on a built database and the test holds the banner, the summary, `Done`, and the comment written on the type descriptor |
+     | `pyclassinformer_plugin.py:11` | the layout IDA installs: `os.path.isdir` answers `False` for `<the plugin's folder>/pyclassinformer`, the module is reloaded, and `script_dir` is the folder one level up |
+     | `pyclassinformer_plugin.py:1068` | the kernel's call for a 7.4 plugin: `pci_plugin_t.run(arg)` forwards to `plugin_mod.run(arg)` |
+     | `pyclassinformer_plugin.py:1094` | the kernel's call for `PLUGIN_MULTI`: `pci_plugmod_t.run(arg)` calls `run_pci(icon=...)` with the module's own icon |
+
+     The tests are in `tests/test_the_two_ways_in.py` -- the two ways the README
+     gives in: the script file, and the plugin in IDA's `plugins` folder.
+
+     **The table is empty, and the command can hold it.**  `MISSED_SHAPES` and
+     `MISSED_SHAPE_TEXT` are both empty dictionaries now, and `missed` still
+     refuses a shape no line needs and a line no shape explains, so an empty
+     list is a result and not a state the tool assumes.
+
+     The figures: statements **5781 / 4** became **5781 / 0** -- every one of
+     them -- and branches **2322 / 55** became **2322 / 53**, so coverage still
+     prints **99%** (53 half-taken branches, no statement left); 2094 tests
+     became **2099**, and the section count 178 became **179**.  §1's 6, §5's
+     24, §6's 8 and the unknown 174 did not move.
+
 ## 5. The message channel (`print`)
 
 The plugin writes every warning and note with `print()`. That is a deliberate

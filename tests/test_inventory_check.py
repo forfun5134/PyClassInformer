@@ -709,11 +709,18 @@ class TestTheShapesOfTheMissedStatements(Walked):
         """
         modules = {os.path.splitext(os.path.basename(path))[0]
                    for path in inventory_check.sources(inventory_check.REPO)}
-        self.assertTrue(inventory_check.MISSED_SHAPES)
-        for key, (shape, why) in inventory_check.MISSED_SHAPES.items():
-            self.assertIn(key[0], modules, key)
-            self.assertIn(shape, inventory_check.MISSED_SHAPE_TEXT, key)
-            self.assertGreater(len(why), 20, key)
+        # Round 224: the table is empty and both dictionaries with it, because
+        # every statement of the package now runs.  What a test can still hold
+        # is the two-way rule the command enforces: a shape with no line is a
+        # stale answer, and (round 220) a line with no shape is unexplained.
+        self.assertEqual({}, inventory_check.MISSED_SHAPES)
+        self.assertEqual({}, inventory_check.MISSED_SHAPE_TEXT)
+        self.assertEqual([], inventory_check.unused_shapes(
+            [], modules | {"pyclassinformer", "pyclassinformer_plugin"}))
+        # the module names the empty table would have used are still the real
+        # ones, so a row added by a later round has somewhere to point
+        for name in ("pyclassinformer", "pyclassinformer_plugin"):
+            self.assertIn(name, modules)
 
 
 class TestTheBranchBlock(Walked):

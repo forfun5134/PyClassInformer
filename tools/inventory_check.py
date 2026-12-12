@@ -1019,35 +1019,27 @@ def branches(root=None, coverage=None, update=False):
 #: name §12 prints (``?`` for a module-level line).  Every missed line has to
 #: find an entry and every entry has to be used, both ways, so the table cannot
 #: describe code that is no longer there nor leave a line unexplained (round
-#: 220).  One word is left, and it is the only one that holds:
+#: 220).  Both tables are **empty** now (round 224), and that is the point of
+#: them: every statement of the package and of the plugin file is executed by
+#: some run of the suite.
 #:
-#: * ``guard`` -- a line that runs where a test cannot be: the script's
-#:   ``__main__``, the ``sys.path`` line IDA runs when it imports the plugin,
-#:   and the two actions IDA's own UI starts
-#:
-#: The three words that went were each tried against a database or a double
-#: before they were dropped.  ``refusal`` (five lines: "IDA will not answer and
-#: the double cannot make it not answer") fell to a double that refuses -- an
-#: answer for a vftable symbol, an address nothing can name, a ``func_start()``
-#: that raises (round 221).  ``second`` (two lines: "the caller already
-#: checked") was code no document can reach and was removed (round 221).
-#: ``input`` (seven lines: "a database the corpus does not contain") fell to a
-#: database that can be written -- a type descriptor with no name, an empty one
-#: or one that is not a mangling, a range no longer than a pointer, a path
-#: recorded for another vftable, a preview of a hierarchy comment (round 222).
-MISSED_SHAPES = {
-    ("pyclassinformer", "?"): (
-        "guard", "the script's __main__: it runs when IDA runs the file"),
-    ("pyclassinformer_plugin", "?"): (
-        "guard", "the path line IDA runs when it imports the plugin"),
-    ("pyclassinformer_plugin", "run"): (
-        "guard", "the plugin's own menu action, which IDA's UI starts"),
-}
+#: Each word fell to work rather than to an argument.  ``refusal`` (five lines:
+#: "IDA will not answer and the double cannot make it not answer") fell to a
+#: double that refuses -- a demangler that answers, a name function that
+#: refuses, a ``func_start()`` that raises (round 221).  ``second`` (two lines:
+#: "the caller already checked") was code no document can reach and was removed
+#: (round 221).  ``input`` (seven lines: "a database the corpus does not
+#: contain") fell to a database that can be written -- a type descriptor with no
+#: name, a range no longer than a pointer, a path recorded for another vftable
+#: (round 222).  ``guard`` (four lines: "a line that runs where a test cannot
+#: be") fell to a test standing where IDA stands -- the script file executed
+#: with ``__name__ == "__main__"``, the plugin file imported from the folder IDA
+#: installs it in, and the two ``run()`` entry points the kernel calls (round
+#: 224, ``tests/test_the_two_ways_in.py``).
+MISSED_SHAPES = {}
 
 #: what the report prints for each shape
-MISSED_SHAPE_TEXT = {
-    "guard": "a guard a script has and a test cannot reach",
-}
+MISSED_SHAPE_TEXT = {}
 
 
 def missed_shape(path, function):
@@ -1136,6 +1128,10 @@ def render_missed(root, coverage):
     rows = missed_lines(root, coverage)
     out = ["| Line | In | The statement | Why |",
            "| --- | --- | --- | --- |"]
+    if not rows:
+        #: an empty table is a result, not a mistake: the footer says the count
+        #: and the reader above the block says how it got there (round 224)
+        out.append("| | | | nothing: every statement runs |")
     for path, number, function, statement in rows:
         cell = statement.replace("|", "\\|")
         if len(cell) > 72:
@@ -1188,8 +1184,13 @@ def missed(root=None, coverage=None, update=False):
     legend = ", ".join("{} {}".format(tint[key], key)
                        for key in sorted(tint))
     if have == want:
-        print("missed: {} statements no run executes, all explained ({}), and "
-              "the table is this run".format(len(rows), legend))
+        if rows:
+            print("missed: {} statements no run executes, all explained ({}), "
+                  "and the table is this run".format(len(rows), legend))
+        else:
+            #: round 224: an empty table is the answer, and it is said so
+            print("missed: no statement of the package or the plugin file is "
+                  "left out, and the table is this run")
         return 0
     if update:
         text = (text[:text.index(MISSED_BEGIN) + len(MISSED_BEGIN)]
