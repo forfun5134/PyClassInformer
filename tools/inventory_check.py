@@ -1019,56 +1019,30 @@ def branches(root=None, coverage=None, update=False):
 #: name §12 prints (``?`` for a module-level line).  Every missed line has to
 #: find an entry and every entry has to be used, both ways, so the table cannot
 #: describe code that is no longer there nor leave a line unexplained (round
-#: 220).  The four words are:
+#: 220).  The two words left after round 221 are:
 #:
-#: * ``refusal`` -- IDA will not answer, and the double cannot make it not answer
-#:   (a ``set_cmt()`` that says ``False``, a name IDA refuses to demangle)
-#: * ``input`` -- a database or a port file the corpus does not contain (a slot
-#:   below the first address, a data section shorter than a pointer)
-#: * ``guard`` -- a line that runs in the two places a test cannot be: the
-#:   script's ``__main__`` and the plugin's own menu action
-#: * ``second`` -- a check the caller has already made, kept for a caller that
-#:   does not, so no call path inside this repository reaches it
+#: * ``input`` -- a database or a port file the corpus does not contain (a type
+#:   descriptor with no name, a data section shorter than a pointer)
+#: * ``guard`` -- a line that runs in the places a test cannot be: the script's
+#:   ``__main__`` and the plugin's own menu actions
+#:
+#: Round 220 also used ``refusal`` (IDA will not answer and the double cannot
+#: make it not answer) for five lines and ``second`` (a check the caller has
+#: already made) for two.  Both words were wrong: making the double refuse
+#: reached every one of the five, and the two "second looks" were code no
+#: document can reach -- one was a check on a dict that is made three lines
+#: above it, the other a refusal of a plan the caller has already refused --
+#: and both were removed (round 221).
 MISSED_SHAPES = {
-    ("ida_compat", "_create_struct_legacy"): (
-        "refusal", "the member API answered no error code at all"),
-    ("msvc_rtti", "class_name_from_vftable_symbol"): (
-        "refusal", "the double's demangler refuses the vftable form, so the "
-                   "mangled fall back is the only path a test can take"),
-    ("msvc_rtti", "is_pure_virtual"): (
-        "refusal", "the double names every address, so func_name() is never empty"),
     ("msvc_rtti", "__init__"): (
         "input", "a type descriptor whose name member, name or mangling is not "
                  "there (three lines, one shape)"),
     ("msvc_rtti", "fix_offset_final"): (
         "input", "a virtual base path the corpus does not contain"),
-    ("msvc_rtti", "name_vftable"): (
-        "refusal", "the double's get_name() always answers"),
     ("msvc_rtti", "parse"): (
         "input", "a data section no longer than a pointer"),
-    ("pci_port", "_method_comment"): (
-        "input", "a slot address outside every function that has no reason to give"),
-    ("pci_port", "_library_flags"): (
-        "refusal", "_function_start() could not ask about the address"),
     ("pci_port", "apply_plan"): (
         "input", "a dry run of a plan that carries hierarchy comments"),
-    ("pci_port", "apply_document"): (
-        "second", "apply_plan()'s refusal of a plan, which document_problem() "
-                  "has already answered for every document that gets this far"),
-    ("pci_utils", "get_offset_fptr"): (
-        "input", "a slot whose value is the bad address"),
-    ("pci_utils", "_note_unexplored_slot"): (
-        "second", "the dict this note fills is made in utils.__init__; the "
-                  "line is for a utils object built by hand"),
-    ("pci_utils", "get_vtbl_methods"): (
-        "input", "a vftable at the very end of the code segment"),
-    ("pci_utils", "is_vtable"): (
-        "input", "a slot below the first address of an image with no headers"),
-    ("pci_utils", "get_cols_by_col"): (
-        "input", "two locators of a class that agree on only one of the two "
-                 "descriptors (two lines, one shape)"),
-    ("pci_utils", "get_col_bases"): (
-        "input", "a virtual base, which no class of the corpus has"),
     ("pyclassinformer", "?"): (
         "guard", "the script's __main__: it runs when IDA runs the file"),
     ("pyclassinformer_plugin", "?"): (
@@ -1079,10 +1053,8 @@ MISSED_SHAPES = {
 
 #: what the report prints for each shape
 MISSED_SHAPE_TEXT = {
-    "refusal": "a refusal of IDA's the double cannot make",
     "input": "an input the corpus does not contain",
     "guard": "a guard a script has and a test cannot reach",
-    "second": "a second look at what the caller already checked",
 }
 
 

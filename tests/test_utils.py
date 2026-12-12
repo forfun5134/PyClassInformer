@@ -2943,6 +2943,136 @@ class TestTheAnswersTheCorpusNeverAsks(unittest.TestCase):
         value = pci_utils.get_offset_ptr(vtable)
         self.assertTrue(0x400000 <= value < 0x500000)
 
+    def test_a_note_makes_its_own_dict_when_the_object_has_none(self):
+        """``_note_unexplored_slot()``'s ``slots is None``.
+
+        §12 called it a second look at what ``utils.__init__`` already made.
+        That is true of a ``utils`` of the database and not of the object the
+        function is handed: the dict is made here when there is none, and a
+        slot pointing into code IDA has not analysed is one way to ask
+        (round 221).
+        """
+        import pyclassinformer.pci_utils as pci_utils
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        vtable = min(img.expected["vftables"])
+        slot = vtable + img.ptr_size
+        img.img.write_uint(slot, img.text.start_ea + 0x800, img.ptr_size)
+        img._define_offset(slot, img.text.start_ea + 0x800)
+        u = pci_utils.utils.get()
+        del u.truncated_slots
+        _, out = harness.capture_stdout(
+            pci_utils._note_unexplored_slot, vtable, slot, u)
+        self.assertEqual("no_code", u.truncated_slots[vtable]["reason"])
+        self.assertIn("IDA has not", out)
+
+    def test_a_slot_whose_value_is_nowhere_has_no_function(self):
+        """``get_offset_fptr()``: the value read is the bad address itself."""
+        import ida_idaapi
+        import pyclassinformer.pci_utils as pci_utils
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        vtable = min(img.expected["vftables"])
+        img.img.write_uint(vtable + img.ptr_size, ida_idaapi.BADADDR, img.ptr_size)
+        self.assertEqual(ida_idaapi.BADADDR,
+                         pci_utils.get_offset_fptr(vtable + img.ptr_size,
+                                                   force_bitness=True))
+
+    def test_a_vftable_in_the_last_slot_of_the_segment_stops_there(self):
+        """The walk does not read past the end of the code segment."""
+        import pyclassinformer.pci_utils as pci_utils
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        last = img.text.end_ea - img.ptr_size
+        img.img.write_uint(last, img.text.start_ea + 0x10, img.ptr_size)
+        img._define_offset(last, img.text.start_ea + 0x10)
+        methods = list(pci_utils.get_vtbl_methods(last))
+        self.assertEqual([img.text.start_ea + 0x10], methods)
+
+    def test_the_two_descriptors_group_a_class_three_ways(self):
+        """``get_cols_by_col()``: the same TD, the same CHD, and one of each.
+
+        A class with two vftables shares both descriptors; a database that lost
+        one of them for a locator still says the class is the same, and the
+        grouping has to answer with all three rows (round 221).
+        """
+        import pyclassinformer.pci_utils as pci_utils
+
+        class Col(object):
+            offset = 0
+
+            def __init__(self, ea, tdea, chdea):
+                self.ea = ea
+                self.tdea = tdea
+                self.chdea = chdea
+
+        col = Col(1, 0x100, 0x200)
+        same_td = Col(2, 0x100, None)
+        same_chd = Col(3, None, 0x200)
+        vftables = {other.ea: other for other in (col, same_td, same_chd)}
+        u = pci_utils.utils.get()
+        u._cols_cache = None
+        self.assertEqual([1, 2, 3],
+                         [other.ea for other in u.get_cols_by_col(col, vftables)])
+
+    def test_a_virtual_base_is_in_the_path(self):
+        """``get_col_bases()``: a base class descriptor with ``pdisp >= 0``.
+
+        A class with a virtual base is one the corpus does not contain (no
+        compiler emits one for these samples), so the branch that keeps such an
+        entry had no coverage; the path is a structure of the database's own
+        objects, and those can be handed in (round 221).
+        """
+        import pyclassinformer.pci_utils as pci_utils
+
+        class Bcd(object):
+            mdisp = 8
+            pdisp = 0
+            vdisp = 0
+
+        class Bca(object):
+            paths = {0: [[Bcd()]]}
+
+        class Chd(object):
+            bca = Bca()
+
+        class Col(object):
+            offset = 0
+
+            def __init__(self, ea, tdea, chdea, chd=None):
+                self.ea = ea
+                self.tdea = tdea
+                self.chdea = chdea
+                self.chd = chd
+
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        address = img.text.start_ea
+        first = Col(address, 0x100, 0x200, Chd())
+        second = Col(address + 16, 0x100, 0x200)
+        u = pci_utils.utils.get()
+        u._cols_cache = None
+        bases = u.get_col_bases(first, {1: first, 2: second})
+        self.assertEqual([8], [bcd.mdisp for bcd in bases])
+
+    def test_a_slot_below_the_first_address_is_not_a_vftable(self):
+        """``is_vtable()``: a code segment that starts at the image's address 0.
+
+        A loaded PE with no headers (or an imagebase of 0) has its text at 0,
+        and then a slot in front of a vftable can be an address the database
+        cannot hold a pointer at.  No corpus image has one, so the guard had no
+        coverage; a ``utils`` of such a segment can be handed in (round 221).
+        """
+        import pyclassinformer.pci_utils as pci_utils
+
+        class Seg(object):
+            start_ea = 0
+            end_ea = 0x1000
+
+        u = object.__new__(pci_utils.utils)
+        u.text = Seg()
+        u.PTR_SIZE = 8
+        u.is_arm32 = False
+        u.get_ptr = lambda ea: 0x100        # a code address, inside the segment
+        self.assertFalse(u.is_vtable(4))
+        self.assertTrue(u.in_text(0x100))
+
     def result_keys(self):
         return harness.quiet(harness.parse, self.img)
 

@@ -2050,7 +2050,7 @@ them was a wrong *explanation* rather than a wrong call.
       uses `_put_back_export_actions()` and `_put_back_port_actions()`, plain
       imports of modules the load has already reloaded, with the set
       (`register_export_actions(register=True, only={...})`, pci_chooser.py:70;
-      the port twin at pci_port.py:2564).
+      the port twin at pci_port.py:2566).
     * a step that raises is said once per distinct failure, not once per pass,
       and it stops neither the other steps nor the next pass.
     * `pci_plugmod_t.__del__` no longer raises.  It runs while IDA shuts down,
@@ -2452,7 +2452,7 @@ them was a wrong *explanation* rather than a wrong call.
     | 10 | the class folders of *Functions*/*Names*, and the tree window | ``exana``, ``mvvm``, ``mvcd`` | ``test_ui`` (the folder and tree classes) | 6.2-6.3, 6.6-6.7 |
     | 11 | library classes: the ``FUNC_LIB`` flag and the colours | automatic | ``test_utils``, ``test_colors``, ``lib_classes.json``'s own rules test | 5.7-5.8, 9.14, 9.34, 9.37 |
     | 12 | the exports: JSON, CSV, text | three menu entries and three in the list's right-click menu | ``test_report`` | 7.1-7.4 |
-    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (296) | 9.1-9.51, 9.52-9.74 open |
+    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (299) | 9.1-9.51, 9.52-9.74 open |
     | 14 | the seven menu entries, the hotkey and the toolbar | the menu bar menu, ``Alt+Shift+L``, the toolbar | ``test_ui``, ``test_qtutils`` | 9.70-9.78 |
     | 15 | every sentence the plugin says | the Output window | ``test_the_sentences`` (26), ``test_sentences_tool`` (25), items 65 and 69 | 8.1-8.13 |
     | 16 | the IDA 9.5 layer itself: the 9.5 calls, the older ones, ARM/ARM64 | all of the above | ``test_ida_9_5_api``, ``test_ida_compat``, ``test_apidocs``, ``test_sdk_check`` | every row of §1-§9 |
@@ -6944,6 +6944,48 @@ them was a wrong *explanation* rather than a wrong call.
      The figures: 2035 tests became **2070**, the section count 174 became
      **175**, and the package did not change -- statements **5787 / 26** (was
      60), branches **2328 / 77** (was 111), **99%**.
+
+176. **None of the excuses held (round 221).**  Round 220 gave each unexecuted
+     statement a word.  This round asked whether the word was true, and the two
+     words that carried most of the table -- `refusal` (five lines) and
+     `second` (two) -- were both wrong.
+
+     **`refusal` was a claim about the double, and the double can be made to
+     refuse.**  That is what every error path in this suite already does; the
+     five lines were a test nobody had written:
+
+     | The line | What the test makes the double do |
+     | --- | --- |
+     | `ida_compat.py:992` | hands in a member kind the legacy backend does not write |
+     | `msvc_rtti.py:461` | a demangler that answers for `??_7Dog@@6B@` |
+     | `msvc_rtti.py:961` | a `func_name()` that cannot name the address at all |
+     | `msvc_rtti.py:1564` | a `get_name()` that answers `None` |
+     | `pci_port.py:2071` | a `func_start()` that raises |
+
+     **`second` was dead code, and it was removed**, with a test standing where
+     the argument is:
+
+     | The line | Why it could not run |
+     | --- | --- |
+     | `pci_utils.py:629-630` | `cols` is filled with the column asked about three lines above, so `if not cols` is never true |
+     | `pci_port.py:2516-2518` | `apply_plan()` refuses a plan only for an unreadable document, and `document_problem()` -- the gate in front of it -- is a superset of `_unreadable()` |
+
+     The superset is a test now (`TestTheShapesTheParsersWereNeverAsked`), so
+     the removal is an argument with a check behind it, and a `Why` column that
+     no longer has those two words in it.
+
+     Six more `input`s were reachable with a writable image or a hand-made
+     object: a slot whose value is the bad address, a vftable in the last slot
+     of the code segment, an address outside every function, two locators that
+     agree on one descriptor, a virtual base, a code segment that starts at
+     address 0.
+
+     What is left is **11**: **7** `input` and **4** `guard`, and the command
+     still refuses both a line with no word and a word with no line.
+
+     The figures: 2070 tests became **2081**, the section count 175 became
+     **176**, and the package is two statements smaller -- **5783 / 11** (was
+     5787 / 26), **2324 / 62** branches (was 2328 / 77), **99%**.
 
 ## 5. The message channel (`print`)
 

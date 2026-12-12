@@ -625,9 +625,11 @@ class utils(object):
                 cols[other.ea] = other
             for other in groups.get((None, chdea), ()):
                 cols[other.ea] = other
+            # ``cols`` cannot be empty after this line -- the column asked about
+            # is in it -- so the ``cols is None`` below is the fallback and only
+            # the fallback.  The empty check that stood here could not run and
+            # was removed in round 221.
             cols[col.ea] = col
-            if not cols:
-                cols = None
 
         if cols is None:
             # generic fall back for objects without the RTTI descriptors
