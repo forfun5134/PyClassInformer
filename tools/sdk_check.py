@@ -790,12 +790,21 @@ def check_calls(sdk, verbose=False):
              list(routes.values()).count("header"),
              list(routes.values()).count("python"), len(unknown),
              ", ".join(unknown)))
+    # The Python layer keeps a table of its own (round 230), and a name that
+    # only that table knows is deprecated just as much as one the macro marks:
+    # a call of it emits a ``DeprecationWarning`` on 9.5.  A name in neither
+    # source is fine; a name in both is the two official answers agreeing.
+    header_called = {key for key, _header, _line, _note in deprecated}
+    extra, py_lines = python_layer_report(sdk, idapython, header_called)
+    deprecated.extend(extra)
     verdicts = deprecated_verdicts(deprecated) if deprecated else {}
     fallback = [key for key, (verdict, _p) in verdicts.items() if verdict == "fallback"]
     print("calls: %d of the %d called functions carry a deprecation note "
           "(%d only in fallbacks for older IDAs, %d reached on this SDK):"
           % (len(deprecated), len(idapython), len(fallback),
              len(verdicts) - len(fallback)))
+    for line in py_lines:
+        print(line)
     if unparsed:
         print("calls: %d Python files of the SDK could not be read, so their "
               "signatures are missing:" % len(unparsed))
@@ -996,6 +1005,117 @@ def _analysis():
                 called.setdefault(key, []).append(fallback)
     fallback_only = {key for key, seen in called.items() if seen and all(seen)}
     return sites, fallback_only
+
+
+#: The Python layer keeps a deprecation table of its own, and the header's
+#: ``IDA_DEPRECATED`` macro cannot see it: ``pywraps/py_<stem>.py`` and
+#: ``python/*.py`` pass a name through ``ida_idaapi._ida_deprecated(name,
+#: "new_name")`` (the function was renamed), ``_ida_deprecated_class`` (the class
+#: was) or ``_deprecated_overload`` (the declaration stays, but the argument type
+#: this name used to take now emits a warning and dispatches elsewhere).  At the
+#: pinned SDK 125 names are rewritten that way, 40 of them in ``ida_funcs`` and 36
+#: in ``ida_frame`` alone (round 230).
+PYTHON_RENAME = re.compile(
+    r"^(?P<name>[\w.]+)\s*=\s*ida_idaapi\.(?P<kind>_ida_deprecated_class|_ida_deprecated)\(")
+PYTHON_OVERLOAD = re.compile(r"_deprecated_overload\(\s*\n?\s*\"(?P<name>\w+)\"")
+
+
+def python_deprecations(sdk):
+    """``{(module, name): (kind, new name, "pywraps/py_funcs.py:33")}``.
+
+    The module is the one the *Python* name lives in: ``pywraps/py_funcs.py`` is
+    ``ida_funcs``, and ``python/idc.py`` is ``idc``.  A ``pywraps`` wrapper that
+    renames a function onto itself (``%rename`` in the ``.i`` file) is not in
+    here: only the three calls above are, because only they say *deprecated*.
+
+    A name may be dotted -- ``tinfo_t.set_declalign = _ida_deprecated(...)``
+    renames a member of an SDK class, not a module-level function -- and it is
+    kept dotted, because a call site never reaches it as ``module.name``.
+    """
+    cached = getattr(sdk, "_pydeprecated", None)
+    if cached is not None:
+        return cached
+    found = {}
+    base = getattr(sdk, "idapython", None) or os.path.join(sdk.root, "plugins", "idapython")
+    for folder in ("pywraps", "python"):
+        for path in sorted(glob.glob(os.path.join(base, folder, "*.py"))):
+            stem = os.path.basename(path)[:-3]
+            module = "ida_" + stem[3:] if folder == "pywraps" and stem.startswith("py_") else stem
+            where = "%s/%s" % (folder, os.path.basename(path))
+            text = read_text(path)
+            for lineno, line in enumerate(text.split("\n"), 1):
+                match = PYTHON_RENAME.match(line.strip())
+                if not match:
+                    continue
+                kind = "class" if "_class" in match.group("kind") else "rename"
+                new = re.search(r'"([^"]+)"', line)
+                found.setdefault((module, match.group("name")),
+                                 (kind, new.group(1) if new else "", "%s:%d" % (where, lineno)))
+            for match in PYTHON_OVERLOAD.finditer(text):
+                lineno = text[:match.start()].count("\n") + 1
+                found.setdefault((module, match.group("name")),
+                                 ("overload", "", "%s:%d" % (where, lineno)))
+    sdk._pydeprecated = found
+    return found
+
+
+def python_layer_report(sdk, called, header_called):
+    """``(extra, lines)`` for the Python layer's own deprecation table (§4.180).
+
+    ``called`` is every IDAPython name the plugin calls, ``header_called`` the
+    ones the `IDA_DEPRECATED` walk already found.  ``extra`` holds the names
+    only the Python layer knows, in the shape of the deprecation list
+    (``key, file, line, note``), so they get a verdict and an exit status like
+    the rest; ``lines`` is what the report prints.
+
+    A member rename (``tinfo_t.set_declalign``) cannot be met as
+    ``module.name`` by a call site, so it is asked of the package instead:
+    ``package_mentions`` is the blunt rule of §4.161 -- it cannot tell one
+    class's method from another name of the same spelling.
+    """
+    table = python_deprecations(sdk)
+    called_deprecated = {key: table[(key.partition(".")[0], key.rpartition(".")[2])]
+                         for key in sorted(called)
+                         if (key.partition(".")[0], key.rpartition(".")[2]) in table}
+    extra = []
+    for key in sorted(called_deprecated):
+        if key in header_called:
+            continue
+        _kind, replacement, where = called_deprecated[key]
+        path, _, line = where.rpartition(":")
+        extra.append((key, path, int(line),
+                      "deprecated %s" % (replacement or "the old argument type")))
+    members = sorted(name for (_module, name) in table if "." in name)
+    classes = sorted(name for (_module, name), entry in table.items()
+                     if entry[0] == "class")
+    renamed = sum(1 for entry in table.values() if entry[0] == "rename")
+    overloads = sum(1 for entry in table.values() if entry[0] == "overload")
+    mentioned = package_mentions()
+    reached = [name for name in members if mentioned.get(name.rpartition(".")[2])]
+    model = _mock_names()
+    in_model = [name for name in classes if name in model]
+    lines = ["calls: the Python layer's own table rewrites %d names of the SDK "
+             "(`_ida_deprecated`/`_ida_deprecated_class`/`_deprecated_overload`): "
+             "%d functions renamed (%d of them a member of an SDK class), %d "
+             "classes, %d overloads; %d of the %d called names are in it, %d only "
+             "the table knows and %d only the header"
+             % (len(table), renamed, len(members), len(classes), overloads,
+                len(called_deprecated), len(called),
+                len(set(called_deprecated) - header_called),
+                len(header_called - set(called_deprecated)))]
+    if reached or in_model:
+        for name in reached:
+            lines.append("  ! the package reads `%s`, which the Python layer "
+                         "deprecates (%s)"
+                         % (name, table[[key for key in table if key[1] == name][0]][2]))
+        for name in in_model:
+            lines.append("  ! the model exposes the class `%s`, which the Python "
+                         "layer renamed" % name)
+    else:
+        lines.append("calls: %d of the %d member renames is a name the package "
+                     "reads, and the model exposes %d of the %d renamed classes"
+                     % (len(reached), len(members), len(in_model), len(classes)))
+    return extra, lines
 
 
 def deprecated_verdicts(deprecated):

@@ -1952,8 +1952,8 @@ defines, and `MAX_BASE_CLASSES` -- the one bound no test had ever reached.
 [`docs/ida-9.5-api-check.md`](/docs/ida-9.5-api-check.md) is the other half:
 every IDAPython call, constant and version claim the plugin relies on, compared
 against the official IDA 9.5 SDK (the headers, the `idc` wrappers, the complete
-export list and the official examples), with the file and line that documents
-each one — and the 179 things that comparison fixed. Round 112 also turned the
+export list, the official examples and the Python layer's own deprecation table
+of 134 names), with the file and line that documents each one — and the 180 things that comparison fixed. Round 112 also turned the
 sweep on `pyclassinformer_plugin.py` itself: the file IDA loads was outside it,
 so its calls and citations were the only ones nobody had compared, and the two
 names it had never mentioned (`detach_action_from_toolbar`, `unregister_timer`)

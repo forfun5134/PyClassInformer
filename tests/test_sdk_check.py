@@ -2242,6 +2242,134 @@ class TestDeprecatedCallsOnlyRunInFallbacks(unittest.TestCase):
             self.assertIn("`%s`" % key, section, key)
 
 
+class TestThePythonLayersOwnDeprecations(unittest.TestCase):
+    """`python_deprecations`: the table `pywraps/` keeps (§4.180).
+
+    The header marks a C++ prototype; the Python layer marks a *name*, and the
+    two lists overlap without being the same list.  The parse has to keep the
+    name as the SDK writes it (a member keeps its class), the replacement it
+    came with, and the line, because the report cites it.
+    """
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root)
+        self.base = os.path.join(self.root, "plugins", "idapython")
+        for name in ("apidoc", "python", "pywraps"):
+            os.makedirs(os.path.join(self.base, name))
+
+    def _write(self, relative, text):
+        path = os.path.join(self.base, relative)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        return path
+
+    def _table(self):
+        return sdk_check.python_deprecations(sdk_check.Sdk(self.root))
+
+    def test_a_renamed_function_keeps_its_replacement_and_its_line(self):
+        self._write("pywraps/py_funcs.py",
+                    "import ida_funcs\n"
+                    "get_func_start = ida_funcs.get_func_start\n"
+                    'get_func_cmt = ida_idaapi._ida_deprecated('
+                    'get_func_cmt, "get_func_cmt_ea")\n')
+        self.assertEqual(("rename", "get_func_cmt_ea", "pywraps/py_funcs.py:3"),
+                         self._table()[("ida_funcs", "get_func_cmt")])
+
+    def test_a_renamed_class_says_it_is_a_class(self):
+        self._write("pywraps/py_funcs.py",
+                    'lock_func = ida_idaapi._ida_deprecated_class('
+                    'lock_func, "lock_func_ea")\n')
+        self.assertEqual(("class", "lock_func_ea", "pywraps/py_funcs.py:1"),
+                         self._table()[("ida_funcs", "lock_func")])
+
+    def test_a_member_keeps_the_class_it_belongs_to(self):
+        self._write("pywraps/py_typeinf.py",
+                    'tinfo_t.set_declalign = ida_idaapi._ida_deprecated('
+                    'tinfo_t.set_declalign, "tinfo_t.set_type_alignment")\n'
+                    "tinfo_t.get_declalign = ida_typeinf.get_declalign\n")
+        table = self._table()
+        self.assertEqual(("rename", "tinfo_t.set_type_alignment", "pywraps/py_typeinf.py:1"),
+                         table[("ida_typeinf", "tinfo_t.set_declalign")])
+        self.assertEqual(1, len(table))
+
+    def test_an_overload_names_itself_on_the_next_line(self):
+        self._write("pywraps/py_funcs.py",
+                    "is_visible_func = ida_idaapi._deprecated_overload(\n"
+                    '    "is_visible_func",\n'
+                    "    is_visible_func, func_t, _is_visible_func_pfn,\n"
+                    '    "is_visible_func(func_t)",\n'
+                    '    "is_visible_func(ea_t)")\n')
+        self.assertEqual(("overload", "", "pywraps/py_funcs.py:1"),
+                         self._table()[("ida_funcs", "is_visible_func")])
+
+    def test_a_plain_assignment_is_not_a_deprecation(self):
+        self._write("pywraps/py_funcs.py",
+                    "get_func_start = ida_funcs.get_func_start\n"
+                    "get_func = get_func_start\n")
+        self.assertEqual({}, self._table())
+
+    def test_the_module_is_the_python_one_and_not_the_file_name(self):
+        self._write("pywraps/py_segment.py",
+                    'getnseg = ida_idaapi._ida_deprecated(getnseg, "get_segment_info_by_num")\n')
+        self._write("python/idc.py",
+                    'MakeNameEx = ida_idaapi._ida_deprecated(MakeNameEx, "set_name")\n')
+        table = self._table()
+        self.assertIn(("ida_segment", "getnseg"), table)
+        self.assertIn(("idc", "MakeNameEx"), table)
+        self.assertNotIn(("py_segment", "getnseg"), table)
+
+    def test_a_name_only_the_python_layer_knows_gets_a_verdict(self):
+        self._write("pywraps/py_funcs.py",
+                    'get_func = ida_idaapi._ida_deprecated(get_func, "get_func_start")\n'
+                    'getn_func = ida_idaapi._ida_deprecated(getn_func, "get_func_ea_by_num")\n')
+        extra, _lines = sdk_check.python_layer_report(
+            sdk_check.Sdk(self.root), {"ida_funcs.get_func", "ida_funcs.getn_func"},
+            {"ida_funcs.get_func"})
+        # the one the header marks too is not repeated; the other one is added
+        self.assertEqual([("ida_funcs.getn_func", "pywraps/py_funcs.py", 2,
+                           "deprecated get_func_ea_by_num")], extra)
+
+    def test_the_counts_are_what_the_report_says(self):
+        self._write("pywraps/py_funcs.py",
+                    'getn_func = ida_idaapi._ida_deprecated(getn_func, "get_func_ea_by_num")\n'
+                    'is_visible_func = ida_idaapi._deprecated_overload(\n'
+                    '    "is_visible_func", is_visible_func)\n')
+        _extra, lines = sdk_check.python_layer_report(
+            sdk_check.Sdk(self.root), {"ida_funcs.getn_func"}, set())
+        self.assertIn("calls: the Python layer's own table rewrites 2 names of the SDK",
+                      lines[0])
+        self.assertIn("1 functions renamed (0 of them a member of an SDK class), "
+                      "0 classes, 1 overloads", lines[0])
+        self.assertIn("1 of the 1 called names are in it, 1 only the table knows "
+                      "and 0 only the header", lines[0])
+
+    def test_a_member_the_package_reads_is_a_complaint(self):
+        # `show` is a name the package does reach (on a class of its own), and
+        # the rule cannot tell which class -- which is why it is a complaint and
+        # not a verdict
+        self._write("pywraps/py_kernwin.py",
+                    'menu_t.show = ida_idaapi._ida_deprecated(menu_t.show, "show_it")\n')
+        _extra, lines = sdk_check.python_layer_report(
+            sdk_check.Sdk(self.root), set(), set())
+        self.assertEqual(2, len(lines))
+        self.assertTrue(lines[1].startswith("  ! the package reads `menu_t.show`"), lines[1])
+
+    def test_a_renamed_class_the_model_has_is_a_complaint(self):
+        self._write("pywraps/py_kernwin.py",
+                    'Form = ida_idaapi._ida_deprecated_class(Form, "Form_t")\n')
+        _extra, lines = sdk_check.python_layer_report(
+            sdk_check.Sdk(self.root), set(), set())
+        self.assertEqual(2, len(lines))
+        self.assertTrue(lines[1].startswith("  ! the model exposes the class `Form`"), lines[1])
+
+    def test_the_table_is_read_once(self):
+        self._write("pywraps/py_funcs.py",
+                    'getn_func = ida_idaapi._ida_deprecated(getn_func, "get_func_ea_by_num")\n')
+        sdk = sdk_check.Sdk(self.root)
+        self.assertIs(sdk_check.python_deprecations(sdk), sdk_check.python_deprecations(sdk))
+
+
 class TestWhichSignatureBelongsToWhichName(unittest.TestCase):
     """`resolve_signature`: the one cross-module match the SDK allows (§4.31).
 
