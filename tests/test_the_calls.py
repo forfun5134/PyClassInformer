@@ -30,7 +30,7 @@ Both are decidable from the syntax tree, so both are decided here:
 Round 212 added a third walk to the same file: **the names the package asks IDA
 for**.  Every `ida_bytes.get_32bit` and every `getattr(ida_typeinf, "TERR_OK",
 None)` in the package, the plugin and the suite is compared with the model under
-`tests/mock_ida/` -- **268 names over 17 modules, 607 calls, 26 probes** -- and
+`tests/mock_ida/` -- **277 names over 17 modules, 633 calls, 26 probes** -- and
 the model is itself held to the 9.5 SDK by `tools/sdk_check.py`.  A misspelt
 name is an `AttributeError` in IDA, and in a `getattr()` probe it is worse: the
 fallback is taken on every version for ever and nothing says so.  One name the
@@ -69,7 +69,7 @@ ROOT = os.path.dirname(HERE)
 #: walk does not follow to its assignment).  40 -- 39 of the second kind and one
 #: of the first -- and a number that changes when the code does, which is the
 #: point of holding it.
-UNCANNOT_COUNT = 85
+UNCANNOT_COUNT = 86
 
 #: A name a ``getattr()`` probe asks the model for and the model deliberately
 #: keeps elsewhere.  The model's ``ida_idaapi`` has no ``IDA_SDK_VERSION``: the
@@ -762,7 +762,7 @@ class TestThePlaceholders(unittest.TestCase):
         self.assertEqual([], self.problems,
                          "a template nothing fills: " + repr(self.problems[:4]))
 
-    def test_the_templates_it_cannot_count_are_eighty_five(self):
+    def test_the_templates_it_cannot_count_are_eighty_six(self):
         """The blind spot is named, counted, and each one is a template.
 
         A `%` whose right-hand side is a name is a tuple the walk does not
