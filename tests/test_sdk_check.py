@@ -12,6 +12,7 @@ running the script (`python3 tools/sdk_check.py --sdk <sdk>/src`).
 """
 
 import ast
+import collections
 import contextlib
 import glob
 import io
@@ -2763,6 +2764,159 @@ class TestTheControlVerdict(unittest.TestCase):
             status = sdk_check.check_controls(sdk_check.Sdk(root))
         self.assertEqual(status, 1)
         self.assertIn("has no pywraps/py_kernwin_askform.py", output.getvalue())
+class TestWhatTheApiContentsSettles(unittest.TestCase):
+    """Round 248: a fourth place a name can be -- the SDK's own list of its API.
+
+    The three checks behind `unknowns` read the headers, `pywraps/` and the
+    Python layer, and a name SWIG generates is in none of them:
+    ``UI_Hooks.hook()``, the ``qvector`` template's ``size()``, the
+    ``dirtree_t`` methods a private class of the model implements.  All of them
+    are in `plugins/idapython/api_contents.brief`, which names the class the
+    name belongs to and gives no signature.  What is tested here is the four
+    ways that settles a name, and that a name it does not have is untouched --
+    the walk is the real model's, because that is what the rows are.
+    """
+
+    #: names the real model has, so the row is in the walk -- one per way
+    OWN = "ida_kernwin.UI_Hooks.hook"
+    BASE = "ida_dirtree._StdDirtree.find_entry"
+    ELSEWHERE = "ida_dirtree._StdDirtree.get_name"
+    USES = "ida_typeinf.udt_type_data_t.__iter__"
+    NOWHERE = "ida_bytes._ea"
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="pci_api_contents_")
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.base = os.path.join(self.root, "plugins", "idapython")
+        for name in ("apidoc", "python", "pywraps", "swig"):
+            os.makedirs(os.path.join(self.base, name))
+        #: the file the signatures check reads as the export list: the walk
+        #: needs it, and empty is the SDK with no names in it
+        self.contents()
+
+    def contents(self, *lines):
+        """Write the SDK's own list -- empty when no line is given."""
+        with open(os.path.join(self.base, "api_contents.brief"), "w",
+                  encoding="utf-8") as handle:
+            handle.write("".join(line + "\n" for line in lines))
+        return sdk_check.Sdk(self.root)
+
+    def test_the_dotted_names_and_their_lines_are_read(self):
+        sdk = self.contents("ida_kernwin", "", "ida_kernwin.UI_Hooks.hook")
+        self.assertEqual({"ida_kernwin": 1, "ida_kernwin.UI_Hooks.hook": 3},
+                         sdk_check.api_contents(sdk))
+
+    def test_an_sdk_without_the_list_has_no_names_in_it(self):
+        self.assertEqual({}, sdk_check.api_contents(sdk_check.Sdk(self.root)))
+        self.assertEqual({}, sdk_check.contents_settlement(self.sdk_without_list()))
+
+    def sdk_without_list(self):
+        bare = tempfile.mkdtemp(prefix="pci_api_bare_")
+        self.addCleanup(shutil.rmtree, bare, True)
+        os.makedirs(os.path.join(bare, "plugins", "idapython"))
+        return sdk_check.Sdk(bare)
+
+    def test_a_name_on_the_class_the_model_has_it_in(self):
+        sdk = self.contents("ida_kernwin.UI_Hooks.__init__",
+                            "ida_kernwin.UI_Hooks.hook")
+        kind, sentence = sdk_check.contents_settlement(sdk)[self.OWN]
+        self.assertEqual("own", kind)
+        self.assertIn("lists `ida_kernwin.UI_Hooks.hook`", sentence)
+        self.assertIn("api_contents.brief:2", sentence)
+
+    def test_a_name_on_the_base_a_private_class_implements(self):
+        sdk = self.contents("ida_dirtree.dirtree_t.find_entry")
+        kind, sentence = sdk_check.contents_settlement(sdk)[self.BASE]
+        self.assertEqual("base", kind)
+        self.assertIn("`ida_dirtree.dirtree_t.find_entry`", sentence)
+
+    def test_a_name_on_another_class_of_the_module_is_not_the_base(self):
+        # `dirspec_t` has the name and `dirtree_t` does not: the model's class
+        # implements `dirtree_t`, so the name is the model's own spelling
+        sdk = self.contents("ida_dirtree.dirspec_t.get_name")
+        kind, sentence = sdk_check.contents_settlement(sdk)[self.ELSEWHERE]
+        self.assertEqual("elsewhere", kind)
+        self.assertIn("`ida_dirtree.dirspec_t.get_name`", sentence)
+        self.assertIn("`dirtree_t`, has no such name", sentence)
+
+    def test_a_dunder_the_sdk_itself_uses_the_same_way(self):
+        """The model iterates a `udt_type_data_t`, and `typeinf.i` does too."""
+        with open(os.path.join(self.base, "swig", "typeinf.i"), "w",
+                  encoding="utf-8") as handle:
+            handle.write("    udt = udt_type_data_t()\n"
+                         "    for udm in udt:\n"
+                         "        yield udm_t(udm)\n")
+        sdk = sdk_check.Sdk(self.root)
+        kind, sentence = sdk_check.contents_settlement(sdk)[self.USES]
+        self.assertEqual("uses", kind)
+        self.assertIn("swig/typeinf.i:2", sentence)
+        self.assertIn("the SDK's own code uses one", sentence)
+
+    def test_a_dunder_no_sdk_code_uses_is_not_settled(self):
+        self.assertIsNone(sdk_check.sdk_uses(self.sdk_without_list(),
+                                            "udt_type_data_t", "for"))
+        self.assertNotIn(self.USES, sdk_check.contents_settlement(
+            sdk_check.Sdk(self.root)))
+
+    def test_a_name_in_nothing_keeps_the_reason_it_had(self):
+        sdk = self.contents("ida_kernwin.UI_Hooks.hook")
+        rows = {row[1]: row for row in sdk_check.unknown_rows(sdk)}
+        self.assertIn(self.NOWHERE, rows)
+        self.assertNotIn("API contents", rows[self.NOWHERE][3])
+        self.assertIn("a private helper of the model", rows[self.NOWHERE][3])
+
+    def test_a_settled_row_keeps_its_reason_and_adds_what_settles_it(self):
+        sdk = self.contents("ida_kernwin.UI_Hooks.hook")
+        why = {row[1]: row[3] for row in sdk_check.unknown_rows(sdk)}[self.OWN]
+        self.assertTrue(why.startswith("the SDK's export list has it")
+                        or why.startswith("a Python protocol method"), why)
+        self.assertIn("; the SDK's own API contents lists", why)
+
+    def test_the_walk_is_one_row_per_name_settled_or_not(self):
+        """A sentence in a reason does not add or remove a row: 174 stays 174."""
+        sdk = self.contents("ida_kernwin.UI_Hooks.hook",
+                            "ida_dirtree.dirtree_t.find_entry")
+        plain = len(sdk_check.unknown_rows(sdk_check.Sdk(self.root)))
+        with_sdk = self.contents("ida_kernwin.UI_Hooks.hook",
+                                 "ida_dirtree.dirtree_t.find_entry")
+        self.assertEqual(len(sdk_check.unknown_rows(sdk)),
+                         len(sdk_check.unknown_rows(with_sdk)))
+        self.assertEqual(plain, len(sdk_check.unknown_rows(sdk)))
+
+    def test_the_summary_line_counts_the_four_ways(self):
+        """The line a reader trusts: the total, the four ways, the remainder.
+
+        The numbers come from the same walk the rows do, and a line that said
+        fewer than the rows would be a line nobody could check -- so the test
+        takes both from the tool and compares them, and holds the four phrases
+        a reader greps for.
+        """
+        sdk = self.contents("ida_kernwin.UI_Hooks.hook",
+                            "ida_dirtree.dirtree_t.find_entry",
+                            "ida_dirtree.dirspec_t.get_name")
+        settled = sdk_check.contents_settlement(sdk)
+        kinds = collections.Counter(kind for kind, _sentence in settled.values())
+        rows = len(sdk_check.unknown_rows(sdk))
+        doc = os.path.join(self.root, "inventory.md")
+        with open(doc, "w", encoding="utf-8") as handle:
+            handle.write(sdk_check.UNKNOWNS_BEGIN + " -->\n\n"
+                         + sdk_check.UNKNOWNS_END + "\n")
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            sdk_check.check_unknowns(sdk, path=doc)
+        line = [one for one in output.getvalue().split("\n")
+                if one.startswith("contents:")]
+        self.assertEqual(1, len(line), output.getvalue())
+        self.assertIn("contents: %d of the %d" % (len(settled), rows), line[0])
+        for kind, words in (("own", "on the class the model has it in"),
+                            ("base", "on the public base of a private class"),
+                            ("elsewhere", "on another class of the module and not"
+                                          " on that base"),
+                            ("uses", "its own code uses")):
+            self.assertIn("%d %s" % (kinds[kind], words), line[0])
+        self.assertIn("%d are in nothing" % (rows - len(settled)), line[0])
+        self.assertGreaterEqual(kinds["base"], 1, "the test's own names settled nothing")
+
 
 
 if __name__ == "__main__":

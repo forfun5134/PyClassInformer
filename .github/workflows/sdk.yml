@@ -37,7 +37,8 @@ jobs:
       - name: and only that commit
         run: git -C /tmp/ida-sdk checkout --quiet FETCH_HEAD
       # every check, and the counts of the document: `all` is the same list a
-      # hand run makes, so the eleven checks and the 15 summary lines are one
-      # command here
-      - name: the eleven checks against IDA 9.5 (and the document's counts)
+      # hand run makes, so the checks and the summary lines are one command
+      # here -- the comment used to count both, and round 248 found the two
+      # numbers had been wrong for rounds, which is why it does not count them
+      - name: every check against IDA 9.5 (and the document's counts)
         run: python3 tools/sdk_check.py --sdk /tmp/ida-sdk/src all
