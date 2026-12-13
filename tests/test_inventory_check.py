@@ -1198,6 +1198,15 @@ class TestTheDuplicatesOfSection11(Walked):
         self.assertIn("§11 names", out.getvalue())
         self.assertIn("the paragraph and the code have parted", out.getvalue())
 
+    def test_the_four_lists_cite_lines_that_hold_what_they_say(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            value = inventory_check.check_citations(ROOT)
+        self.assertEqual(0, value, out.getvalue())
+        self.assertIn("102 lines cited by the four lists, 87 of them this "
+                      "repository's (15 the SDK's), 0 that do not hold what the row "
+                      "says", out.getvalue())
+
     def test_the_three_names_of_this_tree_are_the_ones_section_11_names(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
@@ -1205,6 +1214,169 @@ class TestTheDuplicatesOfSection11(Walked):
         self.assertEqual(0, value, out.getvalue())
         self.assertIn("3 names are the same body in two modules, 3 of them the ones",
                       out.getvalue())
+
+
+class TestTheLinesTheFourListsCite(Walked):
+    """§1, §5 and §6 cite the lines they are rows about, and round 255 found
+    that nothing read most of them.
+
+    `tests/test_docs.py` reads the citations that **name their file** -- the file
+    exists, the line exists, the line is not blank -- and skips the shape these
+    three lists mostly write: a backticked line number with no file name before
+    it, of which §1-§6 hold 133.  The walk was written for the three promises a
+    citation makes: the file is this repository's, the line is a line of it, and
+    the line is the one the row is talking about.  It found ten stale citations
+    -- four of §5's rows still pointed at the lines the code had been on before
+    it grew, and six cited the use of a name instead of its definition, or a
+    warning instead of the check that produces it.
+    """
+
+    #: the module the stand-in document is about.  Written in two pieces on
+    #: purpose: a test module is one of the documents `tools/sdk_check.py` reads
+    #: citations out of, and the name written as one token in this file would be
+    #: read as a citation of the SDK's Python ("no such file in the SDK")
+    FILE = "sample" + ".py"
+
+    #: ``{cite}`` is the citation ``§1`` writes, and ``§6`` the same one read
+    #: from the other side: a line first, the name after it
+    DOC = """\
+    ## 1. What has no implementation -- and is right to have none
+
+    | Site | What IDA asks | Why nothing happens |
+    | --- | --- | --- |
+    | `sample.alpha()` (`{cite}`) | nothing | it answers "not there" |
+
+    ## 5. Hard-coded numbers
+
+    | Literal | Site | Bounds | At the bound | Test |
+    | --- | --- | --- | --- | --- |
+    | `240` | `sample.LIMIT` (`:1`) | the name of a folder | it is cut (`:6-8`) | `test_one.py` |
+
+    ## 6. Doubtful, and what would settle it
+
+    | Doubt | What the code does | What settles it |
+    | --- | --- | --- |
+    | a doubt | `{cite}` (`alpha()`) | real IDA |
+    """
+
+    MODULE = """\
+    LIMIT = 240
+
+
+    def alpha():
+        return "not there"
+
+
+    def beta():
+        return LIMIT
+    """
+
+    def setUp(self):
+        Walked.setUp(self)
+        self.module(self.MODULE, "pyclassinformer/sample.py")
+
+    def doc(self, cite=None):
+        """The fixture document; ``cite`` is the citation both rows write."""
+        return self.DOC.format(cite=cite or self.FILE + ":4")
+
+    def check(self, doc=None):
+        path = os.path.join(self.root, "docs", "inventory.md")
+        with open(path, encoding="utf-8") as handle:
+            written = handle.read()
+        if doc is not None:
+            self.write("docs/inventory.md", doc)
+        elif not written:
+            self.write("docs/inventory.md", self.doc())
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            value = inventory_check.check_citations(self.root)
+        return value, out.getvalue()
+
+    def test_the_rows_of_the_stand_in_are_quiet(self):
+        value, out = self.check()
+        self.assertEqual(0, value, out)
+        self.assertIn("citations: 4 lines cited by the four lists, 4 of them this "
+                      "repository's (0 the SDK's), 0 that do not hold what the row "
+                      "says", out)
+
+    def test_a_row_that_cites_where_the_code_used_to_be_is_red(self):
+        """The shape round 255 found: a function a few lines further down."""
+        value, out = self.check(self.doc(self.FILE + ":9"))
+        self.assertEqual(1, value, out)
+        self.assertIn("§1 writes alpha() at " + self.FILE + ":9, and it is at 4-5", out)
+
+    def test_a_constant_cited_at_its_use_is_red(self):
+        """§5 said 240 at the line that *compares* with it, not at its value."""
+        value, out = self.check(self.doc().replace("`sample.LIMIT` (`:1`)",
+                                                   "`sample.LIMIT` (`:8`)"))
+        self.assertEqual(1, value, out)
+        self.assertIn("§5 writes LIMIT at " + self.FILE + ":8, and it is assigned at 1",
+                      out)
+
+    def test_a_number_that_is_not_the_constant_value_is_red(self):
+        """The line is the constant's, and it no longer holds the number."""
+        value, out = self.check(self.doc().replace("| `240` |", "| `512` |"))
+        self.assertEqual(1, value, out)
+        self.assertIn("§5's row about 512 cites " + self.FILE + ":1, and the "
+                      "number is not on that line", out)
+
+    def test_a_line_past_the_end_is_red(self):
+        value, out = self.check(self.doc(self.FILE + ":99"))
+        self.assertEqual(1, value, out)
+        self.assertIn("§1 writes " + self.FILE + ":99, and the file has 9 lines", out)
+
+    def test_a_blank_line_is_red(self):
+        value, out = self.check(self.doc(self.FILE + ":3"))
+        self.assertEqual(1, value, out)
+        self.assertIn("§1 writes " + self.FILE + ":3, which is blank", out)
+
+    def test_a_citation_of_the_sdk_is_not_this_walks_question(self):
+        """An SDK header is `tools/sdk_check.py`'s line to read."""
+        value, out = self.check(self.doc("kernwin.hpp:7462"))
+        self.assertEqual(0, value, out)
+        self.assertIn("(2 the SDK's)", out)
+
+    def test_a_citation_with_no_module_before_it_is_red(self):
+        """A line number with no file and no name before it: nothing to read."""
+        cite = ":" + str(4)
+        doc = ("## 1. What has no implementation\n\n"
+               "| Site | What IDA asks | Why nothing happens |\n"
+               "| --- | --- | --- |\n"
+               "| the site (`" + cite + "`) | nothing | it answers no |\n")
+        value, out = self.check(doc)
+        self.assertEqual(1, value, out)
+        self.assertIn("§1 cites " + cite + " and names no file before it", out)
+
+    def test_a_document_without_the_lists_is_quiet(self):
+        """The other fixtures of this file write an empty ``docs/inventory.md``."""
+        value, out = self.check("# nothing here\n")
+        self.assertEqual(0, value, out)
+        self.assertEqual("", out)
+
+    def test_the_four_lists_are_the_numbers_of_the_rows(self):
+        """``lists`` counts what §1, §5 and §6 hold, and reads §13's arithmetic.
+
+        The probes of §6 and the arithmetic of §13 are the real tree's, so this
+        one is asked of the repository and not of the stand-in.
+        """
+        lines = inventory_check.four_lists(ROOT)
+        self.assertTrue(lines[0].startswith("§1 not implemented: 8 rows, "), lines[0])
+        self.assertTrue(lines[1].startswith("§5 hard-coded: 25 rows, 17 of them a "
+                                            "single number, "), lines[1])
+        self.assertTrue(lines[2].startswith("§6 doubtful: 9 rows, 8 of them open "),
+                        lines[2])
+        self.assertIn("§13 unknown: 174 names -- 78 callables, 90 surface names, "
+                      "6 constants, and the three add up (yes)", lines[3])
+        self.assertIn("citations: 102 lines cited by the three lists", lines[4])
+
+    def test_a_relative_citation_belongs_to_the_module_named_before_it(self):
+        """A line number with no file belongs to the file named before it."""
+        self.write("docs/inventory.md", self.doc())
+        found = inventory_check.listed_citations(self.root)
+        self.assertEqual([("§1", "sample.py", 4, None, "sample.alpha", None),
+                          ("§5", "sample.py", 1, None, "sample.LIMIT", "240"),
+                          ("§5", "sample.py", 6, 8, None, None),
+                          ("§6", "sample.py", 4, None, "alpha", None)], found)
 
 
 class TestThisRepository(unittest.TestCase):

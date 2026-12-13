@@ -1054,6 +1054,341 @@ def check_round_claims(root=None, verbose=False):
     return 1 if wrong else 0
 
 
+# --------------------------------------------------------------------------
+# the lines the four lists cite
+# --------------------------------------------------------------------------
+#: The four lists are §1 (what has no implementation), §5 (the hard-coded
+#: numbers), §6 (the doubts) and the tables of §13; three of them cite a line of
+#: this repository in nearly every row -- "`mc_tree.MAX_FOLDER_NAME` (`:85`)", or a
+#: backticked line number with no file name at all -- and round 255 found what
+#: that costs: the citations were written for the code as it stood and the code
+#: moved under them (a module split in two put `pci_utils.get_vtbl_methods()` at
+#: :279 while the row still said :267), and nothing read them.  `tests/test_docs.py` reads the citations that **name their
+#: file** -- the file exists, the line exists, the line is not blank -- and skips
+#: the 133 that do not, which is most of these.
+#:
+#: The three columns of the walk below are the three things a citation promises:
+#: the file is a file of this repository, the line is a line of it, and the line
+#: is the one the row is talking about -- the definition of the name the row
+#: names, the assignment of the constant, and, in §5, a line that holds the
+#: literal the row is a row about.  A citation whose line has drifted is worse
+#: than no citation at all, which is the sentence round 192 wrote.
+LISTED = (("§1", "## 1. ", "## 2. ", (0, 1, 2)),
+          ("§5", "## 5. ", "## 6. ", (0, 1, 2, 3, 4)),
+          ("§6", "## 6. ", "## 7. ", (0, 1, 2)))
+
+#: the column of each list that names the *site* the row is about: §5's number is
+#: a claim about that column, and the other columns cite where its effect shows
+SITE = {"§5": 1}
+
+#: ``file.py:12``, ``file.py:12-20``, ``:12`` and ``:12-20``: the four shapes a
+#: row of the three lists writes a citation in
+CITATION = re.compile(r"`(?:(?P<file>[A-Za-z_][A-Za-z0-9_]*\.(?:py|hpp|h|i|brief)))?:"
+                      r"(?P<first>\d+)(?:-(?P<last>\d+))?`")
+
+#: a file named before the citation that belongs to it: ``pci_utils.py``,
+#: ``kernwin.hpp``, ``typeinf.i``.  The extension is what makes it a file; a bare
+#: ``WATCH_LOOKS`` in the same row is a constant of the code, not a source
+NAMED_FILE = re.compile(r"`([A-Za-z_][A-Za-z0-9_]*\.(?:py|hpp|h|i|brief))")
+
+#: a module of this repository named by one of its names: ``pci_utils.``
+DOTTED = re.compile(r"`([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_]")
+
+#: a backticked name followed by at most the parentheses of its call -- the shape
+#: where the row promises *which* definition the line is:
+#: ``mc_tree.MAX_FOLDER_NAME``, ``get_strlit(max_len=8192)``
+TIGHT = re.compile(r"`([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)"
+                   r"\s*(?:\([^`]*\))?`")
+
+#: the same, on the other side: a row that writes the line first and the name
+#: after it -- ``:1939`` (`parse()`) -- which §5 does whenever one row names
+#: several functions of one module
+AFTER = re.compile(r"^[^`]{0,3}`([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)"
+                   r"\s*(?:\([^`]*\))?`")
+
+_DEFINITIONS = {}
+
+
+def _source_of(root, name):
+    """The file a citation names, or ``None`` when this repository has none.
+
+    ``None`` is the answer for the SDK's headers and for IDAPython's own examples
+    -- ``kernwin.hpp``, ``choose.py`` -- which are not files of this repository
+    and whose citations `tools/sdk_check.py` reads.
+    """
+    for folder in ("pyclassinformer", "tools", "tests", "", "."):
+        path = os.path.join(root or REPO, folder, name)
+        if os.path.isfile(path):
+            return path
+    return None
+
+
+def _definitions(root, name):
+    """``(lines, {name: [span]}, {NAME: [assignment line]})`` of a module."""
+    key = (root, name)
+    if key not in _DEFINITIONS:
+        with open(_source_of(root, name), encoding="utf-8") as handle:
+            source = handle.read()
+        tree = ast.parse(source)
+        spans, assigned = {}, {}
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                first = min([node.lineno] + [d.lineno for d in node.decorator_list])
+                last = max(getattr(inner, "lineno", first) for inner in ast.walk(node))
+                spans.setdefault(node.name, []).append((first, last))
+        #: every assignment, not only the module's: §1 cites ``has_rtti = False``
+        #: in a class body and §5 cites constants of a class, and a citation of a
+        #: name is a citation of the line that gives it its value wherever that is
+        for node in ast.walk(tree):
+            targets = node.targets if isinstance(node, ast.Assign) else (
+                [node.target] if isinstance(node, ast.AnnAssign) else [])
+            for target in targets:
+                if isinstance(target, ast.Name):
+                    assigned.setdefault(target.id, []).append(node.lineno)
+                elif isinstance(target, ast.Attribute):
+                    assigned.setdefault(target.attr, []).append(node.lineno)
+        _DEFINITIONS[key] = (source.splitlines(), spans, assigned)
+    return _DEFINITIONS[key]
+
+
+def _rows(text, title, following):
+    """The data rows of one of the lists, as lists of cells."""
+    if title not in text:
+        return []
+    start = text.index(title) + len(title)
+    tail = text[start:]
+    if following in tail:
+        end = start + tail.index(following)
+    elif "\n## " in tail:
+        #: a stand-in document may hold the one section a test is about
+        end = start + tail.index("\n## ")
+    else:
+        end = len(text)
+    section = text[start:end]
+    #: the header row is a row of the table and not a row of the list: ``| Site |``
+    #: is the column's name, and counting it made every list one longer
+    return [[cell.strip() for cell in line.strip().strip("|").split("|")]
+            for line in section.split("\n")
+            if line.startswith("| ") and not line.startswith("| ---")
+            and line.strip().strip("|").split("|")[0].strip()
+            not in ("Site", "Literal", "Doubt")]
+
+
+#: a row whose whole first cell is one number: ``| `240` | ...``.  §5 is the
+#: list of those numbers, so the line it cites has to hold the number too
+ONE_NUMBER = re.compile(r"`(0x[0-9a-fA-F]+|\d+)`")
+
+
+def _spellings(literal):
+    """The decimal and hexadecimal spellings of one number."""
+    out = {literal}
+    if re.fullmatch(r"0x[0-9a-fA-F]+", literal):
+        out.add(str(int(literal, 16)))
+    if literal.isdigit():
+        out.add(hex(int(literal)))
+    return out
+
+
+def listed_citations(root=None):
+    """``[(section, file, first, last, name, literal)]`` -- one per citation.
+
+    ``name`` is the name the row writes immediately before the citation, or
+    ``None`` when the citation stands on its own -- in which case there is no
+    promise about *which* line it is, only that the line is there.  ``file`` can
+    be a file this repository does not have (``kernwin.hpp``, IDAPython's own
+    ``choose.py``), which is `tools/sdk_check.py`'s reading and not this walk's.
+    ``literal`` is §5's number when the row's first cell is one, so the line can
+    be asked whether it still holds it.
+    """
+    text = document(os.path.join(root or REPO, "docs", "inventory.md"))
+    found = []
+    for tag, title, following, columns in LISTED:
+        for cells in _rows(text, title, following):
+            source = None
+            number = ONE_NUMBER.fullmatch(cells[0]) if cells else None
+            literal = number.group(1) if number else None
+            for index, cell in enumerate(cells):
+                for match in CITATION.finditer(cell):
+                    before = cell[:match.start()]
+                    files = [name for name in NAMED_FILE.findall(before)]
+                    if files:
+                        source = files[-1]
+                    elif match.group("file"):
+                        #: ``(`msvc_rtti.py:1705-1740`)`` -- the file is inside the
+                        #: citation, and the next row's `:1669` belongs to it too
+                        source = match.group("file")
+                    else:
+                        dotted = [name for name in DOTTED.findall(before)
+                                  if _source_of(root, name + ".py")]
+                        if dotted:
+                            source = dotted[-1] + ".py"
+                    if index in columns:
+                        #: the name the row promises this line is: on either side
+                        #: of the citation, whichever is closer to it
+                        tight = TIGHT.search(before)
+                        after = AFTER.search(cell[match.end():])
+                        name = None
+                        if tight and len(before) - tight.end() <= 2:
+                            #: ``name`` then `` (`:N`)``: the name is the subject
+                            name = tight.group(1)
+                        elif after:
+                            #: ``:N`` (`name()`) -- the line first, the name after
+                            name = after.group(1)
+                        elif tight and len(before) - tight.end() <= 20:
+                            #: ``name()`` with a few words between it and its line
+                            name = tight.group(1)
+                        found.append((tag, match.group("file") or source,
+                                      int(match.group("first")),
+                                      int(match.group("last")) if match.group("last")
+                                      else None,
+                                      name,
+                                      literal if index == SITE.get(tag) else None))
+    return found
+
+
+def check_citations(root=None, verbose=False):
+    """Do the lines the four lists cite hold what their rows say?  0 or 1.
+
+    The rule is four questions per citation: is the file one of this
+    repository's (a citation of ``kernwin.hpp`` or of IDAPython's own example is
+    `tools/sdk_check.py`'s question, not this one), is the line a line of it, is
+    the line the one the row is talking about -- when the row writes a name
+    immediately before the citation, inside that name's definition or on the
+    line that assigns that constant -- and, in §5, does the line still hold the
+    number the row is a row about.
+
+    Round 255 wrote it because the answer was no: four rows of §5 still pointed
+    at the line the code had been on before a module grew (``get_strlit()`` was
+    cited at :484 and defined at :518) and one cited the *use* of a constant
+    instead of its definition.
+    """
+    found = listed_citations(root)
+    if not found:
+        #: a document without §1/§5/§6 is a stand-in, not one this check can
+        #: accuse of anything
+        return 0
+    problems, outside, read = [], 0, 0
+    for tag, file, first, last, name, literal in found:
+        if file is None:
+            problems.append("%s cites :%d and names no file before it" % (tag, first))
+            continue
+        if _source_of(root, file) is None:
+            outside += 1                     # the SDK's, or another tree's
+            continue
+        body, spans, assigned = _definitions(root, file)
+        read += 1
+        if first > len(body):
+            problems.append("%s writes %s:%d, and the file has %d lines"
+                            % (tag, file, first, len(body)))
+            continue
+        end = min(last or first, len(body))
+        if not any(body[number - 1].strip() for number in range(first, end + 1)):
+            problems.append("%s writes %s:%d, which is blank" % (tag, file, first))
+            continue
+        complaint = None
+        if name:
+            leaf = name.split(".")[-1]
+            if leaf in spans:
+                #: a name can be defined more than once (two classes with a
+                #: method of that name), so the span the row means is the one
+                #: nearest the line it cites
+                nearest = min(spans[leaf], key=lambda span: min(
+                    abs(span[0] - first), abs(span[1] - first)))
+                if last:
+                    #: a range promises the definition inside it, and that it
+                    #: does not run past the end of that definition
+                    inside = any(a <= first and last <= b for a, b in spans[leaf])
+                    starts = any(first <= a <= last for a, _b in spans[leaf])
+                    if not (inside or starts):
+                        complaint = ("%s writes %s() at %s:%d-%d, and it is at %d-%d"
+                                     % (tag, leaf, file, first, last,
+                                        nearest[0], nearest[1]))
+                elif not any(a <= first <= b for a, b in spans[leaf]):
+                    complaint = ("%s writes %s() at %s:%d, and it is at %d-%d"
+                                 % (tag, leaf, file, first,
+                                    nearest[0], nearest[1]))
+            elif leaf in assigned:
+                if first not in assigned[leaf]:
+                    complaint = ("%s writes %s at %s:%d, and it is assigned at %s"
+                                 % (tag, leaf, file, first,
+                                    ", ".join(str(line) for line in assigned[leaf])))
+        if complaint is None and literal and name and leaf in assigned \
+                and leaf.isupper():
+            #: §5's number is the value of the constant the row names, so the
+            #: line that gives the constant its value has to hold the number
+            cited = "\n".join(body[first - 1:end])
+            if not any(spelling in cited for spelling in _spellings(literal)):
+                complaint = ("%s's row about %s cites %s:%d, and the number is not "
+                             "on that line" % (tag, literal, file, first))
+        if complaint:
+            problems.append(complaint)
+    for problem in problems:
+        print("  ? " + problem)
+    print("citations: %d lines cited by the four lists, %d of them this "
+          "repository's (%d the SDK's), %d that do not hold what the row says"
+          % (len(found), read, outside, len(problems)))
+    return 0 if not problems else 1
+
+
+#: §13's arithmetic: the three checks of ``tools/sdk_check.py`` add up to the
+#: total the section states.  The three are that file's to print -- they need the
+#: SDK -- and the sum is this file's to read back
+UNKNOWNS = re.compile(r"\*\*(\d+) \+ (\d+) \+ (\d+) = (\d+)\*\*")
+
+
+def four_lists(root=None, verbose=False):
+    """What is not known yet, as four lines -- the three this file walks and the
+    one it can only count the arithmetic of.
+
+    The question "what is not known yet" is answered by four lists (§1, §5, §6
+    and §13 of ``docs/inventory.md``), and round 209 wrote them down together
+    because a list nobody reads as a list is a list that grows in silence.
+    Reading them one at a time is four commands and three documents; this is the
+    one command, and its numbers are the rows and the citations, not a copy of
+    them (round 255).
+    """
+    text = document(os.path.join(root or REPO, "docs", "inventory.md"))
+    found = listed_citations(root)
+    bodies = len([key for key in findings(root) if key[0] == "bodies"])
+    lines = []
+    for tag, title, following, _columns in LISTED:
+        rows = _rows(text, title, following)
+        cited = [entry for entry in found if entry[0] == tag]
+        if tag == "§6":
+            import rows_check
+            open_doubts = len(rows_check.probes(root or REPO))
+            lines.append("%s doubtful: %d rows, %d of them open with a probe in "
+                         "tools/ida_probe.py, %d settled with the sentence gone"
+                         % (tag, len(rows), open_doubts, len(rows) - open_doubts))
+        elif tag == "§1":
+            lines.append("%s not implemented: %d rows, %d sites cited and all of "
+                         "them on the line that holds the site, %d bodies that do "
+                         "nothing (§9.1)" % (tag, len(rows), len(cited), bodies))
+        else:
+            numbers = len([row for row in rows
+                           if row and ONE_NUMBER.fullmatch(row[0])])
+            lines.append("%s hard-coded: %d rows, %d of them a single number, %d "
+                         "lines cited" % (tag, len(rows), numbers, len(cited)))
+    match = UNKNOWNS.search(text)
+    if match:
+        parts = [int(number) for number in match.groups()]
+        lines.append("§13 unknown: %d names -- %d callables, %d surface names, %d "
+                     "constants, and the three add up (%s)"
+                     % (parts[3], parts[0], parts[1], parts[2],
+                        "yes" if sum(parts[:3]) == parts[3] else "**no**"))
+    else:
+        lines.append("§13 unknown: the sentence with its arithmetic is not in the "
+                     "document, so this line has nothing to read")
+    lines.append("citations: %d lines cited by the three lists, %d of them this "
+                 "repository's, %d the SDK's"
+                 % (len(found),
+                    len([entry for entry in found
+                         if entry[1] and _source_of(root, entry[1])]),
+                    len([entry for entry in found
+                         if entry[1] and not _source_of(root, entry[1])])))
+    return lines
+
+
 def check(root=None, verbose=False, duplicates=True):
     """Every finding accounted for, every reason a sentence.  0 or 1.
 
@@ -1084,8 +1419,12 @@ def check(root=None, verbose=False, duplicates=True):
     # measured it: the two disagreed twice and nothing read the sentence.
     prose = check_round_claims(root, verbose)
     twice = check_duplicates(root, verbose) if duplicates else 0
+    # The three lists cite the lines they are about, and round 255 found that
+    # nothing read them: four of §5's rows still pointed at where the code used
+    # to be.
+    cited = check_citations(root, verbose)
     return 0 if not (unaccounted or stale or thin or removed) and not prose \
-        and not twice else 1
+        and not twice and not cited else 1
 
 
 def summary(root=None):
@@ -1492,7 +1831,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("command", nargs="?", default="check",
                         choices=("check", "counts", "executed", "branches",
-                                 "missed"))
+                                 "lists", "missed"))
     parser.add_argument("--update", action="store_true",
                         help="rewrite the block of docs/inventory.md")
     parser.add_argument("--verbose", action="store_true")
@@ -1515,6 +1854,10 @@ def main(argv=None):
         return branches(arguments.root, arguments.coverage, arguments.update)
     if arguments.command == "missed":
         return missed(arguments.root, arguments.coverage, arguments.update)
+    if arguments.command == "lists":
+        for line in four_lists(arguments.root, arguments.verbose):
+            print(line)
+        return 0
     return check(arguments.root, arguments.verbose)
 
 
