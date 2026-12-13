@@ -34,6 +34,7 @@ import unittest
 
 import inventory_check
 import rows_check
+import tables_check
 import sdk_check
 import sentences
 
@@ -72,6 +73,16 @@ class CleanCheckout(unittest.TestCase):
         self.assertEqual(int(counts.group(1)), int(counts.group(2)))
         self.assertEqual(0, int(counts.group(3)))
 
+    def test_tables_check_passes_and_counts_the_tables(self):
+        code, text = run(tables_check.main, ["check", "--root", REPO])
+        self.assertEqual(0, code, text)
+        printed = re.search(r"tables: (\d+) tables in (\d+) documents, "
+                            r"(\d+) rows", text)
+        self.assertIsNotNone(printed, text)
+        self.assertEqual(len(tables_check.DOCUMENTS), int(printed.group(2)))
+        self.assertGreater(int(printed.group(3)), int(printed.group(1)),
+                           "the documents have more rows than tables")
+
     def test_sentences_check_passes(self):
         code, text = run(sentences.main, ["--check", "--root", REPO])
         self.assertEqual(0, code, text)
@@ -86,6 +97,7 @@ class CleanCheckout(unittest.TestCase):
         """The command line is a contract: a typo must be a usage error."""
         for function, argv in ((rows_check.main, ["nonsense"]),
                                (inventory_check.main, ["nonsense"]),
+                               (tables_check.main, ["nonsense"]),
                                (sdk_check.main, ["--sdk", ".", "nonsense"])):
             with self.assertRaises(SystemExit, msg=function.__module__) as raised:
                 run(function, argv)
@@ -137,7 +149,7 @@ class TheGatesAsPrograms(unittest.TestCase):
     def test_every_tool_with_options_answers_help(self):
         """``ida_probe.py`` has no options: it is a script to run inside IDA."""
         for name in ("inventory_check.py", "rows_check.py", "sdk_check.py",
-                     "sentences.py"):
+                     "sentences.py", "tables_check.py"):
             finished = self.run_program(name, "--help")
             self.assertEqual(0, finished.returncode, name)
             self.assertIn("usage:", finished.stdout, name)

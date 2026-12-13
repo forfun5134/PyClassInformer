@@ -3060,7 +3060,11 @@ def check_arguments(sdk, verbose=False):
     for path in doc_sources():
         with open(path, encoding="utf-8", errors="replace") as handle:
             documentation.extend(handle.read().splitlines())
-    rows = [line for line in documentation if line.startswith("| `")]
+    #: the list is a table inside item 30 of the document, so its rows are
+    #: indented by the item's margin: reading only the rows at column 0 missed
+    #: all forty of them from round 256, which indented them to make the table
+    #: whole -- 57 parameters went from "on the list" to "not"
+    rows = [line for line in documentation if line.lstrip().startswith("| `")]
     dead = unread_parameters()
     missing = []
     for key, params, where in dead:

@@ -31,11 +31,13 @@ jobs:
       # here, and the file order hides that (round 188 found three)
       - name: the suite in another order
         run: python3 tests/run_tests.py --shuffle
-      # the four gates that need no SDK, a step each, so a red run names one
+      # the gates that need no SDK, a step each, so a red run names one
       - name: the six walks of docs/inventory.md
         run: python3 tools/inventory_check.py check
       - name: the rows of docs/real-ida-checks.md
         run: python3 tools/rows_check.py check
+      - name: the tables of the five documents
+        run: python3 tools/tables_check.py check
       - name: every sentence a test reads
         run: python3 tools/sentences.py --check
       - name: the table of section 9

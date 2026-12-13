@@ -1951,6 +1951,7 @@ python3 tools/inventory_check.py branches --coverage /tmp/cov.json   # §10's ta
 python3 tools/inventory_check.py missed --coverage /tmp/cov.json     # §12's table
 python3 tools/census.py check                # every integer literal, and what accounts for it
 python3 tools/rows_check.py check            # the rows of docs/real-ida-checks.md
+python3 tools/tables_check.py check          # the tables of the five documents, as tables
 # and, inside a real IDA: File > Script file > tools/ida_probe.py -- the eight open
 # doubts of §6 of docs/inventory.md, as one script that prints its evidence
 ```
@@ -1986,6 +1987,24 @@ it names: `PINS` quotes a fragment of each of the twelve, a citation with no pin
 is a complaint and a pin no row cites is a complaint, because four of the eight
 rows pointed at lines the parse had moved past in rounds 233 and 234 and the
 citation check, which asks only whether the line exists, had nothing to say.
+
+A fourth script reads the *shape* of the documents rather than their words, and
+it was the last thing nothing looked at: `python3 tools/tables_check.py check`
+holds the five documents to what a markdown table is -- a header row, the
+`| --- |` line under it, and rows as wide as that header, every row closed with
+its pipe, every fence closed.  Round 256 found twenty-five rows and tables in
+four of the five documents (the README had none), in six shapes, each one a
+defect a reader could see and no test could: a blank line in the middle of a
+table, which ends it (four tables -- §2 and §5 of the inventory, the summary and
+the calls of the API document -- and 40 rows of one of them were written at no
+indent under a header written at four), an edit that wrapped a row over more than
+one line (four rows, among them the `literals` row of §9), two rows of the
+checklist whose last cell was cut off mid-sentence, a stray `|` inside a cell
+(thirteen rows -- nine of them a description in `tests/README.md` split in two),
+a header with one column more than its delimiter, and two rows of
+`tests/README.md` wrapped over four lines.  `tests/test_docs.py` reads the words
+and a word is the same word whether or not the line it is on renders, which is
+why this walk is a separate one.
 
 It is standard library only and compares, in both directions: every IDAPython
 call in the plugin against the Python signature in the SDK's `apidoc/`,
