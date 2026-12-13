@@ -1342,13 +1342,23 @@ class TestTheTestReadme(unittest.TestCase):
         self.assertEqual(sorted(rows), self.modules())
 
     def test_the_files_that_do_not_import_the_harness_are_the_ones_named(self):
-        """The sentence after the table says which files need no bootstrap."""
+        """The sentence after the table says which files need no bootstrap.
+
+        Round 256 counted them: the sentence said **fourteen** and named twelve,
+        and nothing read the word -- the names were compared, the count was not.
+        The count is the word before "files", and it is compared here now.
+        """
         doc = read(os.path.join(HERE, "README.md"))
         tail = doc.split("do not import it", 1)[1].split(")", 1)[0]
         named = sorted(re.findall(r"`(test_[a-z_0-9]+)`", tail))
         actual = sorted(name[:-3] for name in self.modules()
                         if "import harness" not in read(os.path.join(HERE, name)))
         self.assertEqual(named, actual)
+        word = re.search(r"and the ([\w-]+)\s+files that do not import it", doc)
+        self.assertIsNotNone(word, "the sentence no longer counts the files")
+        self.assertEqual(spelled(word.group(1)), len(named),
+                         "the sentence says %s files and names %d"
+                         % (word.group(1), len(named)))
 
 
 
