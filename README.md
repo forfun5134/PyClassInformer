@@ -1931,8 +1931,11 @@ There is a third script for the *source* instead of the words:
 parameters nobody reads, the comments that admit something, the literals that
 bound a run, the words that travel between functions, the definitions no line of
 the package reads -- and fails unless every
-finding is in its list with a sentence; `counts` writes the table of §9 and then
-holds it (item 102 of the API document).
+finding is in its list with a sentence, and every line §1, §5 and §6 cite is a
+line that still holds what the row says -- the definition of the name, the
+assignment of the number (round 255); `counts` writes the table of §9 and then
+holds it, and `lists` prints the four lists of what is not known yet as four
+lines (item 102 of the API document).
 
 A seventh question needs a *run* rather than a reading, and it is the one that
 found round 191's dead code: it names every definition whose body no measured
@@ -1940,7 +1943,8 @@ line ever executes -- dead code, or a test nobody wrote.  Its input is the
 coverage JSON of `tests/run_tests.py`, and it answers `0` on this tree.
 
 ```bash
-python3 tools/inventory_check.py            # the six walks, against the list
+python3 tools/inventory_check.py            # the six walks, against the list, and the lines it cites
+python3 tools/inventory_check.py lists       # the four lists of what is not known yet, counted
 python3 tools/inventory_check.py counts      # the table of §9 of docs/inventory.md
 python3 tools/inventory_check.py executed --coverage /tmp/cov.json   # no unrun body
 python3 tools/inventory_check.py branches --coverage /tmp/cov.json   # §10's table
