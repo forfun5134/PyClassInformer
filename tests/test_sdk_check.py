@@ -3224,5 +3224,110 @@ class TestTheCountWrittenInThreePlaces(unittest.TestCase):
                          "disagree: {}".format(figures))
 
 
+
+class TestTheTwoTablesOfSection13(unittest.TestCase):
+    """§13 states in prose what two printed lines say, and nothing compared them.
+
+    §9, §10 and §12's tables are written by `--update`; the two in §13 are
+    hand-written, and until round 253 no check read them: the composition line
+    could have said ten protocol methods while the table said eleven and both
+    would have looked like a fact.  The comparison below is what stands between
+    the two, and it is asked of plain data so it needs no SDK.
+    """
+
+    #: the five ways, as §13 words them
+    CONTENTS = """
+| How the SDK names it | How many | What it says |
+| --- | --- | --- |
+| on the class the model has it in | **22** | one |
+| on the public base of a private class of the model | **9** | two |
+| on another class of the module, and not on that base | **1** | three |
+| on the `qvector` instantiation an SDK class derives from | **4** | four |
+| by the SDK's own code using the class as the model does | **1** | five |
+
+"""
+
+    #: the nine kinds, as §13 words them (its own order, by count)
+    NOTHING = """
+| What the name is | How many | One of them |
+| --- | --- | --- |
+| a private name of the model | **37** | `ida_name._is_valid_name()` |
+| a `MOCK_` knob of the model | **26** | `Form.MOCK_compile()` |
+| a record the model keeps for the tests | **25** | `ida_kernwin.MESSAGES` |
+| a member of a class the model defines | **20** | `Image.add_xref()` |
+| a constant the model owns | **12** | `ida_auto.WAIT_CALLS` |
+| a Python protocol method | **10** | `segment_info_t.__repr__` |
+| a function of the model | **6** | `structstore.get_by_tid()` |
+| a module of the model | **1** | `structstore` itself |
+| a class the model defines | **0** | none |
+
+"""
+
+    def kinds(self):
+        return {"own": 22, "base": 9, "elsewhere": 1, "vector": 4, "uses": 1}
+
+    def composition(self):
+        return {"a `MOCK_` knob of the model": [None] * 26,
+                "a Python protocol method": [None] * 10,
+                "a private name of the model": [None] * 37,
+                "a member of a class the model defines": [None] * 20,
+                "a module of the model": [None] * 1,
+                "a class the model defines": [],
+                "a function of the model": [None] * 6,
+                "a record the model keeps for the tests": [None] * 25,
+                "a constant the model owns": [None] * 12}
+
+    def doc(self, contents=None, nothing=None):
+        """§13's two tables as the section has them, or with one replaced."""
+        return (sdk_check.CONTENTS_HEAD
+                + (contents or self.CONTENTS).split("\n", 1)[1]
+                + sdk_check.NOTHING_HEAD + (nothing or self.NOTHING).split("\n", 1)[1])
+
+    def problems(self, text=None):
+        return sdk_check.contents_table_problems(
+            text if text is not None else self.doc(), self.kinds(), self.composition())
+
+    def test_tables_that_quote_the_lines_are_quiet(self):
+        """The fourteen rows and the two lines say the same fourteen numbers."""
+        self.assertEqual([], self.problems())
+        text = self.doc()
+        rows = (len(sdk_check.documented_table(text, sdk_check.CONTENTS_HEAD))
+                + len(sdk_check.documented_table(text, sdk_check.NOTHING_HEAD)))
+        self.assertEqual(len(sdk_check.CONTENTS_MARK) + len(sdk_check.NOTHING_KINDS),
+                         rows)
+
+    def test_a_number_the_line_does_not_print_is_named(self):
+        self.assertEqual([("a Python protocol method", 11, 10)],
+                         self.problems(self.doc(nothing=self.NOTHING.replace(
+                             "**10**", "**11**"))))
+
+    def test_a_row_the_document_no_longer_has_is_named(self):
+        """A reworded row is a row nothing compares, and it says so."""
+        self.assertEqual([("a module of the model", None, 1)],
+                         self.problems(self.doc(nothing=self.NOTHING.replace(
+                             "a module of the model", "a module the model has"))))
+
+    def test_the_five_ways_are_matched_by_their_own_words(self):
+        """The `uses` row is worded "by the SDK's own code using ...", which is
+        neither the line's phrase nor a prefix of it."""
+        self.assertEqual([("contents uses", 2, 1)],
+                         self.problems(self.doc(contents=self.CONTENTS.replace(
+                             "**1** | five", "**2** | five"))))
+
+    def test_a_document_without_the_tables_says_every_row_is_missing(self):
+        problems = self.problems("nothing here\n")
+        self.assertEqual(len(sdk_check.CONTENTS_MARK) + len(sdk_check.NOTHING_KINDS),
+                         len(problems))
+        self.assertEqual({None}, {theirs for _where, theirs, _line in problems})
+
+    def test_a_kind_with_two_rows_is_ambiguous_rather_than_fine(self):
+        twice = self.NOTHING.replace(
+            "| a module of the model | **1** | `structstore` itself |",
+            "| a module of the model | **1** | `structstore` itself |\n"
+            "| a module of the model | **1** | again |")
+        self.assertEqual([("a module of the model", None, 1)],
+                         self.problems(self.doc(nothing=twice)))
+
+
 if __name__ == "__main__":
     unittest.main()
