@@ -93,6 +93,17 @@ class TestTheShapeOfATable(Stand):
         self.assertIn("docs/inventory.md: line 7 begins a table with no header",
                       out)
 
+    def test_two_rows_after_a_blank_line_are_one_complaint(self):
+        """The skip loop walks to the end of what is left: one table, one
+        complaint, however many rows were cut off with it."""
+        value, out = self.check(DOCUMENT.replace(
+            "| `one.py` | the first one |\n| `two.py`",
+            "| `one.py` | the first one |\n| `two.py` | the second one |\n\n"
+            "| `one.py`"))
+        self.assertEqual(1, value, out)
+        self.assertEqual(1, out.count("begins a table with no header"), out)
+        self.assertIn("line 8 begins a table with no header", out)
+
     def test_a_row_that_is_not_the_width_of_its_header_is_red(self):
         value, out = self.check(DOCUMENT.replace(
             "| `two.py` | the second one |", "| `two.py` |"))

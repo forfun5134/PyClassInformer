@@ -328,5 +328,143 @@ class BrokenCheckout(unittest.TestCase):
         self.assertIn("is missing between rows", text)
 
 
+class TheTableOfMutations(unittest.TestCase):
+    """``bounds_check.py``'s complaints about its own table (round 257).
+
+    ``check`` is the one command of that file the suite runs, and on this tree it
+    says nothing: eleven of its ways to refuse had never printed a word, which is
+    why the file was the least covered of the six gates (43%).  Each test here
+    hands it one bad case and reads the sentence it answers with; a complaint
+    whose format string is wrong, or whose branch reports the wrong thing, is a
+    gate that fails on the day it is needed, and by then nobody is watching it.
+    """
+
+    def setUp(self):
+        import sys
+        sys.path.insert(0, os.path.join(REPO, "tools"))
+        import bounds_check
+        self.bounds_check = bounds_check
+        self.cases, self.edges = bounds_check.CASES, bounds_check.EDGES
+
+    def tearDown(self):
+        self.bounds_check.CASES = self.cases
+        self.bounds_check.EDGES = self.edges
+
+    def case(self, **fields):
+        """A copy of the first real case, with one field replaced."""
+        first = self.cases[0]
+        wanted = dict(row=first.row, title=first.title, edits=list(first.edits),
+                      modules=list(first.modules), expect=first.expect,
+                      why=first.why)
+        wanted.update(fields)
+        return self.bounds_check.Case(**wanted)
+
+    def complaints(self):
+        return self.bounds_check.problems(REPO)
+
+    def test_an_expectation_that_is_not_a_word_is_refused(self):
+        self.bounds_check.CASES = (self.case(expect="maybe"),)
+        self.assertTrue(any("expect must be killed or survives, not 'maybe'" in one
+                            for one in self.complaints()), self.complaints())
+
+    def test_a_row_the_document_no_longer_holds(self):
+        self.bounds_check.CASES = (self.case(row="`no_such_row_anywhere`"),)
+        self.assertTrue(any("§5 no longer names" in one
+                            for one in self.complaints()), self.complaints())
+
+    def test_a_line_that_is_not_there(self):
+        self.bounds_check.CASES = (self.case(edits=[
+            ("pyclassinformer/mc_tree.py", 99999, "MAX_FOLDER_NAME = 240",
+             "MAX_FOLDER_NAME = 200")]),)
+        self.assertTrue(any("has no line 99999" in one
+                            for one in self.complaints()), self.complaints())
+
+    def test_a_file_that_is_not_there(self):
+        self.bounds_check.CASES = (self.case(edits=[
+            ("pyclassinformer/nothing.py", 1, "a", "b")]),)
+        self.assertTrue(any("there is no pyclassinformer/nothing.py" in one
+                            for one in self.complaints()), self.complaints())
+
+    def test_a_literal_moved_to_itself(self):
+        self.bounds_check.CASES = (self.case(edits=[
+            ("pyclassinformer/mc_tree.py", 64, "MAX_FOLDER_NAME = 240",
+             "MAX_FOLDER_NAME = 240")]),)
+        self.assertTrue(any("is moved to itself" in one
+                            for one in self.complaints()), self.complaints())
+
+    def test_a_test_module_that_was_renamed(self):
+        self.bounds_check.CASES = (self.case(modules=["test_gone"]),)
+        self.assertTrue(any("there is no test module test_gone" in one
+                            for one in self.complaints()), self.complaints())
+
+    def test_a_row_that_expects_the_tests_not_to_notice_and_does_not_say_so(self):
+        """The ``survives`` direction is the document's promise, not the case's."""
+        assert "no test reads" not in self.cases[0].row
+        self.bounds_check.CASES = (self.case(expect="survives"),)
+        self.assertTrue(any("the row does not say" in one
+                            for one in self.complaints()), self.complaints())
+
+    def test_a_row_of_five_that_no_case_moves(self):
+        self.bounds_check.CASES = self.cases[1:]
+        self.assertTrue(any("§5 row with no mutation" in one
+                            for one in self.complaints()), self.complaints())
+
+    def test_an_edge_that_is_neither_killed_nor_the_same(self):
+        first = self.edges[0]
+        broken = self.bounds_check.Case(first.row, first.title, list(first.edits),
+                                        list(first.modules), expect="maybe")
+        self.bounds_check.EDGES = (broken,)
+        self.assertTrue(any("an edge is either killed or provably the same" in one
+                            for one in self.complaints()), self.complaints())
+
+    def test_an_edge_that_changes_nothing_has_to_say_why(self):
+        first = self.edges[0]
+        quiet = self.bounds_check.Case(first.row, first.title, list(first.edits),
+                                       list(first.modules), expect="same")
+        self.bounds_check.EDGES = (quiet,)
+        self.assertTrue(any("has to say why" in one
+                            for one in self.complaints()), self.complaints())
+
+    def test_the_command_refuses_a_folder_that_is_not_the_repository(self):
+        directory = tempfile.mkdtemp(prefix="bounds_wrong_")
+        self.addCleanup(shutil.rmtree, directory, True)
+        code, text = run(self.bounds_check.main, ["check", "--root", directory])
+        self.assertEqual(2, code, text)
+        self.assertIn("is not the repository root", text)
+
+
+class TheCommandsNoTestRan(unittest.TestCase):
+    """Two commands of the gates that nothing had ever run (round 257).
+
+    ``census.py walk`` prints the census as a table -- every literal with the
+    role its syntax gives it -- and ``inventory_check.py lists`` prints the four
+    lists of what is not known yet as four lines.  Both were written, documented
+    and never executed by the suite or by CI: a command that nobody runs is a
+    command that is broken the day a reader needs it, and only then.
+    """
+
+    def test_the_census_walks_and_prints_its_roles(self):
+        import census
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = census.main(["walk", "--root", REPO])
+        text = out.getvalue()
+        self.assertEqual(0, code, text)
+        self.assertIn("integer literals other than 0 and 1", text)
+        self.assertIn("structural", text)
+        self.assertIn("must be cited by a table", text)
+
+    def test_the_four_lists_are_one_command(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = inventory_check.main(["lists", "--root", REPO])
+        lines = out.getvalue().splitlines()
+        self.assertEqual(0, code, "\n".join(lines))
+        self.assertEqual(5, len(lines), lines)
+        for index, tag in enumerate(("§1 not implemented", "§5 hard-coded",
+                                     "§6 doubtful", "§13 unknown", "citations:")):
+            self.assertTrue(lines[index].startswith(tag), lines[index])
+
+
 if __name__ == "__main__":
     unittest.main()
