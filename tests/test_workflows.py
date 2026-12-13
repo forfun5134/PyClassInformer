@@ -116,6 +116,35 @@ class TestTheOrderOfTheSuite(unittest.TestCase):
             self.assertIn("run_tests.py: error:", err.getvalue())
             self.assertNotIn("Traceback", err.getvalue())
 
+    def test_a_failed_order_names_its_seed_where_the_log_ends(self):
+        """The seed is printed before the run; a red log is read from the tail.
+
+        Round 247 ran the three red runs of `tests.yml` down: the two that
+        failed at *the suite in another order* reproduce at their commit, and
+        what reproduces them is the seed -- `--shuffle --seed 0` fails in
+        `test_port_file_checks` because a reload earlier in the order left the
+        port file's alias naming the previous function, and the file order of
+        the same tests passes.  The seed line already exists at the *start* of
+        the output; this one puts it where the failure is.
+        """
+
+        class Result(object):
+            def __init__(self, made_it):
+                self.made_it = made_it
+
+            def wasSuccessful(self):
+                return self.made_it
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertFalse(self.run_tests.say_the_order(0, Result(True)))
+        self.assertEqual("", out.getvalue(), "a green run says nothing")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertTrue(self.run_tests.say_the_order(4, Result(False)))
+        self.assertIn("this run was seed 4", out.getvalue())
+        self.assertIn("--shuffle --seed 4", out.getvalue())
+
     def test_the_workflow_runs_the_suite_in_another_order(self):
         ran = [command for name in files() for command in commands(read(name))]
         self.assertIn("python3 tests/run_tests.py --shuffle", ran,

@@ -105,6 +105,27 @@ def report_leaks(leaked):
     return True
 
 
+def say_the_order(seed, result):
+    """Name the seed of a shuffled run that failed, at the end of the output.
+
+    The order is printed before the run, and a CI log is read from its tail: a
+    thousand dots and a failure list later, the line that says *which* order
+    drew the failure is a screen away.  Round 210's red run was one shuffled
+    order -- `--shuffle --seed 0` at that commit fails in
+    `test_port_file_checks`, and the same tests in the file order pass -- and
+    the seed is the whole of what reproduces it (round 247).
+    """
+    if result.wasSuccessful():
+        return False
+    print("")
+    # "this run was", not "the order caused it": a shuffled run can be red for
+    # a reason that has nothing to do with the order, and the seed is still the
+    # way back to this output
+    print("this run was seed {}: python3 tests/run_tests.py --shuffle --seed {}"
+          " draws the same order again".format(seed, seed))
+    return True
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
     verbosity = 2 if ("-v" in argv or "--verbose" in argv) else 1
@@ -118,9 +139,10 @@ def main(argv=None):
             print("run_tests.py: error: --seed takes a number", file=sys.stderr)
             return 2
         seed = int(after[0])
+    shuffled = "--shuffle" in argv
     suite = unittest.TestLoader().discover(harness.HERE, pattern="test_*.py",
                                            top_level_dir=harness.HERE)
-    if "--shuffle" in argv:
+    if shuffled:
         tests = order(flatten(suite), seed)
         print("the {} tests run in the order seed {} gives: --seed {} to"
               " reproduce it".format(len(tests), seed, seed))
@@ -134,6 +156,8 @@ def main(argv=None):
     # watch_resource_warnings() (round 245)
     if report_leaks(leaked):
         return 1
+    if shuffled:
+        say_the_order(seed, result)      # the tail of a CI log is what is read
     return 0 if result.wasSuccessful() else 1
 
 
