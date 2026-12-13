@@ -1978,7 +1978,8 @@ class TestTheNumbersTheDocumentationQuotes(unittest.TestCase):
     def _run(self, fresh, path):
         buffer = io.StringIO()
         with contextlib.redirect_stdout(buffer):
-            status = sdk_check.check_counts(fresh, path=path, readme=False)
+            status = sdk_check.check_counts(fresh, path=path, readme=False,
+                                            pinned=False)
         return status, buffer.getvalue()
 
     def test_the_block_is_read_without_its_fences(self):
@@ -2039,14 +2040,16 @@ class TestTheNumbersTheDocumentationQuotes(unittest.TestCase):
         """It said 34 while the file had 36 (round 76)."""
         path = self._write(self.BLOCK % "" + "1. **a**\n\n2. **b**\n\n3. **c**\n")
         readme = self._readme("and the 3 things that comparison fixed.")
-        self.assertEqual(0, sdk_check.check_counts([], path=path, readme=readme))
+        self.assertEqual(0, sdk_check.check_counts([], path=path,
+                                                   readme=readme, pinned=False))
 
     def test_a_stale_number_in_readme_is_a_failure(self):
         path = self._write(self.BLOCK % "" + "1. **a**\n\n2. **b**\n\n3. **c**\n")
         readme = self._readme("and the 34 things that comparison fixed.")
         buffer = io.StringIO()
         with contextlib.redirect_stdout(buffer):
-            status = sdk_check.check_counts([], path=path, readme=readme)
+            status = sdk_check.check_counts([], path=path, readme=readme,
+                                            pinned=False)
         self.assertEqual(1, status)
         self.assertIn("README says 34, the file has 3", buffer.getvalue())
 
@@ -2055,7 +2058,8 @@ class TestTheNumbersTheDocumentationQuotes(unittest.TestCase):
         readme = self._readme("the 2 things that comparison fixed")
         buffer = io.StringIO()
         with contextlib.redirect_stdout(buffer):
-            status = sdk_check.check_counts([], path=path, readme=readme)
+            status = sdk_check.check_counts([], path=path, readme=readme,
+                                            pinned=False)
         self.assertEqual(1, status)
         self.assertIn("not 1..n", buffer.getvalue())
 
@@ -3114,6 +3118,110 @@ class TestWhatTheApiContentsSettles(unittest.TestCase):
         self.assertIn("%d are in nothing" % (rows - len(settled)), line[0])
         self.assertGreaterEqual(kinds["base"], 1, "the test's own names settled nothing")
 
+
+
+
+class TestTheCountWrittenInThreePlaces(unittest.TestCase):
+    """§4.180's number is written three times, and nothing read two of them.
+
+    The comment above `python_deprecations()` said 125 names while §4.180 of
+    the document and the line the `calls` check prints both said 134, from
+    round 230 to round 251.  Nobody noticed for two reasons, and both are
+    tested here: the count lives in prose, and the comment's sentence is
+    *wrapped* over two comment lines -- "At the" ends one line and "pinned SDK
+    ..." starts the next -- so a search for the phrase does not even find the
+    sentence, let alone the number in it.
+    """
+
+    #: the three phrasings, as each place writes them
+    SECTION = ("At the pinned SDK the table is **{0}** names: **123** functions "
+               "renamed")
+    COMMENT = ("this name used to take now emits a warning and dispatches\n"
+               "#: elsewhere).  At the\n"
+               "#: pinned SDK {0} names are rewritten that way, 40 of them in "
+               "``ida_funcs``\n"
+               "#: and 36 in ``ida_frame`` alone (round 230).")
+    PRINTED = ("calls: the Python layer's own table rewrites {0} names of the SDK "
+               "(`_ida_deprecated`/`_ida_deprecated_class`/`_deprecated_overload`)")
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root)
+        self.doc = os.path.join(self.root, "api-check.md")
+        self.script = os.path.join(self.root, "sdk_check.py")
+
+    def _write(self, section=134, comment=134):
+        with open(self.doc, "w", encoding="utf-8") as handle:
+            handle.write(self.SECTION.format(section) + "\n")
+        with open(self.script, "w", encoding="utf-8") as handle:
+            handle.write("#: " + self.COMMENT.format(comment) + "\n")
+
+    def _check(self, printed=134):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            status = sdk_check.check_pinned_table(
+                [self.PRINTED.format(printed)], self.doc, self.script)
+        return status, output.getvalue()
+
+    def test_the_three_that_agree_are_quiet(self):
+        self._write()
+        status, printed = self._check()
+        self.assertEqual(0, status, printed)
+        self.assertIn("134 names", printed)
+        self.assertIn("the section, the comment and the check agree", printed)
+
+    def test_a_stale_comment_is_refused(self):
+        """The round 230..251 state: the comment says 125, the others 134."""
+        self._write(comment=125)
+        status, printed = self._check()
+        self.assertEqual(1, status, printed)
+        self.assertIn("the three places disagree", printed)
+        self.assertIn("the comment says 125", printed)
+        self.assertIn("the section says 134", printed)
+
+    def test_a_stale_section_is_refused_too(self):
+        self._write(section=134, comment=125)
+        status, printed = self._check(printed=125)
+        self.assertEqual(1, status, printed)
+        self.assertIn("the section says 134", printed)
+        self.assertIn("the check says 125", printed)
+
+    def test_a_wrapped_sentence_is_still_read(self):
+        """The sentence is two comment lines; the marker between them is not
+        a word, and the number after it is still the sentence's number."""
+        self._write()
+        self.assertIn("At the\n#: pinned SDK", "#: " + self.COMMENT.format(134))
+        status, printed = self._check()
+        self.assertEqual(0, status, printed)
+        self.assertIn("134", sdk_check.flat_text(sdk_check.read_text(self.script)))
+
+    def test_a_place_that_says_nothing_is_not_agreement(self):
+        """A reworded sentence must fail the check, not pass it by silence."""
+        with open(self.doc, "w", encoding="utf-8") as handle:
+            handle.write("The table holds some names.\n")
+        with open(self.script, "w", encoding="utf-8") as handle:
+            handle.write("#: nothing about it\n")
+        status, printed = self._check()
+        self.assertEqual(1, status, printed)
+        self.assertIn("states no single figure", printed)
+
+    def test_a_place_that_says_two_numbers_says_nothing(self):
+        """A file that mentions both 125 and 134 is not compared at all."""
+        self._write()
+        with open(self.script, "a", encoding="utf-8") as handle:
+            handle.write("#: at the pinned SDK 125 names were rewritten then,"
+                         " and 134 names now\n")
+        figures = sdk_check.pinned_table_figures(self.doc, self.script)
+        self.assertNotIn("the comment", figures)
+        self.assertEqual(134, figures["the section"])
+
+    def test_the_repositorys_own_three_agree(self):
+        """The real document and the real script, read as the check reads them."""
+        figures = sdk_check.pinned_table_figures()
+        self.assertEqual({"the section", "the comment"}, set(figures), figures)
+        self.assertEqual(figures["the section"], figures["the comment"],
+                         "§4.180 and the comment above `python_deprecations()` "
+                         "disagree: {}".format(figures))
 
 
 if __name__ == "__main__":

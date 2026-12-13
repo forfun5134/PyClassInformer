@@ -1014,8 +1014,11 @@ def _analysis():
 #: "new_name")`` (the function was renamed), ``_ida_deprecated_class`` (the class
 #: was) or ``_deprecated_overload`` (the declaration stays, but the argument type
 #: this name used to take now emits a warning and dispatches elsewhere).  At the
-#: pinned SDK 125 names are rewritten that way, 40 of them in ``ida_funcs`` and 36
-#: in ``ida_frame`` alone (round 230).
+#: pinned SDK 134 names are rewritten that way, 40 of them in ``ida_funcs`` and 36
+#: in ``ida_frame`` alone (round 230).  The number is written in three places --
+#: this comment, §4.180 of the document, and the line the report prints -- so
+#: `check_pinned_table` compares all three: this comment said 125 for 21 rounds
+#: and nothing read it (round 251).
 PYTHON_RENAME = re.compile(
     r"^(?P<name>[\w.]+)\s*=\s*ida_idaapi\.(?P<kind>_ida_deprecated_class|_ida_deprecated)\(")
 PYTHON_OVERLOAD = re.compile(r"_deprecated_overload\(\s*\n?\s*\"(?P<name>\w+)\"")
@@ -4491,7 +4494,78 @@ def check_prose(fresh, path, verbose=False):
     return 1 if problems else 0
 
 
-def check_counts(fresh, verbose=False, update=False, path=None, readme=None):
+#: How big the Python layer's deprecation table is, as three places write it
+#: down: §4.180 of the document ("At the pinned SDK the table is **134** names"),
+#: the comment above `python_deprecations()` ("At the pinned SDK 134 names are
+#: rewritten that way") and the line the `calls` check prints ("rewrites 134
+#: names of the SDK").  The comment's sentence is wrapped over two lines, so a
+#: grep for the phrase does not find it, and nothing compared the three: the
+#: comment said 125 while the other two said 134, from round 230 to round 251.
+PINNED_TABLE = re.compile("the pinned SDK(?: the table is )? *[*]{0,2}([0-9]+)[*]{0,2} names")
+#: the same number as the `calls` check prints it
+TABLE_PRINTED = re.compile("rewrites ([0-9]+) names")
+#: a comment line's ``#:`` marker, removed before the sentence is read: the
+#: marker sits *between* the words of a wrapped sentence, so "At the" and
+#: "pinned SDK ..." are two lines of one sentence and a search for either alone
+#: finds the second line as "the #: pinned SDK ...".
+COMMENT_MARK = re.compile("(?m)^ *#: ?")
+
+
+def flat_text(text):
+    """The text as one line: comment markers and the wrapping taken out."""
+    return re.sub(r"\s+", " ", COMMENT_MARK.sub("", text))
+
+
+def pinned_table_figures(path=None, script=None, fresh=()):
+    """``{where: figure}`` -- the table's size in each of the three places.
+
+    A place that states no figure is left out, so the caller can tell "the
+    sentence was reworded" from "the number disagrees"; a place that states two
+    *different* figures is left out as well, because then it says nothing this
+    check can compare.
+    """
+    path = path or COUNT_DOC
+    script = script or os.path.join(REPO, "tools", "sdk_check.py")
+    figures = {}
+    for where, text in (("the section", read_text(path)),
+                        ("the comment", read_text(script))):
+        found = {int(number) for number in PINNED_TABLE.findall(flat_text(text))}
+        if len(found) == 1:
+            figures[where] = found.pop()
+    for line in fresh:
+        found = TABLE_PRINTED.findall(line)
+        if found:
+            figures["the check"] = int(found[0])
+            break
+    return figures
+
+
+def check_pinned_table(fresh, path=None, script=None, verbose=False):
+    """Do the three places that state the table's size state the same number?"""
+    figures = pinned_table_figures(path, script, fresh)
+    wanted = ("the section", "the comment", "the check")
+    missing = [where for where in wanted if where not in figures]
+    if missing:
+        print("counts: the Python layer's table: {} states no single figure -- "
+              "the sentence was reworded, and this check reads the sentence"
+              .format(" and ".join(missing)))
+        return 1
+    if len(set(figures.values())) != 1:
+        print("counts: the Python layer's table: the three places disagree -- {}"
+              .format(", ".join("{} says {}".format(where, figures[where])
+                                for where in wanted)))
+        return 1
+    print("counts: the Python layer's table is {} names, and the section, the "
+          "comment and the check agree".format(figures[wanted[0]]))
+    if verbose:
+        print("      §4.180 of the document, the comment above "
+              "`python_deprecations()` and the `calls` line all say {}"
+              .format(figures[wanted[0]]))
+    return 0
+
+
+def check_counts(fresh, verbose=False, update=False, path=None, readme=None,
+                 pinned=True):
     """Compare what the checks print with the block the documentation quotes."""
     path = path or COUNT_DOC
     documented, first = documented_counts(path)
@@ -4539,6 +4613,11 @@ def check_counts(fresh, verbose=False, update=False, path=None, readme=None):
                   % (claim, len(entries)))
             return 1
     if check_prose(fresh, path, verbose):
+        return 1
+    # The summary block is not the only place a number is written down: §4.180
+    # states the Python layer's table in prose, and the comment above the reader
+    # restates it.  Both are compared with the line the check prints.
+    if pinned and check_pinned_table(fresh, path, verbose=verbose):
         return 1
     return 1 if stale else 0
 
