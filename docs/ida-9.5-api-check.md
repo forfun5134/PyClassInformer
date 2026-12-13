@@ -7235,7 +7235,14 @@ them was a wrong *explanation* rather than a wrong call.
      At the pinned SDK the table is **134** names: **123** functions renamed
      (**7** of them a member of an SDK class -- `tinfo_t.set_declalign`,
      `mba_t.inline_func`, `outctx_t.gen_func_header`, ...), **5** classes and
-     **6** overloads.  40 of the renames are in `ida_funcs` and 36 in
+     **6** overloads.  Round 251 put this sentence under the check it belongs
+     to: the same number is written in the comment above
+     `python_deprecations()` in the script, and that comment said **125** for
+     the twenty-one rounds between the one that wrote it and this one, because
+     its sentence is wrapped over two comment lines and a search for the phrase
+     does not find it.  `sdk_check.py`'s `check_pinned_table` now reads all
+     three places -- this one, the comment, and the line the `calls` check
+     prints -- and `counts` refuses when they disagree.  40 of the renames are in `ida_funcs` and 36 in
      `ida_frame` alone, which is where the kernel moved its address-taking
      forms.
 
