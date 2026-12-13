@@ -82,7 +82,16 @@ answers are not per database).
 * it holds a marker and a version -- `{"format": "pyclassinformer-options", "format_version": 1, "options": {…}}`
   -- so a reader can tell one of the plugin's files from another, and a key
   written by a later version is ignored by an older one instead of refusing the
-  whole file;
+  whole file.  Ignored is not *silent*: a key this version does not read is
+  named in one line, with the options that are read, and so is an answer that is
+  not `true` or `false` -- a hand-edited `"report_only": "yes"` is not a flag,
+  and the default it falls back to is *off*, which is the opposite of what the
+  file says:
+
+  ```
+  [PyClassInformer] Warning: the saved options in pci_options.json have a key this version does not read ('report_ony'), so it is not applied; the options are alldata, report_only, rtti, summary, verbose, exana, mvvm, mvcd, rnvm, rncd, annotate, pdbsyms, export_report, remember.
+  [PyClassInformer] Warning: the saved options in pci_options.json give 'report_only' the value 'yes', which is not true or false, so the default is used: report_only is off.
+  ```
 * a file that cannot be used -- broken JSON, another `format`, no `options`
   object, a file that cannot be read -- is one warning naming the path and the
   reason, and the dialog starts from the defaults.  A missing file says nothing:

@@ -205,6 +205,10 @@ tools instead of running the plugin, so they need no bootstrap.
   attributes, every option of the config appears in the form and in the README
   options table (and nothing else does), and the folder options go off when
   `ida_dirtree` is unavailable
+- the options file a person edits: a key this version does not read is said once
+  with the options that are read, and a value that is not `true` or `false` is
+  said with the answer used instead -- `"report_only": "yes"` is a read-only file
+  whose default is off, which is the opposite of what it says (round 244)
 - the export actions of the result list: the three entries, their labels and
   menu path, the context menu of the list, "nothing to export" without data,
   registering twice does not duplicate a menu entry, and that a registration

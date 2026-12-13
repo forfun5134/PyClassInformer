@@ -147,6 +147,40 @@ class pci_config(object):
             self.dirtree = False
 
 
+def _say_options_not_read(path, keys):
+    """One line for the option names this version does not read (round 244).
+
+    A key of a later version is still ignored rather than refused -- a newer
+    plugin's file must not stop an older one from starting, which is what the
+    README promises -- but it is no longer ignored *in silence*: a misspelled
+    ``report_only`` is the option that makes a run read-only, and a file that
+    says it while the plugin does not read it is a run that writes.
+    """
+    if not keys:
+        return
+    one = len(keys) == 1
+    print("[PyClassInformer] Warning: the saved options in {} have {} this "
+          "version does not read ({}), so {} not applied; the options are {}."
+          .format(path, "a key" if one else "keys",
+                  ", ".join(repr(key) for key in keys),
+                  "it is" if one else "they are", ", ".join(OPTIONS)))
+
+
+def _say_not_a_flag(path, name, value):
+    """One line for an option whose saved value is not true or false.
+
+    ``json`` reads ``true`` and ``false`` and nothing else, so ``"report_only":
+    "yes"`` -- what a person writes who is editing the file by hand -- used to be
+    dropped in silence, and the default of ``report_only`` is *off*: the file
+    said "read only" and the run wrote.  The line names the value and what is
+    used instead, which is the whole of what the plugin knows (round 244).
+    """
+    print("[PyClassInformer] Warning: the saved options in {} give {} the value "
+          "{!r}, which is not true or false, so the default is used: {} is {}."
+          .format(path, repr(name), value, name,
+                  "on" if getattr(pci_config, name, False) else "off"))
+
+
 def saved(path=None):
     """The options of the last run, or ``None`` when there are none.
 
@@ -184,11 +218,22 @@ def saved(path=None):
               "used (%s), so the defaults are used." % (path, reason))
         return None
     values = {}
+    unknown = []
+    not_a_flag = []
     for name, value in document["options"].items():
         # only what this version knows, and only as the type it has: a key
-        # written by a later version is ignored instead of refused
-        if name in OPTIONS and isinstance(value, bool):
+        # written by a later version is ignored instead of refused -- and said,
+        # because an option the file names and nothing applies is a setting the
+        # analyst believes in (round 244)
+        if name not in OPTIONS:
+            unknown.append(name)
+        elif not isinstance(value, bool):
+            not_a_flag.append(name)
+        else:
             values[name] = value
+    _say_options_not_read(path, unknown)
+    for name in not_a_flag:
+        _say_not_a_flag(path, name, document["options"][name])
     return pci_config(**values)
 
 
