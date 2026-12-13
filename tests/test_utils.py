@@ -1410,6 +1410,53 @@ class TestLibraryClasses(unittest.TestCase):
         self.assertTrue(checker.is_class_lib("_AFX_COLOR_STATE "))
         self.assertTrue(checker.is_class_lib("CWinApp"))
 
+    def test_an_empty_rule_names_no_class(self):
+        """``""`` is a prefix of every name and a pattern that matches them all.
+
+        The rules file is one a person edits, and one stray ``""`` in
+        ``startswith`` or ``regex`` made **every** class of a database library
+        code: the colours, the *Lib* column and the port file's ``library``
+        field all read that one answer.  The rule is dropped and the file is
+        named, like a broken regular expression is (round 241).
+        """
+        for key in ("startswith", "regex"):
+            checker, output = harness.capture_stdout(
+                self.libchk.lib_classes_checker_t, self._write({key: [""]}))
+            self.assertFalse(checker.is_class_lib("Dog"), key)
+            self.assertFalse(checker.is_class_lib("CWinApp"), key)
+            self.assertIn("an empty prefix or pattern names every class", output, key)
+            self.assertIn("is not used", output, key)
+
+    def test_an_empty_exact_rule_is_dropped_without_the_wider_claim(self):
+        """An empty ``=`` rule names the empty name, not every name."""
+        checker, output = harness.capture_stdout(
+            self.libchk.lib_classes_checker_t,
+            self._write({"=": ["", "CWinApp"]}))
+        self.assertTrue(checker.is_class_lib("CWinApp"))
+        self.assertIn("an empty rule names the empty name", output)
+        self.assertNotIn("names every class", output)
+
+    def test_a_key_nobody_reads_is_said_once(self):
+        """``"startwith"`` is not ``"startswith"``: the whole list did nothing.
+
+        The file's keys were read one by one and an unknown one was skipped in
+        silence, so a typed-wrong list disabled a rule the analyst believed in
+        (round 241).
+        """
+        checker, output = harness.capture_stdout(
+            self.libchk.lib_classes_checker_t,
+            self._write({"startwith": ["std::"], "=": ["CWinApp"]}))
+        self.assertIn("a key this plugin does not read ('startwith')", output)
+        self.assertIn("the keys are '=', 'startswith', 'regex'", output)
+        self.assertTrue(checker.is_class_lib("CWinApp"))
+        self.assertFalse(checker.is_class_lib("std::vector<int>"))
+
+    def test_the_rules_this_repository_ships_say_nothing(self):
+        """A file with no empty rule and no unknown key is read in silence."""
+        checker, output = harness.capture_stdout(self.libchk.lib_classes_checker_t)
+        self.assertEqual("", output)
+        self.assertTrue(checker.is_class_lib("std::vector<int>"))
+
     def test_the_default_rules_recognize_stl_and_mfc(self):
         checker = self.libchk.lib_classes_checker_t()
         self.assertTrue(checker.is_class_lib("std::vector<int>"))

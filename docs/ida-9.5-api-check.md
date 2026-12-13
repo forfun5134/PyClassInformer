@@ -2697,9 +2697,9 @@ them was a wrong *explanation* rather than a wrong call.
 
     On this tree, verbatim::
 
-        sentences: 143 in 15 files: 101 quoted whole, 25 partly, 17 with no twelve letters in a test (10 of them skeletons)
+        sentences: 146 in 15 files: 102 quoted whole, 27 partly, 17 with no twelve letters in a test (10 of them skeletons)
 
-    The 25 *partly* sentences are printed one per line with the window that is
+    The 27 *partly* sentences are printed one per line with the window that is
     in a test (``'ParsingtheRT'``, ``'thiscannotbe'``, ...), so a reader can see
     what was matched and judge it.  The 17 that no twelve letters of are in a
     test are the ones this round had to explain, and they split cleanly:

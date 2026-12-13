@@ -42,10 +42,22 @@ class lib_classes_checker_t(object):
             data = None
 
         if isinstance(data, dict):
+            # a key this plugin does not read is a rule nobody applies: a typo
+            # in ``"startswith"`` turned a whole list of prefixes into nothing,
+            # and nothing said so (round 241)
+            unknown = sorted(key for key in data if key not in self.lib_class_ptns)
+            if unknown:
+                print("[PyClassInformer] Warning: {} has {} this plugin does not "
+                      "read ({}), so the rules they hold are not used; the keys "
+                      "are {}.".format(
+                          rules,
+                          "a key" if len(unknown) == 1 else "keys",
+                          ", ".join(repr(key) for key in unknown),
+                          ", ".join(repr(key) for key in RULES)))
             for key in self.lib_class_ptns:
                 values = data.get(key)
                 if isinstance(values, list):
-                    self.lib_class_ptns[key] = [v for v in values if isinstance(v, str)]
+                    self.lib_class_ptns[key] = self._rules_of(values, key, rules)
 
         # a bad pattern must not break the detection of the other ones: the
         # regular expressions are compiled once, and a broken one is reported
@@ -55,6 +67,53 @@ class lib_classes_checker_t(object):
             except re.error as e:
                 print("[PyClassInformer] Warning: ignoring the class rule {!r} "
                       "({}).".format(pattern, e))
+
+    @staticmethod
+    def _rules_of(values, key, rules):
+        """The rules of one list that can name a class, and one line for the rest.
+
+        A rule that is empty or only white space names no class -- and in
+        ``startswith`` and ``regex`` it names *every* class, because an empty
+        prefix is a prefix of every name and an empty pattern matches at the
+        start of every name.  One stray ``""`` in the rules file therefore made
+        every class of a database library code: the colours, the *Lib* column and
+        the port file's ``library`` field all read that answer (round 241).  The
+        rule is dropped and the file is named, like a broken regular expression
+        is.
+        """
+        kept = []
+        dropped = []
+        for value in values:
+            if not isinstance(value, str):
+                continue
+            if not value.strip():
+                dropped.append(value)
+                continue
+            kept.append(value)
+        if dropped:
+            one = len(dropped) == 1
+            # only a prefix and a pattern name *every* class when empty: an
+            # empty exact rule names the empty name and nothing else.  The
+            # sentence says which of the two happened, and the tail is the same
+            # words every time so a reader can quote it (the sentences walk
+            # reads a run of twelve letters, and a message made only of values
+            # has none)
+            if key in ("startswith", "regex"):
+                print("[PyClassInformer] Warning: {} of the {} rules in {} {} "
+                      "not used: an empty prefix or pattern names every class "
+                      "of the database, so the rule is dropped and the rest of "
+                      "the file still works."
+                      .format("a rule" if one else "{} rules".format(len(dropped)),
+                              repr(key), rules,
+                              "is" if one else "are"))
+            else:
+                print("[PyClassInformer] Warning: {} of the {} rules in {} {} "
+                      "not used: an empty rule names the empty name and no "
+                      "class of this database."
+                      .format("a rule" if one else "{} rules".format(len(dropped)),
+                              repr(key), rules,
+                              "is" if one else "are"))
+        return kept
 
     def does_class_startwith(self, name, ptns):
         """True when one of the ``startswith`` rules is a prefix of ``name``."""
