@@ -162,7 +162,7 @@ CASES = (
          ["test_utils"]),
     # 14 -- the printed warnings, in both modules that cap them
     Case("`MAX_WARNINGS` in two modules", "MAX_WARNINGS 5",
-         [("pyclassinformer/pci_port.py", 153, "MAX_WARNINGS = 5",
+         [("pyclassinformer/pci_port.py", 244, "MAX_WARNINGS = 5",
            "MAX_WARNINGS = 2"),
           ("pyclassinformer/method_classifier.py", 214, "MAX_WARNINGS = 5",
            "MAX_WARNINGS = 2")],
@@ -275,7 +275,7 @@ EDGES = (
            "while i <= max_try and")],
          ["test_qtutils"]),
     Case("`MAX_WARNINGS` in two modules", "the fifth warning",
-         [("pyclassinformer/pci_port.py", 2254,
+         [("pyclassinformer/pci_port.py", 2345,
            'if counters["hierarchy_differs"] <= MAX_WARNINGS:',
            'if counters["hierarchy_differs"] < MAX_WARNINGS:')],
          ["test_port"]),

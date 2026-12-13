@@ -648,16 +648,16 @@ ACCOUNTED.update({
         "vocabularies that share it, kept apart by which function answers.",
     ("strings", "pyclassinformer/pci_port.py", "'class'"):
         "``class_path_kind()``'s answer for a name path that names a class, "
-        "which is what decides the two tiers of a match (pci_port.py:322, "
+        "which is what decides the two tiers of a match (pci_port.py:413, "
         ":500, :1692).",
     ("strings", "pyclassinformer/pci_port.py", "'other_signature'"):
-        "The verdict of ``_rename_verdict()`` (pci_port.py:2083-2104), the "
+        "The verdict of ``_rename_verdict()`` (pci_port.py:2174-2195), the "
         "counter of ``_failed()`` and the key of ``refusal_sentence()``: one "
         "word for one refusal, and the test that counts it holds all three "
         "(round 184: this row named a ``_verdict`` that no module has).",
     ("strings", "pyclassinformer/pci_port.py", "'renamed'"):
         "The verdict, the counter and the label of ``COUNTER_TEXT`` "
-        "(pci_port.py:2411) -- ``format_counters()`` prints the label, so the "
+        "(pci_port.py:2502) -- ``format_counters()`` prints the label, so the "
         "two are one word by test.",
     ("strings", "pyclassinformer_plugin.py", "'no qt'"):
         "``entries_not_drawn()``'s answer for a session with no Qt "

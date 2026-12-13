@@ -29,6 +29,7 @@ import unittest
 
 import harness
 import pyclassinformer.pci_port as pci_port
+import pyclassinformer.pci_report as pci_report
 
 KIND = pci_port.KIND
 
@@ -119,6 +120,96 @@ class TheFileThisPluginWrites(unittest.TestCase):
         self.assertTrue(document["vftables"], "the port file has no vftables")
 
 
+class TheKeysNobodyReads(unittest.TestCase):
+    """A key this version does not read is a field the analyst thought travelled.
+
+    The format is open in both directions, so an unknown key is *ignored* and
+    the file is applied (round 122) -- but it was ignored in silence, and a slot
+    whose ``"signature"`` is spelled ``"siganature"`` is a slot with no
+    signature, which is the one comparison that keeps a name off a slot that
+    holds another method (round 121).  One line per place now says which keys
+    were not read and which ones are (round 242).
+    """
+
+    def document_of_the_dog(self):
+        return json.loads(pci_port.build_document(
+            harness.quiet(harness.parse, harness.build(harness.SI_CLASSES)[0])))
+
+    def test_the_written_file_has_nothing_to_say(self):
+        self.assertEqual([], pci_port.keys_not_read(self.document_of_the_dog()))
+
+    def test_a_converted_report_has_nothing_to_say(self):
+        image, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        result = harness.quiet(harness.parse, image)
+        report = json.loads(pci_report.build_json(result))
+        document, why_not = pci_port.document_from_report(report)
+        self.assertEqual("", why_not)
+        self.assertEqual([], pci_port.keys_not_read(document))
+
+    def test_the_three_places_are_three_answers(self):
+        document = self.document_of_the_dog()
+        document["future_key"] = 1
+        document["vftables"][0]["later"] = 2
+        document["vftables"][0]["methods"][0]["siganature"] = "@UEAAXXZ"
+        self.assertEqual([("the port file", "file", ["future_key"]),
+                          ("vftable entry 0", "vftable", ["later"]),
+                          ("slot 0 of vftable entry 0", "slot", ["siganature"])],
+                         pci_port.keys_not_read(document))
+
+    def test_a_slot_key_is_said_and_the_file_is_still_applied(self):
+        """The typo does not cost the file: it costs the analyst a sentence."""
+        image, _expected = harness.build(harness.SI_CLASSES)
+        result = harness.quiet(harness.parse, image)
+        document = json.loads(pci_port.build_document(result))
+        slot = document["vftables"][0]["methods"][0]
+        slot["siganature"] = slot.pop("signature")
+        self.assertEqual("", pci_port.document_problem(document))
+        counters, out = harness.capture_stdout(pci_port.apply_document, document, result)
+        self.assertIn("slot 0 of vftable entry 0 has a key this version does not "
+                      "read ('siganature')", out)
+        self.assertIn("a slot carries name, method, signature", out)
+        # the file still matches: a typo costs a sentence, not the port
+        self.assertEqual(len(document["vftables"]), counters["vftables"])
+        self.assertEqual(0, counters["unmatched"])
+
+    def test_the_file_and_the_vftable_name_the_keys_they_do_read(self):
+        document = self.document_of_the_dog()
+        document["future_key"] = 1
+        document["vftables"][0]["later"] = 2
+        out = harness.capture_stdout(pci_port._say_keys_not_read, document)[1]
+        self.assertIn("the port file has a key this version does not read "
+                      "('future_key')", out)
+        self.assertIn("the file carries format, format_version, generated", out)
+        self.assertIn("vftable entry 0 has a key this version does not read "
+                      "('later')", out)
+        self.assertIn("a vftable carries class, mangled, comment", out)
+
+    def test_a_document_of_the_wrong_shape_is_not_a_crash(self):
+        """``apply_document()`` refuses these first; this reader must not raise.
+
+        ``keys_not_read()`` is the one part of the apply that looks at *every*
+        key of the document, so a caller that skipped the gate would meet the
+        first damaged entry here.  It answers "no keys to speak of" instead --
+        the same promise ``document_problem()`` makes for the fields (round 93).
+        """
+        for document in ([], {}, {"vftables": "Dog"}, {"vftables": ["Dog"]},
+                         {"vftables": [{"methods": "Dog"}]},
+                         {"vftables": [{"methods": ["Dog"]}]}):
+            self.assertEqual([], pci_port.keys_not_read(document), repr(document))
+            self.assertEqual(
+                "", harness.capture_stdout(pci_port._say_keys_not_read, document)[1],
+                repr(document))
+
+    def test_two_keys_in_one_place_are_one_line(self):
+        document = self.document_of_the_dog()
+        document["vftables"][0]["methods"][0]["a_key"] = 1
+        document["vftables"][0]["methods"][0]["another_key"] = 2
+        out = harness.capture_stdout(pci_port._say_keys_not_read, document)[1]
+        self.assertEqual(1, out.count("Warning:"), out)
+        self.assertIn("has 2 keys this version does not read", out)
+        self.assertIn("they are not applied", out)
+
+
 class AVersionIsNotAFlag(unittest.TestCase):
     """``True == 1``, and neither of the two version checks was guarded."""
 
@@ -143,7 +234,7 @@ class AVersionIsNotAFlag(unittest.TestCase):
         Round 180 wrote the rule twice (the options file and the port file) and
         the paragraph above claimed one place; round 194 made the claim true
         with an alias, ``is_a_version = pci_config.is_a_version``
-        (`pci_port.py:916`), and this test compared the two names with
+        (`pci_port.py:1007`), and this test compared the two names with
         ``assertIs``.
 
         Round 210 found that identity is not the claim that survives a reload.

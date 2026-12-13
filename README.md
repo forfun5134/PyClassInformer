@@ -1485,6 +1485,23 @@ A report that converts to such a file is refused with the same sentence, and a
 truncated, empty or binary file is a sentence too -- the menu action never ends
 in a traceback.
 
+**A key this version does not read** is a field you thought travelled, and it is
+no longer ignored in silence: the format is open in both directions (a field a
+later version adds is ignored, not refused, so an addition does not make every
+older copy refuse the file), but one line per place says which keys were not read
+and which ones that object carries:
+
+```
+[PyClassInformer] Warning: slot 0 of vftable entry 0 has a key this version does not read ('siganature'), so it is not applied; a slot carries name, method, signature, comment, repeatable and pure.
+```
+
+That matters for `signature` more than for anything else: it is the one thing
+that keeps a name off a slot this build gave to another method (a re-ordered
+overload, a method moved to a base class), so a misspelled `signature` used to be
+a safety check that was silently off. A vftable names its own keys in the same
+way, and so does the file as a whole; the document is still applied, because an
+extra key is not damage and the names are what you came for.
+
 A port file from **another architecture** is not refused (the class name and the
 slot count are still all the match needs), but it is said out loud before the
 plan: two databases of one build always have one architecture, so an x64 file
