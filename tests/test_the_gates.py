@@ -170,8 +170,8 @@ class TheGatesAsPrograms(unittest.TestCase):
         self.assertEqual(0, finished.returncode, finished.stderr[-400:])
         rows = [line for line in finished.stdout.splitlines()
                 if line.startswith("== row ")]
-        self.assertEqual(7, len(rows), finished.stdout[:400])
-        self.assertIn("== done: 7 rows.", finished.stdout)
+        self.assertEqual(8, len(rows), finished.stdout[:400])
+        self.assertIn("== done: 8 rows.", finished.stdout)
         self.assertNotIn("the probe itself failed", finished.stdout,
                          finished.stdout[:600])
         self.assertNotIn("Traceback", finished.stderr)

@@ -4737,11 +4737,15 @@ class TestTwoInstancesOfOneTemplate(unittest.TestCase):
     so the database carried the same class under two names.
     """
 
-    def _instances(self, names, methods=True):
-        """An image of ``names``, one vftable each, and a ctor candidate each."""
+    def _instances(self, names, methods=True, bases=None):
+        """An image of ``names``, one vftable each, and a ctor candidate each.
+
+        ``bases`` is ``{class name: [base names]}`` for the names that have one.
+        """
+        bases = bases or {}
         classes = []
         for name in names:
-            classes.append({"name": name, "bases": [], "vftables": [
+            classes.append({"name": name, "bases": bases.get(name, []), "vftables": [
                 {"offset": 0, "methods": [name + "::get"] if methods else []}]})
         img, expected = harness.build(classes, x64=True)
         by_class = {}
@@ -4833,6 +4837,63 @@ class TestTwoInstancesOfOneTemplate(unittest.TestCase):
         harness.quiet(mc.change_dir_of_vfuncs, paths, result, tree)
         self.assertIn("/classes/Box<int>/virtual methods", tree.dirs)
         self.assertIn("/classes/Box<char>/virtual methods", tree.dirs)
+
+
+    def test_an_instance_that_derives_from_an_instance_keeps_its_base(self):
+        """``Box<char> : Box<int>`` is an inheritance, short name or not."""
+        img, eas, result, paths = self._instances(["Box<int>", "Box<char>"],
+                                                  bases={"Box<char>": ["Box<int>"]})
+        import pyclassinformer.method_classifier as mc
+        self.assertEqual({"Box"}, mc.class_bases(paths, result)["Box<char>"])
+
+    def test_the_ctor_of_such_an_instance_is_named_after_the_instance(self):
+        """The round-237 failure: the chain was there, and the name was a guess."""
+        img, eas, result, paths = self._instances(["Box<int>", "Box<char>"],
+                                                  bases={"Box<char>": ["Box<int>"]})
+        import ida_name
+        import pyclassinformer.method_classifier as mc
+        derived = sorted(ea for ea, col in result.items()
+                         if col.name == "Box<char>")
+        base = [ea for ea, col in result.items() if col.name == "Box<int>"][0]
+        writer = img.add_function("sub_two_vftables", kind="dummy")
+        img._define_offset(writer + 4, sorted(derived)[0])
+        img._define_offset(writer + 12, base)
+        img._define_offset(writer + 20, sorted(derived)[0])
+        result = harness.quiet(harness.parse, img)
+        paths = mc.get_base_classes(result)
+        counters = {}
+        harness.quiet(mc.rename_vftable_ref_funcs, paths, result, counters)
+        self.assertEqual("Box<char>::possible_ctor_or_dtor",
+                         ida_name.get_name(writer))
+        self.assertNotIn("ctors_ambiguous", counters)
+
+    def test_a_class_is_not_its_own_base(self):
+        """The first entry of a path is the class; it is skipped by its name."""
+        img, expected = harness.build(harness.SI_CLASSES, x64=True)
+        result = harness.quiet(harness.parse, img)
+        import pyclassinformer.method_classifier as mc
+        bases = mc.class_bases(mc.get_base_classes(result), result)
+        self.assertEqual({"Animal"}, bases["Dog"])
+        self.assertEqual(set(), bases["Animal"])
+
+    def test_the_entry_that_is_the_class_is_the_whole_name_one(self):
+        """A base with the class's short name stays a base (round 237)."""
+        import pyclassinformer.method_classifier as mc
+
+        class Col(object):
+            def __init__(self, name):
+                self.name = name
+
+        class Bcd(object):
+            def __init__(self, name):
+                self.name = name
+
+        data = {1: Col("Box<char>"), 2: Col("Box<int>")}
+        paths = {1: [Bcd("Box<int>"), Bcd("Box<char>")],
+                 2: [Bcd("Box<int>")]}
+        self.assertEqual({"Box<char>": {"Box"}, "Box<int>": set()},
+                         {key: {b.split("<")[0] for b in value}
+                          for key, value in mc.class_bases(paths, data).items()})
 
     def test_a_name_two_classes_share_is_the_whole_name_in_the_prefix(self):
         """The two helpers, without an image: what a prefix is written from."""
