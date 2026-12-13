@@ -2773,6 +2773,93 @@ class TestTheControlVerdict(unittest.TestCase):
             status = sdk_check.check_controls(sdk_check.Sdk(root))
         self.assertEqual(status, 1)
         self.assertIn("has no pywraps/py_kernwin_askform.py", output.getvalue())
+class TestWhatInNothingIsMadeOf(unittest.TestCase):
+    """Round 250: the names nothing settles, counted by what they are.
+
+    The document used to say they were "the model's own private helpers, its own
+    records and knobs, its own database" -- four words for nine kinds of thing,
+    and one of them ("database") not a thing any tool could check.  The counts
+    come from the model's own syntax tree, and a name no rule claims is printed
+    rather than folded into the nearest kind.
+    """
+
+    def test_the_model_syntax_says_what_each_name_is(self):
+        kinds, members = sdk_check.model_shape()
+        self.assertEqual("record", kinds["ida_kernwin"]["MESSAGES"])
+        self.assertEqual("constant", kinds["ida_auto"]["WAIT_CALLS"])
+        self.assertEqual("class", kinds["image"]["Image"])
+        self.assertEqual("function", kinds["ida_name"]["_is_valid_name"])
+        self.assertIn("add_xref", members["Image"])
+
+    def test_a_name_no_rule_claims_is_said_to_be_unaccounted_for(self):
+        table = sdk_check.nothing_kinds(
+            [("surface", "nowhere_at_all", "ida_auto.py", "why")])
+        self.assertEqual(["nowhere_at_all"], table["NOT ACCOUNTED FOR"])
+
+    def test_each_kind_has_a_rule_that_gives_it(self):
+        """Every kind the line can print is one the rules really produce."""
+        rows = [("callable", "ida_name._is_valid_name", "ida_name.py", ""),
+                ("callable", "ida_typeinf.udm_t.__repr__", "ida_typeinf.py", ""),
+                ("surface", "MOCK_THING", "ida_kernwin.py", ""),
+                ("surface", "DISABLED", "ida_kernwin.py.Form", ""),
+                ("surface", "structstore", "structstore.py", ""),
+                ("surface", "Image", "image.py", ""),
+                ("surface", "get_by_tid", "structstore.py", ""),
+                ("surface", "MESSAGES", "ida_kernwin.py", ""),
+                ("surface", "WAIT_CALLS", "ida_auto.py", "")]
+        found = sdk_check.nothing_kinds(rows)
+        self.assertEqual(set(sdk_check.NOTHING_KINDS), set(found))
+        for kind in sdk_check.NOTHING_KINDS:
+            self.assertEqual(1, len(found[kind]), kind)
+
+    def test_the_printed_line_adds_up_to_the_rows(self):
+        """The line a reader trusts: the total, and the nine numbers under it.
+
+        The three checks are stubbed, because what this test is about is the
+        arithmetic of the line: an SDK that is not there would make every name
+        of the model unknown, and the rows would then say nothing about the
+        composition.
+        """
+        root = tempfile.mkdtemp(prefix="pci_nothing_")
+        self.addCleanup(shutil.rmtree, root, True)
+        sdk = sdk_check.Sdk(root)
+        #: `where` names the model's file and no line: a header-and-line
+        #: literal in `tests/` is read as a citation into the real SDK, and the
+        #: composition is decided by the name, not by where the name sits
+        rows = [("callable", "ida_name._is_valid_name", "ida_name.py", "why"),
+                ("callable", "ida_typeinf.udm_t.__repr__", "ida_typeinf.py",
+                 "why"),
+                ("surface", "MOCK_THING", "ida_kernwin.py", "why"),
+                ("surface", "DISABLED", "ida_kernwin.py.Form", "why"),
+                ("surface", "MESSAGES", "ida_kernwin.py", "why")]
+        table = sdk_check.nothing_kinds(rows)
+        self.assertEqual(len(rows), sum(len(names) for names in table.values()))
+        saved = (sdk_check.unknown_table, sdk_check.contents_settlement,
+                 sdk_check.unknown_rows)
+        sdk_check.unknown_table = lambda sdk: ["| a | b | c | d |", "| --- | --- | --- | --- |"] + [
+            "| `{0}` | {1} | {2} | {3} |".format(name, bucket, where, why)
+            for bucket, name, where, why in rows]
+        sdk_check.contents_settlement = lambda sdk: {}
+        sdk_check.unknown_rows = lambda sdk: rows
+        self.addCleanup(setattr, sdk_check, "unknown_table", saved[0])
+        self.addCleanup(setattr, sdk_check, "contents_settlement", saved[1])
+        self.addCleanup(setattr, sdk_check, "unknown_rows", saved[2])
+        doc = os.path.join(root, "inventory.md")
+        with open(doc, "w", encoding="utf-8") as handle:
+            handle.write(sdk_check.UNKNOWNS_BEGIN + " -->\n\n"
+                         + sdk_check.UNKNOWNS_END + "\n")
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            sdk_check.check_unknowns(sdk, path=doc)
+        line = [one for one in output.getvalue().split("\n")
+                if one.startswith("in nothing:")]
+        self.assertEqual(1, len(line), output.getvalue())
+        self.assertIn("in nothing: {0} names".format(len(rows)), line[0])
+        for kind in sdk_check.NOTHING_KINDS:
+            self.assertIn("%d %s" % (len(table.get(kind, [])), kind), line[0])
+        self.assertTrue(line[0].endswith("and 0 not accounted for"), line[0])
+
+
 class TestWhatTheApiContentsSettles(unittest.TestCase):
     """Round 248: a fourth place a name can be -- the SDK's own list of its API.
 
