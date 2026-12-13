@@ -5201,5 +5201,79 @@ class TestATemplateClassNameIsWritten(unittest.TestCase):
         self.assertIn("Box< int >::get would be stored with '_'", out)
 
 
+class TestANestedTemplateConstructor(unittest.TestCase):
+    """The class of a name is in front of its *last* ``::`` outside ``<>`` (round 239).
+
+    A constructor of a nested template is spelled
+    ``Box<std::pair<int,int>>::Box<std::pair<int,int>>(void)``, and the last
+    ``::`` in that text is the one inside ``std::pair``.  ``rpartition("::")``
+    cut there: the class was ``Box<std::pair<int,int>>::Box<std``, the method
+    ``pair<int,int>>``, and the kind ``member`` -- so the port file said the
+    class had a method called ``pair<int,int>>``, and the counter said "could
+    not be named here" where the fact is "the constructor of another class".
+    """
+
+    CTOR = "Box<std::pair<int,int>>::Box<std::pair<int,int>>(void)"
+    DTOR = "Box<std::pair<int,int>>::~Box<std::pair<int,int>>(void)"
+
+    def test_the_constructor_of_a_nested_template_is_a_constructor(self):
+        self.assertEqual(("Box<std::pair<int,int>>", "Box<std::pair<int,int>>",
+                          "ctor"), self.port().split_name(self.CTOR))
+        self.assertEqual(("Box<std::pair<int,int>>", "~Box<std::pair<int,int>>",
+                          "dtor"), self.port().split_name(self.DTOR))
+
+    def test_the_counter_says_constructor_and_not_could_not_be_named(self):
+        port = self.port()
+        self.assertEqual(("", "ctor"),
+                         port.destination_name("Base", "Box<std::pair<int,int>>",
+                                               self.CTOR))
+        # one counter word for both: a constructor and a destructor are refused
+        # for the same reason -- their name *is* the class's -- and the words
+        # are "constructor of another class" (`COUNTER_WORDS`)
+        self.assertEqual(("", "ctor"),
+                         port.destination_name("Base", "Box<std::pair<int,int>>",
+                                               self.DTOR))
+
+    def test_the_port_file_says_the_method_of_the_constructor(self):
+        """The ``method`` field of a slot is the method's name, not a fragment."""
+        import pyclassinformer.pci_port as pci_port
+        classes = [{"name": "Box<std::pair<int,int>>", "bases": [], "vftables": [
+            {"offset": 0, "methods": [self.CTOR]}]}]
+        img, _expected = harness.build(classes, x64=True, name_functions=True)
+        document = pci_port.collect(harness.quiet(harness.parse, img))
+        self.assertEqual(["Box<std::pair<int,int>>"],
+                         [slot["method"] for slot in document["vftables"][0]["methods"]])
+
+    def test_a_name_whose_brackets_do_not_balance_is_cut_as_before(self):
+        """A malformed name is no template: it keeps the cut it always had."""
+        self.assertEqual(("Dog", "speak", "member"),
+                         self.port().split_name("Dog::speak(A<int)"))
+        # and a name whose only ``::`` is inside its brackets has no method in
+        # it at all: it is a class name, and ``split_name`` answers ``other``
+        # instead of reading the scope of the template argument as a class
+        self.assertEqual(("", "", "other"),
+                         self.port().split_name("Box<std::pair<int,int>>"))
+        self.assertIsNone(self.port()._last_scope_cut("Box<std::pair<int,int>>"))
+        self.assertEqual(("", "", "other"), self.port().split_name("Box<::"))
+
+    def test_the_mangled_constructor_of_a_template_is_still_a_constructor(self):
+        """``??0?$Box@H@@``: the class cannot be rebuilt, the kind can."""
+        self.assertEqual(("", "", "ctor"), self.port().split_name("??0?$Box@H@@QAE@XZ"))
+
+    def test_the_plain_names_are_unchanged(self):
+        port = self.port()
+        self.assertEqual(("Dog", "Dog", "ctor"), port.split_name("Dog::Dog"))
+        self.assertEqual(("Dog", "~Dog", "dtor"), port.split_name("Dog::~Dog"))
+        self.assertEqual(("Box<int>", "Box<int>", "ctor"),
+                         port.split_name("Box<int>::Box<int>(void)"))
+        self.assertEqual(("Box<std::pair<int,int>>", "speak", "member"),
+                         port.split_name("Box<std::pair<int,int>>::speak(void)"))
+
+    @staticmethod
+    def port():
+        import pyclassinformer.pci_port as pci_port
+        return pci_port
+
+
 if __name__ == "__main__":
     unittest.main()

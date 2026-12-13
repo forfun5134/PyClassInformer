@@ -371,7 +371,8 @@ def split_name(name):
                              ("??0", "ctor"), ("??1", "dtor")):
             if name.startswith(prefix):
                 klass = _class_from_rest(name[len(prefix):])
-                return (klass, klass.split("::")[-1] if klass else "", kind)
+                return (klass, (_split_scopes(klass) or [""])[-1] if klass else "",
+                        kind)
         if name.startswith("??"):
             # ??_7 (a vftable) and the other special names are not methods
             return ("", "", "other")
@@ -388,7 +389,10 @@ def split_name(name):
         return (klass, method, "member")
 
     if "::" in name:
-        head, _, tail = name.rpartition("::")
+        cut = _last_scope_cut(name)
+        if cut is None:
+            return ("", "", "other")
+        head, tail = cut
         method = _method_from_tail(tail)
         words = head.split()
         klass = words[-1] if words else ""
@@ -398,7 +402,7 @@ def split_name(name):
         # method cannot have the name of its class; the other class's
         # constructor or destructor is a name this tool may not write (see
         # destination_name)
-        short = klass.split("::")[-1]
+        short = (_split_scopes(klass) or [""])[-1]
         if method == short:
             return (klass, method, "ctor")
         if method == "~" + short:
@@ -505,6 +509,27 @@ def _split_arguments(text):
             start = index + 1
     arguments.append(text[start:])
     return arguments
+
+
+def _last_scope_cut(text):
+    """``(the class, what follows its last ``::``)``, or ``None``.
+
+    The ``::`` is the one outside ``<>``: a constructor of a nested template is
+    spelled ``Box<std::pair<int,int>>::Box<std::pair<int,int>>(void)``, and the
+    last ``::`` *in the text* is the one inside ``std::pair`` -- a cut there
+    answered the class of the ``::``, not of the name (round 239).
+    """
+    parts = _split_scopes(text)
+    if parts is None:
+        # the brackets do not balance, so there is no template to read: the name
+        # is malformed and is cut where it always was, at its last ``::``.  What
+        # follows is refused as a name this tool cannot compose, which is the
+        # answer it had before this round too
+        head, _, tail = text.rpartition("::")
+        return (head, tail) if head and tail else None
+    if len(parts) <= 1:
+        return None
+    return ("::".join(parts[:-1]), parts[-1])
 
 
 def _is_one_part(part):

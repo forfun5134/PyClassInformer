@@ -143,7 +143,7 @@ class AVersionIsNotAFlag(unittest.TestCase):
         Round 180 wrote the rule twice (the options file and the port file) and
         the paragraph above claimed one place; round 194 made the claim true
         with an alias, ``is_a_version = pci_config.is_a_version``
-        (`pci_port.py:891`), and this test compared the two names with
+        (`pci_port.py:916`), and this test compared the two names with
         ``assertIs``.
 
         Round 210 found that identity is not the claim that survives a reload.
