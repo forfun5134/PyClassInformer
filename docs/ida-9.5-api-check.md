@@ -2466,7 +2466,7 @@ them was a wrong *explanation* rather than a wrong call.
     | 12 | the exports: JSON, CSV, text | three menu entries and three in the list's right-click menu | ``test_report`` | 7.1-7.4 |
     | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (317) | 9.1-9.51, 9.52-9.74 open |
     | 14 | the seven menu entries, the hotkey and the toolbar | the menu bar menu, ``Alt+Shift+L``, the toolbar | ``test_ui``, ``test_qtutils`` | 9.70-9.78 |
-    | 15 | every sentence the plugin says | the Output window | ``test_the_sentences`` (26), ``test_sentences_tool`` (25), items 65 and 69 | 8.1-8.13 |
+    | 15 | every sentence the plugin says | the Output window | ``test_the_sentences`` (26), ``test_sentences_tool`` (33), items 65 and 69 | 8.1-8.13 |
     | 16 | the IDA 9.5 layer itself: the 9.5 calls, the older ones, ARM/ARM64 | all of the above | ``test_ida_9_5_api``, ``test_ida_compat``, ``test_apidocs``, ``test_sdk_check`` | every row of §1-§9 |
 
     What the table made clear, and what did not need a change:
@@ -2733,6 +2733,19 @@ them was a wrong *explanation* rather than a wrong call.
     boundary, a wrapped test), and asserts that this document quotes the
     script's header line **verbatim**, so the numbers above cannot drift from
     the code.
+
+    **Round 254 read the second copy.**  The same six numbers were on the front
+    page in README's own words -- "the **112** ``print()``/``msg()`` sentences
+    ... 78 before, **89 now** ... twelve of them are format skeletons ... two
+    need a crafted binary" -- written by round 119 and compared with nothing:
+    the line above is held by a test, README's sentence was held by no one, and
+    it was 39 sentences out of date.  README now ends that paragraph with one
+    sentence of a fixed shape, and ``readme_stated()`` reads it back:
+    ``check_readme()`` compares its six numbers with the walk's on every
+    ``--check``, names both when they differ, and refuses a reworded sentence
+    rather than passing in silence (``TestTheNumbersOnTheFrontPage``).  A
+    stand-in repository with no README is not a fault -- there is nothing to
+    compare -- so the fixtures of ``tests/test_sentences_tool.py`` keep working.
 
     What the script does **not** claim:
 

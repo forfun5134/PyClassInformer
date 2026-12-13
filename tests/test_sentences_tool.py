@@ -271,11 +271,118 @@ class TestTheTwoModesOfTheCommand(unittest.TestCase):
         self.assertIn("has no words in any test and no reason", out)
 
 
+class TestTheNumbersOnTheFrontPage(unittest.TestCase):
+    """README's sentence, against the walk's six numbers (round 254).
+
+    The documentation quotes the walk twice: ``docs/ida-9.5-api-check.md`` holds
+    the ``sentences:`` header verbatim, and a test above compares the two, so
+    that copy cannot drift.  The front page had the same numbers in its own
+    words -- "the **112** print()/msg() sentences ... 78 before, **89 now** ...
+    twelve of them are format skeletons ... two need a crafted binary" -- and
+    nothing compared them: round 119 wrote that sentence and round 254 found it
+    still there beside 151 sentences, 107 quoted whole, 10 skeletons.  A copy of
+    a number that no check reads is a copy that is already wrong, only not yet.
+    """
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="pci_front_")
+        self.addCleanup(shutil.rmtree, self.root, True)
+        os.makedirs(os.path.join(self.root, "pyclassinformer"))
+        os.makedirs(os.path.join(self.root, "tests"))
+        with open(os.path.join(self.root, "pyclassinformer_plugin.py"), "w",
+                  encoding="utf-8") as handle:
+            handle.write("def run():\n"
+                         "    print('[PyClassInformer] the alpha value was refused')\n"
+                         "    print('[PyClassInformer] the beta value was reset')\n")
+        with open(os.path.join(self.root, "tests", "test_one.py"), "w",
+                  encoding="utf-8") as handle:
+            handle.write("import unittest\n\n\nclass T(unittest.TestCase):\n"
+                         "    def test_it(self):\n"
+                         "        self.assertIn('the alpha value was refused', out)\n")
+
+    def front_page(self, sentence):
+        """README holding ``sentence``, the shape the check reads filled in."""
+        with open(os.path.join(self.root, "README.md"), "w",
+                  encoding="utf-8") as handle:
+            handle.write("# A plugin\n\nThe walk is `tools/sentences.py`, and "
+                         + sentence + "\n")
+
+    def says(self, sentences, files, whole, partly, silent, skeletons):
+        """The sentence, wrapped the way README wraps it -- over two lines."""
+        return ("it states the numbers: **{}** sentences in **{}** files,\n"
+                "**{}** quoted whole, **{}** partly, and **{}** with no twelve "
+                "letters in a test (**{}** of them format skeletons)"
+                .format(sentences, files, whole, partly, silent, skeletons))
+
+    def check(self):
+        stream = io.StringIO()
+        with contextlib.redirect_stdout(stream):
+            status = sentences.check(self.root)
+        return status, stream.getvalue()
+
+    def front_page_check(self):
+        stream = io.StringIO()
+        with contextlib.redirect_stdout(stream):
+            status = sentences.check_readme(self.root)
+        return status, stream.getvalue()
+
+    def test_the_walks_own_numbers_are_the_ones_it_prints(self):
+        """The two copies start from one walk, so they cannot be told apart here."""
+        self.assertEqual((2, 1, 1, 0, 1, 0), sentences.numbers(self.root))
+
+    def test_a_front_page_that_says_them_passes(self):
+        self.front_page(self.says(2, 1, 1, 0, 1, 0))
+        status, out = self.front_page_check()
+        self.assertEqual(0, status, out)
+        self.assertIn("the six numbers of its sentence are the walk's", out)
+
+    def test_a_front_page_that_says_another_rounds_numbers_is_red(self):
+        """The sentence round 119 wrote: six figures that stopped being true."""
+        self.front_page(self.says(112, 1, 89, 0, 23, 12))
+        status, out = self.front_page_check()
+        self.assertEqual(1, status, out)
+        self.assertIn("it says 112 sentences in 1 files, 89 whole, 0 partly, "
+                      "23 explained (12 skeletons); the walk says 2 1 1 0 1 0",
+                      out)
+
+    def test_one_number_off_is_enough(self):
+        """A sentence of true words and one stale figure is still wrong."""
+        self.front_page(self.says(2, 1, 1, 0, 1, 7))
+        status, out = self.front_page_check()
+        self.assertEqual(1, status, out)
+        self.assertIn("the walk says 2 1 1 0 1 0", out)
+
+    def test_a_reworded_sentence_is_red_rather_than_silent(self):
+        """The numbers were taken out of the sentence and put nowhere."""
+        self.front_page("it states how many sentences there are")
+        status, out = self.front_page_check()
+        self.assertEqual(1, status, out)
+        self.assertIn("no sentence of the shape this check reads", out)
+
+    def test_a_stand_in_without_a_front_page_is_not_a_fault(self):
+        """The fixtures of this file have no README, and that is not a fault."""
+        status, out = self.front_page_check()
+        self.assertEqual(0, status, out)
+        self.assertNotIn("readme:", out)
+
 class TestThisRepository(unittest.TestCase):
     """The walk on the real tree, and the numbers the documentation quotes."""
 
     def test_every_sentence_is_accounted_for(self):
         self.assertEqual(0, sentences.check(ROOT))
+
+    def test_the_check_prints_the_front_page_line(self):
+        """``--check`` is where this is met: the numbers are part of its answer."""
+        stream = io.StringIO()
+        with contextlib.redirect_stdout(stream):
+            status = sentences.check(ROOT)
+        out = stream.getvalue()
+        self.assertEqual(0, status, out)
+        self.assertIn("readme: the six numbers of its sentence are the walk's", out)
+
+    def test_the_front_page_states_the_walks_numbers(self):
+        """The second copy, in README's own words: the six numbers, or red."""
+        self.assertEqual(sentences.numbers(ROOT), sentences.readme_stated(ROOT))
 
     def test_the_documentation_quotes_the_walk(self):
         """The header line is in the document verbatim, so it cannot drift."""

@@ -68,8 +68,11 @@ ROOT = os.path.dirname(HERE)
 #: given a starred tuple, or a `%` whose right-hand side is a name (a tuple the
 #: walk does not follow to its assignment).  40 -- 39 of the second kind and one
 #: of the first -- and a number that changes when the code does, which is the
-#: point of holding it.
-UNCANNOT_COUNT = 88
+#: point of holding it.  Round 254's two are the first kind: the messages that
+#: hold README's six numbers to the walk's are printed from a starred tuple,
+#: ``.format(*(stated + wanted))``, because six named arguments for a sentence
+#: that is one line are worse than the blind spot.
+UNCANNOT_COUNT = 90
 
 #: A name a ``getattr()`` probe asks the model for and the model deliberately
 #: keeps elsewhere.  The model's ``ida_idaapi`` has no ``IDA_SDK_VERSION``: the
@@ -762,7 +765,7 @@ class TestThePlaceholders(unittest.TestCase):
         self.assertEqual([], self.problems,
                          "a template nothing fills: " + repr(self.problems[:4]))
 
-    def test_the_templates_it_cannot_count_are_eighty_eight(self):
+    def test_the_templates_it_cannot_count_are_the_ones_named(self):
         """The blind spot is named, counted, and each one is a template.
 
         A `%` whose right-hand side is a name is a tuple the walk does not
@@ -771,7 +774,9 @@ class TestThePlaceholders(unittest.TestCase):
         number is held here so that a new blind spot is a red test rather than
         a silence, and every line it names really is a template -- round 249
         added the 88th by writing the SWIG directive `%template(...)` inside a
-        docstring, which the walk reads as a template like any other.
+        docstring, which the walk reads as a template like any other, and round
+        254 the 89th and 90th with the two messages that compare README's
+        numbers with the walk's.
         """
         skipped = uncounted(self.sources)
         self.assertEqual(UNCANNOT_COUNT, len(skipped), skipped[:6])
