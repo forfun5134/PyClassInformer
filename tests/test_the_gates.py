@@ -32,6 +32,7 @@ import sys
 import tempfile
 import unittest
 
+import bounds_check
 import inventory_check
 import rows_check
 import tables_check
@@ -464,6 +465,166 @@ class TheCommandsNoTestRan(unittest.TestCase):
         for index, tag in enumerate(("§1 not implemented", "§5 hard-coded",
                                      "§6 doubtful", "§13 unknown", "citations:")):
             self.assertTrue(lines[index].startswith(tag), lines[index])
+
+
+class TheMachineThatMovesTheNumber(unittest.TestCase):
+    """``_run``: copy the tree, move one line, run the tests, answer (round 258).
+
+    ``check`` reads the table and ``sites``/``edges`` are run by hand; between
+    them sits the only part of the file that touches a real test suite --
+    ``_run`` -- and nothing had run it.  A gate whose machine always answers
+    "killed" is a gate every mutation passes: it would print 25 of 25 and be
+    wrong about all of them, so the survives direction matters as much as the
+    killed one, and so does the copy: an edit that leaks into the tree under
+    test would be written back, once per case.
+    """
+
+    def setUp(self):
+        self.directory = tempfile.mkdtemp(prefix="bounds_tree_")
+        self.addCleanup(shutil.rmtree, self.directory, True)
+        self.root = os.path.join(self.directory, "tree")
+        os.makedirs(os.path.join(self.root, "pyclassinformer"))
+        os.makedirs(os.path.join(self.root, "tests"))
+        self.write("pyclassinformer/sample.py",
+                   'LIMIT = 240\nNAME = "sample"\n\n\ndef clamp(n):\n'
+                   "    return min(n, LIMIT)\n")
+        self.write("tests/test_sample.py",
+                   "import os\nimport sys\nimport unittest\n\n"
+                   "sys.path.insert(0, os.path.dirname(os.path.dirname(\n"
+                   "    os.path.abspath(__file__))))\n\n"
+                   "from pyclassinformer import sample\n\n\n"
+                   "class TestSample(unittest.TestCase):\n"
+                   "    def test_the_limit(self):\n"
+                   "        self.assertEqual(240, sample.LIMIT)\n")
+
+    def write(self, relative, text):
+        with open(os.path.join(self.root, relative), "w",
+                  encoding="utf-8") as handle:
+            handle.write(text)
+
+    def read(self, relative):
+        with open(os.path.join(self.root, relative), encoding="utf-8") as handle:
+            return handle.read()
+
+    def case(self, edits, expect="killed", title="the limit"):
+        return bounds_check.Case("`LIMIT`", title, edits, ["test_sample"],
+                                 expect=expect)
+
+    def test_a_mutation_a_test_notices_is_killed(self):
+        actual, failed = bounds_check._run(self.root, self.case([
+            ("pyclassinformer/sample.py", 1, "LIMIT = 240", "LIMIT = 200")]))
+        self.assertEqual("killed", actual)
+        self.assertIn("FAIL:", failed[0])
+
+    def test_a_mutation_no_test_notices_survives(self):
+        """The direction that turns a gate into a rubber stamp."""
+        actual, failed = bounds_check._run(self.root, self.case([
+            ("pyclassinformer/sample.py", 2, 'NAME = "sample"', 'NAME = "other"')]))
+        self.assertEqual("survives", actual)
+        self.assertEqual([], failed)
+
+    def test_the_mutation_is_in_a_copy_and_not_in_the_tree(self):
+        bounds_check._run(self.root, self.case([
+            ("pyclassinformer/sample.py", 1, "LIMIT = 240", "LIMIT = 200")]))
+        self.assertIn("LIMIT = 240", self.read("pyclassinformer/sample.py"))
+
+    def test_the_purge_walks_into_the_folders(self):
+        """A stale .pyc of the same size is an edit nobody sees."""
+        cached = os.path.join(self.root, "pyclassinformer", "__pycache__")
+        os.makedirs(cached)
+        with open(os.path.join(cached, "sample.cpython-312.pyc"), "w",
+                  encoding="utf-8") as handle:
+            handle.write("stale")
+        bounds_check._purge(self.root)
+        self.assertFalse(os.path.exists(cached))
+        self.assertTrue(os.path.exists(
+            os.path.join(self.root, "pyclassinformer", "sample.py")))
+
+
+class TheCommandsThatMoveIt(unittest.TestCase):
+    """``run``, ``edges`` and ``sites``: what they print, and what they exit.
+
+    The machine is stubbed here -- each case would otherwise be a copy of this
+    checkout and a real suite run -- so what is under test is the reporting:
+    the three words a table's row can be, the count of the ones that agree, the
+    line that names the row a disagreement belongs to, and ``--only``.
+    """
+
+    def setUp(self):
+        self.cases, self.edges = bounds_check.CASES, bounds_check.EDGES
+        self.problems, self.machine = bounds_check.problems, bounds_check._run
+
+    def tearDown(self):
+        bounds_check.CASES, bounds_check.EDGES = self.cases, self.edges
+        bounds_check.problems, bounds_check._run = self.problems, self.machine
+
+    def case(self, expect="killed", title="the limit", why="a test reads it",
+             edits=(("pyclassinformer/sample.py", 1, "LIMIT = 240",
+                     "LIMIT = 200"),)):
+        return bounds_check.Case("`LIMIT`", title, list(edits), ["test_sample"],
+                                 expect=expect, why=why)
+
+    def command(self, argv, answers):
+        """``(exit code, what it printed)`` with the machine answering ``answers``."""
+        bounds_check.problems = lambda root=None: []
+        left = list(answers)
+        bounds_check._run = lambda root, case: left.pop(0)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            value = bounds_check.main(argv + ["--root", REPO])
+        return value, out.getvalue()
+
+    def test_a_killed_case_agrees_and_the_line_names_its_test(self):
+        bounds_check.CASES = (self.case(),)
+        value, out = self.command(["run"], [("killed", ["FAIL: test_the_limit"])])
+        self.assertEqual(0, value, out)
+        self.assertIn("the limit", out)
+        self.assertIn("    FAIL: test_the_limit", out)
+        self.assertIn("1 of 1 agree with their row", out)
+
+    def test_a_case_that_survives_names_the_row_it_disagrees_with(self):
+        bounds_check.CASES = (self.case(),)
+        value, out = self.command(["run"], [("survives", [])])
+        self.assertEqual(1, value, out)
+        self.assertIn("the row says killed -- a test reads it", out)
+        self.assertIn("0 of 1 agree with their row", out)
+
+    def test_an_edge_that_changes_nothing_prints_its_reason(self):
+        bounds_check.EDGES = (self.case(expect="same", why="the same byte"),)
+        value, out = self.command(["edges"], [("survives", [])])
+        self.assertEqual(0, value, out)
+        self.assertIn("-- the same byte", out)
+        self.assertIn("1 of 1 agree with their row", out)
+
+    def test_an_edge_a_test_kills_is_a_disagreement(self):
+        bounds_check.EDGES = (self.case(expect="same", why="the same byte"),)
+        value, out = self.command(["edges"], [("killed", ["FAIL: x"])])
+        self.assertEqual(1, value, out)
+        self.assertIn("the row says the same -- the same byte", out)
+
+    def test_only_runs_the_cases_whose_title_holds_it(self):
+        bounds_check.CASES = (self.case(), self.case(title="another one"))
+        value, out = self.command(["run", "--only", "limit"], [("killed", [])])
+        self.assertEqual(0, value, out)
+        self.assertIn("1 of 1 agree with their row", out)
+        self.assertNotIn("another one", out)
+
+    def test_sites_moves_one_edit_at_a_time_and_counts_the_ones_nobody_sees(self):
+        """A row with two sites is two claims; the first to break hides the rest."""
+        bounds_check.CASES = (self.case(edits=(
+            ("pyclassinformer/sample.py", 1, "LIMIT = 240", "LIMIT = 200"),
+            ("pyclassinformer/sample.py", 2, 'NAME = "sample"',
+             'NAME = "other"'))),)
+        value, out = self.command(["sites"], [("killed", ["FAIL: a"]),
+                                              ("survives", [])])
+        self.assertEqual(1, value, out)
+        self.assertIn("2 sites of multi-site rows, 1 a test sees", out)
+
+    def test_a_single_site_row_is_not_a_site_to_move(self):
+        bounds_check.CASES = (self.case(),)
+        value, out = self.command(["sites"], [])
+        self.assertEqual(0, value, out)
+        self.assertIn("0 sites of multi-site rows, 0 a test sees", out)
 
 
 if __name__ == "__main__":

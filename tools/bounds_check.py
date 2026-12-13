@@ -493,10 +493,16 @@ def main(argv=None):
         agrees = actual == wanted
         wrong += 0 if agrees else 1
         ran += 1
-        print("%-28s %-8s %s" % (case.title, actual,
-                                 ("-- " + case.why) if case.expect == "same"
-                                 else ("" if agrees else "the row says %s -- %s"
-                                       % (case.expect, case.why))))
+        if case.expect == "same":
+            #: An edge is the one row that moves nothing, so its line reads
+            #: "-- why" whether or not the copy was the same.  A test that kills
+            #: it used to print that same line, and only the count said so.
+            note = ("-- " + case.why) if agrees else \
+                   "the row says the same -- " + case.why
+        else:
+            note = "" if agrees else "the row says %s -- %s" % (case.expect,
+                                                                case.why)
+        print("%-28s %-8s %s" % (case.title, actual, note))
         if failed:
             print("    " + failed[0][:100])
     print("%d of %d agree with their row" % (ran - wrong, ran))
