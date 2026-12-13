@@ -1143,7 +1143,7 @@ class TestTheTestsEachRoundStates(Walked):
         with contextlib.redirect_stdout(out):
             value = inventory_check.check_round_claims()
         self.assertEqual(0, value, out.getvalue())
-        self.assertIn("10 rounds state how many tests they added, 10 with the "
+        self.assertIn("11 rounds state how many tests they added, 11 with the "
                       "number", out.getvalue())
 
 
@@ -1330,6 +1330,13 @@ class TestTheLinesTheFourListsCite(Walked):
         self.assertEqual(1, value, out)
         self.assertIn("§1 writes " + self.FILE + ":3, which is blank", out)
 
+    def test_a_range_that_does_not_start_in_the_definition_is_red(self):
+        """§1 cites ranges too, and a range is a promise about both ends."""
+        value, out = self.check(self.doc(self.FILE + ":8-9"))
+        self.assertEqual(1, value, out)
+        self.assertIn("§1 writes alpha() at " + self.FILE + ":8-9, and it is at "
+                      "4-5", out)
+
     def test_a_citation_of_the_sdk_is_not_this_walks_question(self):
         """An SDK header is `tools/sdk_check.py`'s line to read."""
         value, out = self.check(self.doc("kernwin.hpp:7462"))
@@ -1368,6 +1375,16 @@ class TestTheLinesTheFourListsCite(Walked):
         self.assertIn("§13 unknown: 174 names -- 78 callables, 90 surface names, "
                       "6 constants, and the three add up (yes)", lines[3])
         self.assertIn("citations: 102 lines cited by the three lists", lines[4])
+
+    def test_a_document_without_the_arithmetic_says_so(self):
+        """The fourth line is a sentence to read; a missing one is a line that
+        says it is missing, not a crash and not a zero."""
+        self.write("docs/inventory.md", self.doc())
+        lines = inventory_check.four_lists(self.root)
+        self.assertTrue(lines[3].startswith("§13 unknown: the sentence with its "
+                                            "arithmetic is not in the document"),
+                        lines[3])
+        self.assertIn("nothing to read", lines[3])
 
     def test_a_relative_citation_belongs_to_the_module_named_before_it(self):
         """A line number with no file belongs to the file named before it."""
