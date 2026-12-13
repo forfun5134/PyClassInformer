@@ -65,6 +65,7 @@ import argparse
 import ast
 import json
 import os
+import re
 import sys
 import tokenize
 
@@ -877,6 +878,120 @@ def render(root=None):
     return "\n".join(out)
 
 
+#: The section of the document whose table counts the tests, and the row of it
+#: that does: ``| tests | 1560 | 1565 | ... |`` under ``| Figure | Round 163 |``.
+SEVEN = "## 7. What this did to the numbers"
+#: "Round 189's twenty-one are six in ..." and "the eleven tests of round 193 and
+#: the two of this one are the 1838" are the two shapes the prose states a
+#: round's test count in.  The number is a claim about the table above it, and
+#: nothing compared the two until round 252: round 189's paragraph said nineteen
+#: where the column grew by 21, and round 193's said ten where it grew by 11
+#: (twelve tests added, one removed).  Measured at round 188's, 189's, 190's,
+#: 192's, 193's and 194's own commits, the suite was 1750, 1771, 1791, 1825,
+#: 1836 and 1838: the column was right and the sentence was not.
+PROSE_ROUND = re.compile(r"Round (\d+)'s ([A-Za-z0-9-]+)")
+PROSE_TESTS_OF = re.compile(r"the ([A-Za-z0-9-]+) tests of round (\d+)")
+#: the numbers the prose spells, up to the most a round has added
+SPELLED = {
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
+    "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
+    "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16,
+    "seventeen": 17, "eighteen": 18, "nineteen": 19, "twenty": 20,
+    "thirty": 30, "forty": 40,
+}
+#: how many rounds the prose must state in a shape this check reads, so that a
+#: round that rewords the sentence says so instead of leaving silently
+FEWEST_CLAIMS = 8
+
+
+def spelled_number(word):
+    """``nineteen``, ``twenty-one``, ``34`` -- a number as a sentence writes it."""
+    word = word.strip().lower()
+    if word.isdigit():
+        return int(word)
+    if word in SPELLED:
+        return SPELLED[word]
+    tens, _, ones = word.partition("-")
+    if tens in SPELLED and ones in SPELLED:
+        return SPELLED[tens] + SPELLED[ones]
+    return None
+
+
+def tests_by_round(text):
+    """``{round: tests}``: the tests row of §7, under its own header."""
+    if SEVEN not in text:
+        return {}
+    section = text[text.index(SEVEN):].split("\n## ")[0]
+    table = [line for line in section.split("\n") if line.startswith("| ")]
+    if not table:
+        return {}
+    header = [cell.strip() for cell in table[0].strip().strip("|").split("|")]
+    row = [line for line in table if line.startswith("| tests |")]
+    if not row:
+        return {}
+    values = [cell.strip() for cell in row[0].strip().strip("|").split("|")][1:]
+    counts = {}
+    for name, value in zip(header[1:], values):
+        match = re.fullmatch(r"Round (\d+)", name)
+        if match and value.isdigit():
+            counts[int(match.group(1))] = int(value)
+    return counts
+
+
+def round_claims(text):
+    """``[(round, the tests it says it added, the phrase)]`` -- §7's prose.
+
+    Only that section is read: the sentences of §8 and later describe the rule
+    and quote a round's count as an example, and an example is not a claim about
+    the table.
+    """
+    if SEVEN in text:
+        text = text[text.index(SEVEN):].split("\n## ")[0]
+    claims = []
+    for match in PROSE_ROUND.finditer(text):
+        number = spelled_number(match.group(2))
+        if number is not None:
+            claims.append((int(match.group(1)), number, match.group(0)))
+    for match in PROSE_TESTS_OF.finditer(text):
+        number = spelled_number(match.group(1))
+        if number is not None:
+            claims.append((int(match.group(2)), number, match.group(0)))
+    return claims
+
+
+def check_round_claims(root=None, verbose=False):
+    """Does each round's paragraph state the growth §7's column measured? 0 or 1."""
+    text = document(os.path.join(root or REPO, "docs", "inventory.md"))
+    counts = tests_by_round(text)
+    if not counts:
+        #: a document without §7's table has no column for a sentence to agree
+        #: with; the table itself is what the other tests of the file read
+        return 0
+    compared, wrong = 0, []
+    for number, claimed, phrase in round_claims(text):
+        if number not in counts or (number - 1) not in counts:
+            continue
+        compared += 1
+        grew = counts[number] - counts[number - 1]
+        if grew != claimed:
+            wrong.append((number, claimed, grew, phrase))
+    for number, claimed, grew, phrase in wrong:
+        print("  ? round {}'s paragraph says {} tests, §7's column grew by {} "
+              "({})".format(number, claimed, grew, phrase))
+    print("prose: {} round{} state how many tests they added, {} with the "
+          "number the column grew by".format(compared, "" if compared == 1 else "s",
+                                             compared - len(wrong)))
+    if compared < FEWEST_CLAIMS:
+        print("  ! the prose states {} round's test counts and this check "
+              "reads the sentence: a paragraph that words it differently is a "
+              "round nothing compares".format(compared))
+        return 1
+    if wrong and verbose:
+        print("      the table: {}".format(
+            ", ".join("round {} {}".format(n, counts[n]) for n, _c, _g, _p in wrong)))
+    return 1 if wrong else 0
+
+
 def check(root=None, verbose=False):
     """Every finding accounted for, every reason a sentence.  0 or 1."""
     found = findings(root)
@@ -898,7 +1013,10 @@ def check(root=None, verbose=False):
           "%d without a sentence, %d removals not stated"
           % (len(found), len(ACCOUNTED), len(unaccounted), len(stale),
              len(thin), len(removed)))
-    return 0 if not (unaccounted or stale or thin or removed) else 1
+    # The prose after §7 says what each round added, and the table above it
+    # measured it: the two disagreed twice and nothing read the sentence.
+    prose = check_round_claims(root, verbose)
+    return 0 if not (unaccounted or stale or thin or removed) and not prose else 1
 
 
 def summary(root=None):
