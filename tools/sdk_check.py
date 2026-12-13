@@ -4266,6 +4266,102 @@ def nothing_kinds(rows):
     return table
 
 
+#: §13 of `docs/inventory.md` states in two hand-written tables what the two
+#: lines `unknowns` prints say: the five ways the SDK names a name the model has,
+#: and the nine kinds of thing "in nothing" is made of.  §9, §10 and §12's tables
+#: are written by `--update`; these two are not, and nothing compared them with
+#: the lines until round 253 -- which is how the composition table could have
+#: said 20 members of the model's own classes while the line said something else.
+CONTENTS_HEAD = "| How the SDK names it | How many | What it says |"
+NOTHING_HEAD = "| What the name is | How many | One of them |"
+#: one row of either table: the phrase, the count in bold, then the explanation
+TABLE_ROW = re.compile(r"^\| ([^|]+) \| \*\*(\d+)\*\* \|")
+#: the words each contents kind is written with in the document, which phrases
+#: some of them its own way ("by the SDK's own code using the class as the model
+#: does" is what the line calls ``uses``)
+CONTENTS_MARK = {
+    "own": "on the class the model has it in",
+    "base": "on the public base of a private class",
+    "elsewhere": "on another class of the module",
+    "vector": "on the `qvector` instantiation",
+    "uses": "own code using",
+}
+
+
+def documented_table(text, head):
+    """``[(phrase, count)]`` -- the rows of the table under ``head``, or ``[]``."""
+    if head not in text:
+        return []
+    block = text[text.index(head):].split("\n\n")[0]
+    rows = []
+    for line in block.split("\n"):
+        match = TABLE_ROW.match(line)
+        if match:
+            rows.append((match.group(1).strip(), int(match.group(2))))
+    return rows
+
+
+def contents_table_problems(text, kinds, composition):
+    """``[(where, the document's number, the line's number)]`` -- §13's drift.
+
+    ``kinds`` is the ``Counter`` of ``contents_settlement()``'s kinds and
+    ``composition`` the ``{kind: [names]}`` of ``nothing_kinds()``.  A row the
+    document does not have is a row nothing compares any more, so it is a
+    problem too, and it says so with ``None`` for the document's number.
+    """
+    problems = []
+    contents = documented_table(text, CONTENTS_HEAD)
+    for kind, mark in CONTENTS_MARK.items():
+        rows = [count for phrase, count in contents if mark in phrase]
+        if len(rows) != 1:
+            problems.append(("contents " + kind, None, kinds.get(kind, 0)))
+        elif rows[0] != kinds.get(kind, 0):
+            problems.append(("contents " + kind, rows[0], kinds.get(kind, 0)))
+    nothing = documented_table(text, NOTHING_HEAD)
+    for kind in NOTHING_KINDS:
+        rows = [count for phrase, count in nothing if phrase == kind]
+        wanted = len(composition.get(kind, []))
+        if len(rows) != 1:
+            problems.append((kind, None, wanted))
+        elif rows[0] != wanted:
+            problems.append((kind, rows[0], wanted))
+    return problems
+
+
+def check_contents_tables(sdk, path=None, verbose=False):
+    """Does §13's prose state the numbers the two lines print?  0 or 1."""
+    text = read_text(path or UNKNOWNS_DOC)
+    if CONTENTS_HEAD not in text and NOTHING_HEAD not in text:
+        #: a document with no §13 has no table for a line to be compared with --
+        #: the caller may be a test that only has the block of names.  A document
+        #: that has one of the two tables must have both, and that is a problem.
+        return 0
+    settled = contents_settlement(sdk)
+    kinds = collections.Counter(kind for kind, _sentence in settled.values())
+    left = [row for row in unknown_rows(sdk) if row[1] not in settled]
+    problems = contents_table_problems(text, kinds, nothing_kinds(left))
+    for where, theirs, line in problems:
+        if theirs is None:
+            print("  ! the document has no row for %s (§13); the line says %d"
+                  % (where, line))
+        else:
+            print("  ! §13 says %d for %s, the line says %d" % (theirs, where, line))
+    #: no ``contents:`` prefix -- `counts` compares every line with that prefix
+    #: against the block in the API check, and this line is about §13 of the
+    #: inventory, not about that document
+    print("§13: the two tables quote the numbers the lines print: %d rows, %d "
+          "with a number they do not"
+          % (len(CONTENTS_MARK) + len(NOTHING_KINDS), len(problems)))
+    if verbose:
+        print("      contents: {}".format(", ".join(
+            "{} {}".format(kind, kinds.get(kind, 0)) for kind in CONTENTS_MARK)))
+        composition = nothing_kinds(left)
+        print("      in nothing: {}".format(", ".join(
+            "{} {}".format(len(composition.get(kind, [])), kind)
+            for kind in NOTHING_KINDS)))
+    return 1 if problems else 0
+
+
 def check_unknowns(sdk, verbose=False, update=False, path=None):
     """Print, and hold, the one list of everything still unknown.
 
@@ -4327,6 +4423,8 @@ def check_unknowns(sdk, verbose=False, update=False, path=None):
     if verbose:
         for row in fresh:
             print("  " + row)
+    if check_contents_tables(sdk, path, verbose):
+        status = 1
     return status
 
 

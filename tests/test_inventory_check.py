@@ -339,7 +339,7 @@ class TestTheAnswers(Walked):
             def nothing():
                 pass
             """)
-        value, out = self.quiet(lambda: inventory_check.check(self.root))
+        value, out = self.quiet(lambda: inventory_check.check(self.root, duplicates=False))
         self.assertEqual(1, value)
         self.assertIn("not on the list", out)
 
@@ -348,7 +348,7 @@ class TestTheAnswers(Walked):
             ("bodies", "pyclassinformer/sample.py", "gone"):
                 "This sentence is long enough to be a sentence, and it ends.",
         }
-        value, out = self.quiet(lambda: inventory_check.check(self.root))
+        value, out = self.quiet(lambda: inventory_check.check(self.root, duplicates=False))
         self.assertEqual(1, value)
         self.assertIn("stale", out)
 
@@ -360,7 +360,7 @@ class TestTheAnswers(Walked):
         inventory_check.ACCOUNTED = {
             ("bodies", "pyclassinformer/sample.py", "nothing"): "fine.",
         }
-        value, out = self.quiet(lambda: inventory_check.check(self.root))
+        value, out = self.quiet(lambda: inventory_check.check(self.root, duplicates=False))
         self.assertEqual(1, value)
         self.assertIn("not a sentence", out)
 
@@ -373,13 +373,13 @@ class TestTheAnswers(Walked):
             ("bodies", "pyclassinformer/sample.py", "nothing"):
                 "A sentence long enough, and it never ends",
         }
-        value, _out = self.quiet(lambda: inventory_check.check(self.root))
+        value, _out = self.quiet(lambda: inventory_check.check(self.root, duplicates=False))
         self.assertEqual(1, value)
 
     def test_a_removal_the_document_does_not_name_fails(self):
         inventory_check.FIXED = (
             ("pyclassinformer/sample.py", "run(icon)", "never read"),)
-        value, out = self.quiet(lambda: inventory_check.check(self.root))
+        value, out = self.quiet(lambda: inventory_check.check(self.root, duplicates=False))
         self.assertEqual(1, value)
         self.assertIn("run(icon)", out)
 
@@ -395,7 +395,7 @@ class TestTheAnswers(Walked):
                 "Nothing calls it in this snippet, and that is the whole point "
                 "of the example.",
         }
-        value, out = self.quiet(lambda: inventory_check.check(self.root))
+        value, out = self.quiet(lambda: inventory_check.check(self.root, duplicates=False))
         self.assertEqual(0, value, out)
 
 
@@ -1144,6 +1144,66 @@ class TestTheTestsEachRoundStates(Walked):
             value = inventory_check.check_round_claims()
         self.assertEqual(0, value, out.getvalue())
         self.assertIn("9 rounds state how many tests they added, 9 with the number",
+                      out.getvalue())
+
+
+class TestTheDuplicatesOfSection11(Walked):
+    """§11's walk is a heredoc, and nothing ran it after round 194.
+
+    The section names three functions whose body is written in two modules --
+    `OnGetEA`, `_count` and `update` -- and says the walk above it finds the
+    next one.  A paragraph that says "on this tree it prints three names" is a
+    claim about the tree, so it is a function now, and a fourth duplicate is red
+    (round 253).
+    """
+
+    SAME = "def answer(self):\n    return self.rows\n"
+    OTHER = "def answer(self):\n    return self.columns\n"
+
+    def test_a_body_in_two_modules_is_found(self):
+        self.module(self.SAME, "pyclassinformer/one.py")
+        self.module(self.SAME, "pyclassinformer/two.py")
+        same = inventory_check.duplicate_bodies(self.root)
+        self.assertEqual({"answer": ["pyclassinformer/one.py",
+                                     "pyclassinformer/two.py"]}, same)
+
+    def test_the_docstring_is_not_the_body(self):
+        self.module('def answer(self):\n    """one of them"""\n    return self.rows\n',
+                    "pyclassinformer/one.py")
+        self.module('def answer(self):\n    """the other"""\n    return self.rows\n',
+                    "pyclassinformer/two.py")
+        self.assertEqual(["answer"], list(inventory_check.duplicate_bodies(self.root)))
+
+    def test_a_body_that_differs_is_not_a_duplicate(self):
+        self.module(self.SAME, "pyclassinformer/one.py")
+        self.module(self.OTHER, "pyclassinformer/two.py")
+        self.assertEqual({}, inventory_check.duplicate_bodies(self.root))
+
+    def test_a_name_section_11_does_not_name_is_a_complaint(self):
+        self.module(self.SAME, "pyclassinformer/one.py")
+        self.module(self.SAME, "pyclassinformer/two.py")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            value = inventory_check.check_duplicates(self.root)
+        self.assertEqual(1, value, out.getvalue())
+        self.assertIn("answer is written in 2 modules and §11 does not name it",
+                      out.getvalue())
+
+    def test_a_name_section_11_names_that_is_gone_is_a_complaint(self):
+        """The paragraph and the code part company in both directions."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            value = inventory_check.check_duplicates(self.root)
+        self.assertEqual(1, value, out.getvalue())
+        self.assertIn("§11 names", out.getvalue())
+        self.assertIn("the paragraph and the code have parted", out.getvalue())
+
+    def test_the_three_names_of_this_tree_are_the_ones_section_11_names(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            value = inventory_check.check_duplicates()
+        self.assertEqual(0, value, out.getvalue())
+        self.assertIn("3 names are the same body in two modules, 3 of them the ones",
                       out.getvalue())
 
 

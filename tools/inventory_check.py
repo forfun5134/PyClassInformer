@@ -63,6 +63,7 @@ coverage JSON of one (the same three lines, see §3, §10 and §12 of the docume
 
 import argparse
 import ast
+import hashlib
 import json
 import os
 import re
@@ -904,6 +905,67 @@ SPELLED = {
 FEWEST_CLAIMS = 8
 
 
+#: §11 names three functions whose body is written in two modules -- `OnGetEA`,
+#: `_count` and `update` -- and says the walk above (§11's heredoc) is what finds
+#: the next one.  The walk had never been run by anything since round 194: a
+#: fourth duplicate would have been a paragraph nobody re-ran.  It is a function
+#: now, and the three names are held here (round 253).
+DUPLICATES_NAMED = ("OnGetEA", "_count", "update")
+
+
+def duplicate_bodies(root=None):
+    """``{name: [module, ...]}`` -- the same body written in two modules (§11).
+
+    The body is the syntax tree, with the docstring dropped: two functions that
+    say the same thing in different words are two functions, and two that are the
+    same function are one promise written twice.
+    """
+    found = {}
+    for path in sources(root or REPO):
+        module = relative(root or REPO, path)
+        with open(path, encoding="utf-8") as handle:
+            tree = ast.parse(handle.read())
+        for node in ast.walk(tree):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            body = node.body
+            if (body and isinstance(body[0], ast.Expr)
+                    and isinstance(body[0].value, ast.Constant)):
+                body = body[1:]
+            digest = hashlib.sha1("".join(ast.dump(item) for item in body)
+                                  .encode("utf-8")).hexdigest()
+            found.setdefault((node.name, digest), []).append(module)
+    same = {}
+    for (name, _digest), modules in found.items():
+        if len(set(modules)) > 1:
+            same.setdefault(name, [])
+            for module in modules:
+                if module not in same[name]:
+                    same[name].append(module)
+    return {name: sorted(modules) for name, modules in same.items()}
+
+
+def check_duplicates(root=None, verbose=False):
+    """Are the duplicates §11 names still the three it names?  0 or 1."""
+    same = duplicate_bodies(root)
+    named, found = set(DUPLICATES_NAMED), set(same)
+    problems = []
+    for name in sorted(found - named):
+        problems.append("  ? %s is written in %d modules and §11 does not name it "
+                        "(%s)" % (name, len(same[name]), ", ".join(same[name])))
+    for name in sorted(named - found):
+        problems.append("  ? §11 names {} and the walk no longer finds it -- "
+                        "the paragraph and the code have parted".format(name))
+    for line in problems:
+        print(line)
+    print("duplicates: %d names are the same body in two modules, %d of them the "
+          "ones §11 names" % (len(same), len(found & named)))
+    if verbose:
+        for name in sorted(same):
+            print("      %s: %s" % (name, ", ".join(same[name])))
+    return 1 if problems else 0
+
+
 def spelled_number(word):
     """``nineteen``, ``twenty-one``, ``34`` -- a number as a sentence writes it."""
     word = word.strip().lower()
@@ -992,8 +1054,13 @@ def check_round_claims(root=None, verbose=False):
     return 1 if wrong else 0
 
 
-def check(root=None, verbose=False):
-    """Every finding accounted for, every reason a sentence.  0 or 1."""
+def check(root=None, verbose=False, duplicates=True):
+    """Every finding accounted for, every reason a sentence.  0 or 1.
+
+    ``duplicates=False`` skips §11's walk: a throwaway tree has none of the three
+    names the section holds, and asking it whether it still has them would be
+    asking the wrong tree.
+    """
     found = findings(root)
     unaccounted = sorted(set(found) - set(ACCOUNTED))
     stale = sorted(set(ACCOUNTED) - set(found))
@@ -1016,7 +1083,9 @@ def check(root=None, verbose=False):
     # The prose after §7 says what each round added, and the table above it
     # measured it: the two disagreed twice and nothing read the sentence.
     prose = check_round_claims(root, verbose)
-    return 0 if not (unaccounted or stale or thin or removed) and not prose else 1
+    twice = check_duplicates(root, verbose) if duplicates else 0
+    return 0 if not (unaccounted or stale or thin or removed) and not prose \
+        and not twice else 1
 
 
 def summary(root=None):
