@@ -761,9 +761,15 @@ The file holds three kinds of rules, all of them optional:
 - `regex` rules are Python regular expressions, tested with `re.match` against
   the whole name (anchor them yourself if you need an exact match).
 
-A rule value that is not a string is ignored, a broken regular expression is
-reported once in the Output window and skipped, and a class name IDA could not
-demangle (`?AVFoo@@`) is compared with its template arguments removed. A
+A rule that is empty, or only white space, is dropped with one sentence naming
+its list: an empty `startswith` rule is a prefix of every name and an empty
+`regex` rule matches at the start of every name, so one stray `""` would make
+every class of the database library code. A key this plugin does not read (a
+`"startwith"` typed instead of `"startswith"`) is reported once with the three
+keys that are read, and the other lists still work. A rule value that is not a
+string is ignored, a broken regular expression is reported once in the Output
+window and skipped, and a class name IDA could not demangle (`?AVFoo@@`) is
+compared with its template arguments removed. A
 missing or malformed file is reported once as well, and simply colours nothing.
 The file is read as UTF-8 with or without a byte order mark -- which is what a
 Windows editor writes when you add a rule to it, and which `json` alone refuses

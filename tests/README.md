@@ -142,7 +142,9 @@ tools instead of running the plugin, so they need no bootstrap.
 - the rules of `lib_classes.json`: an exact name, a prefix and a regular
   expression, the name without its template arguments, a rule value that is not
   a string, a broken pattern (one warning, the other rules still work), a
-  missing or malformed file
+  missing or malformed file, an empty or white-space-only rule (which would make
+  every class library) and a key the plugin does not read (round 241: a
+  `"startwith"` list was applied by nobody, in silence)
 - the `dirtree` helpers: a recursive walk, a `search_path` subtree, an entry
   the tree cannot resolve (skipped, not an exception) and an inode the tree does
   not know (an empty path, not an exception)
