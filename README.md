@@ -1546,8 +1546,14 @@ the walk stopped.
   `?speak@Puppy@@UEAAXXZ` (a demangled name can only be recomposed as
   `Puppy::speak`). What cannot become a name of this class is refused: a
   constructor or destructor, an operator, a lambda invoker (`<lambda_1>`), a
-  template class (`Vector<int>::speak`), and anything else this tool would
-  have to let IDA store with `_` in place of a character it does not accept.
+  class that is no name at all (`<lambda>` has no head, `Vector<>` names no
+  argument), and anything else this tool would have to let IDA store with `_` in
+  place of a character it does not accept.  A **template** class is not refused
+  that way: the classifier writes `Box<int>::get` itself (`Box<int>` and
+  `std::vector<int>` are whole names -- a template of names, nested or not), so
+  a port file can say the same name back.  A *mangled* name cannot carry one --
+  the mangling of `Vector<int>` is `?$vector@H` -- so a slot rewritten as a
+  mangling is refused when its class has an argument, and only there.
   A name like that is **counted, not dropped silently**, and the counter keeps
   the two cases apart: `had no name in the port file` is a slot the source
   database had no name for, `could not be named here` is a name the file has and
