@@ -3682,7 +3682,7 @@ def check_controls(sdk, verbose=False):
 #: the line each check prints first, and the only one `counts` compares.
 SUMMARY = re.compile(r"^(arguments|calls|surface|constants|coverage|answers|"
                      r"signatures|citations|form|controls|overrides|unknowns|"
-                     r"contents): ")
+                     r"contents|in nothing): ")
 
 #: the block in the documentation that holds that output verbatim.
 COUNTS_BEGIN = "<!-- sdk_check:begin"
@@ -4158,6 +4158,111 @@ def write_documented_unknowns(fresh, path=None):
     raise ValueError("`%s` has no `%s`" % (os.path.relpath(path, REPO), UNKNOWNS_BEGIN))
 
 
+#: What a name nothing settles *is*, in the order the rules are asked.  Seven
+#: kinds of thing, and a name none of them claims is a defect -- the printed
+#: line says how many, and the number is held at zero (round 250).
+NOTHING_KINDS = ("a `MOCK_` knob of the model",
+                 "a Python protocol method",
+                 "a private name of the model",
+                 "a member of a class the model defines",
+                 "a module of the model",
+                 "a class the model defines",
+                 "a function of the model",
+                 "a record the model keeps for the tests",
+                 "a constant the model owns")
+
+#: the model's own syntax tree, read once: `nothing_kinds` asks it per row
+_MODEL_SHAPE = {}
+
+
+def model_shape():
+    """``({module: {name: kind}}, {class: set of names})`` -- the mock itself.
+
+    Read from `tests/mock_ida/` rather than from the names: a class, a
+    function, a record (a dict or a list at module level -- what the tests read
+    back after a run) or a constant.  The members of a class are the names in
+    its body, a method or a field alike.
+    """
+    if "shape" in _MODEL_SHAPE:
+        return _MODEL_SHAPE["shape"]
+    kinds, members = {}, {}
+    for source in mock_sources():
+        module = os.path.basename(source)[:-3]
+        table = {}
+        for node in ast.parse(read_text(source)).body:
+            if isinstance(node, ast.ClassDef):
+                table[node.name] = "class"
+                names = set()
+                for item in node.body:
+                    if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        names.add(item.name)
+                    elif isinstance(item, ast.Assign):
+                        names.update(target.id for target in item.targets
+                                     if isinstance(target, ast.Name))
+                members[node.name] = names
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                table[node.name] = "function"
+            elif isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if not isinstance(target, ast.Name):
+                        continue
+                    value = node.value
+                    if isinstance(value, (ast.Dict, ast.List, ast.DictComp,
+                                          ast.ListComp)):
+                        table[target.id] = "record"
+                    elif (isinstance(value, ast.Call)
+                          and getattr(value.func, "id", "") in ("dict", "list", "set")):
+                        table[target.id] = "record"
+                    else:
+                        table[target.id] = "constant"
+        kinds[module] = table
+    _MODEL_SHAPE["shape"] = (kinds, members)
+    return _MODEL_SHAPE["shape"]
+
+
+#: a kind to the words `nothing_kinds` gives it, so the two cannot drift
+_KIND_OF_DEFINITION = {"class": NOTHING_KINDS[5], "function": NOTHING_KINDS[6],
+                       "record": NOTHING_KINDS[7], "constant": NOTHING_KINDS[8]}
+
+
+def nothing_kinds(rows):
+    """``{kind: [names]}`` -- the composition of the rows nothing settles.
+
+    "In nothing" is 137 names wide, and until round 250 the document said only
+    that they were "the model's own private helpers, its own records and knobs,
+    its own database" -- four words for seven kinds of thing.  A row is
+    classified by the rule that produced it (a `MOCK_` knob, a protocol dunder,
+    a leading underscore, a member of the model's own class) and then by what
+    the model's syntax says the name itself is.
+    """
+    kinds, members = model_shape()
+    table = {}
+    for _bucket, name, where, _why in rows:
+        module, owner = where_parts(where)
+        parts = name.split(".")
+        leaf = parts[-1]
+        owner = owner or (parts[-2] if len(parts) > 2 else None)
+        if "MOCK_" in name:
+            kind = NOTHING_KINDS[0]
+        elif leaf.startswith("__") and leaf.endswith("__"):
+            kind = NOTHING_KINDS[1]
+        elif leaf.startswith("_"):
+            kind = NOTHING_KINDS[2]
+        elif owner and kinds.get(module, {}).get(owner) == "class":
+            kind = NOTHING_KINDS[3]
+        elif leaf in members.get(owner or "", ()):
+            kind = NOTHING_KINDS[3]
+        elif os.path.isfile(os.path.join(REPO, "tests", "mock_ida", leaf + ".py")):
+            #: the name is a *file* of the model, which `surface` counts as a
+            #: module: `structstore` is the mock's store, not an IDA module
+            kind = NOTHING_KINDS[4]
+        else:
+            kind = _KIND_OF_DEFINITION.get(kinds.get(module, {}).get(leaf),
+                                           "NOT ACCOUNTED FOR")
+        table.setdefault(kind, []).append(name)
+    return table
+
+
 def check_unknowns(sdk, verbose=False, update=False, path=None):
     """Print, and hold, the one list of everything still unknown.
 
@@ -4184,6 +4289,13 @@ def check_unknowns(sdk, verbose=False, update=False, path=None):
           " nothing".format(len(settled), len(fresh), kinds["own"], kinds["base"],
                             kinds["elsewhere"], kinds["vector"], kinds["uses"],
                             len(fresh) - len(settled)))
+    left = [row for row in unknown_rows(sdk) if row[1] not in settled]
+    composition = nothing_kinds(left)
+    print("in nothing: {0} names -- {1}, and {2} not accounted for".format(
+        len(left),
+        ", ".join("{0} {1}".format(len(composition.get(kind, [])), kind)
+                  for kind in NOTHING_KINDS),
+        len(composition.get("NOT ACCOUNTED FOR", []))))
     documented, _line = documented_unknowns(path)
     if update:
         write_documented_unknowns(rows, path)
