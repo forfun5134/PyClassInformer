@@ -2525,10 +2525,19 @@ class TestTheNamesTheSdkDocumentsNowhere(unittest.TestCase):
             self.assertEqual("private-class", sdk_check.own_callable(key)[0], key)
 
     def test_one_public_name_needs_a_sentence(self):
-        """`udt_type_data_t.append`: the mock's way of building a structure."""
+        """`udt_type_data_t.append`: the mock's way of building a structure.
+
+        The sentence used to end "the SDK's `udt_type_data_t` is a `qvector`
+        typedef and exports `add_member()`, no `append`" -- and the second half
+        of that was wrong: `typeinf.i:378` instantiates `qvector<udm_t>` as
+        `udtmembervec_template_t`, whose `append` is `api_contents.brief:17345`
+        (round 249).  What the sentence says now is why the *model* writes the
+        method: its class is plain Python.
+        """
         rule, why = sdk_check.own_callable("ida_typeinf.udt_type_data_t.append")
         self.assertEqual("named", rule)
-        self.assertIn("add_member", why)
+        self.assertIn("plain Python", why)
+        self.assertIn("which is not so", why)
 
     def test_a_public_name_with_no_rule_is_not_owned(self):
         for key in ("ida_kernwin.Form.thirteen", "ida_bytes.get_everything",
@@ -2772,9 +2781,10 @@ class TestWhatTheApiContentsSettles(unittest.TestCase):
     ``UI_Hooks.hook()``, the ``qvector`` template's ``size()``, the
     ``dirtree_t`` methods a private class of the model implements.  All of them
     are in `plugins/idapython/api_contents.brief`, which names the class the
-    name belongs to and gives no signature.  What is tested here is the four
-    ways that settles a name, and that a name it does not have is untouched --
-    the walk is the real model's, because that is what the rows are.
+    name belongs to and gives no signature.  What is tested here is the five
+    ways that settles a name -- round 249 added the fifth, the `qvector` a
+    header says the model's class is -- and that a name it does not have is
+    untouched; the walk is the real model's, because that is what the rows are.
     """
 
     #: names the real model has, so the row is in the walk -- one per way
@@ -2865,12 +2875,21 @@ class TestWhatTheApiContentsSettles(unittest.TestCase):
         self.assertNotIn("API contents", rows[self.NOWHERE][3])
         self.assertIn("a private helper of the model", rows[self.NOWHERE][3])
 
-    def test_a_settled_row_keeps_its_reason_and_adds_what_settles_it(self):
+    def test_a_settled_row_says_what_settled_it_and_what_still_leaves_it(self):
+        """The reason is replaced, not appended to, when the SDK names the name.
+
+        `chooser_row_info_vec_t.clear` was "the SDK documents this name, for
+        another class of that module" while `api_contents.brief:11262` has it
+        on that very class: the two halves could not stand together, so a row
+        the SDK's own list settles says what settled it and then why it is
+        still on the list -- the missing signature (round 249).
+        """
         sdk = self.contents("ida_kernwin.UI_Hooks.hook")
         why = {row[1]: row[3] for row in sdk_check.unknown_rows(sdk)}[self.OWN]
-        self.assertTrue(why.startswith("the SDK's export list has it")
-                        or why.startswith("a Python protocol method"), why)
-        self.assertIn("; the SDK's own API contents lists", why)
+        self.assertTrue(why.startswith(
+            "the SDK's own API contents lists `ida_kernwin.UI_Hooks.hook`"), why)
+        self.assertTrue(why.endswith("states no signature for it"), why)
+        self.assertNotIn("export list", why)
 
     def test_the_walk_is_one_row_per_name_settled_or_not(self):
         """A sentence in a reason does not add or remove a row: 174 stays 174."""
@@ -2882,6 +2901,95 @@ class TestWhatTheApiContentsSettles(unittest.TestCase):
         self.assertEqual(len(sdk_check.unknown_rows(sdk)),
                          len(sdk_check.unknown_rows(with_sdk)))
         self.assertEqual(plain, len(sdk_check.unknown_rows(sdk)))
+
+    #: round 249's way: a class the SDK declares to be a `qvector`, and the
+    #: member the SWIG instantiation of that vector lists
+    VECTOR = "ida_typeinf.udt_type_data_t.__len__"
+    ITERATED = "ida_kernwin.chooser_row_info_vec_t.__iter__"
+
+    def headers(self, *lines):
+        """Write `include/typeinf.hpp`, where a `qvector` is declared."""
+        folder = os.path.join(self.root, "include")
+        if not os.path.isdir(folder):
+            os.makedirs(folder)
+        with open(os.path.join(folder, "typeinf.hpp"), "w",
+                  encoding="utf-8") as handle:
+            handle.write("".join(line + "\n" for line in lines))
+
+    def swig_file(self, *lines):
+        """Write `swig/typeinf.i`, which instantiates the templates."""
+        with open(os.path.join(self.base, "swig", "typeinf.i"), "w",
+                  encoding="utf-8") as handle:
+            handle.write("".join(line + "\n" for line in lines))
+
+    def test_a_vector_of_the_sdk_is_read_from_the_header(self):
+        """`struct X : public qvector<T> {};` and the struct that derives of it."""
+        self.headers("struct udtmembervec_t : public qvector<udm_t> {};",
+                     "struct udt_type_data_t : public udtmembervec_t // #udt")
+        vectors = sdk_check.cpp_vectors(self.contents())
+        element, parent, header, derived = vectors["udtmembervec_t"]
+        self.assertEqual(("udm_t", None), (element, parent))
+        self.assertTrue(header.startswith("typeinf.hpp:"), header)
+        self.assertIsNone(derived)
+        element, parent, header, derived = vectors["udt_type_data_t"]
+        self.assertEqual(("udm_t", "udtmembervec_t"), (element, parent))
+        self.assertTrue(header.startswith("typeinf.hpp:"), header)
+        self.assertTrue(derived.startswith("typeinf.hpp:"), derived)
+        self.assertNotEqual(header, derived, "the derivation's line is its own")
+
+    def test_a_typedef_of_a_qvector_is_read_too(self):
+        self.headers("typedef qvector<chooser_row_info_t> chooser_row_info_vec_t;")
+        element, parent, header, derived = sdk_check.cpp_vectors(
+            self.contents())["chooser_row_info_vec_t"]
+        self.assertEqual(("chooser_row_info_t", None), (element, parent))
+        self.assertTrue(header.startswith("typeinf.hpp:"), header)
+        self.assertIsNone(derived)
+
+    def test_the_instantiation_the_swig_file_names_is_read(self):
+        self.swig_file("%template(udtmembervec_template_t) qvector<udm_t>;")
+        name, where = sdk_check.swig_templates(self.contents())["qvector<udm_t>"]
+        self.assertEqual("udtmembervec_template_t", name)
+        self.assertTrue(where.startswith("typeinf.i:"), where)
+
+    def test_a_vector_class_settles_the_member_its_instantiation_lists(self):
+        """Three files, three citations, and the sentence says all three."""
+        self.headers("struct udtmembervec_t : public qvector<udm_t> {};",
+                     "struct udt_type_data_t : public udtmembervec_t")
+        self.swig_file("%template(udtmembervec_template_t) qvector<udm_t>;")
+        sdk = self.contents("ida_typeinf.udtmembervec_template_t.__len__")
+        kind, sentence = sdk_check.vector_settlement(
+            sdk, "ida_typeinf", ["udt_type_data_t"], "__len__",
+            sdk_check.api_contents(sdk))
+        self.assertEqual("vector", kind)
+        #: the sentences' citations are read back from the tool rather than
+        #: written here: a header-and-line literal in this file is a citation
+        #: into the *real* SDK, where that line is not this test's struct
+        _element, _parent, header, derived = sdk_check.cpp_vectors(
+            sdk)["udt_type_data_t"]
+        self.assertIn("`" + header + "`", sentence)
+        self.assertIn("`" + derived + "`", sentence)
+        self.assertIn("`" + sdk_check.swig_templates(
+            sdk)["qvector<udm_t>"][1] + "`", sentence)
+        self.assertIn("api_contents.brief:", sentence)
+
+    def test_the_iteration_a_list_does_not_spell_out_says_so(self):
+        """`__iter__` is not in the list: Python iterates by `__getitem__`."""
+        self.headers("typedef qvector<chooser_row_info_t> chooser_row_info_vec_t;")
+        self.swig_file("%template(chooser_row_info_vec_t) qvector<chooser_row_info_t>;")
+        sdk = self.contents("ida_kernwin.chooser_row_info_vec_t.__getitem__",
+                            "ida_kernwin.chooser_row_info_vec_t.__len__")
+        kind, sentence = sdk_check.contents_settlement(sdk)[self.ITERATED]
+        self.assertEqual("vector", kind)
+        self.assertIn("spells no `__iter__`", sentence)
+        self.assertIn("iterates an object with `__getitem__` by index", sentence)
+
+    def test_a_member_the_instantiation_does_not_list_settles_nothing(self):
+        self.headers("typedef qvector<chooser_row_info_t> chooser_row_info_vec_t;")
+        self.swig_file("%template(chooser_row_info_vec_t) qvector<chooser_row_info_t>;")
+        sdk = self.contents("ida_kernwin.chooser_row_info_vec_t.clear")
+        self.assertIsNone(sdk_check.vector_settlement(
+            sdk, "ida_kernwin", ["chooser_row_info_vec_t"], "prepend",
+            sdk_check.api_contents(sdk)))
 
     def test_the_summary_line_counts_the_four_ways(self):
         """The line a reader trusts: the total, the four ways, the remainder.
@@ -2912,6 +3020,8 @@ class TestWhatTheApiContentsSettles(unittest.TestCase):
                             ("base", "on the public base of a private class"),
                             ("elsewhere", "on another class of the module and not"
                                           " on that base"),
+                            ("vector", "on the `qvector` instantiation an SDK"
+                                       " class derives from"),
                             ("uses", "its own code uses")):
             self.assertIn("%d %s" % (kinds[kind], words), line[0])
         self.assertIn("%d are in nothing" % (rows - len(settled)), line[0])
