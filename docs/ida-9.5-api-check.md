@@ -2060,7 +2060,7 @@ them was a wrong *explanation* rather than a wrong call.
       uses `_put_back_export_actions()` and `_put_back_port_actions()`, plain
       imports of modules the load has already reloaded, with the set
       (`register_export_actions(register=True, only={...})`, pci_chooser.py:71;
-      the port twin at pci_port.py:2651).
+      the port twin at pci_port.py:2676).
     * a step that raises is said once per distinct failure, not once per pass,
       and it stops neither the other steps nor the next pass.
     * `pci_plugmod_t.__del__` no longer raises.  It runs while IDA shuts down,
@@ -2416,7 +2416,7 @@ them was a wrong *explanation* rather than a wrong call.
     * nine are sentences a test *does* quote with a value inside them, which a
       word match cannot see: the two repair banners of ``pyclassinformer_plugin.py``
       ``:622`` / ``:627``, the identity line ``:272``, ``lib_classes_checker.py:56``,
-      ``pci_port.py:1223`` and ``:2013`` -- ``grep`` finds their text in ``tests/``,
+      ``pci_port.py:1248`` and ``:2013`` -- ``grep`` finds their text in ``tests/``,
       and ``:1138`` / ``:2013`` are spelled out in the port tests;
     * **two** are quoted by nothing and can only be reached with a crafted
       binary: ``msvc_rtti.py:1406`` (a base class array whose paths list is empty
@@ -2462,7 +2462,7 @@ them was a wrong *explanation* rather than a wrong call.
     | 10 | the class folders of *Functions*/*Names*, and the tree window | ``exana``, ``mvvm``, ``mvcd`` | ``test_ui`` (the folder and tree classes) | 6.2-6.3, 6.6-6.7 |
     | 11 | library classes: the ``FUNC_LIB`` flag and the colours | automatic | ``test_utils``, ``test_colors``, ``lib_classes.json``'s own rules test | 5.7-5.8, 9.14, 9.34, 9.37 |
     | 12 | the exports: JSON, CSV, text | three menu entries and three in the list's right-click menu | ``test_report`` | 7.1-7.4 |
-    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (307) | 9.1-9.51, 9.52-9.74 open |
+    | 13 | porting the names: save, preview, import | three menu entries and the same three in the right-click menu | ``test_port`` (313) | 9.1-9.51, 9.52-9.74 open |
     | 14 | the seven menu entries, the hotkey and the toolbar | the menu bar menu, ``Alt+Shift+L``, the toolbar | ``test_ui``, ``test_qtutils`` | 9.70-9.78 |
     | 15 | every sentence the plugin says | the Output window | ``test_the_sentences`` (26), ``test_sentences_tool`` (25), items 65 and 69 | 8.1-8.13 |
     | 16 | the IDA 9.5 layer itself: the 9.5 calls, the older ones, ARM/ARM64 | all of the above | ``test_ida_9_5_api``, ``test_ida_compat``, ``test_apidocs``, ``test_sdk_check`` | every row of §1-§9 |
@@ -3466,6 +3466,24 @@ them was a wrong *explanation* rather than a wrong call.
     wider rule does not decide is whether IDA keeps the characters: that is
     `is_ident()`'s answer, asked by the plan before it writes, and a refusal is
     counted with the name it refused (round 238's `Box< int >` test).
+
+    Round 239 asked the same question of the other half of the same rule -- where
+    the *class* of a demangled name ends and its method begins -- and found the
+    cut still done with `rpartition("::")`, which takes the last `::` in the
+    text.  For a constructor of a nested template that is the `::` of
+    `std::pair`: `Box<std::pair<int,int>>::Box<std::pair<int,int>>(void)` came
+    back as the class `Box<std::pair<int,int>>::Box<std`, the method
+    `pair<int,int>>` and the kind `member`.  Two surfaces were wrong and neither
+    said so: the port file's `method` field (what a reader of the file matches a
+    build against) named a method the class does not have, and the counter said
+    `could not be named here` where the fact is "the constructor of another
+    class" -- two different sentences about the same silence.  The cut is
+    `_last_scope_cut()`, the depth-aware scan of round 238 applied to the last
+    scope, and the short class a constructor's name is compared with is the last
+    scope of the whole name.  A name whose brackets do not balance is no
+    template and keeps the cut it always had; a name whose only `::` is inside
+    its brackets is a class name with no method in it, and answers `other`
+    rather than reading `std::pair`'s scope as a class.
 
     What it does **not** claim:
 
@@ -5031,7 +5049,7 @@ them was a wrong *explanation* rather than a wrong call.
      once, all with the confidence of a line number beside them.  No module has
      any of the three: the plugin's version is printed by `_version()`, the menu
      state is the answer of `entries_not_drawn()`, and the verdict is
-     `_rename_verdict()`'s (its row pointed at `pci_port.py:2049-2057`, which is
+     `_rename_verdict()`'s (its row pointed at `pci_port.py:2074-2082`, which is
      `_ida_owns_name()`'s body).  A reader who trusts a citation like that
      learns nothing and cannot tell it from one that is right.  The three are
      corrected, with the lines that hold the real functions, and
@@ -6340,7 +6358,7 @@ them was a wrong *explanation* rather than a wrong call.
      its `test_the_two_files_share_the_one_rule` failed: it compared
      `assertIs(pci_port.is_a_version, pci_config.is_a_version)`, and
      `ida_idaapi.require()` reloads the module it is given, so after any reload
-     of `pci_config` the port file's alias (`pci_port.py:891`) holds the
+     of `pci_config` the port file's alias (`pci_port.py:916`) holds the
      function of the previous module.  The rule is pure and the behaviour is
      unchanged; what was wrong was the test, which asked for one *object* where
      round 194's claim is one *body*.  It reads the port file's source now: the
@@ -6995,7 +7013,7 @@ them was a wrong *explanation* rather than a wrong call.
      | `msvc_rtti.py:461` | a demangler that answers for `??_7Dog@@6B@` |
      | `msvc_rtti.py:961` | a `func_name()` that cannot name the address at all |
      | `msvc_rtti.py:1564` | a `get_name()` that answers `None` |
-     | `pci_port.py:2156` | a `func_start()` that raises |
+     | `pci_port.py:2181` | a `func_start()` that raises |
 
      **`second` was dead code, and it was removed**, with a test standing where
      the argument is:
@@ -7003,7 +7021,7 @@ them was a wrong *explanation* rather than a wrong call.
      | The line | Why it could not run |
      | --- | --- |
      | `pci_utils.py:663-664` | `cols` is filled with the column asked about three lines above, so `if not cols` is never true |
-     | `pci_port.py:2601-2603` | `apply_plan()` refuses a plan only for an unreadable document, and `document_problem()` -- the gate in front of it -- is a superset of `_unreadable()` |
+     | `pci_port.py:2626-2628` | `apply_plan()` refuses a plan only for an unreadable document, and `document_problem()` -- the gate in front of it -- is a superset of `_unreadable()` |
 
      The superset is a test now (`TestTheShapesTheParsersWereNeverAsked`), so
      the removal is an argument with a check behind it, and a `Why` column that
@@ -7036,7 +7054,7 @@ them was a wrong *explanation* rather than a wrong call.
      | `msvc_rtti.py:1507` | a locator whose type descriptor has no name, so the parse reports the *other* vftable of the image | a locator that is not one |
      | `msvc_rtti.py:1900` | a range of eight bytes, one pointer and no more | `rtti_parser.parse()` says `{}` |
      | `msvc_rtti.py:1295` | a base class array whose path names a different vftable | the path is new, so nothing is compared |
-     | `pci_port.py:2391` | a plan with a `hierarchy_text` comment, previewed with `dry_run=True` | the counter says `1` |
+     | `pci_port.py:2416` | a plan with a `hierarchy_text` comment, previewed with `dry_run=True` | the counter says `1` |
 
      **The seventh was not an input but dead code, and it was removed.**
      `msvc_rtti.py:1060` was `if not mangled: return`, and `mangled` is
@@ -7469,7 +7487,7 @@ as above, the count fell from 81 to 21.  Round
 `set_type_comment()` (`:301`, `:315`, `:325`), and the name fallbacks --
 `hierarchy_summary()` and `hierarchy_order()` (`pci_report.py:205`, `:228`),
 `subobject_name()` and `hierarchy_names()` (`pci_annotate.py:149`, `:128`),
-`base_names()` (`pci_port.py:703`) and `get_moff_by_name()` (`pci_utils.py:627`).
+`base_names()` (`pci_port.py:728`) and `get_moff_by_name()` (`pci_utils.py:627`).
 
 Round 158 took the rest of what a `raise` can reach: the string and byte reads of
 `get_strlit()` (`pci_utils.py:530`, `:561`), the offset fallback of
@@ -7479,7 +7497,7 @@ Round 158 took the rest of what a `raise` can reach: the string and byte reads o
 `class_name_from_vftable_symbol()`, `symbol_vftables()` and `in_ranges()`
 (`msvc_rtti.py:167`, `:905`, `:952`, `:458`, `:849`, `:871`), the annotation's
 own walks (`pci_annotate.py:420`, `:444`, `:474`), the port's comment write
-(`pci_port.py:1915`), the list's export entry (`pci_chooser.py:137`), the menu
+(`pci_port.py:1940`), the list's export entry (`pci_chooser.py:137`), the menu
 walk (`qtutils.py:156`), the colours (`get_func_colors.py:148`, `:150`, `:159`,
 `:163`), the per-database context (`pci_utils.py:426`) and the version and module
 probes of the compatibility layer (`ida_compat.py:155`, `:188`).

@@ -1554,6 +1554,12 @@ the walk stopped.
   a port file can say the same name back.  A *mangled* name cannot carry one --
   the mangling of `Vector<int>` is `?$vector@H` -- so a slot rewritten as a
   mangling is refused when its class has an argument, and only there.
+  Which class a name belongs to is read at the last `::` **outside** its angle
+  brackets: `Box<std::pair<int,int>>::Box<std::pair<int,int>>(void)` is the
+  constructor of `Box<std::pair<int,int>>`, not a method called `pair<int,int>>`
+  of a class called `Box<std::pair<int,int>>::Box<std` -- so the port file's
+  `method` field carries the method's name, and the counter says "constructor of
+  another class" rather than "could not be named here".
   A name like that is **counted, not dropped silently**, and the counter keeps
   the two cases apart: `had no name in the port file` is a slot the source
   database had no name for, `could not be named here` is a name the file has and
