@@ -2807,9 +2807,11 @@ OWN_RULES = (
 #: the model's own public names on an SDK type that no rule reaches, one each
 OWN_CALLABLES = {
     "ida_typeinf.udt_type_data_t.append":
-        "the model's own list-like append, which is how the mock builds a "
-        "`udt_type_data_t` (`ida_typeinf.py:329`); the SDK's `udt_type_data_t` "
-        "is a `qvector` typedef and exports `add_member()`, no `append`",
+        "the model's own append, which is how the mock builds a "
+        "`udt_type_data_t` (`ida_typeinf.py:329`) -- its class is plain Python "
+        "and has no vector behind it, so it writes the method the vector would "
+        "have given it (round 249: this sentence used to say the SDK has no "
+        "`append` at all, which is not so)",
 }
 
 
@@ -3785,6 +3787,137 @@ def sdk_uses(sdk, cls, how):
     return None
 
 
+#: the SDK's `%template` instantiations, and the C++ types they stand for
+_TEMPLATES = {}
+
+#: the SDK's `qvector` typedefs and the types that derive from one
+_VECTORS = {}
+
+
+def swig_templates(sdk):
+    """``{c++ type: (python name, "file:line")}`` -- the SDK's own `%template`s.
+
+    A `qvector<T>` is not a class the SDK documents under that spelling: its
+    `swig/*.i` instantiates it, ``%template(chooser_row_info_vec_t)
+    qvector<chooser_row_info_t>;`` (``kernwin.i:87``), and the Python layer's
+    list carries the members under the instantiation's name.  That is the two
+    hops between a header's ``typedef qvector<chooser_row_info_t> …`` and the
+    ``append`` a model writes (round 249).
+    """
+    if sdk.root in _TEMPLATES:
+        return _TEMPLATES[sdk.root]
+    table = {}
+    for source in sorted(glob.glob(os.path.join(sdk.idapython, "swig", "*.i"))):
+        for number, line in enumerate(sdk.lines(source) or [], 1):
+            found = re.search(re.escape("%") + r"template\(\s*(\w+)\s*\)\s*"
+                                              r"([\w<>:, ]+?)\s*;", line)
+            if not found:
+                continue
+            cxx = re.sub(r"\s+", "", found.group(2))
+            table.setdefault(cxx, (found.group(1),
+                                   "{0}:{1}".format(os.path.basename(source), number)))
+    _TEMPLATES[sdk.root] = table
+    return table
+
+
+def cpp_vectors(sdk):
+    """``{c++ name: (element, parent, base where, own where)}`` -- SDK vectors.
+
+    Two spellings, and a name may be neither: ``typedef qvector<T> name;``
+    (``kernwin.hpp:3398``) and ``struct name : public qvector<T> {};``
+    (``typeinf.hpp:5598``), plus the one-hop derivation a class of the SDK
+    makes of such a struct -- ``udt_type_data_t : public udtmembervec_t``
+    (``typeinf.hpp:5600``) -- which keeps both lines so the sentence can cite
+    the derivation and the vector separately.
+
+    Read one line at a time and one hop deep, which is what the SDK's own
+    spellings are: a declaration broken over two lines, or a vector reached
+    through two structs, is not found.  A missing entry costs a settlement, not
+    a wrong one -- the member still has to be in the Python API list, under the
+    module's own class, before a row is settled.
+    """
+    if sdk.root in _VECTORS:
+        return _VECTORS[sdk.root]
+    direct, parents = {}, {}
+    for base, _dirs, files in os.walk(sdk.include):
+        for name in sorted(files):
+            if not name.endswith(".hpp"):
+                continue
+            path = os.path.join(base, name)
+            for number, line in enumerate(sdk.lines(path) or [], 1):
+                where = "{0}:{1}".format(name, number)
+                found = re.search(r"typedef\s+qvector<\s*(\w+)\s*>\s+(\w+)\s*;", line)
+                if found:
+                    direct.setdefault(found.group(2), (found.group(1), None, where, None))
+                    continue
+                found = re.search(r"^\s*(?:struct|class)\s+(\w+)\s*(?:final\s*)?:"
+                                  r"\s*public\s+qvector<\s*(\w+)\s*>", line)
+                if found:
+                    direct.setdefault(found.group(1), (found.group(2), None, where, None))
+                    continue
+                found = re.search(r"^\s*(?:struct|class)\s+(\w+)\s*(?:final\s*)?:"
+                                  r"\s*public\s+(\w+)\b", line)
+                if found:
+                    parents.setdefault(found.group(1), (found.group(2), where))
+    for name, (parent, own) in parents.items():
+        if name in direct or parent not in direct:
+            continue
+        element, _parent_of_parent, base_where, _own = direct[parent]
+        direct[name] = (element, parent, base_where, own)
+    _VECTORS[sdk.root] = direct
+    return direct
+
+
+def vector_settlement(sdk, module, owners, leaf, table):
+    """``(kind, sentence)`` for a name an SDK `qvector` instantiation has.
+
+    The chain is three of the SDK's own files: the header that says the model's
+    class *is* a vector, the `swig/*.i` line that names the instantiation, and
+    the Python API list's line for the member.  ``__iter__`` is the one member
+    that list does not spell out -- Python iterates an object that has
+    ``__getitem__`` by index -- so that case says so rather than pretending
+    the list has it (round 249).
+    """
+    vectors = cpp_vectors(sdk)
+    templates = swig_templates(sdk)
+    for owner in owners:
+        if owner not in vectors:
+            continue
+        element, parent, base_where, own_where = vectors[owner]
+        if parent is None:
+            derived = "the SDK's `{0}` is a `qvector<{1}>` (`{2}`)".format(
+                owner, element, base_where)
+        else:
+            derived = ("the SDK's `{0}` derives from `{1}` (`{2}`), which is a"
+                       " `qvector<{3}>` (`{4}`)").format(owner, parent, own_where,
+                                                         element, base_where)
+        if "qvector<" + element + ">" not in templates:
+            continue
+        python, swig = templates["qvector<" + element + ">"]
+        prefix = module + "." + python
+        found = table.get(prefix + "." + leaf)
+        if found is not None:
+            return ("vector",
+                    "{0}, the SDK exposes that instantiation as `{1}` (`{2}`), and"
+                    " its own list of the Python API has `{1}.{3}`"
+                    " (`api_contents.brief:{4}`)"
+                    .format(derived, python, swig, leaf, found))
+        if leaf != "__iter__":
+            continue
+        index = table.get(prefix + ".__getitem__")
+        length = table.get(prefix + ".__len__")
+        if index is None or length is None:
+            continue
+        return ("vector",
+                "{0}, the SDK exposes that instantiation as `{1}` (`{2}`), and its"
+                " own list gives `{1}.__getitem__` (`api_contents.brief:{3}`) and"
+                " `{1}.__len__` (`api_contents.brief:{4}`) and spells no"
+                " `__iter__` -- Python iterates an object with `__getitem__` by"
+                " index, which is what the model's `__iter__` does"
+                .format(derived, python, swig, index, length))
+    return None
+
+
 def where_parts(where):
     """``(module, class)`` -- what the row's ``where`` names, line number off."""
     where = re.sub(r":\d+$", "", where)
@@ -3797,14 +3930,14 @@ def where_parts(where):
 def contents_settlement(sdk):
     """``{name: (kind, sentence)}`` -- the unknown names the SDK names after all.
 
-    Four ways, and the kind says which one it is, because "the SDK knows this
+    Five ways, and the kind says which one it is, because "the SDK knows this
     name" means something different in each: ``own``, the API contents lists it
     on the class the model has it in; ``base``, on the public base a private
     class of the model implements; ``elsewhere``, on another class of the same
     module and *not* on that base, which is how the model's own spelling of a
     name the SDK has elsewhere reads; ``uses``, the SDK's own Python uses the
-    class the way the model does, which is the only evidence there is for a
-    dunder no list spells out (round 248).
+    class the way the model does; ``vector``, the class is an SDK `qvector`
+    whose instantiation the SDK's list spells the member out for (round 249).
     """
     cached = getattr(sdk, "_contents_settlement", None)
     if cached is not None:
@@ -3870,13 +4003,19 @@ def contents_settlement(sdk):
                              " implements, `%s`, has no such name"
                              % (elsewhere[0], elsewhere[1], elsewhere[2]))
             continue
+        #: a use site is the narrowest evidence there is, so it goes first: one
+        #: variable of the class, used the one way, in the SDK's own code
         how = {"__iter__": "for", "__len__": "len", "__getitem__": "index"}.get(leaf)
         if how and len(parts) > 2:
             found = sdk_uses(sdk, parts[-2], how)
             if found:
                 settled[name] = ("uses", "the SDK's own code uses one the way the"
-                                         " model does (`%s:%d`)"
-                                         % (found[0], found[1]))
+                                         " model does (`{0}:{1}`)".format(*found))
+                continue
+        vector = vector_settlement(sdk, module, owners, leaf, table)
+        if vector:
+            settled[name] = vector
+            continue
     sdk._contents_settlement = settled
     return settled
 
@@ -3917,6 +4056,20 @@ def _base_unknown_rows(sdk):
     return rows
 
 
+def settled_reason(sentence, why):
+    """The row's reason when the SDK's own list has the name where the model does.
+
+    What leaves the name on the list is the missing signature, not the missing
+    name, so the reason says the one and drops the clause the settlement has
+    just answered -- including, for one row, a clause that was wrong (round
+    249).
+    """
+    lead = ("a Python protocol method (``__x__``), which the language spells: "
+            if why.startswith("a Python protocol method") else "")
+    return (lead + sentence + "; it stays on the list because the SDK states no"
+            " signature for it")
+
+
 def unknown_rows(sdk):
     """``[(bucket, name, where, why)]`` -- every name the SDK does not settle.
 
@@ -3926,6 +4079,9 @@ def unknown_rows(sdk):
     when the SDK's own API contents -- or its own use of the class -- names the
     name the three checks could not: `UI_Hooks.hook()`, the `qvector`'s
     `size()`, the `dirtree_t` methods a private class of the model implements.
+    Round 249 then found that a sentence *appended* to a reason can contradict
+    it, so a row whose class the SDK's own list names is rewritten rather than
+    extended: it says what settled the name, then what leaves it on the list.
     """
     cached = getattr(sdk, "_unknown_rows", None)
     if cached is not None:
@@ -3934,7 +4090,14 @@ def unknown_rows(sdk):
     rows = []
     for bucket, name, where, why in _base_unknown_rows(sdk):
         note = settled.get(name)
-        if note:
+        if note and (note[0] == "own" or (
+                note[0] == "vector" and why.startswith("a Python protocol"))):
+            #: the three checks' reason is the part to correct here, not to
+            #: append to: `chooser_row_info_vec_t.clear` was "documented for
+            #: another class of that module" until the API contents showed the
+            #: class itself, and the two halves cannot stand together
+            why = settled_reason(note[1], why)
+        elif note:
             why = why + "; " + note[1]
         rows.append((bucket, name, where, why))
     sdk._unknown_rows = rows
@@ -4013,12 +4176,14 @@ def check_unknowns(sdk, verbose=False, update=False, path=None):
              buckets["constant"]))
     settled = contents_settlement(sdk)
     kinds = collections.Counter(kind for kind, _sentence in settled.values())
-    print("contents: %d of the %d are in the SDK's own API contents or in its own "
-          "use of the class -- %d on the class the model has it in, %d on the "
-          "public base of a private class, %d on another class of the module and "
-          "not on that base, %d its own code uses -- and %d are in nothing"
-          % (len(settled), len(fresh), kinds["own"], kinds["base"],
-             kinds["elsewhere"], kinds["uses"], len(fresh) - len(settled)))
+    print("contents: {0} of the {1} are in the SDK's own API contents or in its"
+          " own use of the class -- {2} on the class the model has it in, {3} on"
+          " the public base of a private class, {4} on another class of the"
+          " module and not on that base, {5} on the `qvector` instantiation an"
+          " SDK class derives from, {6} its own code uses -- and {7} are in"
+          " nothing".format(len(settled), len(fresh), kinds["own"], kinds["base"],
+                            kinds["elsewhere"], kinds["vector"], kinds["uses"],
+                            len(fresh) - len(settled)))
     documented, _line = documented_unknowns(path)
     if update:
         write_documented_unknowns(rows, path)
