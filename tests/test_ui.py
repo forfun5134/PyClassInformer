@@ -4840,11 +4840,16 @@ class TestTwoInstancesOfOneTemplate(unittest.TestCase):
 
 
     def test_an_instance_that_derives_from_an_instance_keeps_its_base(self):
-        """``Box<char> : Box<int>`` is an inheritance, short name or not."""
+        """``Box<char> : Box<int>`` is an inheritance, short name or not.
+
+        The base is kept by its *whole* name since round 240: ``Box`` is the
+        short name of every instance of the template, so a base stored that way
+        said ``D : Box<int>`` derives from ``Box<char>`` too.
+        """
         img, eas, result, paths = self._instances(["Box<int>", "Box<char>"],
                                                   bases={"Box<char>": ["Box<int>"]})
         import pyclassinformer.method_classifier as mc
-        self.assertEqual({"Box"}, mc.class_bases(paths, result)["Box<char>"])
+        self.assertEqual({"Box<int>"}, mc.class_bases(paths, result)["Box<char>"])
 
     def test_the_ctor_of_such_an_instance_is_named_after_the_instance(self):
         """The round-237 failure: the chain was there, and the name was a guess."""
@@ -4891,9 +4896,51 @@ class TestTwoInstancesOfOneTemplate(unittest.TestCase):
         data = {1: Col("Box<char>"), 2: Col("Box<int>")}
         paths = {1: [Bcd("Box<int>"), Bcd("Box<char>")],
                  2: [Bcd("Box<int>")]}
-        self.assertEqual({"Box<char>": {"Box"}, "Box<int>": set()},
-                         {key: {b.split("<")[0] for b in value}
-                          for key, value in mc.class_bases(paths, data).items()})
+        self.assertEqual({"Box<char>": {"Box<int>"}, "Box<int>": set()},
+                         mc.class_bases(paths, data))
+
+    def test_two_instances_that_are_not_a_chain_are_not_a_hierarchy(self):
+        """``D : Box<int>`` and ``Box<char>``: one short name, two chains.
+
+        ``class_bases()`` kept the *short* name of every base until round 240,
+        and ``most_derived()`` compared the short name of each candidate with
+        it: a function that writes the vftables of ``D`` (which derives from
+        ``Box<int>``) and of ``Box<char>`` (which has nothing to do with it) was
+        said to write the vftables of one class, and was named
+        ``D::possible_ctor_or_dtor`` -- a name, and a wrong one.  The two
+        classes are unrelated, so the function keeps its name and the run counts
+        it as ambiguous.
+        """
+        img, expected = harness.build([
+            {"name": "Box<int>", "bases": [], "vftables": [
+                {"offset": 0, "methods": ["Box<int>::get"]}]},
+            {"name": "Box<char>", "bases": [], "vftables": [
+                {"offset": 0, "methods": ["Box<char>::get"]}]},
+            {"name": "D", "bases": ["Box<int>"], "vftables": [
+                {"offset": 0, "methods": ["D::speak"]}]},
+        ], x64=True, name_functions=False)
+        by_class = {}
+        for ea, record in expected["vftables"].items():
+            by_class.setdefault(record["class"], []).append(ea)
+        witness = img.add_function("sub_inline", kind="dummy")
+        img._define_offset(witness + 4, sorted(by_class["D"])[0])
+        img._define_offset(witness + 12, sorted(by_class["Box<char>"])[0])
+        ctor = img.add_function("sub_ctor", kind="dummy")
+        img._define_offset(ctor + 4, sorted(by_class["D"])[0])
+        img._define_offset(ctor + 12, sorted(by_class["Box<int>"])[0])
+        result = harness.quiet(harness.parse, img)
+        import ida_name
+        import pyclassinformer.method_classifier as mc
+        paths = mc.get_base_classes(result)
+        self.assertEqual({"Box<int>"}, mc.class_bases(paths, result)["D"])
+        counters = {}
+        before = ida_name.get_name(witness)
+        harness.quiet(mc.rename_vftable_ref_funcs, paths, result, counters)
+        self.assertEqual(before, ida_name.get_name(witness),
+                         "a witness of two unrelated classes was renamed")
+        self.assertEqual(1, counters.get("ctors_ambiguous"))
+        # the real constructor of the instance is still named after it
+        self.assertEqual("D::possible_ctor_or_dtor", ida_name.get_name(ctor))
 
     def test_a_name_two_classes_share_is_the_whole_name_in_the_prefix(self):
         """The two helpers, without an image: what a prefix is written from."""

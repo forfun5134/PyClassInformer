@@ -312,6 +312,12 @@ def class_bases(paths, data):
     one at ``+0x8``) carries ``[Base2]`` and not ``[Derived, Base1, Base2]``,
     so its last entry, which is what the renamers used to read, is a base class
     (round 233).
+
+    The names are the *whole* names the path carries, on both sides: the entry
+    that is skipped is the class's own, and the entries that are kept are the
+    base classes -- ``D : Box<int>`` has the base ``Box<int>``, not ``Box``.  A
+    short name is shared by every instance of a template, so a hierarchy written
+    out of them said two unrelated classes were one chain (round 240).
     """
     bases = {}
     for vftable_ea, path in paths.items():
@@ -324,7 +330,11 @@ def class_bases(paths, data):
             # its short name is the class's -- ``Box<char> : Box<int>`` is an
             # inheritance, and comparing the short names dropped it (round 237)
             if bcd.name != name:
-                entry.add(bcd.name.split("<")[0])
+                # the base's *whole* name: the short one is shared by every
+                # instance of a template, so ``D : Box<int>`` and a witness that
+                # also names ``Box<char>`` looked like one chain and the two
+                # unrelated classes were said to be a hierarchy (round 240)
+                entry.add(bcd.name)
     return bases
 
 
@@ -397,7 +407,7 @@ def most_derived(candidates, bases):
     if len(candidates) == 1:
         return next(iter(candidates))
     winners = [name for name in candidates
-               if all(other.split("<")[0] in bases.get(name, ())
+               if all(other in bases.get(name, ())
                       for other in candidates if other != name)]
     return winners[0] if len(winners) == 1 else None
 

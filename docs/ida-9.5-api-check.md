@@ -5344,7 +5344,7 @@ them was a wrong *explanation* rather than a wrong call.
 140. **Two colours written twice (round 190).** ``DEFAULT_GEN_COLOR`` and
      ``DEFAULT_LIB_COLOR`` are named once (`get_func_colors.py:11-12`) and
      spelled again as decimal literals in five default arguments of four other
-     modules (`mc_tree.py:224`, `:559`, `method_classifier.py:347`,
+     modules (`mc_tree.py:224`, `:559`, `method_classifier.py:361`,
      `pci_chooser.py:253`, `:429`).  The copies agree, and the *reason* they are
      copies is worth writing down: a signature cannot ask the session whether the
      theme is dark, so the default is the **light** colour, chosen per session
@@ -6281,7 +6281,7 @@ them was a wrong *explanation* rather than a wrong call.
      which is what `kernwin.hpp:7462` and `:7438` take, and it calls
      `get_chooser_obj()` nowhere), and a class was said to be guessed from the
      longest matching prefix (no such guess exists: the class comes from the
-     parse, `method_classifier.py:464`).  Both rows stay -- the live question
+     parse, `method_classifier.py:478`).  Both rows stay -- the live question
      each one asks is real -- and both now say what the code does, with a test
      behind the new sentence (`test_colors.py` holds the caption and the absence
      of the object form).

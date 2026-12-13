@@ -483,7 +483,11 @@ subobject it is. A constructor or destructor of a derived class writes the
 vftable of every subobject it has, and it is named after the most derived of the
 classes it writes, and a base is a base even when its short name is the
 class's own: `Box<char> : Box<int>` is a chain, and before round 237 the two
-were two unrelated classes because `Box` was compared with `Box`. A function
+were two unrelated classes because `Box` was compared with `Box`. The base is
+kept by its whole name for the same reason: `D : Box<int>` has the base
+`Box<int>`, not `Box`, so a function that writes the vftables of `D` and of
+`Box<char>` -- two instances, two chains -- is not said to write one class's
+(r240; before it, that function was named after `D`). A function
 that writes the vftables of two classes that are
 not in one chain -- the inlined case above, or a body two classes share -- keeps
 its name, and the run says once how many it left alone, because a name for it
