@@ -139,6 +139,12 @@ tools instead of running the plugin, so they need no bootstrap.
   path (`A (0,-1,0) -> B (8,4,4)`) comes from the same helper as the dump
 - JSON/CSV/text exports, including the "nothing to export" paths
 - renaming of virtual methods/ctors and the `FUNC_LIB` flag for library classes
+- the class half of a demangled name: a template argument written with a space
+  after its comma (`Box<std::pair<int, int> >`), Itanium's `(anonymous
+  namespace)`, and the return type and calling convention in front of the class
+  (round 243: `head.split()[-1]` took the class of `Box<std::pair<int, int>
+  >::speak` for `>`, so a template class's constructor was counted as "not a
+  name" instead of "a constructor")
 - the rules of `lib_classes.json`: an exact name, a prefix and a regular
   expression, the name without its template arguments, a rule value that is not
   a string, a broken pattern (one warning, the other rules still work), a

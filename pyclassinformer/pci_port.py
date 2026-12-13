@@ -429,6 +429,42 @@ def _class_from_rest(text):
     return "::".join(reversed(pieces))
 
 
+#: how the two kinds of bracket a name can hold are written, and what closes
+#: them -- the one place the four characters live (see :func:`_last_word`)
+_BRACKET_CLOSERS = {"<": ">", "(": ")"}
+
+
+def _last_word(text):
+    """The last word of ``text``, where a word may hold spaces inside brackets.
+
+    A demangled name has two kinds of space in it and they mean opposite things.
+    One ends a word: the long demangled form carries an access specifier, a
+    return type and a calling convention in front of the class
+    (``public: virtual void __cdecl Dog::speak(void)``, ``void __cdecl Dog``), so
+    the class is the *last* word and not the whole text.  The other belongs to
+    the word that holds it: a template argument may be written with a space after
+    its comma (``Box<std::pair<int, int> >``, ``std::map<int, std::vector<char> >``)
+    and Itanium's anonymous namespace *is* a name with a space in it
+    (``(anonymous namespace)::f``).
+
+    What separates them is the brackets, so the scan keeps a stack of the
+    closers it is inside: a space at depth zero ends a word, a space inside
+    ``<>`` or ``()`` does not.  ``str.split()`` knew neither, and took the class
+    of ``Box<std::pair<int, int> >::speak`` for ``>`` (round 243).
+    """
+    closers = []
+    start = 0
+    for index, char in enumerate(text):
+        if char in _BRACKET_CLOSERS:            # "<" or "("
+            closers.append(_BRACKET_CLOSERS[char])
+        elif char in _BRACKET_CLOSERS.values():  # ">" or ")"
+            if closers and closers[-1] == char:
+                closers.pop()
+        elif char.isspace() and not closers:
+            start = index + 1
+    return text[start:].strip()
+
+
 def split_name(name):
     """``(class, method, kind)`` of a function name, best effort.
 
@@ -485,8 +521,9 @@ def split_name(name):
             return ("", "", "other")
         head, tail = cut
         method = _method_from_tail(tail)
-        words = head.split()
-        klass = words[-1] if words else ""
+        # the class is the last word of the head, and a word may hold a space
+        # inside its brackets -- see _last_word() (round 243)
+        klass = _last_word(head)
         if not method or not klass:
             return ("", "", "other")
         # "Dog::Dog" is the constructor of Dog in the demangled spelling, and a
