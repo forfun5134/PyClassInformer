@@ -2725,6 +2725,43 @@ class TestTheSavedOptions(unittest.TestCase):
         self.assertFalse(config.verbose)          # not "yes"
         self.assertFalse(config.summary)          # a real answer
 
+    def test_a_key_nobody_reads_is_said_with_the_options_that_are_read(self):
+        """The other half of round 124's promise (round 244).
+
+        A key of a later version is ignored instead of refusing the file -- that
+        stays -- but it is said now, with the names this version does read: a
+        misspelled ``report_only`` is the option that makes a run read-only, and
+        a file that says it while nothing reads it is a run that writes.
+        """
+        self.write('{"format": "pyclassinformer-options", "format_version": 1, '
+                   '"options": {"verbose": true, "report_ony": true}}')
+        config, out = harness.capture_stdout(self.config.saved, self.path)
+        self.assertTrue(config.verbose)            # the keys it does read work
+        self.assertIn("have a key this version does not read ('report_ony')", out)
+        self.assertIn("the options are alldata, report_only, rtti", out)
+
+    def test_a_value_that_is_not_a_flag_says_what_is_used_instead(self):
+        """``"report_only": "yes"`` is a read-only file that writes (round 244).
+
+        ``json`` reads ``true`` and ``false`` and nothing else, so a hand-edited
+        ``"yes"`` was dropped in silence -- and the default of ``report_only``
+        is off, the opposite of what the file says.  One line names the value and
+        the answer that is used.
+        """
+        self.write('{"format": "pyclassinformer-options", "format_version": 1, '
+                   '"options": {"report_only": "yes"}}')
+        config, out = harness.capture_stdout(self.config.saved, self.path)
+        self.assertFalse(config.report_only)       # the default, now said
+        self.assertIn("give 'report_only' the value 'yes'", out)
+        self.assertIn("which is not true or false, so the default is used: "
+                      "report_only is off", out)
+
+    def test_the_file_this_plugin_writes_says_nothing(self):
+        self.config.save(self.config.pci_config(verbose=True), self.path)
+        config, out = harness.capture_stdout(self.config.saved, self.path)
+        self.assertEqual("", out)
+        self.assertTrue(config.verbose)
+
     def test_a_file_cannot_say_report_only_and_write_as_well(self):
         """The answers go through the constructor, so the file's "report only"
         means what the option means.  Set as attributes, ``report_only`` and
