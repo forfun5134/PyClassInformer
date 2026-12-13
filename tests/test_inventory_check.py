@@ -1044,6 +1044,109 @@ class TestTheExecutedCommand(Walked):
         self.assertIn("is not there", errors.getvalue())
 
 
+class TestTheTestsEachRoundStates(Walked):
+    """§7's prose says what each round added, and the table measured it.
+
+    Round 189's paragraph said nineteen where the column grew by 21, and round
+    193's said ten where it grew by 11 -- twelve tests added and one removed.
+    Both were the author's arithmetic, and nothing read it: the table is written
+    from a measured suite, the sentence is a person's account, and the two were
+    never put side by side (round 252).  The suite's size at rounds 188, 189,
+    190, 192, 193 and 194 was measured at those commits -- 1750, 1771, 1791,
+    1825, 1836, 1838 -- and it is the column's numbers that hold.
+    """
+
+    #: ten rounds, each adding five tests: enough for FEWEST_CLAIMS
+    ROUNDS = 10
+
+    def head(self, rounds=None):
+        rounds = rounds or self.ROUNDS
+        names = " | ".join("Round {}".format(n) for n in range(1, rounds + 1))
+        tests = " | ".join(str(100 + 5 * (n - 1)) for n in range(1, rounds + 1))
+        return ("## 7. What this did to the numbers\n\n"
+                "| Figure | %s |\n"
+                "| --- |%s\n"
+                "| tests | %s |\n\n" % (names, " --- |" * rounds, tests))
+
+    #: one paragraph per round, each stating that round's growth
+    FILLER = "".join("Round {}'s five are something.\n\n".format(n)
+                     for n in range(2, ROUNDS + 1))
+
+    def run_check(self, prose, head=None):
+        self.write("docs/inventory.md", (head or self.head()) + prose)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            value = inventory_check.check_round_claims(self.root)
+        return value, out.getvalue()
+
+    def test_a_paragraph_that_counts_the_columns_growth_is_quiet(self):
+        value, out = self.run_check(self.FILLER)
+        self.assertEqual(0, value, out)
+        self.assertIn("9 rounds state how many tests they added, 9 with the number", out)
+
+    def test_a_number_that_is_not_the_growth_is_named(self):
+        """The shape of round 189: a sentence that counts its own list."""
+        value, out = self.run_check(self.FILLER + "Round 4's seven are three in one file.\n\n")
+        self.assertEqual(1, value, out)
+        self.assertIn("round 4's paragraph says 7 tests, §7's column grew by 5", out)
+
+    def test_the_two_shapes_of_the_sentence_are_both_read(self):
+        claims = inventory_check.round_claims(
+            "Round 189's twenty-one are six.\n"
+            "the eleven tests of round 193 and the two of this one are the 1838\n")
+        self.assertEqual([(189, 21, "Round 189's twenty-one"),
+                          (193, 11, "the eleven tests of round 193")],
+                         claims)
+
+    def test_a_number_as_a_digit_is_read_too(self):
+        self.assertEqual([(2, 34, "Round 2's 34")],
+                         inventory_check.round_claims("Round 2's 34 are the five"))
+
+    def test_a_word_that_is_not_a_number_is_not_a_claim(self):
+        self.assertEqual([], inventory_check.round_claims("Round 2's own are here"))
+
+    def test_a_prose_that_states_too_few_rounds_is_a_complaint(self):
+        """A paragraph reworded into a shape this check does not read must say
+        so, or the check would pass on a document it no longer understands."""
+        value, out = self.run_check("Round the second added some tests.\n")
+        self.assertEqual(1, value, out)
+        self.assertIn("this check reads the sentence", out)
+
+    def test_the_first_column_has_no_growth_to_compare(self):
+        value, out = self.run_check("Round 1's five are the suite as it stood.\n"
+                                    + self.FILLER)
+        self.assertEqual(0, value, out)
+        self.assertIn("9 rounds state", out)
+
+    def test_a_document_without_the_table_has_nothing_to_compare(self):
+        """The table is the other half of the claim: a document that has no §7
+        section is not a document this check can accuse of anything."""
+        value, out = self.run_check(self.FILLER, "## 7. Nothing\n\n")
+        self.assertEqual(0, value, out)
+        self.assertEqual("", out)
+
+    def test_a_number_quoted_after_the_section_is_not_a_claim(self):
+        """§8 describes the rule and quotes a count as an example; an example is
+        not a claim about the table, and the section after §7 is not read."""
+        self.write("docs/inventory.md",
+                   self.head() + self.FILLER
+                   + "## 8. What the gate now holds\n\n"
+                     "Round 189's twenty-one is the shape, quoted.\n\n")
+        with open(os.path.join(self.root, "docs", "inventory.md"),
+                  encoding="utf-8") as handle:
+            claims = inventory_check.round_claims(handle.read())
+        self.assertEqual([], [claim for claim in claims if claim[0] == 189])
+        self.assertEqual(9, len(claims), claims)
+
+    def test_the_repositorys_own_prose_agrees_with_its_own_table(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            value = inventory_check.check_round_claims()
+        self.assertEqual(0, value, out.getvalue())
+        self.assertIn("9 rounds state how many tests they added, 9 with the number",
+                      out.getvalue())
+
+
 class TestThisRepository(unittest.TestCase):
     """The real tree and the real document."""
 
