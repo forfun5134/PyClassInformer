@@ -449,10 +449,93 @@ _IDENTIFIER_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456
 _IDENTIFIER_START = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"
 
 
-def can_be_a_class(name):
-    """Can ``name`` stand in front of ``::`` in a name this tool composes?"""
+def can_be_mangled_class(name):
+    """Can ``name`` be written into a *mangled* name this tool composes?
+
+    A plain class path, every part an identifier.  A template cannot: the
+    mangling of ``Vector<int>`` is ``?$vector@H``, not ``?speak@Vector<int>@@``,
+    so a class with ``<`` in it is refused here and only here (round 238).
+    """
     parts = (name or "").split("::")
     return bool(parts) and all(is_identifier(part) for part in parts)
+
+
+def _split_scopes(text):
+    """``text`` split on the ``::`` that are not inside ``<>``, or ``None``.
+
+    ``None`` is a name whose angle brackets do not balance -- ``Vector<int`` --
+    which no template could make right.
+    """
+    parts = []
+    depth = 0
+    start = 0
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char == "<":
+            depth += 1
+        elif char == ">":
+            depth -= 1
+            if depth < 0:
+                return None
+        elif not depth and text.startswith("::", index):
+            parts.append(text[start:index])
+            index += len("::")
+            start = index
+            continue
+        index += 1
+    if depth != 0:
+        return None
+    parts.append(text[start:])
+    return parts
+
+
+def _split_arguments(text):
+    """The arguments of a template, split on the commas that are not nested."""
+    arguments = []
+    depth = 0
+    start = 0
+    for index, char in enumerate(text):
+        if char in "<([":
+            depth += 1
+        elif char in ">)]":
+            depth -= 1
+        elif char == "," and depth == 0:
+            arguments.append(text[start:index])
+            start = index + 1
+    arguments.append(text[start:])
+    return arguments
+
+
+def _is_one_part(part):
+    """``Vector``, ``int``, ``Vector<int>`` -- a name, or a template of names."""
+    part = part.strip()
+    open_at = part.find("<")
+    if open_at < 0:
+        return is_identifier(part)
+    head = part[:open_at].strip()
+    if not is_identifier(head) or not part.endswith(">"):
+        return False
+    inner = part[open_at + 1:-1].strip()
+    if not inner:
+        return False
+    # an argument is a whole name again -- ``std::pair<int, int>`` has a scope
+    # of its own -- so the check recurses through the same rule
+    return all(can_be_a_class(argument) for argument in _split_arguments(inner))
+
+
+def can_be_a_class(name):
+    """Can ``name`` stand in front of ``::`` in a name this tool composes?
+
+    A template is one: the classifier writes ``Box<int>::get`` since round 236,
+    and a port file of that database has to be able to say the same name back.
+    What is refused is a part that is not a name at all -- ``<lambda>`` has no
+    head, ``?4Dog`` is a mangled fragment, ``Vector<>`` names no argument -- and
+    whether the *database* can keep the whole composed name is asked of the
+    database, not of this function (``name_ida_can_keep``, round 238).
+    """
+    scopes = _split_scopes(name or "")
+    return bool(scopes) and all(_is_one_part(part) for part in scopes)
 
 
 #: `is_ident()` is asked once per name, and the answer is the same for all of
@@ -519,7 +602,7 @@ def rewrite_mangled(name, source_class, target_class):
         return ""
     if "::".join(reversed(classes)) != source_class:
         return ""
-    if not can_be_a_class(target_class):
+    if not can_be_mangled_class(target_class):
         return ""
     target_parts = target_class.split("::")
     signature = "@".join(pieces[end:])          # "@" + the signature
@@ -603,11 +686,13 @@ def destination_name(source_class, target_class, slot_name, pure=False):
         # operator, a vftable symbol, a bare name): it is not a missing name
         return ("", "not_a_name")
     if not is_identifier(method) or not can_be_a_class(target_class):
-        # IDA would store a name it cannot keep with ``_`` in place of the
-        # characters it does not accept: an operator, a lambda invoker or a
-        # template of another class is not a name this tool can compose.  The
-        # port file *has* a name -- it is this tool that may not write it, so
-        # the counter says that and does not blame the file
+        # an operator, a lambda invoker or a class that is no name at all is not
+        # a name this tool can compose.  The port file *has* a name -- it is this
+        # tool that may not write it, so the counter says that and does not
+        # blame the file.  A *template* is composed since round 238 and the
+        # database has the last word on it: `plan()` asks `name_ida_can_keep()`
+        # before it plans the write, and counts the refusal as a name it was
+        # given and could not keep
         return ("", "not_a_name")
     return ("{}::{}".format(target_class, method), "")
 

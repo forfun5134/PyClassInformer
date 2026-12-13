@@ -303,7 +303,7 @@ class TestTheDestinationName(unittest.TestCase):
                          ("", "not_a_name"))
 
     def test_a_class_that_is_not_a_name_is_refused_too(self):
-        """``Vector<int>::speak`` is a name IDA would have to store with ``_``."""
+        """``Outer::<lambda>`` has no head, so it can stand in front of nothing."""
         self.assertEqual(self.port.destination_name("Dog", "Outer::<lambda>",
                                                     "?speak@Dog@@UEAAXXZ"),
                          ("", "not_a_name"))
@@ -312,8 +312,40 @@ class TestTheDestinationName(unittest.TestCase):
                          ("", "not_a_name"))
         self.assertTrue(self.port.can_be_a_class("Dog"))
         self.assertTrue(self.port.can_be_a_class("Outer::Inner"))
-        self.assertFalse(self.port.can_be_a_class("Vector<int>"))
         self.assertFalse(self.port.can_be_a_class(""))
+        # a template *is* a class the classifier names (`Box<int>::get`, round
+        # 236), so a port file of that database has to be able to say it back;
+        # what it may not do is write it into a *mangled* name (round 238)
+        self.assertTrue(self.port.can_be_a_class("Vector<int>"))
+        self.assertFalse(self.port.can_be_mangled_class("Vector<int>"))
+        self.assertTrue(self.port.can_be_mangled_class("Outer::Inner"))
+
+    def test_the_name_of_a_template_class_is_composed(self):
+        """``Vector<int>::speak`` is a name the classifier writes itself."""
+        self.assertEqual(
+            self.port.destination_name("Dog", "Vector<int>", "Dog::speak"),
+            ("Vector<int>::speak", ""))
+        self.assertEqual(
+            self.port.destination_name("Dog", "std::vector<int>", "Dog::size(void)"),
+            ("std::vector<int>::size", ""))
+
+    def test_a_template_of_a_template_is_a_class_too(self):
+        """The spelling a demangler writes for a pair: ``> >`` and all."""
+        self.assertTrue(self.port.can_be_a_class("Box<std::pair<int, int> >"))
+
+    def test_a_name_that_is_no_template_is_not_a_class(self):
+        for text in ("Vector<>", "Vector<int", "Vector<int>>", "Vec tor<int>",
+                     "1Vector", "<int>", "Vector<int>::", ""):
+            self.assertFalse(self.port.can_be_a_class(text), text)
+
+    def test_the_database_still_has_the_last_word_on_a_template(self):
+        """The rule here is syntax; `plan()` asks ``is_ident()`` before it writes."""
+        self.assertEqual(
+            self.port.destination_name("Dog", "Box< int >", "Dog::speak"),
+            ("Box< int >::speak", ""),
+            "a composed name is the tool's; whether the database keeps it is the "
+            "plan's")
+        self.assertFalse(self.port.name_ida_can_keep("Box< int >::speak"))
 
     def test_a_demangled_constructor_is_a_constructor(self):
         """``Dog::Dog`` and ``Dog::~Dog`` are not methods that can be renamed."""
@@ -5092,6 +5124,81 @@ class TestTheShapesTheParsersWereNeverAsked(unittest.TestCase):
             self.assertTrue(pci_port._confirm("write 2 names?"))
         finally:
             ida_kernwin.ask_yn = saved
+
+
+class TestATemplateClassNameIsWritten(unittest.TestCase):
+    """A template class is a class the classifier names -- and ports (round 238).
+
+    The classifier has written ``Box<int>::get`` since round 236, and the port
+    tool refused to write the same name into another database: ``can_be_a_class``
+    compared every ``::``-part with ``is_identifier``, so ``Box<int>`` was no
+    class and every slot of a template class was counted ``not_a_name``.  The
+    plugin named a class it could not port.  The rule is now syntax (a template
+    whose head and arguments are names is a class) and the *database* still has
+    the last word: ``plan()`` asks ``is_ident()`` before it plans the write.
+    """
+
+    def _port_file(self):
+        """A port file of ``Base`` with one method, from a database that names it."""
+        import pyclassinformer.pci_port as pci_port
+        classes = [{"name": "Base", "bases": [], "vftables": [
+            {"offset": 0, "methods": ["Base::get"]}]}]
+        img, _expected = harness.build(classes, x64=True, name_functions=True)
+        return pci_port.collect(harness.quiet(harness.parse, img))
+
+    def _target(self):
+        classes = [{"name": "Box<int>", "bases": ["Base"], "vftables": [
+            {"offset": 0, "methods": ["Box<int>::get"]}]}]
+        img, _expected = harness.build(classes, x64=True, name_functions=False)
+        return harness.quiet(harness.parse, img)
+
+    def test_a_slot_matched_through_a_base_is_named_under_the_template(self):
+        import pyclassinformer.pci_port as pci_port
+        answer = pci_port.plan(self._port_file(), self._target())
+        self.assertEqual(1, len(answer["matched"]))
+        entry = answer["matched"][0]
+        self.assertEqual("Box<int>", entry["class"])
+        self.assertEqual("base", entry["tier"])
+        self.assertEqual([("Box<int>::get", "")],
+                         [(action["name"], action["reason"])
+                          for action in entry["actions"]])
+
+    def test_the_dry_run_writes_it_and_counts_no_refusal(self):
+        import pyclassinformer.pci_port as pci_port
+        options = pci_port.port_options(force=False, add_funcs=False,
+                                        comments=True, confirm=False)
+        counters, out = harness.capture_stdout(pci_port.apply_plan,
+                                               pci_port.plan(self._port_file(),
+                                                             self._target()),
+                                               options, dry_run=True)
+        # the name is planned, not refused: one rename and none of the counters
+        # a refused or unreadable name goes into
+        self.assertEqual({"vftables": 1, "unmatched": 0, "renamed": 1}, counters)
+        self.assertEqual("", out)
+
+    def test_the_database_that_cannot_keep_it_says_so_and_which_name(self):
+        """A space in the class name is composed and then refused by ida.cfg.
+
+        The rule in :func:`can_be_a_class` is syntax; the characters are the
+        database's.  So the tool says the name it would have written, the slot
+        keeps its own, and the counter is the one for "a name the file has and
+        this tool may not keep" -- not "the file had no name".
+        """
+        import pyclassinformer.pci_port as pci_port
+        classes = [{"name": "Box< int >", "bases": ["Base"], "vftables": [
+            {"offset": 0, "methods": ["Box< int >::get"]}]}]
+        img, _expected = harness.build(classes, x64=True, name_functions=False)
+        target = harness.quiet(harness.parse, img)
+        answer = pci_port.plan(self._port_file(), target)
+        action = answer["matched"][0]["actions"][0]
+        self.assertEqual(("", "not_a_name"), (action["name"], action["reason"]))
+        self.assertEqual("Box< int >::get", action["refused"])
+        options = pci_port.port_options(force=False, add_funcs=False,
+                                        comments=True, confirm=False)
+        counters, out = harness.capture_stdout(pci_port.apply_plan, answer,
+                                               options, dry_run=True)
+        self.assertEqual(1, counters.get("not_a_name"))
+        self.assertIn("Box< int >::get would be stored with '_'", out)
 
 
 if __name__ == "__main__":
