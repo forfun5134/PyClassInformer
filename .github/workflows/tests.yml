@@ -17,6 +17,13 @@ jobs:
       # the same suite with an unclosed file turned into an error: a reader
       # that leaves a handle behind locks the file on Windows, where IDA runs
       # (round 181 fixed seventy-two of them)
+      # the runner fails a leaked handle itself, by recording the warnings of
+      # the whole run (round 245: `-W error::ResourceWarning` cannot, because a
+      # handle nobody closed is collected in a `__del__`, the warning goes
+      # through sys.unraisablehook, Python prints the traceback and exits 0).
+      # The step stays: it is the one place that also turns a ResourceWarning
+      # raised outside a destructor into an error, and its name is the round
+      # 181 fix's name.
       - name: no unclosed file
         run: python3 -W error::ResourceWarning tests/run_tests.py
       # the same tests in an order the file order does not give: a test that
