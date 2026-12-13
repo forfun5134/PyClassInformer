@@ -16,6 +16,8 @@ The pairs below are the documented sentence and the source fragment that
 produces it.  ``%s`` in the source fragment is the value the sentence shows.
 """
 
+import ast
+import glob
 import os
 import re
 import unittest
@@ -507,7 +509,7 @@ class TestTheFourLists(unittest.TestCase):
             "hard-coded": len(self.rows_of("## 5. ", "## 6. ", "| Literal")),
             "doubtful": len(self.rows_of("## 6. ", "## 7. ", "| Doubt")),
         }
-        self.assertEqual(6, counted["not implemented"])
+        self.assertEqual(8, counted["not implemented"])
         self.assertEqual(25, counted["hard-coded"])
         self.assertEqual(9, counted["doubtful"])
         text, table = self.item()
@@ -530,6 +532,55 @@ class TestTheFourLists(unittest.TestCase):
         # rule, 1 named), 36 protocol methods, 3 a name that belongs elsewhere
         for number in ("3", "36", "35", "1"):
             self.assertIn("**" + number + "**", text)
+
+    def section_one(self):
+        """§1's table and the two paragraphs under it: the whole answer."""
+        text = self.inventory()
+        return text[text.index("## 1. "):text.index("## 2. ")]
+
+    def test_every_body_that_does_nothing_is_in_section_one(self):
+        """§9.1 is the same question asked of the source, and it found twelve.
+
+        Round 246 read the two lists against each other: §1 had six rows and
+        §9.1 twelve, and one of the twelve -- ``pci_chooser_t.OnInit`` -- was in
+        neither the table nor its paragraph.  A body the walk counts is a body
+        the document has to answer for, so the two lists are compared here.
+        """
+        text = self.inventory()
+        table = text[text.index("### 9.1 "):text.index("### 9.2 ")]
+        names = []
+        for line in table.split("\n"):
+            if line.startswith("| ``"):
+                names.append(line.strip("|").split("|")[0].strip().strip("`")
+                             .split(".")[-1])
+        self.assertGreater(len(names), 8, "the walk of §9.1 found no rows")
+        section = self.section_one()
+        self.assertEqual([], [name for name in names if name not in section],
+                         "§1 does not explain: "
+                         + ", ".join(name for name in names if name not in section))
+
+    def test_every_abstract_method_is_in_section_one(self):
+        """The package has one ``raise NotImplementedError``; §1 has to say so.
+
+        Round 246: the base class of the RTTI structures answers ``raise
+        NotImplementedError`` and no list explained it -- a reader asking what is
+        unimplemented found the callbacks and not the method.  The rule is the
+        shape, not the name: a function whose body raises ``NotImplementedError``
+        is a body with no implementation, and §1 is where that is answered.
+        """
+        abstract = []
+        for path in sorted(glob.glob(os.path.join(PLUGIN_DIR, "*.py"))):
+            for node in ast.walk(ast.parse(read(path))):
+                if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    continue
+                for inner in ast.walk(node):
+                    if isinstance(inner, ast.Raise) and isinstance(inner.exc, ast.Name) \
+                            and inner.exc.id == "NotImplementedError":
+                        abstract.append(node.name)
+        self.assertTrue(abstract, "the walk stopped finding the abstract method")
+        section = self.section_one()
+        self.assertEqual([], [name for name in abstract if name not in section],
+                         "§1 does not explain: " + ", ".join(abstract))
 
     def test_the_open_doubts_are_the_probes(self):
         import sys
@@ -611,6 +662,58 @@ class TestTheLinesTheDocsCite(unittest.TestCase):
                                           number))
         self.assertEqual([], missing)
         self.assertGreater(found, 200, "the walk stopped finding the citations")
+
+    #: a name written `like_this()` immediately followed by its own citation
+    TIGHT = re.compile(r"`([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\(\)`\s*"
+                       r"\(`([A-Za-z_][A-Za-z0-9_]*\.py):(\d+)`\)")
+
+    def spans(self, path):
+        """``{name: [(first line, last line)]}`` of the definitions of ``path``."""
+        tree = ast.parse(read(path))
+        table = {}
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                first = min([node.lineno] + [d.lineno for d in node.decorator_list])
+                last = max(getattr(n, "lineno", first) for n in ast.walk(node))
+                table.setdefault(node.name, []).append((first, last))
+        return table
+
+    def test_a_citation_of_a_name_points_inside_that_name(self):
+        """The half round 192 left to the reader: *where* in the file (round 246).
+
+        Round 192 gated the mechanical half -- the file exists, the line exists,
+        the line is not blank -- and said in its docstring that what the line
+        *says* is the half a reader checks.  It is not: round 246 found four
+        citations three to five lines above the definition they named -- the
+        methods of ``mc_tree.py`` and of ``pci_chooser.py``, and a page of
+        ``ida_compat.py`` -- and a reader who went there found a comment or the
+        tail of the function before it.  The rule here is the form where the
+        citation is unambiguous: a backticked ``name()`` with nothing between it
+        and its own ``(`file.py:N`)`` must point at a line the definition of that
+        name occupies -- its ``def``, its decorators, or its body.
+        """
+        problems = []
+        found = 0
+        for path in self.files():
+            text = re.sub(r"\n\s*", " ", read(path))
+            for match in self.TIGHT.finditer(text):
+                name, written, number = (match.group(1), match.group(2),
+                                         int(match.group(3)))
+                source = self.source(written)
+                if source is None:       # the SDK's Python, or another tree
+                    continue
+                leaf = name.split(".")[-1]
+                spans = self.spans(source).get(leaf)
+                if not spans:
+                    continue             # a name this file does not define
+                found += 1
+                if not any(first <= number <= last for first, last in spans):
+                    problems.append(
+                        "%s names %s() at %s:%d, and %s() is at %d-%d"
+                        % (os.path.relpath(path, ROOT), leaf, written, number, leaf,
+                           spans[0][0], spans[0][1]))
+        self.assertEqual([], problems)
+        self.assertGreater(found, 3, "the walk stopped finding the citations")
 
     def test_a_citation_inside_the_package_is_read_too(self):
         """The three the package writes are the ones a reader greps for."""
