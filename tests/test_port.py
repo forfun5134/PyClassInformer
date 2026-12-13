@@ -106,6 +106,55 @@ class TestTheNamesOfAFunction(unittest.TestCase):
             self.port.split_name("public: virtual void __cdecl Dog::speak(void)"),
             ("Dog", "speak", "member"))
 
+    def test_a_demangled_class_with_a_space_in_its_arguments_is_whole(self):
+        """The class is the last *word*, and a word may hold a space (r243).
+
+        ``str.split()`` took the class of ``Box<std::pair<int, int> >::speak``
+        for ``>``: the space the demangler writes after a comma is inside the
+        template arguments, and the space in front of the class is a separator.
+        Both are spaces and only the brackets tell them apart.
+        """
+        self.assertEqual(
+            self.port.split_name("Box<std::pair<int, int> >::speak"),
+            ("Box<std::pair<int, int> >", "speak", "member"))
+        self.assertEqual(
+            self.port.split_name("std::map<int, std::vector<char> >::speak"),
+            ("std::map<int, std::vector<char> >", "speak", "member"))
+        # ... and with a return type and a calling convention in front of it
+        self.assertEqual(
+            self.port.split_name("void __cdecl Box<std::pair<int, int> >::speak(void)"),
+            ("Box<std::pair<int, int> >", "speak", "member"))
+
+    def test_the_constructor_of_a_template_class_is_a_constructor(self):
+        """The reason the port refuses it, not just the refusal (round 243).
+
+        A space inside the arguments made the class ``>``, so the name was not
+        its class's constructor and the port counted it as "not a name" -- two
+        different facts: a constructor's name *is* the class name, and this tool
+        composes no name of that shape.
+        """
+        klass = "Box<std::pair<int, int> >"
+        self.assertEqual((klass, klass, "ctor"),
+                         self.port.split_name("{}::{}".format(klass, klass)))
+        self.assertEqual((klass, "~" + klass, "dtor"),
+                         self.port.split_name("{}::~{}".format(klass, klass)))
+        self.assertEqual(("", "ctor"), self.port.destination_name(
+            klass, klass, "{}::{}".format(klass, klass)))
+
+    def test_an_anonymous_namespace_is_a_name_with_a_space_in_it(self):
+        """Itanium spells it ``(anonymous namespace)``, parentheses and all."""
+        self.assertEqual(self.port.split_name("(anonymous namespace)::f"),
+                         ("(anonymous namespace)", "f", "member"))
+
+    def test_the_last_word_itself(self):
+        last = self.port._last_word
+        self.assertEqual("Dog", last("public: virtual void __cdecl Dog"))
+        self.assertEqual("Box<int, int>", last("void __cdecl Box<int, int>"))
+        self.assertEqual("(anonymous namespace)", last("(anonymous namespace)"))
+        # a closer with nothing to close is not a bracket, and the space after
+        # it still ends the word
+        self.assertEqual("c", last("a < b > ) c"))
+
     def test_a_demangled_operator_keeps_its_own_name(self):
         """The name ends at the *parameter list*, not at the first ``(``.
 
