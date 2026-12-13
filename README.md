@@ -152,11 +152,15 @@ export entry says when it does nothing, and a sentence nobody asserts can rot
 with every test still green. Round 119 walked the syntax tree for the **112**
 ``print()``/``msg()`` sentences of the plugin and the modules under
 ``pyclassinformer/``, split each at the values it fills in, and asked which one a
-test names: 78 before, **89 now**, with the rest listed in
-``docs/ida-9.5-api-check.md`` item 65 -- twelve of them are format skeletons with
-no words of their own ("%s", "Done", "Canceled"), and two need a crafted binary
-to reach at all. The same round closed the last **eight** lines no test had ever
-executed: the two ``except`` lines of ``init()``, the note of a session without
+test names: 78 before, 89 then.  The walk is ``tools/sentences.py`` now, and it
+states the numbers: **151** sentences in **15** files, **107** quoted whole,
+**27** partly, and **17** with no twelve letters in a test (**10** of them
+format skeletons with no words of their own -- "%s", "Done", "Canceled").
+``docs/ida-9.5-api-check.md`` item 69 names each one it cannot quote whole and
+the reason it cannot; a sentence that joins that list without a reason fails
+``--check``, and so does this paragraph when the numbers above and the tool's
+disagree.  Round 119 also closed the last **eight** lines no test had executed:
+the two ``except`` lines of ``init()``, the note of a session without
 ``ida_dirtree``, the three folder sentences, and the two structure failures.
 
 ## What is new in the IDA 9.5 compatible version

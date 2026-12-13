@@ -305,7 +305,82 @@ def check(root=REPO):
           % (len(rows), len([r for r in rows if r[3] == "whole"]),
              len([r for r in rows if r[3] == "partly"]),
              len([r for r in rows if r[3] == "not at all" and r[2] in known])))
+    # The numbers the front page states are the same walk's: a README that says
+    # 89 of 112 while the tool says 107 of 151 is the round-119 snapshot, and
+    # nothing would have said so (round 254).
+    if check_readme(root):
+        status = 1
     return status
+
+
+#: README states this walk's numbers, and states them as a fact about today:
+#: "the **112** print()/msg() sentences ... 78 before, **89 now** ... twelve of
+#: them are format skeletons ... two need a crafted binary".  Round 119 wrote
+#: them; round 254 found them still there 39 sentences later, because a front
+#: page is read more often than a tool is run and nothing compared the two.  The
+#: sentence below is the one this check reads, and a reworded one is a refusal
+#: rather than a silence.
+README_NUMBERS = re.compile(
+    r"it states the numbers: \*\*(\d+)\*\* sentences in \*\*(\d+)\*\* files, "
+    r"\*\*(\d+)\*\* quoted whole, \*\*(\d+)\*\* partly, and \*\*(\d+)\*\* with no "
+    r"twelve letters in a test \(\*\*(\d+)\*\* of them format skeletons")
+
+
+#: ``readme_stated()``'s answer for a root whose front page is not there at all.
+#: The fixtures here are stand-ins -- a package, a ``tests/`` folder -- and a
+#: stand-in without a README has no sentence to compare, which is not a fault;
+#: a README that *is* there and no longer says it is (round 254).
+NO_FRONT_PAGE = ("",)
+
+
+def readme_stated(root=REPO):
+    """The six numbers README states.
+
+    ``None`` when the front page is there and its sentence is not, and
+    ``NO_FRONT_PAGE`` when there is no front page to read -- a stand-in
+    repository has none, and that is not a fault.
+    """
+    path = os.path.join(root, "README.md")
+    if not os.path.exists(path):
+        return NO_FRONT_PAGE
+    with open(path, encoding="utf-8") as handle:
+        text = re.sub(r"\s+", " ", handle.read())
+    match = README_NUMBERS.search(text)
+    return tuple(int(number) for number in match.groups()) if match else None
+
+
+def numbers(root=REPO):
+    """``(sentences, files, whole, partly, silent, skeletons)`` -- the walk's own."""
+    rows = walk(root)
+    reasons = {text: kind for text, kind, _why in NOT_SENTENCES}
+    silent = [row for row in rows if row[3] == "not at all"]
+    return (len(rows), len({row[0] for row in rows}),
+            len([row for row in rows if row[3] == "whole"]),
+            len([row for row in rows if row[3] == "partly"]),
+            len(silent),
+            len([row for row in silent if reasons.get(row[2]) == "skeleton"]))
+
+
+def check_readme(root=REPO):
+    """Does README's sentence state the six numbers the walk prints?  0 or 1."""
+    wanted = numbers(root)
+    stated = readme_stated(root)
+    if stated is NO_FRONT_PAGE:
+        return 0
+    if stated is None:
+        print("readme: no sentence of the shape this check reads -- the paragraph "
+              "about the walk was reworded, so its numbers are compared with "
+              "nothing")
+        return 1
+    if stated != wanted:
+        print("readme: it says {} sentences in {} files, {} whole, {} partly, "
+              "{} explained ({} skeletons); the walk says {} {} {} {} {} {}"
+              .format(*(stated + wanted)))
+        return 1
+    print("readme: the six numbers of its sentence are the walk's: {} sentences "
+          "in {} files, {} whole, {} partly, {} explained ({} skeletons)"
+          .format(*wanted))
+    return 0
 
 
 def missing(root):
@@ -328,7 +403,8 @@ def main(argv=None):
     parser.add_argument("--root", default=REPO,
                         help="the repository to read (default: this one)")
     parser.add_argument("--check", action="store_true",
-                        help="exit 1 unless every unquoted sentence is explained")
+                        help="exit 1 unless every unquoted sentence is explained "
+                             "and README states the walk's numbers")
     parser.add_argument("--verbose", action="store_true",
                         help="also list the sentences quoted whole")
     args = parser.parse_args(argv)
