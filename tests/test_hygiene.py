@@ -11,9 +11,14 @@ lines is seen as well as a one-line one.
 """
 
 import ast
+import contextlib
+import io
 import json
 import os
+import pathlib
 import re
+import subprocess
+import sys
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1162,6 +1167,17 @@ class TestTheManifest(unittest.TestCase):
         self.assertIn(self.manifest["plugin"]["entryPoint"], section)
 
 
+def leak_a_handle():
+    """Open this file and drop the handle: the one shape the watch must catch.
+
+    ``pathlib.Path.open()`` rather than ``open()`` because the rule above reads
+    ``open()``: a deliberate leak has to be invisible to the rule, and the pair
+    of gates is the point -- the rule reads the text, the watch reads the
+    warnings, and neither of them sees a handle a *library* leaks.
+    """
+    pathlib.Path(__file__).open(encoding="utf-8")
+
+
 class TestTheSourceItself(unittest.TestCase):
     """The two rules, and a check that each rule can still see a problem."""
 
@@ -1245,6 +1261,90 @@ class TestTheSourceItself(unittest.TestCase):
         self.assertEqual([1], unclosed_handles("text = open('a').read()\n"))
         self.assertEqual([], unclosed_handles("with open('a') as h:\n    t = h.read()\n"))
         self.assertEqual([], unclosed_handles("open('a', 'w').close()\n"))
+
+    def test_the_runner_is_what_fails_a_leaked_handle(self):
+        """``-W error::ResourceWarning`` cannot fail it, and never could (r245).
+
+        A file nobody closed is collected in a ``__del__``; a warning raised
+        there is reported through ``sys.unraisablehook``, so Python prints the
+        traceback and exits **0**.  The workflow's "no unclosed file" step has
+        run that command since round 181, so it could not have failed for any of
+        the seventy-two handles that round fixed -- and the run that was recorded
+        as failing there was one of the two *suite* steps (the repository's
+        workflow history: three red runs, none of them that step).  What fails
+        now is ``run_tests.py``, which records the warnings and returns 1.
+        """
+        import run_tests
+        leaked = run_tests.watch_resource_warnings(leak_a_handle)
+        self.assertEqual(1, len(leaked), [str(w.message) for w in leaked])
+        self.assertIn("unclosed file", str(leaked[0].message))
+        self.assertIn("test_hygiene.py", str(leaked[0].message))
+
+    def test_a_handle_that_is_closed_is_not_a_leak(self):
+        import run_tests
+
+        def read():
+            with open(__file__, encoding="utf-8") as handle:
+                handle.read()
+
+        self.assertEqual([], run_tests.watch_resource_warnings(read))
+
+    def test_the_run_that_leaks_says_which_file_it_was(self):
+        """The test that leaks *passes*; the run is what fails.
+
+        The case is written here rather than at module level: a ``TestCase`` in
+        this file is *discovered* by the loader, and a deliberate leak in the
+        discovered suite would make the real run fail -- which is the gate
+        working, twice.
+
+        ``pathlib.Path.open()`` is used because the rule above is about
+        ``open()``: a rule that reads the source sees that call and not this one,
+        and nothing in either of them sees a handle a *library* leaks.  The
+        watch sees all three, because it reads the warnings rather than the text.
+        """
+        import run_tests
+
+        class Leaks(unittest.TestCase):
+            def test_one(self):
+                leak_a_handle()
+
+            def test_two(self):
+                leak_a_handle()
+                leak_a_handle()
+
+        result, leaked = run_tests.run_suite(
+            unittest.TestSuite([Leaks("test_one")]), verbosity=0)
+        self.assertTrue(result.wasSuccessful(), "the leak is not a test failure")
+        self.assertEqual(1, len(leaked))
+        # the report is read here, not printed: a run of this file that leaked
+        # would otherwise leave a line that looks exactly like a real one
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            self.assertTrue(run_tests.report_leaks(leaked))
+        self.assertIn("1 handle nobody closed in this run", said.getvalue())
+        self.assertIn("test_hygiene.py", said.getvalue())
+        # two of them, and the sentence says "handles"
+        result, leaked = run_tests.run_suite(
+            unittest.TestSuite([Leaks("test_two")]), verbosity=0)
+        self.assertEqual(2, len(leaked))
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            self.assertTrue(run_tests.report_leaks(leaked))
+        self.assertIn("2 handles nobody closed in this run", said.getvalue())
+
+    def test_a_run_that_leaked_nothing_says_nothing(self):
+        import run_tests
+        self.assertFalse(run_tests.report_leaks([]))
+
+    def test_the_step_that_was_meant_to_catch_it_cannot(self):
+        """Run the step's own command on a leaking line and read its exit code."""
+        done = subprocess.run(
+            [sys.executable, "-W", "error::ResourceWarning", "-c",
+             "open(" + repr(os.path.join(HERE, "run_tests.py")) + ").read()"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+        self.assertEqual(0, done.returncode, done.stderr[-300:])
+        self.assertIn("Exception ignored", done.stderr)
+        self.assertIn("ResourceWarning", done.stderr)
 
     def test_no_module_guesses_the_python_it_runs_on(self):
         """The Python-2 shim four modules carried, and the rule against it.

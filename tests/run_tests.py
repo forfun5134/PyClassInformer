@@ -13,12 +13,19 @@ MSVC RTTI layouts for x86 and x64.
 the order, ``0`` by default, and the seed is printed).  A test that only passes
 where another test happens to have left the world as it wants it fails here;
 the file order the suite is written in hides that (round 188).
+
+The run also fails when a test leaked a file handle: the suite runs under
+``warnings.catch_warnings(record=True)`` and every ``ResourceWarning`` it
+emitted is printed with the file it names (round 245 -- ``-W
+error::ResourceWarning`` cannot do this, see ``watch_resource_warnings()``).
 """
 
+import gc
 import os
 import random
 import sys
 import unittest
+import warnings
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
@@ -44,6 +51,60 @@ def order(tests, seed):
     return tests
 
 
+def watch_resource_warnings(body):
+    """Run ``body`` and return the ``ResourceWarning``s it emitted.
+
+    This is the only way to make a leaked handle *fail* something, and round 245
+    found out why the obvious way does not work.  A file nobody closed is
+    collected in a ``__del__``, and a warning raised there is reported through
+    ``sys.unraisablehook``: Python prints ``Exception ignored in: …`` and
+    carries on, so ``-W error::ResourceWarning`` exits **0** with a traceback in
+    the output and no failure anywhere.  The workflow's "no unclosed file" step
+    has run that command since round 181 and could not have failed for any of
+    the seventy-two handles that round fixed.
+
+    What does work is the filter: a warning recorded here is a warning that was
+    *emitted*, whether the destructor raised or not, and it is the runner's own
+    exit code that the step reads.  ``gc.collect()`` at the end collects what a
+    test left in a module global, which is the shape a leak usually has.
+    """
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        try:
+            body()
+        finally:
+            gc.collect()             # what only the collector reaches is a leak too
+    return [warning for warning in caught
+            if issubclass(warning.category, ResourceWarning)]
+
+
+def run_suite(suite, verbosity=1):
+    """The suite under the handle watch: ``(result, the ResourceWarnings)``."""
+    runner = unittest.TextTestRunner(verbosity=verbosity)
+    outcome = []
+    leaked = watch_resource_warnings(lambda: outcome.append(runner.run(suite)))
+    return outcome[0], leaked
+
+
+def report_leaks(leaked):
+    """Say what leaked; ``True`` when something did.
+
+    The line names the count and every handle, because "unclosed file
+    <_io.TextIOWrapper name='…'>" is the only thing that says *which* file, and
+    the traceback a destructor prints points at the destructor rather than at
+    the reader that forgot to close.
+    """
+    if not leaked:
+        return False
+    print("")
+    print("{} {} nobody closed in this run: a leaked handle locks the file "
+          "on Windows, where IDA runs."
+          .format(len(leaked), "handle" if len(leaked) == 1 else "handles"))
+    for warning in leaked:
+        print("  " + str(warning.message))
+    return True
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
     verbosity = 2 if ("-v" in argv or "--verbose" in argv) else 1
@@ -64,11 +125,15 @@ def main(argv=None):
         print("the {} tests run in the order seed {} gives: --seed {} to"
               " reproduce it".format(len(tests), seed, seed))
         suite = unittest.TestSuite(tests)
-    result = unittest.TextTestRunner(verbosity=verbosity).run(suite)
+    result, leaked = run_suite(suite, verbosity)
     print("")
     print("IDA version used by the mock: {}".format(
         ".".join(str(x) for x in __import__("pyclassinformer.ida_compat",
                                             fromlist=["IDA_VERSION"]).IDA_VERSION)))
+    # the run fails here and not at `-W error::ResourceWarning`: see
+    # watch_resource_warnings() (round 245)
+    if report_leaks(leaked):
+        return 1
     return 0 if result.wasSuccessful() else 1
 
 

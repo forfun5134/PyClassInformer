@@ -4937,6 +4937,20 @@ them was a wrong *explanation* rather than a wrong call.
      an `open()` that is neither a `with` item nor immediately `.close()`d.
      There are none left, and the run with `-W error::ResourceWarning` is clean.
 
+     Round 245 read that last sentence again, and it was the wrong kind of true.
+     `python3 -W error::ResourceWarning -c "open('/etc/hostname')"` exits **0**
+     and prints `Exception ignored in: <function ...>` with the
+     `ResourceWarning`: a handle nobody closed is collected in a `__del__`, a
+     warning raised there goes through `sys.unraisablehook`, and `-W error`
+     does not reach it.  The run was clean, and the command that said so could
+     not have said anything else -- not for the seventy-two handles of this
+     round, and not for a new one.  What holds the rule now is
+     `tests/run_tests.py`: it runs the suite inside
+     `warnings.catch_warnings(record=True)`, collects the garbage at the end,
+     and returns 1 with the count and each `unclosed file` line.  The step
+     stays as the second net -- a `ResourceWarning` raised outside a destructor
+     *is* an error there -- and item 147 records what it did and did not do.
+
 118. **A rule that could never match, and the check that asked the wrong
      question (round 182).** `pyclassinformer/lib_classes.json` ships 485 exact
      class names, one prefix (`std::`) and no regular expressions -- 486 when
@@ -5503,6 +5517,32 @@ them was a wrong *explanation* rather than a wrong call.
      logs -- or a Python 3.12 to reproduce on.  Until then the honest state is
      "a timing-dependent ResourceWarning that one run of 3.12 saw", not "no
      unclosed file anywhere".
+
+     Settled, round 245, and not in the direction this item assumed: the step
+     never failed.  The job history is readable where the logs are not
+     (`gh api repos/forfun5134/PyClassInformer/actions/runs/<id>/jobs`): of 188
+     runs of `tests.yml`, three were red -- two at *the suite in another order*
+     (`--shuffle`, twice on the commit of 2026-12-11) and one at *the suite*
+     (2026-12-10) -- and "no unclosed file" is not among the failed steps.  The
+     intermittent warning this item recorded is, on that record, a
+     mis-attribution of one of those two steps.
+
+     It is also indistinguishable from a clean run, which is the part that
+     matters: `-W error::ResourceWarning` turns a warning into an exception
+     where it is raised, and this warning is raised in a `__del__`, so it is
+     printed by `sys.unraisablehook` and the exit code stays 0 (item 117).  A
+     check that cannot be red is not a check, and this one had been counted as
+     a gate since round 181.  The gate is now inside the runner: the suite's own
+     exit code changes when a run leaked a handle, the report names the count
+     and every file, and a handle a *library* leaks is caught as well as one an
+     `open()` in this tree leaves behind.  Five tests in
+     `tests/test_hygiene.TestTheSourceItself` hold it, one of them the exit code
+     of the old command on a leaking line.
+
+     What is left of this item is the two red `--shuffle` runs: a shuffled order
+     is the one place the suite can still be red for a reason the file order
+     hides, this round's many seeds did not reproduce them, and they stay open
+     with that sentence rather than a fix.
 
      One more thing from round 193, recorded the same way because it is the same
      kind of fact: one run of ``--shuffle --seed 9`` reported one failure, and
