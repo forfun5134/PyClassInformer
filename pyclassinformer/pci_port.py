@@ -136,6 +136,97 @@ ROW_FLAGS = ("complete", "library")
 SLOT_TEXT = ("name", "method", "signature", "comment", "repeatable")
 SLOT_FLAGS = ("pure",)
 
+#: the keys of each object of a port file that this version *reads*.  A key
+#: outside them is not damage -- the format is open in both directions, so a
+#: field a later version adds is ignored instead of refused (round 122) -- but
+#: it is not silent any more: a slot whose ``"signature"`` is spelled
+#: ``"siganature"`` is a slot *without* one, and the signature is the one thing
+#: that keeps an apply from writing the name of another method into a slot this
+#: build gave to it (round 121, round 242)
+DOCUMENT_KEYS = ("format", "format_version", "generated", "plugin_version",
+                 "input_file", "imagebase", "architecture", "vftables",
+                 "converted_from", "converted_from_format_version")
+ROW_KEYS = ROW_TEXT + ROW_NUMBERS + ROW_FLAGS + ("methods", "bases")
+SLOT_KEYS = SLOT_TEXT + SLOT_FLAGS
+
+
+def keys_not_read(document):
+    """``[(place, kind, keys)]``: what a port file carries and nothing reads.
+
+    ``place`` names where the keys were found (``"slot 2 of vftable entry 0"``)
+    so the sentence can be checked against the file, and ``kind`` is one of
+    ``"slot"``, ``"vftable"`` and ``"file"`` -- the three objects whose keys this
+    version reads, and therefore the three lists :func:`_say_keys_not_read` can
+    quote.
+
+    A key nobody reads is not damage: the format is open in both directions, and
+    a field a later version adds has to be ignored by this one (round 122).
+    What was wrong is that it was ignored *in silence*: ``"siganature"`` for
+    ``"signature"`` is a slot with no signature, and the signature is what
+    :func:`plan` compares before it writes a name into a slot that holds that
+    method (round 121).  A key that is not read is a field the analyst believed
+    travelled, and it did not.
+    """
+    found = []
+    if not isinstance(document, dict):
+        return found
+    unknown = [key for key in document if key not in DOCUMENT_KEYS]
+    if unknown:
+        found.append(("the port file", "file", unknown))
+    rows = document.get("vftables")
+    if not isinstance(rows, list):
+        return found
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict):
+            continue
+        unknown = [key for key in row if key not in ROW_KEYS]
+        if unknown:
+            found.append(("vftable entry {}".format(index), "vftable", unknown))
+        methods = row.get("methods")
+        if not isinstance(methods, list):
+            continue
+        for slot_index, slot in enumerate(methods):
+            if not isinstance(slot, dict):
+                continue
+            unknown = [key for key in slot if key not in SLOT_KEYS]
+            if unknown:
+                found.append(("slot {} of vftable entry {}".format(slot_index, index),
+                              "slot", unknown))
+    return found
+
+
+def _say_keys_not_read(document):
+    """One line per place a port file carries a key this version does not read.
+
+    The line names the keys *and* the keys that are read in that object, so a
+    reader can see what the file should have said.  Three spellings, one for each
+    kind of object (:func:`keys_not_read`), because a slot, a vftable and the
+    file itself carry three different lists.
+    """
+    for place, kind, keys in keys_not_read(document):
+        listed = ", ".join(repr(key) for key in keys)
+        count = "a key" if len(keys) == 1 else "{} keys".format(len(keys))
+        verb = "it is" if len(keys) == 1 else "they are"
+        if kind == "slot":
+            print("[PyClassInformer] Warning: {} has {} this version does not "
+                  "read ({}), so {} not applied; a slot carries name, method, "
+                  "signature, comment, repeatable and pure."
+                  .format(place, count, listed, verb))
+        elif kind == "vftable":
+            print("[PyClassInformer] Warning: {} has {} this version does not "
+                  "read ({}), so {} not applied; a vftable carries class, "
+                  "mangled, comment, vftable, offset, slots, walk_stopped_at, "
+                  "complete, library, methods and bases."
+                  .format(place, count, listed, verb))
+        else:
+            print("[PyClassInformer] Warning: {} has {} this version does not "
+                  "read ({}), so {} not applied; the file carries format, "
+                  "format_version, generated, plugin_version, input_file, "
+                  "imagebase, architecture, vftables, converted_from and "
+                  "converted_from_format_version."
+                  .format(place, count, listed, verb))
+
+
 #: bumped whenever the layout of the port file changes incompatibly
 FORMAT_VERSION = 1
 
@@ -2597,6 +2688,10 @@ def apply_document(document, result=None, options=None, dry_run=False):
     if problem:
         print("[PyClassInformer] Warning: this cannot be applied: {}.".format(problem))
         return None
+    # a key this version does not read is a field the analyst thought travelled:
+    # the file is still applied (the format is open in both directions), but the
+    # line is said here, where its fields are about to be *used* (round 242)
+    _say_keys_not_read(document)
     print("[PyClassInformer] " + header_text(document))
     warning = architecture_warning(document)
     if warning:

@@ -311,7 +311,10 @@ tools instead of running the plugin, so they need no bootstrap.
   hierarchy comment travel, the comment only where this database has no
   hierarchy of its own and never over a comment of the analyst's; and that a
   file which is not a port file is refused before anything is written, and that
-  a port file from another architecture is named as such (and not refused)
+  a port file from another architecture is named as such (and not refused), and
+  that a key this version does not read is said once per place with the keys that
+  object carries (round 242: a misspelled `signature` was the r121 check,
+  silently off), while the file is still applied
 - that a handler which says nothing is a known exception with a reason: every
   silent `except` in the plugin is on the list of `test_silent_handlers.py` with
   one of the four categories, the list cannot go stale and its counts cannot
