@@ -1,7 +1,7 @@
 """The open questions of `docs/real-ida-checks.md`, as one script to run inside IDA.
 
 `docs/real-ida-checks.md` has rows for everything only a real IDA can answer, and
-§6 of `docs/inventory.md` names the seven of them that are still open as *doubts*
+§6 of `docs/inventory.md` names the eight of them that are still open as *doubts*
 about this code.  A row is prose a person has to turn into a session; this file
 is that session, once, in the form of evidence: run it with *File > Script file*
 in a database that has MSVC RTTI, and paste what it prints into the row it names.
@@ -169,9 +169,29 @@ def probe_chooser_argument():
     _say("9.92", "write down which of the two works: the plugin passes the object")
 
 
+@probe("9.93")
+def probe_template_name_chars():
+    """Does this database's `ida.cfg` accept the name of a template instance?"""
+    import ida_name
+    # name.hpp:233 -- "Is a valid name? (including ::MangleChars)".  Read-only:
+    # the write itself is the second half of the row, and it belongs on a copy
+    # of the database, because a name written into a working one stays there.
+    for name in ("Dog::speak",
+                 "Box<int>::possible_ctor_or_dtor",
+                 "Box<std::pair<int, int> >::get"):
+        _say("9.93", "is_ident({!r}): {!r}".format(name, ida_name.is_ident(name)))
+    _say("9.93", "then, on a **copy** of the database, the write itself:")
+    _say("9.93", "  import ida_name, ida_funcs")
+    _say("9.93", "  ea = ida_funcs.get_next_func_ea(0)")
+    _say("9.93", "  print(ida_name.set_name(ea, \"Box<int>::probe\", "
+                 "ida_name.SN_NOWARN), repr(ida_name.get_name(ea)))")
+    _say("9.93", "the plugin writes with SN_NOWARN and reads the name back: a "
+                 "refused name is counted as name_refused, never kept")
+
+
 PROBES = (probe_chooser_rows, probe_apply_tinfo, probe_dock_pos,
           probe_reapply_structs, probe_prefix_guess, probe_half_read_locator,
-          probe_chooser_argument)
+          probe_chooser_argument, probe_template_name_chars)
 
 
 def main(argv=None):

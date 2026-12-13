@@ -317,12 +317,14 @@ def class_bases(paths, data):
     for vftable_ea, path in paths.items():
         col = data[vftable_ea]
         name = col.name
-        short = name.split("<")[0]
         entry = bases.setdefault(name, set())
         for bcd in path:
-            base = bcd.name.split("<")[0]
-            if base != short:
-                entry.add(base)
+            # the class itself is the first entry of its own vftable's path: the
+            # entry that *is* the class is skipped, and a base is kept even when
+            # its short name is the class's -- ``Box<char> : Box<int>`` is an
+            # inheritance, and comparing the short names dropped it (round 237)
+            if bcd.name != name:
+                entry.add(bcd.name.split("<")[0])
     return bases
 
 

@@ -509,7 +509,7 @@ class TestTheFourLists(unittest.TestCase):
         }
         self.assertEqual(6, counted["not implemented"])
         self.assertEqual(25, counted["hard-coded"])
-        self.assertEqual(8, counted["doubtful"])
+        self.assertEqual(9, counted["doubtful"])
         text, table = self.item()
         self.assertEqual({"not implemented", "hard-coded", "doubtful", "unknown"},
                          set(table), "item 164's table is another four lists")
@@ -535,8 +535,8 @@ class TestTheFourLists(unittest.TestCase):
         import sys
         sys.path.insert(0, TOOLS_DIR)
         import rows_check
-        self.assertEqual(7, len(rows_check.probes(ROOT)))
-        self.assertIn("**7** of them are open", self.item()[0])
+        self.assertEqual(8, len(rows_check.probes(ROOT)))
+        self.assertIn("**8** of them are open", self.item()[0])
 
 
 class TestTheLinesTheDocsCite(unittest.TestCase):
@@ -1077,7 +1077,7 @@ class TestTheCountsWrittenInWords(unittest.TestCase):
         which is what this does for every document (round 198).
         """
         expected = self.section_six_rows()
-        self.assertEqual(7, len(expected))
+        self.assertEqual(8, len(expected))
         seen = 0
         for name in ("docs/inventory.md", "docs/ida-9.5-api-check.md",
                      "docs/real-ida-checks.md"):

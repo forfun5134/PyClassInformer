@@ -481,7 +481,10 @@ The class in the name is the one the vftable's locator names -- for a class with
 two base classes, the vftable at `+8` belongs to the class, not to the base whose
 subobject it is. A constructor or destructor of a derived class writes the
 vftable of every subobject it has, and it is named after the most derived of the
-classes it writes. A function that writes the vftables of two classes that are
+classes it writes, and a base is a base even when its short name is the
+class's own: `Box<char> : Box<int>` is a chain, and before round 237 the two
+were two unrelated classes because `Box` was compared with `Box`. A function
+that writes the vftables of two classes that are
 not in one chain -- the inlined case above, or a body two classes share -- keeps
 its name, and the run says once how many it left alone, because a name for it
 would be a guess. A class has several functions that write its vftable -- its
@@ -1892,7 +1895,7 @@ python3 tools/inventory_check.py branches --coverage /tmp/cov.json   # §10's ta
 python3 tools/inventory_check.py missed --coverage /tmp/cov.json     # §12's table
 python3 tools/census.py check                # every integer literal, and what accounts for it
 python3 tools/rows_check.py check            # the rows of docs/real-ida-checks.md
-# and, inside a real IDA: File > Script file > tools/ida_probe.py -- the seven open
+# and, inside a real IDA: File > Script file > tools/ida_probe.py -- the eight open
 # doubts of §6 of docs/inventory.md, as one script that prints its evidence
 ```
 
@@ -1900,13 +1903,15 @@ Which feature is proven by what is written down in one table: the sixteen
 features, the entry point of each, the tests behind it and the section of
 `docs/real-ida-checks.md` that would prove it on a real IDA are item **66** of
 `docs/ida-9.5-api-check.md`. Its last column is a list of questions, not of
-answers: of the 140 rows there, the ones rounds 114-118 answered are
+answers: of the 141 rows there, the ones rounds 114-118 answered are
 9.70-9.78, row 9.79 is the one round 121 added, 9.80 asks what a real IDA
 names a function it makes at an empty slot (round 133), 9.81 asks what
 `mkdir()` answers for a folder that is already there (round 135), 9.82 asks
 how a demangler spells an operator's name (round 136), 9.83 asks what
 `get_path()` answers when the session moves to another database (round 137),
 9.87 asks what `is_ident()` says about a control character (round 145),
+and 9.93 asks what it says about the `<` and `>` of a template instance's name
+(round 237),
 9.88 asks whether a class with two base classes shows its two vftables at
 offsets 0 and 8 and what a duplicate name is answered (round 146), and 9.90 asks
 which name a prefix guess picks when two prefixes fit (round 168), 9.91 asks

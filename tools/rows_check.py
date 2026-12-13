@@ -82,11 +82,11 @@ PINS = {
     ("pyclassinformer/pyclassinformer.py", 148):
         "On IDA 9.0, if the tree widget is directly docked",
     ("pyclassinformer/method_classifier.py", 275): "a prefix is a guess",
-    ("pyclassinformer/method_classifier.py", 352):
+    ("pyclassinformer/method_classifier.py", 354):
         "setdefault(col.name, entry)",
-    ("pyclassinformer/method_classifier.py", 374):
+    ("pyclassinformer/method_classifier.py", 376):
         "def class_prefix(class_name, contested):",
-    ("pyclassinformer/method_classifier.py", 462): "class_name = col.name",
+    ("pyclassinformer/method_classifier.py", 464): "class_name = col.name",
     ("pyclassinformer/msvc_rtti.py", 1486):
         "self.sig = ida_bytes.get_32bit",
     ("pyclassinformer/msvc_rtti.py", 1948): "may be this is a bug on IDA",
@@ -94,7 +94,7 @@ PINS = {
 }
 
 #: One backticked span of §6, and what a citation inside it looks like:
-#: ``method_classifier.py:404`` names a file and a line; ``:373`` names the line
+#: ``method_classifier.py:464`` names a file and a line; ``:373`` names the line
 #: of the file the row named last.  Ranges (``:1486-1494``) pin their first line --
 #: the sentence that says what happens starts where the range does.
 SPAN = re.compile(r"`([^`]+)`")
