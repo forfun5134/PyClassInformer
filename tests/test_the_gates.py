@@ -426,6 +426,10 @@ class TheTableOfMutations(unittest.TestCase):
         self.assertTrue(any("has to say why" in one
                             for one in self.complaints()), self.complaints())
 
+    def test_a_case_prints_itself_by_its_title(self):
+        """A failing `Case` in a test's output names the row it is about."""
+        self.assertEqual("<Case MAX_FOLDER_NAME 240>", repr(self.cases[0]))
+
     def test_the_command_refuses_a_folder_that_is_not_the_repository(self):
         directory = tempfile.mkdtemp(prefix="bounds_wrong_")
         self.addCleanup(shutil.rmtree, directory, True)
@@ -652,6 +656,74 @@ class TheCommandsThatMoveIt(unittest.TestCase):
         value, out = self.command(["sites"], [])
         self.assertEqual(0, value, out)
         self.assertIn("0 sites of multi-site rows, 0 a test sees", out)
+
+
+class TheCommandsTheWorkflowRuns(unittest.TestCase):
+    """The nine commands of the workflow, run as the workflow runs them.
+
+    Round 214's class above runs the tools as programs to reach their option
+    parsers; this one runs each step of ``.github/workflows/tests.yml``, because
+    that is the path a green or a red build actually takes.
+
+    Six of the eight gates had one statement nothing in the suite ran, and it was
+    the same statement in all six: ``sys.exit(main())`` -- the line that turns a
+    ``main()`` into a program.  The suite called ``main()`` directly, so nothing
+    proved the other side of that call: the interpreter's own path, the exit
+    status a shell and a workflow read, and the output as a file rather than a
+    string (round 262).
+
+    Each command below is the one its own step in ``.github/workflows/tests.yml``
+    runs, with a bound on it (round 261's rule) -- and one of them is red on
+    purpose, because a program that cannot say no is not a gate either way.
+    """
+
+    #: ``(the script, its arguments, a line its output must hold, the status)``
+    COMMANDS = (
+        ("tables_check.py", ["check"],
+         "0 tables with no header", 0),
+        ("whitespace_check.py", ["check"],
+         "0 files that do not end with one newline", 0),
+        ("encoding_check.py", ["check"],
+         "0 leaving it to the machine", 0),
+        ("timeout_check.py", ["check"],
+         "0 shell calls no bound can reach", 0),
+        ("bounds_check.py", ["check"],
+         "25 numbers and 13 edges moved", 0),
+        ("rows_check.py", ["check"],
+         "0 complaints", 0),
+        ("sentences.py", ["--check"],
+         "the six numbers of its sentence are the walk's", 0),
+        ("inventory_check.py", ["lists"],
+         "§1 not implemented", 0),
+        ("census.py", ["walk"],
+         "integer literals other than 0 and 1", 0),
+    )
+
+    def run_tool(self, name, arguments, root=None):
+        """``(exit status, everything the program printed)``."""
+        command = [sys.executable, os.path.join(REPO, "tools", name)] + arguments
+        if root:
+            command.extend(["--root", root])
+        done = subprocess.run(command, cwd=REPO, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, universal_newlines=True,
+                              timeout=600)
+        return done.returncode, done.stdout
+
+    def test_the_nine_commands_of_the_workflow_are_green_as_programs(self):
+        for name, arguments, fragment, wanted in self.COMMANDS:
+            code, text = self.run_tool(name, arguments)
+            self.assertEqual(wanted, code, name + "\n" + text[-800:])
+            self.assertIn(fragment, text, name)
+
+    def test_a_gate_that_should_be_red_is_red_as_a_program(self):
+        """The status a workflow reads is the one the program printed."""
+        root = tempfile.mkdtemp(prefix="program-red-")
+        self.addCleanup(shutil.rmtree, root, True)
+        with open(os.path.join(root, "sample.py"), "w", encoding="utf-8") as handle:
+            handle.write("LIMIT = 240 ")
+        code, text = self.run_tool("whitespace_check.py", ["check"], root)
+        self.assertEqual(1, code, text[-800:])
+        self.assertIn("sample.py:1 ends in 1 space", text)
 
 
 if __name__ == "__main__":

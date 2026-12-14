@@ -115,6 +115,26 @@ class TestTheEndOfALine(Stand):
         self.assertIn("notes.md:2 has a carriage return", out)
         self.assertIn("1 files with a carriage return", out)
 
+    def test_a_file_that_is_not_utf8_is_not_a_line_either(self):
+        """A byte sequence no decoder accepts has no lines to check."""
+        self.write("legacy.txt", b"caf\xe9\n")
+        self.write("notes.md", "a line.\n")
+        value, out = self.check()
+        self.assertEqual(0, value, out)
+        self.assertIn("whitespace: 1 text files", out)
+
+    def test_an_empty_file_ends_before_it_begins(self):
+        self.write("empty.txt", b"")
+        value, out = self.check()
+        self.assertEqual(0, value, out)
+        self.assertIn("whitespace: 1 text files, 0 lines", out)
+
+    def test_a_line_that_ends_in_a_space_and_a_tab_says_both(self):
+        self.write("sample.py", "LIMIT = 240 \t\n")
+        value, out = self.check()
+        self.assertEqual(1, value, out)
+        self.assertIn("sample.py:1 ends in 1 space and 1 tab", out)
+
     def test_a_picture_is_not_a_line_and_is_not_asked(self):
         """A byte of its own, or not UTF-8: text is what has lines at all."""
         self.write("icon.png", b"\x89PNG\r\n\x1a\n\x00\x00\x00\r\n \t")
