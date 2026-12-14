@@ -198,6 +198,29 @@ class TestGenLibColors(unittest.TestCase):
         self.assertEqual(gen, self.colors.DEFAULT_GEN_COLOR)
         self.assertEqual(lib, self.colors.DEFAULT_LIB_COLOR)
 
+    def test_a_row_without_a_color_keeps_the_other_color(self):
+        """One of the two colours is missing: the other one is not replaced.
+
+        ``get_func_color()`` answers ``-1`` for a row whose ``attrs`` carry no
+        colour (``get_func_colors.py:83``, and the row of a function IDA paints
+        with the theme's colour answers the same), and the fallback at
+        ``:168-173`` replaces a colour only when *it* is negative.  Round 265
+        measured §10's half-taken branches and found these two: the suite had
+        only ever made *both* colours fail, so a fallback that overwrote a good
+        colour with the default would have passed every test.  §10 said the
+        branches it left were "the answer to something that went wrong" or "the
+        input the corpus does not contain"; a row with no colour is neither.
+        """
+        self._chooser_rows(lib_color=-1, user_color=0x00112233)
+        gen, lib = self.colors.get_gen_lib_func_colors()
+        self.assertEqual(0x00112233, gen, "the readable colour was replaced")
+        self.assertEqual(self.colors.DEFAULT_LIB_COLOR, lib)
+
+        self._chooser_rows(lib_color=0x00a0b0c0, user_color=-1)
+        gen, lib = self.colors.get_gen_lib_func_colors()
+        self.assertEqual(self.colors.DEFAULT_GEN_COLOR, gen)
+        self.assertEqual(0x00a0b0c0, lib, "the readable colour was replaced")
+
     def test_the_chooser_colors_are_used(self):
         self._chooser_rows(lib_color=0x00a0b0c0, user_color=0x00112233)
         gen, lib = self.colors.get_gen_lib_func_colors()

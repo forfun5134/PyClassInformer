@@ -1052,6 +1052,23 @@ class TestEverySurfaceSaysWhyAListIsShort(unittest.TestCase):
         self.assertEqual(msvc_rtti.method_list_counts(one)["limit"], 1)
         self.assertEqual(msvc_rtti.method_list_counts({})["limit"], 0)
 
+    def test_the_utils_can_be_passed_in(self):
+        """``method_list_counts()`` reads ``u`` when it is given one.
+
+        ``u=None`` is the shape every caller in the package uses, so the other
+        side of ``if u is None: u = pci_utils.utils.get()`` had never run --
+        round 265 found it in §10's half-taken branches, where the section had
+        argued it away as "the answer to something that went wrong".  The
+        number it answers must be the one the default answers, or the argument
+        is a second source of truth.
+        """
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        img, expected, result, _ = self.parse(cap=1)
+        self.assertEqual({"no_code": 0, "limit": 2},
+                         msvc_rtti.method_list_counts(result, u=msvc_rtti.u))
+        self.assertEqual(msvc_rtti.method_list_counts(result),
+                         msvc_rtti.method_list_counts(result, u=msvc_rtti.u))
+
     def test_the_summary_text_names_the_counters(self):
         import pyclassinformer.msvc_rtti as msvc_rtti
         img, expected, result, _ = self.parse(cap=1)
@@ -1601,6 +1618,35 @@ class TestTextLayout(unittest.TestCase):
         return self.msvc_rtti.rtti_parser.render({0x5000: self.col})
 
     # ------------------------------------------------------------------
+    def test_a_vftable_with_no_method_and_no_caller_has_no_blocks(self):
+        """Verbose mode prints each of its three blocks only when it has one.
+
+        Every fixture the suite builds has a virtual method and a constructor,
+        so the two conditions at ``msvc_rtti.py:2264`` and ``:2271`` had only
+        ever been true, and a verbose dump that printed an empty list for a
+        vftable with nothing in it would have passed the suite.  Round 265
+        found them in §10's half-taken branches, where the section had argued
+        them away as "the input the corpus does not contain".
+        """
+        self._render(vfeas=[], refeas=[], refaddrs=[])
+        text = self.msvc_rtti.rtti_parser.render({0x5000: self.col}, verbose=True)
+        self.assertIn("vftable 0x5000 (C)", text)
+        for block in ("virtual methods", "functions referring to the vftable",
+                      "instructions loading the vftable"):
+            self.assertNotIn(block, text)
+
+    def test_a_result_with_no_vftable_renders_to_nothing(self):
+        """``render()`` of a parse that found nothing: no text, and no line.
+
+        ``show()`` writes what ``render()`` answered only when there is
+        something (``msvc_rtti.py:2296``); that other half had never run,
+        because every test that renders hands it a parse that found a class.
+        """
+        self.assertEqual("", self.msvc_rtti.rtti_parser.render({}))
+        result, out = harness.capture_stdout(self.msvc_rtti.rtti_parser.show, {})
+        self.assertEqual("", result)
+        self.assertEqual("", out)
+
     def test_a_plain_class_is_short(self):
         text = self._render()
         self.assertEqual(len(text.splitlines()), 5, text)

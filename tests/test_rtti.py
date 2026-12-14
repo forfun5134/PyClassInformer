@@ -1801,6 +1801,25 @@ class TestTheAnswersNobodyAsked(unittest.TestCase):
         self.assertIn("1 whose build raised", text)
         self.assertIn("1 with no readable virtual method", text)
 
+    def test_a_run_that_only_raised_has_one_reason_to_name(self):
+        """A dropped list with one kind in it names that kind only.
+
+        The test above hands the sentence both reasons at once, so the two
+        conditions at ``msvc_rtti.py:662`` and ``:665`` had only ever been true
+        together: a summary that named the reason no dropped vftable has would
+        have passed the suite (round 265 measured it).
+        """
+        import pyclassinformer.msvc_rtti as msvc_rtti
+
+        class U(object):
+            symbol_vftables_skipped = [
+                {"ea": 0x1000, "class": "Dog", "symbol": "?x",
+                 "reason": "read_failed", "error": "boom"}]
+
+        text = msvc_rtti._skipped_symbols_text(U())
+        self.assertEqual("1 (1 whose build raised)", text)
+        self.assertNotIn("no readable virtual method", text)
+
     def test_no_class_name_has_no_base_classes(self):
         import pyclassinformer.msvc_rtti as msvc_rtti
         self.assertEqual([], msvc_rtti.base_names_from_types(""))

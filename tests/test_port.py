@@ -5324,5 +5324,68 @@ class TestANestedTemplateConstructor(unittest.TestCase):
         return pci_port
 
 
+class TestTheArgumentsThePortTakes(unittest.TestCase):
+    """The walks of the port that answer whether a caller passes something.
+
+    Round 265 measured §10's half-taken branches: these three are the sides of
+    a default nobody had taken, and each is a shape this module says it
+    supports -- a caller with its own ``utils``, a caller-provided locator
+    object, and a dry run that keeps no set.
+    """
+
+    def test_collect_takes_the_utils_it_is_given(self):
+        """``collect(result, u=...)`` reads ``u`` instead of asking for one.
+
+        ``pci_port.collect()`` defaults to ``pci_utils.utils.get()``
+        (``pci_port.py:1004``) and every caller in the package leaves it out;
+        the other side had never run, so a version that ignored the argument
+        and read the global anyway would have passed the suite.
+        """
+        import pyclassinformer.pci_port as pci_port
+        import pyclassinformer.pci_utils as pci_utils
+        img, result = target_of(harness.SI_CLASSES)
+        given = pci_utils.utils.get()
+        self.assertEqual(pci_port.collect(result), pci_port.collect(result, u=given))
+        self.assertTrue(pci_port.collect(result)["vftables"])
+
+    def test_a_locator_without_an_owner_question_still_has_its_bases(self):
+        """``_nearest_first()`` asks who owns the vftable only when it can.
+
+        A caller-provided locator object -- the shape several tests of this
+        file build with ``types.SimpleNamespace`` -- has no
+        ``get_owner_name()``, and ``pci_port.py:1732`` is the branch for it;
+        it had never run, so the order it answers without an owner was untested
+        (round 265).
+        """
+        import types
+        import pyclassinformer.pci_port as pci_port
+        col = types.SimpleNamespace(name="D")
+        self.assertEqual(pci_port._nearest_first(col, "D", ["B", "A"], {}),
+                         ["B", "A"])
+        # ... and an owner is what comes before them when there is one
+        col.get_owner_name = lambda result: "O"
+        self.assertEqual(pci_port._nearest_first(col, "D", ["B", "A"], {}),
+                         ["O", "B", "A"])
+
+    def test_a_dry_run_without_a_set_counts_every_question(self):
+        """``flagged=None`` is the dry run of a caller that keeps no set.
+
+        The run's preview passes the set that makes one function one flag
+        (``pci_port.py:2261-2265``); a caller that passes none gets every
+        question counted, and that half had never run (round 265).
+        """
+        import ida_funcs
+        import pyclassinformer.pci_port as pci_port
+        img, result = target_of(harness.SI_CLASSES)
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        start = dog.vfeas[0]
+        self.assertFalse(ida_funcs.get_func_flags(start) & ida_funcs.FUNC_LIB)
+        counters = {}
+        pci_port._library_flag(start, start, counters, dry_run=True, flagged=None)
+        self.assertEqual(1, counters["library"])
+        # nothing was written: it is a dry run
+        self.assertFalse(ida_funcs.get_func_flags(start) & ida_funcs.FUNC_LIB)
+
+
 if __name__ == "__main__":
     unittest.main()

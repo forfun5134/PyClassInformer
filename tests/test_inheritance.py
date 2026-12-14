@@ -206,6 +206,38 @@ class TestHierarchyOrder(unittest.TestCase):
         text = msvc_rtti.RTTICompleteObjectLocator.get_hierarchy_order(c)
         self.assertEqual(text, "D (0,-1,0), D (0,-1,0) -> B (8,-1,0)")
 
+    def test_the_offset_of_the_vftable_is_used_when_none_is_given(self):
+        """``get_paths_by_offset()`` with no argument reads the vftable's own offset.
+
+        ``offset=None`` is the default every renderer uses (``msvc_rtti.py:1603``,
+        and ``pci_annotate``'s ``subobject_name()`` relies on it); every test of
+        the walk above passes an offset explicitly, so the line that fills the
+        default in had never run.  Round 265 found it among §10's half-taken
+        branches, where the section had argued it away.
+        """
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        paths = {0x10: [[bcd("D"), bcd("B")]]}
+        col = object.__new__(msvc_rtti.RTTICompleteObjectLocator)
+        col.offset = 0x10
+        col.chd = types.SimpleNamespace(bca=types.SimpleNamespace(paths=paths))
+        self.assertEqual(col.get_paths_by_offset(), paths[0x10])
+        self.assertEqual(col.get_paths_by_offset(0x10), paths[0x10])
+
+    def test_the_name_is_the_owner_when_there_is_no_parse_to_ask(self):
+        """``get_owner_name()`` without the parse result answers this vftable's name.
+
+        ``vftables=None`` is what ``pci_port`` passes when it has one row and
+        not a database (``msvc_rtti.py:1619``); the other half of the branch had
+        never run, so the answer for a caller without the parse was untested
+        (round 265).
+        """
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        col = object.__new__(msvc_rtti.RTTICompleteObjectLocator)
+        col.name = "Dog"
+        col.chd = None
+        self.assertEqual(col.get_owner_name(), "Dog")
+        self.assertEqual(col.get_owner_name(None), "Dog")
+
     def test_a_vftable_without_paths_says_nothing(self):
         c = self._col(8, [])
         import pyclassinformer.msvc_rtti as msvc_rtti

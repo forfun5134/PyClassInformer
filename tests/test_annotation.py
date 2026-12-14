@@ -1004,6 +1004,27 @@ class TestTheNamesItCouldNotRead(unittest.TestCase):
 
         self.assertEqual(pci_annotate.subobject_name(NoPaths()), "Base2 at +0x8")
 
+    def test_a_subobject_whose_paths_are_empty_is_still_named_and_offset(self):
+        """No path at all is not a raise: the offset still says it is a subobject.
+
+        ``subobject_name()`` uses the last name of a path when there is one
+        (``pci_annotate.py:147``) and falls back to the class's own name when
+        the walk answers nothing; the three tests around this one raise, answer
+        at offset zero, or find a path, so the empty answer had never happened
+        (round 265 measured it).  A locator that mapped but whose paths the
+        parser could not build answers exactly this.
+        """
+        import pyclassinformer.pci_annotate as pci_annotate
+
+        class NoPath(object):
+            name = "Base2"
+            offset = 8
+
+            def get_paths_by_offset(self):
+                return []
+
+        self.assertEqual(pci_annotate.subobject_name(NoPath()), "Base2 at +0x8")
+
     def test_a_vftable_at_offset_zero_is_not_a_subobject(self):
         import pyclassinformer.pci_annotate as pci_annotate
 

@@ -81,6 +81,11 @@ BRANCHES_BEGIN = ("<!-- branches:begin -- written by `inventory_check.py branche
                   "branches` -->")
 BRANCHES_END = "<!-- branches:end -->"
 #: and around §12's table of the statements no run executes
+#: the pair around §10's per-branch table: one row per arc the run did not take
+BRANCH_ROWS_BEGIN = ("<!-- branch-rows:begin -- written by `inventory_check.py "
+                     "branches --update --coverage <json>`, checked by "
+                     "`inventory_check.py branches --coverage <json>` -->")
+BRANCH_ROWS_END = "<!-- branch-rows:end -->"
 MISSED_BEGIN = ("<!-- missed:begin -- written by `inventory_check.py missed "
                 "--update --coverage <json>`, checked by `inventory_check.py "
                 "missed` -->")
@@ -1514,8 +1519,202 @@ def render_branches(root, coverage):
     return "\n".join(out)
 
 
+#: The five things that take the other side of a branch, and none of them is a
+#: behaviour the package promises.  Round 265 measured the 51 branches of §10
+#: that no run of the suite had taken and found that the section's own account
+#: of them -- "the answer to something that went wrong" or "the input the corpus
+#: does not contain" -- did not cover the list: six of the 51 fell to a test the
+#: same round wrote (a row with no colour, a widget that is not a menu, a
+#: ``render()`` of an empty result ...), and the 34 that are left are a
+#: ``database`` (a file whose shape the corpus does not have), a ``guard`` (a
+#: line above it makes it impossible), a ``call`` (an argument no line of the
+#: package passes), an ``ida`` (a version or a session the mock is not), and --
+#: no longer one at all -- a ``refusal``: every one of those had already fallen
+#: to a double that refuses.
+BRANCH_KINDS = ("database", "guard", "call", "ida", "refusal")
+
+#: One sentence per half-taken branch: what would take the other side, and what
+#: it would say.  Keyed by ``(module, the line, the line the arc goes to)``, so
+#: a branch that moves is a branch that has to be read again -- the table cannot
+#: outlive the code it describes.  Every arc the run did not take needs an
+#: entry and every entry needs an arc, both ways, or the command fails.
+#:
+#: What a row is *not*: a promise that the other side cannot happen.  Twenty-one
+#: of the 34 say ``database``, and most of those are a fixture a later round
+#: could build -- the table is that work, written down, instead of a paragraph
+#: saying "the rest look like the four sites named above".
+BRANCH_ANSWERS = {
+    ("pyclassinformer/ida_compat.py", 723, 728): (
+        "guard", "`registered` cannot be False here: the call at `:688` and the "
+        "retry at `:710` are the only two places that set it, and `:713` "
+        "returns for a False either of them leaves."),
+    ("pyclassinformer/mc_tree.py", 309, 311): (
+        "database", "A vftable whose IDA name is auto-generated and whose RTTI "
+        "pointer the database does not have: every fixture either names the "
+        "vftable or builds the locator beside it (`:308`)."),
+    ("pyclassinformer/msvc_rtti.py", 659, 657): (
+        "guard", "`symbol_vftables_skipped()` writes one of two reasons and no "
+        "third (`:2397`, `:2405`), so the loop cannot meet one it does not "
+        "count; the `or \"no reason recorded\"` at `:667` is for a reason a "
+        "later round adds."),
+    ("pyclassinformer/msvc_rtti.py", 747, 743): (
+        "guard", "`truncated_slots` is written with `no_code` or `limit` and no "
+        "other word (`pci_utils.py:333-337`)."),
+    ("pyclassinformer/msvc_rtti.py", 1072, 1075): (
+        "database", "A type descriptor shorter than four bytes: "
+        "`fallback_type_name()` answers nothing for a name too short to strip "
+        "(§9.4) and the shortest real mangled name is longer than that."),
+    ("pyclassinformer/msvc_rtti.py", 1316, 1319): (
+        "call", "`reported=None` is the default for a caller outside the parse: "
+        "the parse passes the run's set (`:1975`)."),
+    ("pyclassinformer/msvc_rtti.py", 1338, 1343): (
+        "database", "A base class descriptor with no class hierarchy descriptor "
+        "pointer; every BCD the fixtures build has one."),
+    ("pyclassinformer/msvc_rtti.py", 1405, 1412): (
+        "database", "A path the walk refuses because it was already added: "
+        "virtual inheritance with two paths to one locator offset."),
+    ("pyclassinformer/msvc_rtti.py", 1415, 1425): (
+        "database", "The unwind loop with nothing to pop: a base class array "
+        "whose `nb_cbs` counts disagree, which is a damaged array."),
+    ("pyclassinformer/msvc_rtti.py", 2003, 2005): (
+        "database", "A locator with no type descriptor (`col.td is None`): the "
+        "parse drops such a candidate."),
+    ("pyclassinformer/msvc_rtti.py", 2005, 2001): (
+        "database", "A locator with no hierarchy descriptor, for the same "
+        "reason."),
+    ("pyclassinformer/msvc_rtti.py", 2012, 2014): (
+        "database", "A base class descriptor with no CHD pointer."),
+    ("pyclassinformer/msvc_rtti.py", 2014, 2010): (
+        "database", "A base class descriptor whose type descriptor was "
+        "rejected: the parse drops it, so it never reaches the eas table."),
+    ("pyclassinformer/pci_annotate.py", 362, -337): (
+        "database", "A locator whose type descriptor pointer is `BADADDR`: the "
+        "parse reports no such candidate."),
+    ("pyclassinformer/pci_annotate.py", 389, 407): (
+        "database", "A hierarchy descriptor that is there and whose address is "
+        "`BADADDR`."),
+    ("pyclassinformer/pci_annotate.py", 397, 399): (
+        "database", "A hierarchy descriptor without a base class array, in one "
+        "the parser accepted."),
+    ("pyclassinformer/pci_annotate.py", 518, 510): (
+        "database", "Two slots of one vftable that hold one function -- the "
+        "shape `tests/test_port.py`'s `share_a_slot` builds for the port, which "
+        "no annotation test builds."),
+    ("pyclassinformer/pci_annotate.py", 523, 520): (
+        "database", "The same referring function twice in one `refeas`."),
+    ("pyclassinformer/pci_chooser.py", 236, 235): (
+        "guard", "`POPUP_PORT_ORDER` and `PORT_ACTIONS` hold the same three "
+        "entries, and since round 265 a test says so; a drift fails the suite "
+        "before the menu can lose an entry."),
+    ("pyclassinformer/pci_config_form.py", 107, 101): (
+        "guard", "`opened_with` is filled at `:64` before the only caller of "
+        "this method (`OnFormChange`) can reach it."),
+    ("pyclassinformer/pci_port.py", 874, 873): (
+        "database", "A type system whose base list holds an empty or a repeated "
+        "name (`type_bases`)."),
+    ("pyclassinformer/pci_port.py", 1161, 1159): (
+        "database", "A port file whose hierarchy entry has no class name -- a "
+        "damaged file, which `document_problem()` refuses before this walk "
+        "reads it."),
+    ("pyclassinformer/pci_port.py", 1163, 1156): (
+        "database", "A path whose every entry has no class name."),
+    ("pyclassinformer/pci_port.py", 1686, 1695): (
+        "database", "A vftable whose mangled name is empty or is its own class "
+        "name: a vftable only a symbol names has no type descriptor name."),
+    ("pyclassinformer/pci_port.py", 1806, 1808): (
+        "call", "`plan(document, result, u=None)`: every caller in the package "
+        "passes the run's `utils`."),
+    ("pyclassinformer/pci_port.py", 1957, 1959): (
+        "database", "A port file whose every match came through the mangled "
+        "name or a base class; each fixture matches at least one by class "
+        "name."),
+    ("pyclassinformer/pci_port.py", 2398, 2406): (
+        "database", "Two names refused for the same reason in one run: the "
+        "sentence is said once per reason."),
+    ("pyclassinformer/pci_utils.py", 453, 451): (
+        "database", "A database whose first segment is not the code one: every "
+        "fixture starts with `.text`."),
+    ("pyclassinformer/pci_utils.py", 487, 489): (
+        "call", "`valid_ptr(ea, rl)`: no line of the package passes `rl`."),
+    ("pyclassinformer/pci_utils.py", 680, 671): (
+        "database", "A vftable among `vftables` that shares neither descriptor "
+        "with this one, in the path that has no descriptors at all."),
+    ("pyclassinformer/pci_utils.py", 693, 691): (
+        "database", "An address two xref lists share that no locator of the "
+        "result sits at."),
+    ("pyclassinformer_plugin.py", 235, 239): (
+        "ida", "A session where `create_menu()` recorded no answer: the name is "
+        "written at `:828` only when the menu was made."),
+    ("pyclassinformer_plugin.py", 641, 659): (
+        "ida", "A session whose repair shrinks the missing list on every pass "
+        "and never empties it: the loop then ends on its count and not on its "
+        "break."),
+    ("pyclassinformer_plugin.py", 1035, 1037): (
+        "ida", "An IDA 7.4 -- no `PLUGIN_MULTI` -- whose `init()` runs: the "
+        "suite reloads the module without the flag in one test and does not "
+        "load it there."),
+}
+
+def half_taken_branches(root, coverage):
+    """``[(module, from, to, the line)]``: every arc the run did not take."""
+    with open(coverage, encoding="utf-8") as handle:
+        data = json.load(handle)
+    measured = {}
+    for name, entry in (data.get("files") or {}).items():
+        measured[os.path.basename(name)] = entry
+    rows = []
+    for path in sources(root or REPO):
+        entry = measured.get(os.path.basename(path))
+        if entry is None:               # not measured: not this command's business
+            continue
+        with open(path, encoding="utf-8") as handle:
+            lines = handle.read().split("\n")
+        for _from, to in entry.get("missing_branches") or ():
+            text = lines[_from - 1].strip() if 0 < _from <= len(lines) else ""
+            rows.append((relative(root, path), _from, to, text))
+    return sorted(rows)
+
+
+def unused_branch_answers(rows):
+    """Entries of :data:`BRANCH_ANSWERS` that no arc of ``rows`` needs."""
+    found = {(module, start, end) for module, start, end, _text in rows}
+    return sorted(key for key in BRANCH_ANSWERS if key not in found)
+
+
+def branches_without_an_answer(rows):
+    """Arcs of ``rows`` that :data:`BRANCH_ANSWERS` does not name."""
+    return [(module, start, end) for module, start, end, _text in rows
+            if (module, start, end) not in BRANCH_ANSWERS]
+
+
+def render_branch_answers(root, coverage):
+    """§10's second table: one row per half-taken branch, with what would take it."""
+    rows = half_taken_branches(root, coverage)
+    out = ["| Where | The line | The way not taken | Kind | What would take it |",
+           "| --- | --- | --- | --- | --- |"]
+    for module, start, end, text in rows:
+        kind, why = BRANCH_ANSWERS.get((module, start, end), ("?", ""))
+        way = ("the end of the function" if end < 0
+               else "the arc to `:{}`".format(end))
+        out.append("| `{}:{}` | `{}` | {} | {} | {} |".format(
+            module, start, _escape(text), way, kind, why))
+    counts = {kind: sum(1 for row in rows
+                        if BRANCH_ANSWERS.get((row[0], row[1], row[2]),
+                                              ("?",))[0] == kind)
+              for kind in ("database", "guard", "call", "ida", "refusal")}
+    out.append("| **{}** | | | {}".format(
+        len(rows), ", ".join("{} {}".format(count, kind)
+                             for kind, count in counts.items() if count)) + " | |")
+    return "\n".join(out)
+
+
+def _escape(text):
+    """A markdown table cell cannot hold a pipe."""
+    return text.replace("|", "\\|")
+
+
 def branches(root=None, coverage=None, update=False):
-    """Compare §10's table with a coverage run; ``--update`` writes it."""
+    """Compare §10's two tables with a coverage run; ``--update`` writes both."""
     if not coverage:
         print("inventory_check.py: error: branches needs --coverage <file>",
               file=sys.stderr)
@@ -1526,23 +1725,48 @@ def branches(root=None, coverage=None, update=False):
         return 2
     doc_path = os.path.join(root or REPO, "docs", "inventory.md")
     text = document(doc_path)
-    want = render_branches(root, coverage)
-    if BRANCHES_BEGIN not in text or BRANCHES_END not in text:
-        print("branches: the document has no `branches` block")
+    for begin, end, name in ((BRANCHES_BEGIN, BRANCHES_END, "branches"),
+                             (BRANCH_ROWS_BEGIN, BRANCH_ROWS_END, "branch-rows")):
+        if begin not in text or end not in text:
+            print("branches: the document has no `{}` block".format(name))
+            return 1
+    rows = half_taken_branches(root, coverage)
+    silent = branches_without_an_answer(rows)
+    unused = unused_branch_answers(rows)
+    for module, start, end in silent:
+        print("  {}:{} -> {} -- no kind and no sentence in BRANCH_ANSWERS"
+              .format(module, start, end))
+    for module, start, end in unused:
+        print("  {}:{} -> {} -- BRANCH_ANSWERS has an entry no branch needs"
+              .format(module, start, end))
+    if silent or unused:
+        print("branches: {} half-taken branch(es) with no answer, {} answer(s) "
+              "no branch needs".format(len(silent), len(unused)))
         return 1
-    have = text[text.index(BRANCHES_BEGIN) + len(BRANCHES_BEGIN):
-                text.index(BRANCHES_END)].strip()
-    if have == want:
-        print("branches: the table in docs/inventory.md is this run")
+    wants = [render_branches(root, coverage),
+             render_branch_answers(root, coverage)]
+    stale = []
+    for begin, end, want, what in ((BRANCHES_BEGIN, BRANCHES_END, wants[0], "table"),
+                                   (BRANCH_ROWS_BEGIN, BRANCH_ROWS_END,
+                                    wants[1], "rows")):
+        have = text[text.index(begin) + len(begin):text.index(end)].strip()
+        if have != want:
+            stale.append((begin, end, want, what))
+    if not stale:
+        print("branches: the table of docs/inventory.md is this run")
+        print("branches: the rows of docs/inventory.md are this run")
         return 0
     if update:
-        text = (text[:text.index(BRANCHES_BEGIN) + len(BRANCHES_BEGIN)]
-                + "\n\n" + want + "\n\n" + text[text.index(BRANCHES_END):])
+        for begin, end, want, _what in stale:
+            text = (text[:text.index(begin) + len(begin)] + "\n\n" + want
+                    + "\n\n" + text[text.index(end):])
         with open(doc_path, "w", encoding="utf-8") as handle:
             handle.write(text)
-        print("branches: rewrote the block of docs/inventory.md")
+        print("branches: rewrote the block{} of docs/inventory.md".format(
+            "s" if len(stale) > 1 else ""))
         return 0
-    print("branches: the table in docs/inventory.md is stale -- run --update")
+    print("branches: the {} of docs/inventory.md is stale -- run --update".format(
+        " and the ".join(sorted(what for _b, _e, _w, what in stale))))
     return 1
 
 
