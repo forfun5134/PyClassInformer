@@ -13,7 +13,9 @@ so this module has no YAML reader, and the shapes it needs (``run:`` lines, the
 action list, the ignore list) are regular expressions over the lines.
 """
 
+import ast
 import contextlib
+import glob
 import io
 import os
 import re
@@ -277,6 +279,39 @@ class TestTheWorkflowsAreFilesSomethingReads(unittest.TestCase):
         for action, seen in versions.items():
             self.assertEqual(1, len(seen),
                              "%s is used at %s" % (action, ", ".join(sorted(seen))))
+
+    def test_no_fixture_spells_a_word_where_a_byte_was_meant(self):
+        """A byte fixture is a byte -- and the spelling job reads it anyway.
+
+        ``codespell.yml`` reads every file of the tree, so a fixture written as a
+        three-letter word around one non-UTF-8 byte is a spelling mistake to that
+        job.  Three letters and one latin-1 byte, written in round 262 to test
+        what a file that does not decode does, kept the job red for two rounds
+        before anybody read its runs (round 264).  A bytes literal that is not
+        UTF-8 and is not a picture's magic is asked here for its letters.
+        """
+        magics = (b"\x89PNG", b"\xff\xd8\xff", b"GIF8")
+        found = []
+        for path in sorted(glob.glob(os.path.join(ROOT, "tests", "*.py"))):
+            with open(path, encoding="utf-8") as handle:
+                source = handle.read()
+            for node in ast.walk(ast.parse(source)):
+                if not isinstance(node, ast.Constant) \
+                        or not isinstance(node.value, bytes):
+                    continue
+                data = node.value
+                if data.startswith(magics):
+                    continue
+                try:
+                    data.decode("utf-8")
+                    continue
+                except UnicodeDecodeError:
+                    pass
+                for word in re.findall(rb"[A-Za-z]{3,}", data):
+                    found.append((os.path.basename(path), node.lineno, word))
+        self.assertEqual([], found,
+                         "bytes that spell a word the spelling job reads: "
+                         + repr(found))
 
     def test_the_spelling_job_ignores_the_three_words_and_says_why(self):
         text = read("codespell.yml")
