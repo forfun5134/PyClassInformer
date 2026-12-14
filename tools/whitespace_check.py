@@ -67,8 +67,8 @@ def text_files(root):
 
 def say(tail):
     """What a line ends in, in the words a complaint uses."""
-    spaces = len(tail) - len(tail.rstrip(b" "))
-    tabs = len(tail) - len(tail.rstrip(b"\t"))
+    spaces = tail.count(b" ")
+    tabs = tail.count(b"\t")
     parts = []
     if spaces:
         parts.append("%d space%s" % (spaces, "" if spaces == 1 else "s"))
@@ -111,10 +111,7 @@ def problems(root=None):
                 continue
             if tail:
                 facts["spaces"] += 1
-                out.append("%s:%d ends in %s%s"
-                           % (name, number, say(tail),
-                              "" if markdown else ", and this file is not "
-                              "markdown, where two spaces would be a line break"))
+                out.append("%s:%d ends in %s" % (name, number, say(tail)))
             if name.endswith(INDENTED) and b"\t" in line:
                 out.append("%s:%d holds a tab, and a .py file is indented with "
                            "spaces" % (name, number))
