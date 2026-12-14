@@ -229,7 +229,7 @@ class TestOneCopyOfTheWording(unittest.TestCase):
 
     def _source(self, name):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        with open(os.path.join(root, "pyclassinformer", name)) as f:
+        with open(os.path.join(root, "pyclassinformer", name), encoding="utf-8") as f:
             return f.read()
 
     def test_the_annotation_has_no_own_field_wording(self):
@@ -326,7 +326,7 @@ class TestEveryMessageIsFindable(unittest.TestCase):
 
     @staticmethod
     def source(path):
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             return f.read()
 
     @staticmethod

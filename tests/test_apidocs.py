@@ -65,7 +65,7 @@ def plugin_sources():
     for name in sorted(os.listdir(PLUGIN_DIR)):
         if name.endswith(".py"):
             path = os.path.join(PLUGIN_DIR, name)
-            with open(path) as f:
+            with open(path, encoding="utf-8") as f:
                 yield name, path, f.read()
 
 
@@ -174,7 +174,7 @@ class TestMessages(unittest.TestCase):
         sources = list(plugin_sources())
         entry = os.path.join(os.path.dirname(PLUGIN_DIR), "pyclassinformer_plugin.py")
         if os.path.isfile(entry):
-            with open(entry) as f:
+            with open(entry, encoding="utf-8") as f:
                 sources.append(("pyclassinformer_plugin.py", entry, f.read()))
         for _filename, path, source in sources:
             try:

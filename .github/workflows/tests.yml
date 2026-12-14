@@ -40,6 +40,8 @@ jobs:
         run: python3 tools/tables_check.py check
       - name: the ends of the lines and of the files
         run: python3 tools/whitespace_check.py check
+      - name: the encoding of every text file opened
+        run: python3 tools/encoding_check.py check
       - name: every sentence a test reads
         run: python3 tools/sentences.py --check
       - name: the table of section 9
