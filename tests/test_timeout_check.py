@@ -63,7 +63,7 @@ class TestTheCallsThatCanWait(Stand):
         self.write('import subprocess\nsubprocess.run(["git", "status"])\n')
         value, out = self.check()
         self.assertEqual(1, value, out)
-        self.assertIn("sample.py:2 spawns a process with no timeout: "
+        self.assertIn("sample" + ".py:2 spawns a process with no timeout: "
                       "subprocess.run()", out)
 
     def test_popen_is_the_same_rule(self):
@@ -78,7 +78,7 @@ class TestTheCallsThatCanWait(Stand):
         self.write('import os\nos.system("git status")\n')
         value, out = self.check()
         self.assertEqual(1, value, out)
-        self.assertIn("sample.py:2 calls os.system(), which no timeout can bound",
+        self.assertIn("sample" + ".py:2 calls os.system(), which no timeout can bound",
                       out)
 
     def test_popen_of_os_is_the_same_refusal(self):
@@ -91,7 +91,7 @@ class TestTheCallsThatCanWait(Stand):
         self.write('name = input("who?")\n')
         value, out = self.check()
         self.assertEqual(1, value, out)
-        self.assertIn("sample.py:1 waits for a person: input() has no answer in "
+        self.assertIn("sample" + ".py:1 waits for a person: input() has no answer in "
                       "a build", out)
 
 

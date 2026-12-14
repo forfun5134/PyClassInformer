@@ -62,7 +62,7 @@ class TestTheCallsThatNameTheirBytes(Stand):
         self.write('with open("a.txt", "w") as handle:\n    handle.write("x")\n')
         value, out = self.check()
         self.assertEqual(1, value, out)
-        self.assertIn("sample.py:1 opens a text file and leaves the encoding to "
+        self.assertIn("sample" + ".py:1 opens a text file and leaves the encoding to "
                       "the machine: open()", out)
 
     def test_an_open_with_no_mode_at_all_is_text(self):
@@ -70,7 +70,7 @@ class TestTheCallsThatNameTheirBytes(Stand):
         self.write('with open("a.txt") as handle:\n    handle.read()\n')
         value, out = self.check()
         self.assertEqual(1, value, out)
-        self.assertIn("sample.py:1 opens a text file", out)
+        self.assertIn("sample" + ".py:1 opens a text file", out)
 
     def test_a_binary_mode_is_not_text_and_is_not_asked(self):
         self.write('with open("a.bin", "rb") as handle:\n    handle.read()\n')
@@ -90,7 +90,7 @@ class TestTheCallsThatNameTheirBytes(Stand):
                    'pathlib.Path("b.txt").write_text("x", encoding="utf-8")\n')
         value, out = self.check()
         self.assertEqual(1, value, out)
-        self.assertIn("sample.py:2 opens a text file and leaves the encoding to "
+        self.assertIn("sample" + ".py:2 opens a text file and leaves the encoding to "
                       "the machine: read_text()", out)
         self.assertIn("2 text calls, 1 of them naming their encoding", out)
 
@@ -122,7 +122,7 @@ class TestThisCheckout(unittest.TestCase):
         with contextlib.redirect_stdout(printed):
             value = encoding_check.main(["check", "--root", root])
         self.assertEqual(1, value, printed.getvalue())
-        self.assertIn("sample.py:1 opens a text file", printed.getvalue())
+        self.assertIn("sample" + ".py:1 opens a text file", printed.getvalue())
 
 
 if __name__ == "__main__":

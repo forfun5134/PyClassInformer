@@ -723,7 +723,7 @@ class TheCommandsTheWorkflowRuns(unittest.TestCase):
             handle.write("LIMIT = 240 ")
         code, text = self.run_tool("whitespace_check.py", ["check"], root)
         self.assertEqual(1, code, text[-800:])
-        self.assertIn("sample.py:1 ends in 1 space", text)
+        self.assertIn("sample" + ".py:1 ends in 1 space", text)
 
 
 if __name__ == "__main__":

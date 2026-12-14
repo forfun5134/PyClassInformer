@@ -3329,5 +3329,55 @@ class TestTheTwoTablesOfSection13(unittest.TestCase):
                          self.problems(self.doc(nothing=twice)))
 
 
+class TestTheCitationShapeInATest(unittest.TestCase):
+    """A citation-shaped string in a test has to name a file somebody has.
+
+    ``sdk_check.citations`` reads the strings of the whole tree, so a stand-in
+    module's own sentence -- ``sample.py`` at line 1, saying a line ends in a
+    space -- is a citation of a file no SDK has.  Twelve of those, written by rounds 260 to 262 in four
+    test files, were invisible for exactly as long as the comparison could not be
+    run: the first run against a real SDK (round 263) reported them as the twelve
+    hard errors, and the documentation's verbatim block -- 1582 resolved, 0 hard
+    errors -- was red until they were built at run time instead of written.
+
+    This is the same rule without an SDK: the name in front of ``:NN`` is a file
+    of this tree, a name a document cites, or one of the three the SDK has and no
+    document cites.
+    """
+
+    #: In the SDK, and cited by no document of this repository.
+    UNQUOTED = {"py_bytes.hpp", "pywraps/py_funcs.py", "pywraps/py_typeinf.py"}
+
+    def documents(self):
+        """Every ``name.py:NN`` shape a document writes, as its names."""
+        pattern = re.compile(r"\b([A-Za-z_][A-Za-z0-9_/.-]*\.(?:py|hpp|h|c|i)):(\d+)")
+        names = set()
+        for path in glob.glob(os.path.join(ROOT, "docs", "*.md")) + \
+                [os.path.join(ROOT, "README.md")]:
+            with open(path, encoding="utf-8") as handle:
+                names.update(name for name, _line in pattern.findall(handle.read()))
+        return names, pattern
+
+    def test_every_citation_shaped_string_names_a_file_somebody_has(self):
+        cited, pattern = self.documents()
+        here = set()
+        for folder, folders, names in os.walk(ROOT):
+            folders[:] = [name for name in folders
+                          if name not in (".git", "__pycache__", ".arena")]
+            here.update(names)
+        invented = []
+        for path in sorted(glob.glob(os.path.join(ROOT, "tests", "*.py"))):
+            with open(path, encoding="utf-8") as handle:
+                for name, line in pattern.findall(handle.read()):
+                    base = os.path.basename(name)
+                    if base in here or name in cited or base in cited \
+                            or name in self.UNQUOTED or base in self.UNQUOTED:
+                        continue
+                    invented.append((os.path.basename(path), name, line))
+        self.assertEqual([], invented,
+                         "citation-shaped strings that name no file: "
+                         + repr(invented))
+
+
 if __name__ == "__main__":
     unittest.main()
