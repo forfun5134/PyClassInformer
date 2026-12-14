@@ -1904,8 +1904,10 @@ GitHub runs it for you (round 187): `.github/workflows/tests.yml` runs the suite
 on every push and pull request -- once as it is, once with an unclosed file
 turned into an error, and once in another order (`--shuffle`, round 188: the
 file order had hidden four tests that only passed because of what the test
-before them left behind) -- and then the four gates below that need no SDK, one
-step each.  The SDK comparison is a job of its own (`.github/workflows/sdk.yml`),
+before them left behind) -- and then the ten gates below that need no SDK, one
+step each (round 268: it was four, and the list of the job's steps and
+`tests/test_workflows.py`'s copy of it are compared in both directions now, so a
+step deleted from the file fails the suite).  The SDK comparison is a job of its own (`.github/workflows/sdk.yml`),
 because it needs a checkout of the 300 MB SDK: that job fetches the pinned commit
 the API document names and runs the whole comparison, so the numbers below are
 read on every push instead of by a hand that may not make the run (round 229
@@ -1949,6 +1951,7 @@ python3 tools/inventory_check.py counts      # the table of §9 of docs/inventor
 python3 tools/inventory_check.py executed --coverage /tmp/cov.json   # no unrun body
 python3 tools/inventory_check.py branches --coverage /tmp/cov.json   # §10's table
 python3 tools/inventory_check.py missed --coverage /tmp/cov.json     # §12's table
+python3 tools/bounds_check.py check          # each row of §5 against the line it cites
 python3 tools/census.py check                # every integer literal, and what accounts for it
 python3 tools/rows_check.py check            # the rows of docs/real-ida-checks.md
 python3 tools/tables_check.py check          # the tables of the five documents, as tables

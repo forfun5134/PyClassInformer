@@ -25,15 +25,43 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 WORKFLOWS = os.path.join(ROOT, ".github", "workflows")
 
-#: The offline gates, and the command of each.  ``sdk_check.py`` is not among
-#: them: it needs a checkout of the SDK (300 MB, not vendored).  Since round 229
-#: it is a job of its own (``sdk/sdk.yml``), which fetches exactly the commit
-#: the documentation names -- see ``TestTheSdkJob`` below.
+#: Every command of the offline job, in the order the job runs them.
+#:
+#: The list used to be five commands while the job ran eleven, and nothing
+#: compared the two: a step deleted from ``tests.yml`` was a gate that stopped
+#: running with a suite still green -- the failure mode this module was written
+#: for ("a gate silently left out of the list is a gate that never runs
+#: again"), one level up.  It is the job's own list now, in both directions, and
+#: the two ``tools/`` scripts the job did not run at all -- ``census.py`` (a gate
+#: the README's list already named) and ``bounds_check.py`` (which no list named)
+#: -- are steps of their own (round 268).
 GATES = ("tests/run_tests.py",
+         "-W error::ResourceWarning tests/run_tests.py",
+         "tests/run_tests.py --shuffle",
          "tools/inventory_check.py check",
          "tools/rows_check.py check",
+         "tools/tables_check.py check",
+         "tools/whitespace_check.py check",
+         "tools/encoding_check.py check",
+         "tools/timeout_check.py check",
          "tools/sentences.py --check",
-         "tools/inventory_check.py counts")
+         "tools/inventory_check.py counts",
+         "tools/bounds_check.py check",
+         "tools/census.py check")
+
+#: The scripts in ``tools/`` that no workflow may run, and why -- the other side
+#: of ``GATES``: a tool is a step of a job or it says here what it needs, so a
+#: script added tomorrow cannot sit in the folder with nobody running it.
+HAND_RUN = {
+    "sdk_check.py": "it needs a checkout of the IDA SDK, which is not vendored: "
+                    "it is the ``sdk`` job (``sdk.yml``), with the commit pinned",
+    "ida_probe.py": "it is a script for a live IDA -- File > Script file -- and "
+                    "nothing offline can run it: it prints the evidence for the "
+                    "open doubts of §6 of docs/inventory.md",
+}
+
+#: the job that runs the offline gates
+OFFLINE_JOB = "tests.yml"
 
 #: the job that fetches the SDK, and the only one allowed to download anything
 SDK_JOB = "sdk.yml"
@@ -242,16 +270,56 @@ class TestTheWorkflowsAreFilesSomethingReads(unittest.TestCase):
             for command in commands(text):
                 for word in ("pip", "curl", "wget", "git "):
                     self.assertNotIn(word, command,
-                                     "%s downloads something in a gate" % name)
+                                     "{} downloads something in a gate".format(name))
 
     def test_the_offline_gates_are_the_ones_the_repository_documents(self):
-        """The list here is the list in the workflow, in the order it runs."""
-        ran = [command for name in files() for command in commands(read(name))]
-        ran = [command[len("python3 "):] for command in ran]
-        for gate in GATES:
-            self.assertIn(gate, ran, "no workflow runs `%s`" % gate)
-        # ... and the suite is run once with the unclosed-file rule turned on
-        self.assertIn("-W error::ResourceWarning tests/run_tests.py", ran)
+        """The list here is the job's own list, in the order the job runs it.
+
+        Both directions: a step the job runs and this list does not name is a
+        command nobody here asked about, and a name here that the job does not
+        run is a gate this module swears is running when it is not.
+        """
+        ran = [command[len("python3 "):] for command in commands(read(OFFLINE_JOB))
+               if command.startswith("python3 ")]
+        self.assertEqual(list(GATES), ran,
+                         "the job and the list of gates disagree")
+
+    def test_every_tool_is_a_step_of_the_job_or_says_what_it_needs(self):
+        """A script in ``tools/`` that nothing runs is a gate that is not one."""
+        steps = set()
+        for command in commands(read(OFFLINE_JOB)):
+            script = script_of(command)
+            if script.startswith("tools/"):
+                steps.add(os.path.basename(script))
+        tools = sorted(name for name in os.listdir(os.path.join(ROOT, "tools"))
+                       if name.endswith(".py"))
+        self.assertTrue(tools)
+        missing = [name for name in tools
+                   if name not in steps and name not in HAND_RUN]
+        self.assertEqual([], missing,
+                         "no step of %s runs these, and no reason is given: %s"
+                         % (OFFLINE_JOB, ", ".join(missing)))
+
+    def test_every_hand_run_says_what_it_needs(self):
+        """A reason, the thing it needs, and the job that runs it if there is one."""
+        elsewhere = set()
+        for name in files():
+            if name == OFFLINE_JOB:
+                continue
+            for command in commands(read(name)):
+                if script_of(command).startswith("tools/"):
+                    elsewhere.add((os.path.basename(script_of(command)), name))
+        for name, why in sorted(HAND_RUN.items()):
+            self.assertTrue(os.path.isfile(os.path.join(ROOT, "tools", name)),
+                            "HAND_RUN names {}, which is not in tools/".format(name))
+            self.assertGreater(len(why), 40,
+                               "no sentence says why {} stays a hand run".format(name))
+            self.assertIn("IDA", why, "%s needs IDA or the SDK: %r" % (name, why))
+            for other, job in sorted(elsewhere):
+                if other == name:
+                    self.assertIn(job, why,
+                                  "%s is a step of %s, and its reason does not "
+                                  "say so" % (name, job))
 
     def test_the_sdk_comparison_is_a_job_of_its_own(self):
         """The offline job does not claim it; one job does it, from the SDK."""
@@ -318,4 +386,4 @@ class TestTheWorkflowsAreFilesSomethingReads(unittest.TestCase):
         self.assertIn(IGNORED, text)
         for word in IGNORED.split(","):
             self.assertIn(word, text.replace(IGNORED, ""),
-                          "no comment says why `%s` is ignored" % word)
+                          "no comment says why `{}` is ignored".format(word))

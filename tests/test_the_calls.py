@@ -72,7 +72,7 @@ ROOT = os.path.dirname(HERE)
 #: hold README's six numbers to the walk's are printed from a starred tuple,
 #: ``.format(*(stated + wanted))``, because six named arguments for a sentence
 #: that is one line are worse than the blind spot.
-UNCANNOT_COUNT = 95
+UNCANNOT_COUNT = 92
 
 #: A name a ``getattr()`` probe asks the model for and the model deliberately
 #: keeps elsewhere.  The model's ``ida_idaapi`` has no ``IDA_SDK_VERSION``: the
@@ -776,8 +776,10 @@ class TestThePlaceholders(unittest.TestCase):
         added the 88th by writing the SWIG directive `%template(...)` inside a
         docstring, which the walk reads as a template like any other, round 254
         the 89th and 90th with the two messages that compare README's numbers
-        with the walk's, and round 261 the 91st with the gate that asks a spawn
-        to name its bound.
+        with the walk's, round 261 the 91st with the gate that asks a spawn to
+        name its bound, and round 268 took three back -- the two messages of
+        `test_workflows.py` and the one the gate test it rewrote carried -- by
+        writing them as `.format()`, which this walk counts.
         """
         skipped = uncounted(self.sources)
         self.assertEqual(UNCANNOT_COUNT, len(skipped), skipped[:6])

@@ -48,6 +48,14 @@ jobs:
         run: python3 tools/sentences.py --check
       - name: the table of section 9
         run: python3 tools/inventory_check.py counts
+      # the two the suite also runs against this tree, as steps of their own:
+      # a reader of a red run should not have to know which of the eleven tools
+      # a green suite already called (round 268 -- they were the two gates the
+      # documentation told a person to run and no job ever did)
+      - name: the twenty-five bounds of section 5
+        run: python3 tools/bounds_check.py check
+      - name: every integer literal, and what accounts for it
+        run: python3 tools/census.py check
       # what this job cannot run is the SDK comparison: it needs a checkout of
       # github.com/HexRaysSA/ida-sdk, which is not vendored here, so
       # `python3 tools/sdk_check.py --sdk <sdk>/src` stays a hand run (the
