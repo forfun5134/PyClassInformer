@@ -1597,21 +1597,15 @@ BRANCH_ANSWERS = {
     ("pyclassinformer/msvc_rtti.py", 2014, 2010): (
         "database", "A base class descriptor whose type descriptor was "
         "rejected: the parse drops it, so it never reaches the eas table."),
-    ("pyclassinformer/pci_annotate.py", 362, -337): (
+    ("pyclassinformer/pci_annotate.py", 366, -341): (
         "database", "A locator whose type descriptor pointer is `BADADDR`: the "
         "parse reports no such candidate."),
-    ("pyclassinformer/pci_annotate.py", 389, 407): (
+    ("pyclassinformer/pci_annotate.py", 393, 411): (
         "database", "A hierarchy descriptor that is there and whose address is "
         "`BADADDR`."),
-    ("pyclassinformer/pci_annotate.py", 397, 399): (
+    ("pyclassinformer/pci_annotate.py", 401, 403): (
         "database", "A hierarchy descriptor without a base class array, in one "
         "the parser accepted."),
-    ("pyclassinformer/pci_annotate.py", 518, 510): (
-        "database", "Two slots of one vftable that hold one function -- the "
-        "shape `tests/test_port.py`'s `share_a_slot` builds for the port, which "
-        "no annotation test builds."),
-    ("pyclassinformer/pci_annotate.py", 523, 520): (
-        "database", "The same referring function twice in one `refeas`."),
     ("pyclassinformer/pci_chooser.py", 236, 235): (
         "guard", "`POPUP_PORT_ORDER` and `PORT_ACTIONS` hold the same three "
         "entries, and since round 265 a test says so; a drift fails the suite "
@@ -1638,9 +1632,6 @@ BRANCH_ANSWERS = {
         "database", "A port file whose every match came through the mangled "
         "name or a base class; each fixture matches at least one by class "
         "name."),
-    ("pyclassinformer/pci_port.py", 2398, 2406): (
-        "database", "Two names refused for the same reason in one run: the "
-        "sentence is said once per reason."),
     ("pyclassinformer/pci_utils.py", 453, 451): (
         "database", "A database whose first segment is not the code one: every "
         "fixture starts with `.text`."),

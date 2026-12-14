@@ -3310,6 +3310,35 @@ class TestApplying(unittest.TestCase):
         dog = [col for col in result.values() if col.name == "Dog"][0]
         self.assertTrue(ida_name.get_name(dog.vfeas[0]).startswith("sub_"))
 
+    def test_two_names_of_one_kind_are_said_once(self):
+        """Two names too long for this database, one sentence about it.
+
+        ``apply_plan()`` says the reason a name cannot be kept once per run and
+        counts every slot it happened to: a file with two 600-character template
+        names has two slots this database cannot name, and one sentence is the
+        whole of what a reader needs about it (round 267 -- the count of the
+        second one is what makes the run's line say two).
+        """
+        import ida_funcs
+        import pyclassinformer.pci_port as pci_port
+        document = json.loads(json.dumps(self.document))
+        long_name = "Dog::" + "speak_with_a_long_template_argument_" * 16
+        for method in document["vftables"][1]["methods"]:
+            method["name"] = long_name
+        img, result, counters, out = self.run_port(document=document)
+        self.assertEqual(counters["too_long"], 2)
+        self.assertEqual(out.count("Warning:"), 1)
+        self.assertIn("is {} bytes and IDA keeps at most {}".format(
+            len(long_name.encode("utf-8")), pci_port.MAX_NAME_LENGTH), out)
+        # the other class's two names are still written, and nothing of the two
+        # long ones reached the database
+        self.assertEqual(counters["renamed"], 2)
+        self.assertIn("2 too long for IDA", pci_port.format_counters(counters))
+        dog = [col for col in result.values() if col.name == "Dog"][0]
+        for vfea in dog.vfeas:
+            self.assertTrue(ida_funcs.get_func_name(vfea).startswith("sub_"),
+                            ida_funcs.get_func_name(vfea))
+
     def test_a_name_of_511_characters_is_written(self):
         """The boundary is the one ``MAXNAMELEN`` sets, not something smaller."""
         import copy
