@@ -89,6 +89,7 @@ import io
 import itertools
 import os
 import re
+import subprocess
 import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -4728,6 +4729,59 @@ def check_counts(fresh, verbose=False, update=False, path=None, readme=None,
     return 1 if stale else 0
 
 
+#: the workflow that fetches the SDK, and the line of it that pins the commit
+WORKFLOW = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
+    __file__))), ".github", "workflows", "sdk.yml")
+PIN = re.compile(r"IDA_SDK_COMMIT:\s*([0-9a-f]{7,40})")
+
+
+def pinned_commit(path=None):
+    """The commit the workflow fetches, or ``""`` when there is no workflow."""
+    try:
+        with open(path or WORKFLOW, encoding="utf-8") as handle:
+            text = handle.read()
+    except OSError:
+        return ""
+    match = PIN.search(text)
+    return match.group(1) if match else ""
+
+
+def checkout_commit(sdk):
+    """The commit of the checkout ``sdk`` points into, or ``""``.
+
+    ``git -C <the checkout> rev-parse --short=7 HEAD``: an SDK unpacked from an
+    archive has no ``.git`` and answers nothing.  This exists because the two
+    numbers a run prints are the *pinned* commit's and another checkout answers
+    others -- round 266 compared against the branch head by mistake, and every
+    citation number in the document came out one short of what the job that
+    runs on a push says.
+    """
+    root = os.path.dirname(os.path.abspath(sdk.rstrip("/")))
+    try:
+        done = subprocess.run(["git", "-C", root, "rev-parse", "--short=7", "HEAD"],
+                              capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
+def checkout_line(sdk):
+    """``sdk: ...`` -- which commit this run is against, and the one it must be."""
+    pin = pinned_commit()
+    here = checkout_commit(sdk)
+    pin = pin[:7] if pin else ""
+    if not pin:
+        return "sdk: the workflow pins no commit, so this run is against %s" % (
+            here or "a checkout with no git history")
+    if not here:
+        return "sdk: the checkout has no git history; the workflow pins %s" % pin
+    if here != pin:
+        return ("sdk: the checkout is %s and the workflow pins %s -- the numbers "
+                "below are not the ones a push prints" % (here, pin))
+    return "sdk: the checkout is %s, the commit the workflow pins" % here
+
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--sdk", required=True,
@@ -4745,6 +4799,9 @@ def main(argv=None):
         parser.error("%s does not look like the SDK's src/ directory" % args.sdk)
     sdk = Sdk(args.sdk)
     status = 0
+    # which commit this is: a warning line, and never a silent one -- a run
+    # against another SDK answers other numbers, which is what `counts` fails on
+    print(checkout_line(args.sdk))
     # `counts` compares the documentation with what the nine checks print, so
     # it has to run them -- which `all` does anyway, hence the shared sink.
     wanted = args.check in ("all", "counts")

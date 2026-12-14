@@ -19,6 +19,7 @@ import io
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import textwrap
@@ -3377,6 +3378,116 @@ class TestTheCitationShapeInATest(unittest.TestCase):
         self.assertEqual([], invented,
                          "citation-shaped strings that name no file: "
                          + repr(invented))
+
+
+class TestWhichCheckoutThisIs(unittest.TestCase):
+    """``checkout_line()``: the SDK a run compares against, said out loud.
+
+    The two numbers the documentation quotes are the *pinned* commit's.  Round
+    266 pushed a document whose citation count was one behind the tree -- a
+    sentence carrying a citation was added after the last run that counts them --
+    and the only thing that noticed was the job that runs on a push, because a
+    hand run printed the same clean summary as always.  The line this class holds
+    is the run saying which commit it is reading: a checkout of another one, or
+    of a tarball with no history, cannot look like the pinned one.
+    """
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="pci_sdk_")
+
+    def tearDown(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def _workflow(self, commit):
+        path = os.path.join(self.dir, "sdk.yml")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("env:\n  IDA_SDK_COMMIT: %s\n" % commit)
+        return path
+
+    def _checkout(self, commit=None):
+        """A ``src/`` inside a git folder, at ``commit`` or with no commit."""
+        root = os.path.join(self.dir, "sdk")
+        os.makedirs(os.path.join(root, "src"), exist_ok=True)
+        with open(os.path.join(root, "src", "include"), "w",
+                  encoding="utf-8") as handle:
+            handle.write("")
+        if shutil.which("git") is None:
+            self.skipTest("no git in this session")
+        subprocess.run(["git", "init", "--quiet", root], check=True, timeout=120)
+        if commit is not None:
+            subprocess.run(["git", "-C", root, "-c", "user.name=t",
+                            "-c", "user.email=t@example.com", "commit", "--quiet",
+                            "--allow-empty", "-m", "one"], check=True, timeout=120)
+        return os.path.join(root, "src")
+
+    def test_the_pin_is_read_out_of_the_workflow(self):
+        self.assertEqual("0123456", sdk_check.pinned_commit(self._workflow("0123456")))
+        self.assertEqual("", sdk_check.pinned_commit(os.path.join(self.dir, "no.yml")))
+
+    def test_a_checkout_with_no_history_says_so(self):
+        line = sdk_check.checkout_line(self._checkout())
+        self.assertIn("no git history", line)
+        self.assertIn(sdk_check.pinned_commit()[:7], line)
+
+    def test_a_checkout_at_the_pinned_commit_says_agreement(self):
+        """The shape a push prints: the run names the commit and no complaint."""
+        src = self._checkout(commit=True)
+        head = sdk_check.checkout_commit(src)
+        self.assertEqual(7, len(head), head)
+        pin = sdk_check.pinned_commit()[:7]
+        line = sdk_check.checkout_line(src)
+        if head == pin:
+            self.assertEqual("sdk: the checkout is %s, the commit the workflow "
+                             "pins" % head, line)
+        else:
+            self.assertEqual("sdk: the checkout is %s and the workflow pins %s -- "
+                             "the numbers below are not the ones a push prints"
+                             % (head, pin), line)
+
+    def test_another_commit_is_not_the_pinned_one(self):
+        """A checkout that is not the pin cannot read like one (round 266)."""
+        src = self._checkout(commit=True)
+        head = sdk_check.checkout_commit(src)
+        line = sdk_check.checkout_line(src)
+        if head != sdk_check.pinned_commit()[:7]:
+            self.assertIn("not the ones a push prints", line)
+            self.assertIn(head, line)
+            self.assertIn(sdk_check.pinned_commit()[:7], line)
+
+    def test_a_git_that_cannot_be_run_answers_nothing(self):
+        """``rev-parse`` missing or refusing: no history, said by the line."""
+        src = self._checkout(commit=True)
+        saved = sdk_check.subprocess.run
+
+        def refuse(*_args, **_kwargs):
+            raise OSError("no git here")
+
+        sdk_check.subprocess.run = refuse
+        try:
+            self.assertEqual("", sdk_check.checkout_commit(src))
+        finally:
+            sdk_check.subprocess.run = saved
+
+    def test_no_workflow_at_all_says_which_checkout_this_is(self):
+        """A copy of the tools without the workflow: the run says so."""
+        src = self._checkout(commit=True)
+        head = sdk_check.checkout_commit(src)
+        saved = sdk_check.pinned_commit
+        sdk_check.pinned_commit = lambda path=None: ""
+        try:
+            line = sdk_check.checkout_line(src)
+        finally:
+            sdk_check.pinned_commit = saved
+        self.assertIn("pins no commit", line)
+        self.assertIn(head, line)
+
+    def test_the_repositorys_workflow_names_the_commit_the_document_names(self):
+        """The same rule ``test_workflows`` holds, read from this side."""
+        pin = sdk_check.pinned_commit()
+        self.assertRegex(pin, r"^[0-9a-f]{40}$")
+        with open(os.path.join(ROOT, "docs", "ida-9.5-api-check.md"),
+                  encoding="utf-8") as handle:
+            self.assertIn(pin[:7], handle.read())
 
 
 if __name__ == "__main__":

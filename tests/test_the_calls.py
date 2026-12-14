@@ -72,7 +72,7 @@ ROOT = os.path.dirname(HERE)
 #: hold README's six numbers to the walk's are printed from a starred tuple,
 #: ``.format(*(stated + wanted))``, because six named arguments for a sentence
 #: that is one line are worse than the blind spot.
-UNCANNOT_COUNT = 91
+UNCANNOT_COUNT = 95
 
 #: A name a ``getattr()`` probe asks the model for and the model deliberately
 #: keeps elsewhere.  The model's ``ida_idaapi`` has no ``IDA_SDK_VERSION``: the
