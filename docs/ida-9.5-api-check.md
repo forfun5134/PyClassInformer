@@ -5197,7 +5197,9 @@ them was a wrong *explanation* rather than a wrong call.
      walks, the rows check or the sentences check on a push at all, and no test
      read a workflow file.  `.github/workflows/tests.yml` runs the suite -- once
      as it is and once with `-W error::ResourceWarning` -- and then the four
-     gates that need no SDK, one step each, so a red run names a gate.  The SDK
+     gates that need no SDK, one step each, so a red run names a gate (round
+     268: three runs of the suite and ten gate steps, and the list of them is
+     in `tests/test_workflows.py`, held both ways).  The SDK
      comparison is deliberately not there: it needs a 30 MB checkout that is not
      vendored, and a job that half-runs it would be a gate that says green when
      it did not run.  `tests/test_workflows.py` holds both files: every file has

@@ -1059,6 +1059,47 @@ those two deleted §10 rows each losing its two citations and nothing else.  The
 walk cannot count** and **278 names over 17 modules, 667 calls, 26 probes, 0
 missing**.
 
+Round 268 asked these four lists -- the rows that say what is not implemented,
+what is doubtful, what is hard-coded, what is unexecuted -- to prove themselves,
+and then asked the gate that holds them to prove *it*.  Three sweeps came back
+empty: no undisclosed `TODO`, `FIXME`, `XXX`, `HACK` or `NotImplementedError`
+anywhere in the package or the tools; no test skipped, expected to fail or
+conditional on this machine, which `tests/test_the_tests.py` already forbids by
+syntax tree; and a 150-seed random fuzz of the whole pipeline -- random class
+graphs through `harness.parse`, `annotate` twice, the three reports, and a port
+file applied back onto an identical database -- with no class whose names,
+offsets, comments or report rows disagreed, and no port that wrote a name the
+file did not carry.  The gate did not survive the same question.
+`.github/workflows/tests.yml` runs thirteen commands; `GATES` in
+`tests/test_workflows.py` named five of them, and nothing compared the two, so a
+step deleted from the job was a gate that stopped running with the suite green --
+the failure that module was written for, one level up.  Two of the eleven
+scripts in `tools/` were in no job at all: `census.py check` is a gate the
+README's list already told a reader to run, and `bounds_check.py check` -- the 25
+rows of §5 against the lines they cite -- was in no list either, which is how it
+stayed out of the job.  Both are steps now, and `bounds_check.py check` is in the
+README's list, `GATES` is the job's own
+list in the order it runs them, and `tests/test_workflows.py` holds it in both
+directions -- a step the job runs that the list does not name fails, and a name
+that no step of the job runs fails.  The other side of the same rule is
+`HAND_RUN`: a script in `tools/` that no job runs has to say there what it
+needs -- `sdk_check.py` a checkout of the SDK, which is the `sdk` job and names
+it; `ida_probe.py` a live IDA, which no job can have -- so a tool added to the
+folder tomorrow is a red suite until it is a step or a reason with a sentence.
+Both directions were proved by breaking them, not by argument: deleting the
+encoding step reddens two tests, and a new unrun `tools/zz_probe.py` reddens
+one.  The same rewrite closed three templates the walk could not count (the
+right side of a `%` is a name it does not follow to its assignment) by writing
+them as `.format()`, so the blind spot falls from 95 to 92 -- and the paragraph
+in §8 below and item 131 of the API document that said the job runs "the four
+gates that need no SDK" say ten now, in a parenthesis, because the history
+beside them is still what happened in round 187.  The checks that read the
+sources see **4401 calls, 0 wrong**, **1033 templates, 941 countable and all
+filled, 92 the walk cannot count** and **278 names over 17 modules, 667 calls, 26
+probes, 0 missing**; the suite is **2449 tests**, and the package is untouched,
+so §10's 31 arcs, the 6036 statements and the 2448 branches are the ones round
+267 left.
+
 ## 8. What the gate now holds
 
 Round 250 counted what "in nothing" was made of, and found that one of the four
@@ -3256,7 +3297,10 @@ six walks, the rows check or the sentences check on a push; the one workflow was
 also a file no test read, which is how its ignore list stayed wrong until round
 182 read it by hand.  `.github/workflows/tests.yml` runs the suite (once as it
 is, once with an unclosed file as an error) and the four gates that need no SDK,
-one step each, and says in the file why the SDK comparison is not there: it
+one step each, and says in the file why the SDK comparison is not there (round
+268: it is the three runs of the suite and ten gate steps now, and
+`tests/test_workflows.py` holds that list in both directions -- two of the ten,
+`bounds_check.py` and `census.py`, were gates the README named and no job ran): it
 needs a 30 MB checkout that is not vendored, and a job that half-ran it would be
 a gate that reports green without running.  `tests/test_workflows.py` reads both
 files -- every `run:` is `python3` and a script that is in the repository, nothing
