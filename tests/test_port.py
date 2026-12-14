@@ -634,7 +634,7 @@ class TestThePortFile(unittest.TestCase):
         tmpdir = tempfile.mkdtemp(prefix="pci_port_")
         try:
             path = os.path.join(tmpdir, "port.json")
-            with open(path, "w") as handle:
+            with open(path, "w", encoding="utf-8") as handle:
                 handle.write("{not json")
             _, out = harness.capture_stdout(pci_port.read_document, path)
             self.assertIn("could not be read as a port file", out)
@@ -4509,7 +4509,7 @@ class TestTheMenu(unittest.TestCase):
     def write_port_file(self):
         path = os.path.join(self.tmpdir, "port.json")
         self.port.write_document_port = None
-        with open(path, "w") as handle:
+        with open(path, "w", encoding="utf-8") as handle:
             handle.write(json.dumps(self.document))
         return path
 
@@ -4717,7 +4717,7 @@ class TestTheMenu(unittest.TestCase):
         import ida_funcs
         saved_file = ida_kernwin.ask_file
         path = os.path.join(self.tmpdir, "port.json")
-        with open(path, "w") as handle:
+        with open(path, "w", encoding="utf-8") as handle:
             handle.write(json.dumps(self.document))
         img, result = target_of(harness.SI_CLASSES)
         from pyclassinformer import pci_report
@@ -4743,7 +4743,7 @@ class TestTheMenu(unittest.TestCase):
         import ida_funcs
         saved_file = ida_kernwin.ask_file
         path = os.path.join(self.tmpdir, "preview.json")
-        with open(path, "w") as handle:
+        with open(path, "w", encoding="utf-8") as handle:
             handle.write(json.dumps(self.document))
         img, result = target_of(harness.SI_CLASSES)
         before = {ea: ida_funcs.get_func_name(ea) for ea in result}
@@ -4782,7 +4782,7 @@ class TestTheMenu(unittest.TestCase):
     def test_a_refused_confirmation_writes_nothing(self):
         import ida_kernwin
         path = os.path.join(self.tmpdir, "port.json")
-        with open(path, "w") as handle:
+        with open(path, "w", encoding="utf-8") as handle:
             handle.write(json.dumps(self.document))
         img, result = target_of(harness.SI_CLASSES)
         from pyclassinformer import pci_report
@@ -4811,7 +4811,7 @@ class TestTheMenu(unittest.TestCase):
     def test_a_wrong_file_writes_nothing(self):
         """Neither a port file nor a report: refused, and nothing is parsed."""
         path = os.path.join(self.tmpdir, "wrong.json")
-        with open(path, "w") as handle:
+        with open(path, "w", encoding="utf-8") as handle:
             handle.write('{"format": "something-else", "vftables": []}')
         counters, out = harness.capture_stdout(self.port.import_port, path)
         self.assertIsNone(counters)

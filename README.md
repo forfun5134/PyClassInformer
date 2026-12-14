@@ -1953,6 +1953,7 @@ python3 tools/census.py check                # every integer literal, and what a
 python3 tools/rows_check.py check            # the rows of docs/real-ida-checks.md
 python3 tools/tables_check.py check          # the tables of the five documents, as tables
 python3 tools/whitespace_check.py check      # where every line and every file stops
+python3 tools/encoding_check.py check       # every text file this tree opens, with a name for its bytes
 # and, inside a real IDA: File > Script file > tools/ida_probe.py -- the eight open
 # doubts of §6 of docs/inventory.md, as one script that prints its evidence
 ```
@@ -2021,6 +2022,19 @@ were the words of `sdk_check` itself -- its `calls:` and `signatures:` lines
 printed `0 unknown: ` and `0 nowhere: `, a colon and a space in front of
 nothing, and the block of the API document that quotes the lines verbatim had
 copied the space.  It prints `0 unknown` and `0 nowhere` now.
+
+The sixth gate reads the bytes a line is made of rather than the line: Python's
+`open()` decodes with whatever the machine's default is -- cp1252 on a Windows
+install, UTF-8 on most others -- so a fixture that is ASCII passes everywhere
+and the first non-ASCII character in one is a `UnicodeDecodeError` on somebody
+else's machine, with nothing to point at.  The command is
+`python3 tools/encoding_check.py check`, and it holds every text call to naming
+its `encoding=`, through the syntax tree, so a call that wraps over three lines
+or writes its mode as a keyword is read the same as a one-line `open()`.  Round 260 found **56** of them, all in
+`tests/` and none in the package or the tools -- twenty-eight in `test_sdk_check`,
+six each in `test_port` and `test_sentences_tool`, and the rest over five more
+files -- and all 56 say `utf-8` now.  A binary mode is not text and is not
+asked: sixteen calls read bytes and are left alone.
 
 It is standard library only and compares, in both directions: every IDAPython
 call in the plugin against the Python signature in the SDK's `apidoc/`,

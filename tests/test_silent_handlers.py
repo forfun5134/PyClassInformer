@@ -269,7 +269,7 @@ def scan(paths=None):
     found = {}
     for path in paths:
         name = os.path.basename(path)
-        with open(path) as handle:
+        with open(path, encoding="utf-8") as handle:
             tree = ast.parse(handle.read(), path)
         names = _owner_names(tree)
         for node in ast.walk(tree):
@@ -312,7 +312,7 @@ class TestTheSilentHandlers(unittest.TestCase):
     def test_the_totals_in_the_readme_are_the_totals(self):
         handlers = sum(count for count, _ in SILENT.values())
         functions = len(SILENT)
-        with open(README) as handle:
+        with open(README, encoding="utf-8") as handle:
             text = handle.read()
         # the README wraps its prose, so the sentence is matched across a newline
         claim = re.search(r"([0-9]+)\s+handlers in\s+([0-9]+)\s+functions are "
@@ -332,7 +332,7 @@ class TestTheSilentHandlers(unittest.TestCase):
         handlers = sum(count for count, _ in SILENT.values())
         functions = len(SILENT)
         path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "README.md")
-        with open(path) as handle:
+        with open(path, encoding="utf-8") as handle:
             text = handle.read()
         claim = re.search(r"([0-9]+) of them in ([0-9]+) functions", text)
         self.assertIsNotNone(claim, "tests/README.md should state the totals")
@@ -354,7 +354,7 @@ class TestTheSilentHandlers(unittest.TestCase):
                          "the plugin's silent handlers and the list differ")
 
     def test_the_categories_are_all_documented(self):
-        with open(README) as handle:
+        with open(README, encoding="utf-8") as handle:
             text = handle.read()
         missing = [category for category in CATEGORIES
                    if "| `{}` |".format(category) not in text]

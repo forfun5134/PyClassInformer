@@ -743,7 +743,7 @@ class TestTheMutationsOfSectionFive(unittest.TestCase):
             dirty = os.path.join(folder, "tree", "pyclassinformer", "pci_utils.py")
             text = read(dirty).replace("return (colptr & 3) == 0",
                                        "return (colptr & 3) == 1", 1)
-            with open(dirty, "w") as handle:
+            with open(dirty, "w", encoding="utf-8") as handle:
                 handle.write(text)
             complaints = self.bounds_check.problems(os.path.join(folder, "tree"))
             self.assertEqual(1, len(complaints), complaints)
@@ -754,7 +754,7 @@ class TestTheMutationsOfSectionFive(unittest.TestCase):
             doc = read(table)
             start = doc.index("| `128` |")
             end = doc.index("\n", start) + 1
-            with open(table, "w") as handle:
+            with open(table, "w", encoding="utf-8") as handle:
                 handle.write(doc[:start] + doc[end:])
             complaints = self.bounds_check.problems(os.path.join(folder, "tree"))
             #: the row the dark threshold is cited by is named by a number case

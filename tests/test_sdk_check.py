@@ -74,10 +74,10 @@ class TestHeaderReader(unittest.TestCase):
         self.root = tempfile.mkdtemp()
         include = os.path.join(self.root, "include")
         os.makedirs(include)
-        with open(os.path.join(include, "pro.h"), "w") as f:
+        with open(os.path.join(include, "pro.h"), "w", encoding="utf-8") as f:
             f.write("#define IDA_SDK_VERSION      950\n"
                     "#define BADADDR ea_t(-1)  ///< this value is used for 'bad address'\n")
-        with open(os.path.join(include, "kernwin.hpp"), "w") as f:
+        with open(os.path.join(include, "kernwin.hpp"), "w", encoding="utf-8") as f:
             f.write("enum ch_kind_t\n"
                     "{\n"
                     "  CH_MODAL = 0x1,     ///< modal chooser\n"
@@ -131,7 +131,7 @@ class TestANameThatIsNotANumber(unittest.TestCase):
         self.root = tempfile.mkdtemp()
         include = os.path.join(self.root, "include")
         os.makedirs(include)
-        with open(os.path.join(include, "kernwin.hpp"), "w") as f:
+        with open(os.path.join(include, "kernwin.hpp"), "w", encoding="utf-8") as f:
             f.write("enum cbres_t\n"
                     "{\n"
                     "  NOTHING_CHANGED,\n"
@@ -917,11 +917,11 @@ class TestThePythonFilesThatCannotBeRead(unittest.TestCase):
         base = os.path.join(self.root, "plugins", "idapython")
         for name in ("apidoc", "python", "pywraps"):
             os.makedirs(os.path.join(base, name))
-        with open(os.path.join(base, "python", "idaapi.py"), "w") as handle:
+        with open(os.path.join(base, "python", "idaapi.py"), "w", encoding="utf-8") as handle:
             handle.write("import sys\n${IMPORTS}\n\n"
                          "class idaapi_Cvar(object):\n"
                          "    def __getattr__(self, name, flag=0):\n        pass\n")
-        with open(os.path.join(base, "python", "broken.py"), "w") as handle:
+        with open(os.path.join(base, "python", "broken.py"), "w", encoding="utf-8") as handle:
             handle.write("def f(\n")
         self.sdk = sdk_check.Sdk(self.root)
 
@@ -1001,8 +1001,8 @@ class TestTheSignatureUnderTheLegacyName(unittest.TestCase):
         base = os.path.join(self.root, "plugins", "idapython")
         for name in ("apidoc", "python", "pywraps"):
             os.makedirs(os.path.join(base, name))
-        open(os.path.join(base, "api_contents.brief"), "w").close()
-        with open(os.path.join(base, "python", "idc.py"), "w") as handle:
+        open(os.path.join(base, "api_contents.brief"), "w", encoding="utf-8").close()
+        with open(os.path.join(base, "python", "idc.py"), "w", encoding="utf-8") as handle:
             handle.write("def get_name(ea, gtn_flags):\n    pass\n")
 
     def test_the_permissive_get_name_is_a_failure(self):
@@ -1063,9 +1063,9 @@ class TestTheDeclarationIsASignatureToo(unittest.TestCase):
         for name in ("apidoc", "python", "pywraps", "swig"):
             os.makedirs(os.path.join(base, name))
         os.makedirs(os.path.join(self.root, "include"))
-        with open(os.path.join(base, "api_contents.brief"), "w") as handle:
+        with open(os.path.join(base, "api_contents.brief"), "w", encoding="utf-8") as handle:
             handle.write("ida_demo.three\nida_demo.thing\nida_demo.plain\n")
-        with open(os.path.join(self.root, "include", "demo.hpp"), "w") as handle:
+        with open(os.path.join(self.root, "include", "demo.hpp"), "w", encoding="utf-8") as handle:
             handle.write("idaman bool ida_export three(\n"
                          "        ea_t ea,\n"
                          "        const tinfo_t &tif,\n"
@@ -1075,10 +1075,10 @@ class TestTheDeclarationIsASignatureToo(unittest.TestCase):
                          "        const char *input,\n"
                          "        printer_t *printer,\n"
                          "        int hti_flags);\n")
-        with open(os.path.join(base, "pywraps", "py_demo.hpp"), "w") as handle:
+        with open(os.path.join(base, "pywraps", "py_demo.hpp"), "w", encoding="utf-8") as handle:
             handle.write("PyObject *py_demo_thing(const char *name, int flags=0)\n"
                          "{\n  Py_RETURN_NONE;\n}\n")
-        with open(os.path.join(base, "swig", "demo.i"), "w") as handle:
+        with open(os.path.join(base, "swig", "demo.i"), "w", encoding="utf-8") as handle:
             handle.write("%ignore thing;\n%rename (thing) py_demo_thing;\n")
         self.sdk = sdk_check.Sdk(self.root)
         self.mock_root = tempfile.mkdtemp()
@@ -1157,7 +1157,7 @@ class TestTheDeclarationIsASignatureToo(unittest.TestCase):
 
     def test_a_method_is_read_from_the_class_its_key_names(self):
         """Round 217: `ida_typeinf.tinfo_t.get_size` is `class tinfo_t`'s."""
-        with open(os.path.join(self.root, "include", "demo.hpp"), "a") as handle:
+        with open(os.path.join(self.root, "include", "demo.hpp"), "a", encoding="utf-8") as handle:
             handle.write("class idaman demo_t\n{\npublic:\n"
                          "  size_t get_size() const;\n};\n")
         status, out = self.run_check(
@@ -1167,7 +1167,7 @@ class TestTheDeclarationIsASignatureToo(unittest.TestCase):
         self.assertIn("1 a method of the class its key names", out)
 
     def test_a_method_the_model_does_not_fit_is_a_finding(self):
-        with open(os.path.join(self.root, "include", "demo.hpp"), "a") as handle:
+        with open(os.path.join(self.root, "include", "demo.hpp"), "a", encoding="utf-8") as handle:
             handle.write("class idaman demo_t\n{\npublic:\n"
                          "  size_t get_size() const;\n};\n")
         status, out = self.run_check(
@@ -1202,7 +1202,7 @@ class TestWhereAClassBodyEnds(unittest.TestCase):
         self.root = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.root)
         os.makedirs(os.path.join(self.root, "include"))
-        with open(os.path.join(self.root, "include", "demo.hpp"), "w") as handle:
+        with open(os.path.join(self.root, "include", "demo.hpp"), "w", encoding="utf-8") as handle:
             handle.write("class demo_t;            // the demo class\n"
                          "\n"
                          "class idaman demo_t\n"
@@ -1253,11 +1253,11 @@ class TestWhereANameComesFrom(unittest.TestCase):
         for name in ("apidoc", "python", "pywraps"):
             os.makedirs(os.path.join(base, name))
         os.makedirs(os.path.join(self.root, "include"))
-        with open(os.path.join(base, "api_contents.brief"), "w") as handle:
+        with open(os.path.join(base, "api_contents.brief"), "w", encoding="utf-8") as handle:
             handle.write("ida_bytes.get_32bit\nida_bytes.get_qword\n")
-        with open(os.path.join(self.root, "include", "bytes.hpp"), "w") as handle:
+        with open(os.path.join(self.root, "include", "bytes.hpp"), "w", encoding="utf-8") as handle:
             handle.write("ida_export flags_t ida_export get_flags(ea_t ea);\n")
-        with open(os.path.join(base, "python", "idc.py"), "w") as handle:
+        with open(os.path.join(base, "python", "idc.py"), "w", encoding="utf-8") as handle:
             handle.write("def add_struc(index, name, is_union=0):\n    pass\n\n\n"
                          "jumpto = ida_kernwin.jumpto\n")
         self.sdk = sdk_check.Sdk(self.root)
@@ -1404,7 +1404,7 @@ class TestTheAnswersNobodyReads(unittest.TestCase):
         self.root = tempfile.mkdtemp()
         self.include = os.path.join(self.root, "include")
         os.makedirs(self.include)
-        with open(os.path.join(self.include, "kernwin.hpp"), "w") as handle:
+        with open(os.path.join(self.include, "kernwin.hpp"), "w", encoding="utf-8") as handle:
             handle.write(self.HEADER)
         self.sdk = sdk_check.Sdk(self.root)
         self.source_root = tempfile.mkdtemp()
@@ -1493,7 +1493,7 @@ class TestTheAnswersNobodyReads(unittest.TestCase):
 
     def test_a_package_call_that_returns_a_value_is_a_discard_too(self):
         """The rule is not IDA's alone: `ida_compat` and `pci_report` answer too."""
-        with open(os.path.join(self.source_root, "helper.py"), "w") as handle:
+        with open(os.path.join(self.source_root, "helper.py"), "w", encoding="utf-8") as handle:
             handle.write("def helper(ea):\n"
                          "    \"\"\"Answer a bool.\"\"\"\n"
                          "    return True\n"
@@ -1509,7 +1509,7 @@ class TestTheAnswersNobodyReads(unittest.TestCase):
         self.assertNotIn("helper.quiet", out)     # no value is no answer
 
     def test_a_package_answer_with_a_reason_passes(self):
-        with open(os.path.join(self.source_root, "helper.py"), "w") as handle:
+        with open(os.path.join(self.source_root, "helper.py"), "w", encoding="utf-8") as handle:
             handle.write("def helper(ea):\n"
                          "    return True\n")
         sdk_check.UNREAD_LOCAL["helper.helper"] = "the sentence is inside"
@@ -1556,7 +1556,7 @@ class TestTheAnswersNobodyReads(unittest.TestCase):
 
     def test_an_import_inside_a_block_is_read_too(self):
         """`method_classifier` imports two modules under `if tree_categorize:`."""
-        with open(os.path.join(self.source_root, "helper.py"), "w") as handle:
+        with open(os.path.join(self.source_root, "helper.py"), "w", encoding="utf-8") as handle:
             handle.write("def helper(ea):\n"
                          "    return 1\n")
         status, out = self.run_check(
@@ -1616,11 +1616,11 @@ class TestTheClassesTheKernelCallsInto(unittest.TestCase):
         self.root = tempfile.mkdtemp()
         self.include = os.path.join(self.root, "include")
         os.makedirs(self.include)
-        with open(os.path.join(self.include, "kernwin.hpp"), "w") as handle:
+        with open(os.path.join(self.include, "kernwin.hpp"), "w", encoding="utf-8") as handle:
             handle.write(self.HEADER)
         idapython = os.path.join(self.root, "plugins", "idapython")
         os.makedirs(idapython)
-        with open(os.path.join(idapython, "api_contents.brief"), "w") as handle:
+        with open(os.path.join(idapython, "api_contents.brief"), "w", encoding="utf-8") as handle:
             handle.write(self.BRIEF)
         self.sdk = sdk_check.Sdk(self.root)
         self.source_root = tempfile.mkdtemp()
@@ -1830,17 +1830,17 @@ class TestTheShapeOfACallback(unittest.TestCase):
         self.root = tempfile.mkdtemp()
         self.include = os.path.join(self.root, "include")
         os.makedirs(self.include)
-        with open(os.path.join(self.include, "kernwin.hpp"), "w") as handle:
+        with open(os.path.join(self.include, "kernwin.hpp"), "w", encoding="utf-8") as handle:
             handle.write(self.HEADER)
         idapython = os.path.join(self.root, "plugins", "idapython")
         os.makedirs(os.path.join(idapython, "pywraps"))
         os.makedirs(os.path.join(idapython, "examples"))
-        with open(os.path.join(idapython, "api_contents.brief"), "w") as handle:
+        with open(os.path.join(idapython, "api_contents.brief"), "w", encoding="utf-8") as handle:
             handle.write(self.BRIEF)
         with open(os.path.join(idapython, "pywraps", "py_kernwin_widget.py"),
-                  "w") as handle:
+                  "w", encoding="utf-8") as handle:
             handle.write(self.STUB)
-        with open(os.path.join(idapython, "examples", "hooks.py"), "w") as handle:
+        with open(os.path.join(idapython, "examples", "hooks.py"), "w", encoding="utf-8") as handle:
             handle.write(self.EXAMPLE)
         self.sdk = sdk_check.Sdk(self.root)
         self.source_root = tempfile.mkdtemp()
@@ -2751,7 +2751,7 @@ class TestTheControlVerdict(unittest.TestCase):
         root = tempfile.mkdtemp(prefix="sdk_with_a_stub_wrapper_")
         self.addCleanup(shutil.rmtree, root, True)
         os.makedirs(os.path.join(root, "pywraps"))
-        open(os.path.join(root, "pywraps", "py_kernwin_askform.py"), "w").close()
+        open(os.path.join(root, "pywraps", "py_kernwin_askform.py"), "w", encoding="utf-8").close()
         saved = (sdk_check.load_sdk_wrapper, sdk_check.sdk_form,
                  sdk_check.mock_form)
         sdk_check.load_sdk_wrapper = lambda path: type("Wrapper", (),

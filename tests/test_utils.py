@@ -1074,7 +1074,7 @@ class TestOptions(unittest.TestCase):
     def _documented_options(self):
         import re
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        with open(os.path.join(root, "README.md")) as f:
+        with open(os.path.join(root, "README.md"), encoding="utf-8") as f:
             readme = f.read()
         start = readme.index("### Options")
         end = readme.index("\nThe three folder options", start)
@@ -1372,14 +1372,14 @@ class TestLibraryClasses(unittest.TestCase):
         import json
         import tempfile
         path = os.path.join(tempfile.mkdtemp(prefix="pci_rules_"), "rules.json")
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             json.dump(rules, f)
         return path
 
     def test_the_shipped_rules_file_is_usable(self):
         import json
         import re
-        with open(self.libchk.DEFAULT_RULES) as f:
+        with open(self.libchk.DEFAULT_RULES, encoding="utf-8") as f:
             data = json.load(f)
         self.assertTrue(set(data) <= set(self.libchk.RULES), sorted(data))
         self.assertTrue(any(data.get(key) for key in self.libchk.RULES))
@@ -1509,7 +1509,7 @@ class TestLibraryClasses(unittest.TestCase):
         import json
         import tempfile
         path = os.path.join(tempfile.mkdtemp(prefix="pci_rules_"), "list.json")
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             json.dump(["CWinApp"], f)
         checker = self.libchk.lib_classes_checker_t(rules=path)
         self.assertFalse(checker.is_class_lib("CWinApp"))
@@ -1549,7 +1549,7 @@ class TestLibraryClasses(unittest.TestCase):
     def test_a_broken_file_is_reported_once(self):
         import tempfile
         path = os.path.join(tempfile.mkdtemp(prefix="pci_rules_"), "broken.json")
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             f.write("{not json")
         checker, output = harness.capture_stdout(self.libchk.lib_classes_checker_t,
                                                  rules=path)

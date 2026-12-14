@@ -78,11 +78,11 @@ class TestAStandInRepository(unittest.TestCase):
         root = tempfile.mkdtemp(prefix="pci_walk_")
         os.makedirs(os.path.join(root, "pyclassinformer"))
         os.makedirs(os.path.join(root, "tests"))
-        with open(os.path.join(root, "pyclassinformer_plugin.py"), "w") as handle:
+        with open(os.path.join(root, "pyclassinformer_plugin.py"), "w", encoding="utf-8") as handle:
             handle.write("def run():\n")
             for line in printed:
                 handle.write("    print(%r)\n" % (line,))
-        with open(os.path.join(root, "tests", "test_one.py"), "w") as handle:
+        with open(os.path.join(root, "tests", "test_one.py"), "w", encoding="utf-8") as handle:
             handle.write("import unittest\n\n\nclass T(unittest.TestCase):\n")
             if not asserted:
                 handle.write("    def test_it(self):\n        self.assertTrue(True)\n")
@@ -116,7 +116,7 @@ class TestAStandInRepository(unittest.TestCase):
         assertion named the line.  A docstring does not run.
         """
         root = self.build(["[PyClassInformer] the alpha value was refused"], [])
-        with open(os.path.join(root, "tests", "test_one.py"), "a") as handle:
+        with open(os.path.join(root, "tests", "test_one.py"), "a", encoding="utf-8") as handle:
             handle.write('\n\ndef test_it():\n'
                          '    """the alpha value was refused"""\n'
                          '    return True\n')
@@ -130,7 +130,7 @@ class TestAStandInRepository(unittest.TestCase):
     def test_a_value_in_a_test_is_a_boundary(self):
         """A digit is a boundary: a test's "at 3 was" is not the word "atwas"."""
         root = self.build(["[PyClassInformer] the alpha was refused"], [])
-        with open(os.path.join(root, "tests", "test_one.py"), "a") as handle:
+        with open(os.path.join(root, "tests", "test_one.py"), "a", encoding="utf-8") as handle:
             handle.write("OTHER = 'the alpha was at 3 refused'\n")
         values = [value for _name, value in sentences.test_strings(root)]
         self.assertTrue(any("\x00" in value for value in values), values)
@@ -142,9 +142,9 @@ class TestAStandInRepository(unittest.TestCase):
         self.addCleanup(shutil.rmtree, root, True)
         os.makedirs(os.path.join(root, "pyclassinformer"))
         os.makedirs(os.path.join(root, "tests"))
-        with open(os.path.join(root, "pyclassinformer_plugin.py"), "w") as handle:
+        with open(os.path.join(root, "pyclassinformer_plugin.py"), "w", encoding="utf-8") as handle:
             handle.write("print('[PyClassInformer] the beta value was refused')\n")
-        with open(os.path.join(root, "tests", "test_one.py"), "w") as handle:
+        with open(os.path.join(root, "tests", "test_one.py"), "w", encoding="utf-8") as handle:
             handle.write("EXPECTED = ('the beta value was '\n"
                          "            'refused')\n")
         buckets = {row[2]: row[3] for row in sentences.walk(root)}

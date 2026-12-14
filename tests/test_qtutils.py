@@ -316,7 +316,7 @@ class TestDarkMode(QtTestCase):
         """
         import os
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        with open(os.path.join(root, "pyclassinformer", "qtutils.py")) as f:
+        with open(os.path.join(root, "pyclassinformer", "qtutils.py"), encoding="utf-8") as f:
             source = f.read()
         self.assertIn("red = bgcolor >> 16", source)
         self.assertIn("green = (bgcolor >> 8) & 0xff", source)
