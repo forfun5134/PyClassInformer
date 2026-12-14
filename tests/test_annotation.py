@@ -14,8 +14,14 @@ import harness
 
 class AnnotationBase(unittest.TestCase):
 
+    #: the classes :meth:`setUp` builds; a subclass with another fixture sets it
+    classes = None
+    #: a callable ``setUp`` hands to :func:`harness.build` after the build
+    extra_setup = None
+
     def setUp(self):
-        self.img, self.expected = harness.build(harness.SI_CLASSES, x64=True)
+        self.img, self.expected = harness.build(self.classes or harness.SI_CLASSES,
+                                               x64=True, extra_setup=self.extra_setup)
         self.result = harness.quiet(harness.parse, self.img)
         import image
         self.db = image.IMAGE
@@ -308,6 +314,105 @@ class TestMultipleInheritance(AnnotationBase):
         self.assertEqual(texts, {"Derived: Base1, Base2"})
         subobjects = {self.ann.subobject_name(col) for col in derived}
         self.assertEqual(subobjects, {"", "Base2 at +0x8"})
+
+
+def both_subobject_vftables(img):
+    """Make a many-inheritance constructor reference both of its vftables.
+
+    The constructor of a class with two bases stores the vftable pointer of each
+    subobject, so one function references both vftables -- and it is that
+    reference that makes a function a "possible constructor/destructor" here.
+    :func:`tests.fakepe.RTTIImage.build` gives every vftable its own constructor,
+    so the two references have to be added for the primary one to have both.
+    """
+    derived = [info for info in img.expected["vftables"].values()
+               if info["class"] == "Derived"]
+    primary = [info for info in derived if not info["offset"]][0]
+    second = [info for info in derived if info["offset"]][0]
+    img.img.add_xref(primary["ctor"], second["col_ptr"], 1)
+
+
+#: ``Derived: Base1, Base2`` whose second vftable holds its first method too: one
+#: implementation, two subobjects -- what a compiler emits for a method both
+#: subobjects share.
+MI_SHARED_SLOT = [
+    {"name": "Base1", "bases": [], "vftables": [{"offset": 0, "methods": ["Base1::a"]}]},
+    {"name": "Base2", "bases": [], "vftables": [{"offset": 0, "methods": ["Base2::b"]}]},
+    {"name": "Derived", "bases": ["Base1", "Base2"], "chd_flags": 1, "vftables": [
+        {"offset": 0, "methods": ["Derived::a1", "Derived::x"]},
+        {"offset": 8, "methods": ["Derived::a1"]}]},
+]
+
+
+class TestOneRolePerClass(AnnotationBase):
+    """A function that belongs to one class twice is named once.
+
+    A role is a class, not a subobject.  ``_note()`` puts "subobject: Base2 at
+    +0x8" after the hierarchy so that the *vftables* of a many-inheritance class
+    can be told apart, and that note was also written into every function that
+    is a slot of such a vftable.  Two shapes then named one class twice: one
+    function in both subobjects ("virtual method of Derived (...); virtual
+    method of Derived (...; subobject: Base2 at +0x8)"), and one constructor
+    that stores both vftable pointers, which references both vftables.  The
+    second line says nothing the first did not, and ``MAX_ROLES`` counts those
+    lines: three subobjects filled the comment with one class and pushed a class
+    it had room for into "and N more" (round 267).
+    """
+
+    classes = MI_SHARED_SLOT
+    extra_setup = staticmethod(both_subobject_vftables)
+
+    def derived(self):
+        return [col for col in self.result.values() if col.name == "Derived"]
+
+    def test_a_function_in_two_subobjects_is_named_once(self):
+        self.ann.annotate(self.result)
+        primary = [col for col in self.derived() if not col.offset][0]
+        second = [col for col in self.derived() if col.offset][0]
+        self.assertEqual(primary.vfeas[0], second.vfeas[0])
+        self.assertEqual(self.func_cmts[(primary.vfeas[0], False)],
+                         "[PyClassInformer] virtual method of Derived "
+                         "(Derived: Base1, Base2)")
+
+    def test_one_constructor_of_both_vftables_is_named_once(self):
+        self.ann.annotate(self.result)
+        primary = [col for col in self.derived() if not col.offset][0]
+        self.assertEqual(self.func_cmts[(primary.refeas[0], False)],
+                         "[PyClassInformer] possible constructor/destructor of "
+                         "Derived (Derived: Base1, Base2)")
+
+    def test_the_vftables_still_say_which_subobject(self):
+        """The note belongs to the vftable, and the vftable still has it."""
+        self.ann.annotate(self.result)
+        texts = self.comments()
+        self.assertIn("[PyClassInformer] vftable of Derived (1 virtual method; "
+                      "Derived: Base1, Base2; subobject: Base2 at +0x8)", texts)
+        self.assertIn("[PyClassInformer] vftable of Derived (2 virtual methods; "
+                      "Derived: Base1, Base2)", texts)
+        # ...and the slot says which vftable it is a slot of
+        self.assertIn("[PyClassInformer] Derived vtable (+0x8) slot 0: Derived::a1",
+                      texts)
+        self.assertIn("[PyClassInformer] Derived vtable slot 0: Derived::a1", texts)
+
+    def test_the_subobject_note_does_not_spend_the_role_budget(self):
+        """Three classes are three names, even when one owns two subobjects."""
+        classes = self.classes + [
+            {"name": "C1", "bases": [], "vftables": [
+                {"offset": 0, "methods": ["Derived::a1", "C1::g"]}]},
+            {"name": "C2", "bases": [], "vftables": [
+                {"offset": 0, "methods": ["Derived::a1", "C2::g"]}]}]
+        img, _expected = harness.build(classes, x64=True,
+                                       extra_setup=self.extra_setup)
+        result = harness.quiet(harness.parse, img)
+        self.ann.annotate(result)
+        import image
+        primary = [col for col in result.values()
+                   if col.name == "Derived" and not col.offset][0]
+        self.assertEqual(image.IMAGE.func_cmts[(primary.vfeas[0], False)],
+                         "[PyClassInformer] virtual method of Derived "
+                         "(Derived: Base1, Base2); virtual method of C1; "
+                         "virtual method of C2")
+        self.assertEqual(self.ann.MAX_ROLES, 3)
 
 
 class TestCommentContent(AnnotationBase):

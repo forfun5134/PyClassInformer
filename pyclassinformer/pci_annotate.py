@@ -169,16 +169,20 @@ def hierarchy_text(col):
     return ""
 
 
-def _note(col, *prefixes):
+def _note(col, *prefixes, subobject=True):
     """``' (Derived: Base1, Base2; subobject: Base2 at +0x8)'`` or ``''``.
 
     ``prefixes`` are put in front ("2 virtual methods", ...) so that a comment
-    never contains nested parentheses.
+    never contains nested parentheses.  ``subobject=False`` drops the last part:
+    which subobject's vftable a *function* sits in is a fact about the vftable,
+    and the vftable's own comment says it (round 267 -- see
+    :func:`collect_roles`).
     """
     parts = list(prefixes) + [hierarchy_text(col)]
-    subobject = subobject_name(col)
     if subobject:
-        parts.append("subobject: " + subobject)
+        name = subobject_name(col)
+        if name:
+            parts.append("subobject: " + name)
     text = "; ".join([part for part in parts if part])
     return " (" + text + ")" if text else ""
 
@@ -506,6 +510,18 @@ def collect_roles(col, roles):
     They are written once at the end, because a function can be a virtual
     method of one class and a constructor candidate of another one: one comment
     lists both roles.
+
+    A role is a *class*, not a subobject.  The note of a class's own vftable
+    carries "subobject: Base2 at +0x8" so that the two vftables of a
+    many-inheritance class can be told apart -- and a function can be the slot of
+    both of them (one implementation, two subobjects), which wrote the class into
+    the same comment twice: "virtual method of Derived (...); virtual method of
+    Derived (...; subobject: Base2 at +0x8)".  Two things were wrong with that.
+    The second line adds nothing a reader did not just read, and the roles are
+    what :data:`MAX_ROLES` counts, so a class with three subobjects could spend
+    the whole comment on one name and push a *different* class into "and N more"
+    -- a comment that hides a class it had room for (round 267, found by taking
+    the "already listed" side of the guard below, which no run had taken).
     """
     for vfea in col.vfeas:
         if msvc_rtti.is_pure_virtual(vfea):
@@ -513,12 +529,14 @@ def collect_roles(col, roles):
             # comment listing all of them is useless (and would be huge), the
             # slot comment already marks it
             continue
-        text = "virtual method of {}{}".format(col.name, _note(col))
+        text = "virtual method of {}{}".format(col.name,
+                                              _note(col, subobject=False))
         roles.setdefault(vfea, [])
         if text not in roles[vfea]:
             roles[vfea].append(text)
     for refea in col.refeas:
-        text = "possible constructor/destructor of {}{}".format(col.name, _note(col))
+        text = "possible constructor/destructor of {}{}".format(
+            col.name, _note(col, subobject=False))
         roles.setdefault(refea, [])
         if text not in roles[refea]:
             roles[refea].append(text)
