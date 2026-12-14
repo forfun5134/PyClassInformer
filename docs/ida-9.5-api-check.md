@@ -75,7 +75,7 @@ citations to 827 without the rows following).  Neither can go stale now without 
 arguments: 62 parameters of the model are never read, 62 of them are on the §4.30 list, 0 are not
 calls: 332 call sites: 97 compared with a documented signature, 131 compared with the header declaration, 0 problems; 77 call this repository's own module (not IDAPython), 27 construct an SDK type, 0 have neither (0 names)
 calls: the prototype and the Python layer give the same shape for 31 of the 75 names both describe; the rest are the binding doing more than dropping a return buffer (varargs, output parameters, an overload)
-calls: 88 called names: 83 in the export list, 5 only in the module's Python source, 0 unknown: 
+calls: 88 called names: 83 in the export list, 5 only in the module's Python source, 0 unknown
 calls: 8 of the 88 called functions carry a deprecation note (8 only in fallbacks for older IDAs, 0 reached on this SDK):
 calls: the Python layer's own table rewrites 134 names of the SDK (`_ida_deprecated`/`_ida_deprecated_class`/`_deprecated_overload`): 123 functions renamed (7 of them a member of an SDK class), 5 classes, 6 overloads; 8 of the 88 called names are in it, 0 only the table knows and 0 only the header
 calls: 0 of the 7 member renames is a name the package reads, and the model exposes 0 of the 5 renamed classes
@@ -84,7 +84,7 @@ constants: 308 names in the model, 269 integers compared (4 through their OBSOLE
 coverage: 88 IDAPython names are called, 88 of them are named in the documentation, 0 are not
 answers: 31 dropped answers of IDA's over 7 calls, 17 of the package's own over 9 functions and 13 of its methods over 2; 18 of the 18 keys have a reason, 0 do not; 0 entries no longer apply
 signatures: 271 callables in the model: 45 compared with a documented signature, 18 compared with the same function documented under another module's name, 127 compared with the C++ declaration that generates the binding (1 of them a `pywraps/` wrapper a `swig/*.i` renames, 51 a method of the class its key names), 0 of the declared and 0 of the documented with a different number of required arguments, 1 with different parameter names, 1 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 78 not resolvable (3 the SDK exports by name and no header or Python file gives a signature, 36 the model's own (35 by one of three rules, 1 named one by one), 36 Python protocol methods, 3 a name that belongs elsewhere), and 0 of them unclassified
-signatures: of the 121 module-level functions the model defines, 106 are in the export list, 15 only in the SDK's Python source, 0 nowhere: 
+signatures: of the 121 module-level functions the model defines, 106 are in the export list, 15 only in the SDK's Python source, 0 nowhere
 citations: 1582 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 1061 name a symbol their module exports, 125 are the comment for the parameter the sentence names, 396 point into code (behaviour, not a name); 108 quoted phrases, 108 of them in the cited file; 0 worth a look
 form: 15 fields, 15 with an id of their own, 1 '%/', the model agrees with the SDK
 controls: 6 steps, 0 the mock and the SDK answer differently

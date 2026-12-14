@@ -785,12 +785,15 @@ def check_calls(sdk, verbose=False):
           "%d of the %d names both describe; the rest are the binding doing "
           "more than dropping a return buffer (varargs, output parameters, an "
           "overload)" % (agree, len(described)))
+    #: Round 259: an empty list used to print "unknown: " -- a line whose last
+    #: character is a space the reader cannot see, and one the whitespace walk
+    #: found in the block of this document that quotes these lines verbatim.
     print("calls: %d called names: %d in the export list, %d only in the "
-          "module's Python source, %d unknown: %s"
+          "module's Python source, %d unknown%s"
           % (len(idapython), list(routes.values()).count("export") +
              list(routes.values()).count("header"),
              list(routes.values()).count("python"), len(unknown),
-             ", ".join(unknown)))
+             (": " + ", ".join(unknown)) if unknown else ""))
     # The Python layer keeps a table of its own (round 230), and a name that
     # only that table knows is deprecated just as much as one the macro marks:
     # a call of it emits a ``DeprecationWarning`` on 9.5.  A name in neither
@@ -2972,10 +2975,11 @@ def check_signatures(sdk, verbose=False, collect=None):
         counts[route] = counts.get(route, 0) + 1
     nowhere = [(key, where) for key, route, where in routes if route is None]
     print("signatures: of the %d module-level functions the model defines, %d "
-          "are in the export list, %d only in the SDK's Python source, %d nowhere: %s"
+          "are in the export list, %d only in the SDK's Python source, %d nowhere%s"
           % (len(routes), counts.get("export", 0) + counts.get("header", 0),
              counts.get("python", 0), len(nowhere),
-             ", ".join("%s (%s)" % pair for pair in nowhere)))
+             (": " + ", ".join("%s (%s)" % pair for pair in nowhere))
+             if nowhere else ""))
     if verbose:
         for key, where, ours, theirs in name_diff:
             print("  ? %-34s %-22s model %s, SDK %s" % (key, where, ours, theirs))

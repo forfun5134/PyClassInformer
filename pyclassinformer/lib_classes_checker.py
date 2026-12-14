@@ -187,4 +187,3 @@ def set_libflag(data):
 #     checker.is_class_lib("std::vector<int>")   # True
 #     checker.is_class_lib("CWinApp")            # True
 #     checker.is_class_lib("CSimpleTextApp")     # False
-

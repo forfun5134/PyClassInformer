@@ -380,7 +380,7 @@ The image above is an example of PyClassInformer result. And the image below is 
   
 ![Original ClassInformer Result](/images/orig_class_informer.png)  
   
-As you see, almost all columns match the original ones.   
+As you see, almost all columns match the original ones.
   
 In addition, PyClassInformer has two more columns. One is "offset", which shows the offset of a vftable in a class layout.  
   
@@ -683,7 +683,7 @@ silent: nothing the user can see is missing.
 ### Virtual method classification (<= IDA 7.7)
 The detected methods are moved to each class folder in Functions and Names subviews.  
 > [!NOTE]
-> This is only available IDA 7.7 or later. 
+> This is only available IDA 7.7 or later.
   
 If IDA refuses to mark a matched function as library code, one warning says which
 function, at most five of them, then the count: the class stays user code, and a
@@ -738,7 +738,7 @@ PyClassInformer also displays a new widget named "Method Classifier". It lists a
 > base subobject can be told apart.
 
 > [!NOTE]
-> This is only available IDA 7.7 or later. 
+> This is only available IDA 7.7 or later.
 
 ### Known classes detection (<= IDA 8.3)
 PyClassInformer can color known class names for easily finding user-defined classes.
@@ -752,7 +752,7 @@ The coloring is also applied to Method Classifier widget. Therefore, you can eas
 ![Methods coloring](/images/overridden_methods.png)  
   
 > [!NOTE]
-> The coloring feature is only available IDA 8.3 or later. 
+> The coloring feature is only available IDA 8.3 or later.
   
 Known class names are defined in "lib_classes.json". I added many patterns related to STL, which starts with "std::", and several versions of MFC Application with MFC Application Wizard.  
 If you find some additional legitimate classes, you can add them to it.  
@@ -1952,6 +1952,7 @@ python3 tools/inventory_check.py missed --coverage /tmp/cov.json     # §12's ta
 python3 tools/census.py check                # every integer literal, and what accounts for it
 python3 tools/rows_check.py check            # the rows of docs/real-ida-checks.md
 python3 tools/tables_check.py check          # the tables of the five documents, as tables
+python3 tools/whitespace_check.py check      # where every line and every file stops
 # and, inside a real IDA: File > Script file > tools/ida_probe.py -- the eight open
 # doubts of §6 of docs/inventory.md, as one script that prints its evidence
 ```
@@ -2005,6 +2006,21 @@ a header with one column more than its delimiter, and two rows of
 `tests/README.md` wrapped over four lines.  `tests/test_docs.py` reads the words
 and a word is the same word whether or not the line it is on renders, which is
 why this walk is a separate one.
+
+A fifth script reads neither a word nor a shape but an end.  It holds every
+text file to where the lines stop, and the command for it is
+`python3 tools/whitespace_check.py check`: in markdown exactly two spaces are a
+line break and a single one is a typo, no line of anything else ends in
+whitespace, a `.py` holds no tab, no file carries a carriage return, and every
+file ends in one newline.  A picture has no lines in it and is not asked.
+Round 259 found ten ends nothing had looked at: seven lines of the README, the
+API document and a test that stopped in a space no format gives a meaning to, a
+JSON file written throughout with carriage returns, a module that ended in a
+blank line, and the licence, which stopped without a newline.  Two of the seven
+were the words of `sdk_check` itself -- its `calls:` and `signatures:` lines
+printed `0 unknown: ` and `0 nowhere: `, a colon and a space in front of
+nothing, and the block of the API document that quotes the lines verbatim had
+copied the space.  It prints `0 unknown` and `0 nowhere` now.
 
 It is standard library only and compares, in both directions: every IDAPython
 call in the plugin against the Python signature in the SDK's `apidoc/`,
