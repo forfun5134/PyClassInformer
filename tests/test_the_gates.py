@@ -528,6 +528,24 @@ class TheMachineThatMovesTheNumber(unittest.TestCase):
             ("pyclassinformer/sample.py", 1, "LIMIT = 240", "LIMIT = 200")]))
         self.assertIn("LIMIT = 240", self.read("pyclassinformer/sample.py"))
 
+    def test_a_case_that_never_finishes_is_hung_and_not_killed(self):
+        """A mutant that loops is not a test that noticed it -- and a walk with
+        no limit on the child process waits for it forever, in silence."""
+        saved = bounds_check.TIMEOUT
+        bounds_check.TIMEOUT = 0.5
+        self.addCleanup(setattr, bounds_check, "TIMEOUT", saved)
+        self.write("tests/test_sleep.py",
+                   "import time\nimport unittest\n\n\n"
+                   "class TestSleep(unittest.TestCase):\n"
+                   "    def test_it_waits(self):\n"
+                   "        time.sleep(30)\n")
+        actual, failed = bounds_check._run(self.root, bounds_check.Case(
+            "`LIMIT`", "the limit", [("pyclassinformer/sample.py", 1,
+                                      "LIMIT = 240", "LIMIT = 200")],
+            ["test_sleep"]))
+        self.assertEqual("hung", actual)
+        self.assertIn("did not finish in 0 seconds", failed[0])
+
     def test_the_purge_walks_into_the_folders(self):
         """A stale .pyc of the same size is an edit nobody sees."""
         cached = os.path.join(self.root, "pyclassinformer", "__pycache__")
@@ -601,6 +619,15 @@ class TheCommandsThatMoveIt(unittest.TestCase):
         value, out = self.command(["edges"], [("killed", ["FAIL: x"])])
         self.assertEqual(1, value, out)
         self.assertIn("the row says the same -- the same byte", out)
+
+    def test_a_hung_case_is_a_disagreement_and_names_its_own_reason(self):
+        bounds_check.CASES = (self.case(),)
+        value, out = self.command(["run"], [("hung", ["the tests did not finish "
+                                                      "in 1800 seconds"])])
+        self.assertEqual(1, value, out)
+        self.assertIn("hung", out)
+        self.assertIn("the row says killed", out)
+        self.assertIn("0 of 1 agree with their row", out)
 
     def test_only_runs_the_cases_whose_title_holds_it(self):
         bounds_check.CASES = (self.case(), self.case(title="another one"))
