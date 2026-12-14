@@ -751,6 +751,26 @@ class TestTheBranchBlock(Walked):
         data.update(entry)
         return {os.path.join(self.root, "pyclassinformer", "sample.py"): data}
 
+    #: the stand-in module of the walks.  Built at run time for the reason
+    #: round 263 found: ``sdk_check.citations`` reads the *strings* of this tree
+    #: and a name of a file with a line after it is a citation of a file nobody
+    #: has.
+    SAMPLE = "pyclassinformer/sample" + ".py"
+
+    def blocks(self):
+        """The document with both of §10's blocks, empty."""
+        return (inventory_check.BRANCHES_BEGIN + inventory_check.BRANCHES_END
+                + "\n\n" + inventory_check.BRANCH_ROWS_BEGIN
+                + inventory_check.BRANCH_ROWS_END)
+
+    def answer(self, *entries):
+        """Set :data:`inventory_check.BRANCH_ANSWERS` for one test, and restore it."""
+        saved = dict(inventory_check.BRANCH_ANSWERS)
+        inventory_check.BRANCH_ANSWERS.clear()
+        inventory_check.BRANCH_ANSWERS.update(entries)
+        self.addCleanup(inventory_check.BRANCH_ANSWERS.update, saved)
+        self.addCleanup(inventory_check.BRANCH_ANSWERS.clear)
+
     def test_the_three_columns_are_the_three_sets(self):
         self.module("def f(x):\n    return x\n")
         path = self.coverage(self.sample(
@@ -787,16 +807,22 @@ class TestTheBranchBlock(Walked):
         self.module("def f(x):\n    return x\n")
         path = self.coverage(self.sample(executed_lines=[1], missing_lines=[2],
                                          missing_branches=[[1, 2]]))
-        self.write("docs/inventory.md",
-                   inventory_check.BRANCHES_BEGIN + inventory_check.BRANCHES_END)
+        self.answer((("pyclassinformer/sample.py", 1, 2),
+                     ("guard", "A line above it could not be false.")))
+        self.write("docs/inventory.md", self.blocks())
         value, out = self.quiet(
             lambda: inventory_check.branches(self.root, path, update=True))
         self.assertEqual(0, value)
-        self.assertIn("rewrote the block", out)
+        self.assertIn("rewrote the blocks", out)
         with open(os.path.join(self.root, "docs", "inventory.md"),
                   encoding="utf-8") as handle:
             text = handle.read()
         self.assertIn("| `sample.py` | 1 | 1 | 1 |", text)
+        # the second table names the branch, the kind and the sentence
+        self.assertIn("| `" + self.SAMPLE + ":1` | `def f(x):` | "
+                      "the arc to `:2` | guard | A line above it could not be "
+                      "false. |", text)
+        self.assertIn("| **1** | | | 1 guard | |", text)
         value, out = self.quiet(
             lambda: inventory_check.branches(self.root, path))
         self.assertEqual(0, value)
@@ -806,13 +832,90 @@ class TestTheBranchBlock(Walked):
         self.module("def f(x):\n    return x\n")
         path = self.coverage(self.sample(executed_lines=[1], missing_lines=[2],
                                          missing_branches=[[1, 2]]))
+        self.answer((("pyclassinformer/sample.py", 1, 2),
+                     ("guard", "A line above it could not be false.")))
         self.write("docs/inventory.md",
                    inventory_check.BRANCHES_BEGIN + "\n| old | 0 | 0 | 0 |\n"
-                   + inventory_check.BRANCHES_END)
+                   + inventory_check.BRANCHES_END + "\n\n"
+                   + inventory_check.BRANCH_ROWS_BEGIN + "\n| old |\n"
+                   + inventory_check.BRANCH_ROWS_END)
         value, out = self.quiet(
             lambda: inventory_check.branches(self.root, path))
         self.assertEqual(1, value)
         self.assertIn("stale", out)
+
+    def test_a_pipe_in_the_line_does_not_break_the_row(self):
+        """The second column holds a line of Python, and Python has ``|``.
+
+        A row that closed early would be a table `tables_check` refuses, and a
+        hole in the only place a reader can see which line the arc leaves.
+        """
+        self.module("def f(x):\n    return x | 1\n")
+        path = self.coverage(self.sample(executed_lines=[1], missing_lines=[],
+                                         missing_branches=[[2, 1]]))
+        self.answer((("pyclassinformer/sample.py", 2, 1),
+                     ("guard", "A line above it could not be false.")))
+        table = inventory_check.render_branch_answers(self.root, path)
+        self.assertIn(r"`return x \| 1`", table)
+        for row in table.splitlines()[2:-1]:      # the total row is not a row
+            self.assertEqual(5, len(row.split(" | ")), row)
+
+    def test_a_branch_with_no_kind_and_no_sentence_fails(self):
+        """Every arc the run did not take needs a row, and the answer comes first.
+
+        Round 265 replaced §10's paragraph -- "the four sites named above are
+        what the rest look like" -- with one row per branch, because the
+        paragraph had been hiding sixteen branches a test could take in a few
+        lines.  A row that is missing is the state the paragraph left the file
+        in, and the command refuses it by name.
+        """
+        self.module("def f(x):\n    return x\n")
+        path = self.coverage(self.sample(executed_lines=[1], missing_lines=[],
+                                         missing_branches=[[1, 2]]))
+        self.write("docs/inventory.md", self.blocks())
+        self.answer()
+        value, out = self.quiet(
+            lambda: inventory_check.branches(self.root, path, update=True))
+        self.assertEqual(1, value)
+        self.assertIn(self.SAMPLE + ":1 -> 2 -- no kind and no "
+                      "sentence in BRANCH_ANSWERS", out)
+        self.assertIn("1 half-taken branch(es) with no answer, 0 answer(s) no "
+                      "branch needs", out)
+
+    def test_an_answer_no_branch_needs_fails(self):
+        """A sentence for a branch that is gone is stale, not harmless.
+
+        A branch that moves takes its row with it; the entry keyed by the old
+        line is left naming code that is no longer what the sentence describes,
+        so the command fails on it the way `counts` fails on a finding that is
+        no longer found.
+        """
+        self.module("def f(x):\n    return x\n")
+        path = self.coverage(self.sample(executed_lines=[1], missing_lines=[],
+                                         missing_branches=[]))
+        self.write("docs/inventory.md", self.blocks())
+        self.answer((("pyclassinformer/sample.py", 1, 2),
+                     ("guard", "A line above it could not be false.")))
+        value, out = self.quiet(
+            lambda: inventory_check.branches(self.root, path, update=True))
+        self.assertEqual(1, value)
+        self.assertIn(self.SAMPLE + ":1 -> 2 -- BRANCH_ANSWERS has "
+                      "an entry no branch needs", out)
+        self.assertIn("0 half-taken branch(es) with no answer, 1 answer(s) no "
+                      "branch needs", out)
+
+    def test_the_real_table_holds_five_kinds_and_no_other(self):
+        """The fourth column is a word from a closed list.
+
+        The list is what the round is about: a branch the suite left is one of
+        five things, and naming which is the difference between an inventory and
+        a shrug.  A word outside it is a typo a reader cannot tell from a sixth
+        kind, so the real table is held to the five.
+        """
+        kinds = {kind for kind, _why in inventory_check.BRANCH_ANSWERS.values()}
+        self.assertTrue(kinds)
+        self.assertEqual(set(), kinds - set(inventory_check.BRANCH_KINDS))
+        self.assertEqual(5, len(set(inventory_check.BRANCH_KINDS)))
 
     def test_the_command_needs_a_coverage_file(self):
         errors = io.StringIO()
@@ -826,8 +929,8 @@ class TestTheBranchBlock(Walked):
     def test_the_command_is_reachable_from_the_workflow_style_call(self):
         self.module("def f(x):\n    return x\n")
         path = self.coverage(self.sample())
-        self.write("docs/inventory.md",
-                   inventory_check.BRANCHES_BEGIN + inventory_check.BRANCHES_END)
+        self.write("docs/inventory.md", self.blocks())
+        self.answer()
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             value = inventory_check.main(["branches", "--root", self.root,
@@ -1143,7 +1246,7 @@ class TestTheTestsEachRoundStates(Walked):
         with contextlib.redirect_stdout(out):
             value = inventory_check.check_round_claims()
         self.assertEqual(0, value, out.getvalue())
-        self.assertIn("18 rounds state how many tests they added, 18 with the "
+        self.assertIn("19 rounds state how many tests they added, 19 with the "
                       "number", out.getvalue())
 
 

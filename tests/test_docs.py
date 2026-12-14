@@ -259,6 +259,35 @@ class TestTheDocsAreWellFormed(unittest.TestCase):
 class TestTheNumbersInTheDocs(unittest.TestCase):
     """A count in a document that nobody updates is a lie waiting to happen."""
 
+    def test_no_document_leaves_a_number_as_a_placeholder(self):
+        """A number nobody filled in is worse than a stale one, and quieter.
+
+        Round 264's paragraph in [`docs/inventory.md`](/docs/inventory.md) ended
+        "the checks now see **NNNN calls, 0 wrong**", and every gate over the
+        document was green for a round: the three checks that quote a count only
+        ask that *some* paragraph holds the number, and round 263's paragraph
+        happened to hold the one round 264's tree still had.  A placeholder is
+        not a number, so it has nowhere to hide now: a run of four or more
+        ``N``s, or a ``TBD``, is refused in every document (round 265).  The
+        conventional ``TODO``/``FIXME`` are not on that list because a document
+        legitimately *quotes* them, as the census of the package's comments
+        does.
+        """
+        # four, not three: ``module.py:NNN`` is how the README describes the
+        # shape of a citation, and round 264's placeholder was ``**NNNN**``
+        placeholders = [r"\bN{4,}\b", r"\bTBD\b"]
+        paths = [README] + [os.path.join(ROOT, "docs", name)
+                            for name in sorted(os.listdir(os.path.join(ROOT, "docs")))
+                            if name.endswith(".md")]
+        paths.append(os.path.join(HERE, "README.md"))
+        for path in paths:
+            text = read(path)
+            for shape in placeholders:
+                found = re.findall(shape, text)
+                self.assertEqual([], found,
+                                 "{}: {} placeholder(s) of the shape {}".format(
+                                     os.path.basename(path), len(found), shape))
+
     def test_the_readme_claims_no_test_count(self):
         self.assertNotRegex(read(README), r"\b\d+ tests\b")
 

@@ -964,6 +964,22 @@ class TestTheMenuWalk(QtTestCase):
         self.assertEqual(qtutils.menus_holding("PyClassInformer"),
                          [("Plugins", ["PyClassInformer: ..."])])
 
+    def test_a_widget_that_is_not_a_menu_is_skipped(self):
+        """``allWidgets()`` is every widget Qt has, and most of them are not menus.
+
+        The tests around this one hand the walk menus and a wrapper whose
+        ``isinstance()`` *raises*; a live IDA answers a list that also holds
+        toolbars, dock windows and the label of a tab.  Round 265 measured the
+        half-taken branches of §10 and found this one: the walk had never been
+        given an object that simply is not a ``QMenu``, so a walk that collected
+        every widget it was given would have passed every test.
+        """
+        import pyclassinformer.qtutils as qtutils
+        self.install_menus([_MenuItem("a widget that is not a menu"),
+                            _Menu("Plugins", ["PyClassInformer: ..."])])
+        self.assertEqual(qtutils.menus_holding("PyClassInformer"),
+                         [("Plugins", ["PyClassInformer: ..."])])
+
     def test_a_widget_that_cannot_be_classed_is_skipped(self):
         """``isinstance()`` on a wrapper that raises: the other widgets still count."""
         import pyclassinformer.qtutils as qtutils

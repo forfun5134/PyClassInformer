@@ -2486,6 +2486,24 @@ class TestTheExportedFolder(unittest.TestCase):
         self.assertEqual("", second)
         self.assertEqual("", third)
 
+    def test_a_second_record_of_the_wrong_kind_is_silent(self):
+        """A file that parses and is not an export record says one line, not three.
+
+        ``export_dir()`` has two ways to refuse a file: the read that fails
+        (``pci_config.py:278-283``) and the file that reads and is not an
+        export record of this version (``:290-295``).  The first was tested
+        twice; the second's "said once" had never been reached, so a version
+        that said the line per call -- the behaviour round 125 removed -- would
+        have passed the suite.  Round 265 found it in §10's half-taken
+        branches.
+        """
+        self.write('{"format": "something else", "format_version": 1}')
+        first = harness.capture_stdout(self.config.export_dir, self.path)[1]
+        second = harness.capture_stdout(self.config.export_dir, self.path)[1]
+        self.assertEqual(1, first.count("Warning:"), first)
+        self.assertIn("it is not a file of an export folder", first)
+        self.assertEqual("", second)
+
     def test_a_second_failed_write_is_silent(self):
         path = os.path.join(self.tmpdir, "no", "such", "folder", "pci_export.json")
         file_path = os.path.join(self.folder, "a.json")

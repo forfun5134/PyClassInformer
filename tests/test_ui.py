@@ -1399,6 +1399,26 @@ class TestExportActions(unittest.TestCase):
             ida_kernwin.unregister_action = saved
         self.assertEqual(out, "")
 
+    def test_the_popup_order_is_the_three_port_actions(self):
+        """``POPUP_PORT_ORDER`` names the ``what`` of the three port entries.
+
+        ``_popup_entries()`` walks the order and *skips* a name
+        ``PORT_ACTIONS`` does not have (``pci_chooser.py:236``), which is what
+        a drift between the two hand-written lists would meet: one of the three
+        port entries would leave the right-click menu without a word, and no
+        test compared the lists (round 265).  The guard stays -- it is what a
+        drift meets -- but a drift is now a failure here instead of a menu
+        entry that is quietly not there.
+        """
+        import pyclassinformer.pci_chooser as pci_chooser
+        import pyclassinformer.pci_port as pci_port
+        # the same three, in the order round 103 gave the menu (which is not
+        # the order ``PORT_ACTIONS`` registers them in): what matters is that no
+        # name is on one side only
+        self.assertEqual(set(pci_chooser.POPUP_PORT_ORDER),
+                         {what for _name, _label, what in pci_port.PORT_ACTIONS})
+        self.assertEqual(3, len(set(pci_chooser.POPUP_PORT_ORDER)))
+
     def test_a_refused_context_menu_is_said_once(self):
         import ida_kernwin
         saved = ida_kernwin.attach_action_to_popup
@@ -2784,6 +2804,28 @@ class TestWhereTheEntriesAre(unittest.TestCase):
         finally:
             ida_compat.unregister_menu_action = saved
         self.assertEqual({}, ida_kernwin.MENUS)
+
+    def test_a_session_without_the_icon_does_not_free_one(self):
+        """``free_custom_icon()`` is called for an icon this session made.
+
+        ``act_icon`` is ``-1`` or ``None`` when ``load_custom_icon()`` answered
+        nothing -- a build without the icon file, a text-mode IDA -- and
+        ``pyclassinformer_plugin.py:1151`` is the branch that then frees
+        nothing; every test around this one sets ``0x1234``, so the branch had
+        never run (round 265).  A rejection would be caught anyway, so the test
+        asks whether the call happened at all.
+        """
+        import ida_kernwin
+        saved, calls = ida_kernwin.free_custom_icon, []
+        ida_kernwin.free_custom_icon = lambda icon: calls.append(icon) or True
+        try:
+            for icon in (None, -1):
+                plugmod = self.plugin.pci_plugmod_t()
+                plugmod.act_icon = icon
+                plugmod.detatch_from_menu_and_toolbar()
+        finally:
+            ida_kernwin.free_custom_icon = saved
+        self.assertEqual([], calls)
 
     def test_an_icon_that_cannot_be_freed_is_not_an_error(self):
         """``free_custom_icon()`` is a courtesy; a refusal has nothing to report."""
@@ -5145,6 +5187,31 @@ class TestOneStepFailing(unittest.TestCase):
         import pyclassinformer.pyclassinformer as pci
         result = harness.quiet(pci.parse_rtti)
         self.assertTrue(result)
+
+    def test_parse_rtti_takes_the_config_it_is_given(self):
+        """A script that brings its own options gets them used, not replaced.
+
+        ``parse_rtti(config=None)`` builds a ``pci_config()`` only when it is
+        handed nothing (``pyclassinformer.py:60-61``); the branch where it is
+        handed one had never run -- the only test above it calls the function
+        with no argument at all -- so a version that ignored the caller's
+        options and read the saved ones would have passed every test.  Round
+        265 found it measuring §10's half-taken branches.
+        """
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        import pyclassinformer.pyclassinformer as pci
+        config = self._cfg()
+        seen = []
+        saved = msvc_rtti.rtti_parser.run
+        msvc_rtti.rtti_parser.run = (
+            lambda alldata=False, config=None: seen.append((alldata, config))
+            or {"ran": True})
+        try:
+            result = pci.parse_rtti(config)
+        finally:
+            msvc_rtti.rtti_parser.run = saved
+        self.assertEqual({"ran": True}, result)
+        self.assertEqual([(config.alldata, config)], seen)
 
     # -- the steps that report on the result -------------------------------
     def test_a_failing_library_check_is_reported(self):
