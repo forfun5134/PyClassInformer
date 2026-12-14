@@ -182,6 +182,12 @@ SILENT_TOOLS = {
     # a file `isfile()` has just said is there and `open()` refuses -- a
     # permission, a race -- is a citation this run cannot read, not a crash
     ("sdk_check.py", "repo_file"): (1, PROBE),
+    # a checkout with no workflow beside it (a copy of the tools alone): the pin
+    # is not there to name, which is what the next step says out loud
+    ("sdk_check.py", "pinned_commit"): (1, PROBE),
+    # a checkout with no git history (an unpacked archive) or no git at all:
+    # `rev-parse` answers nothing, and the line the run prints says so
+    ("sdk_check.py", "checkout_commit"): (1, PROBE),
 }
 
 
@@ -386,8 +392,9 @@ class TestTheToolsOwnSilentHandlers(unittest.TestCase):
     def setUp(self):
         self.found = scan(tool_paths())
 
-    def test_the_walk_finds_the_nine(self):
-        self.assertEqual(9, sum(self.found.values()), sorted(self.found))
+    def test_the_walk_finds_the_eleven(self):
+        """Nine tools' handlers, and round 266's two -- which say "no git"."""
+        self.assertEqual(11, sum(self.found.values()), sorted(self.found))
 
     def test_every_silent_handler_is_on_the_list(self):
         missing = sorted(set(self.found) - set(SILENT_TOOLS))
