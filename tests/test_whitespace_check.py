@@ -117,7 +117,11 @@ class TestTheEndOfALine(Stand):
 
     def test_a_file_that_is_not_utf8_is_not_a_line_either(self):
         """A byte sequence no decoder accepts has no lines to check."""
-        self.write("legacy.txt", b"caf\xe9\n")
+        #: the byte is the fixture: latin-1 where UTF-8 is asked for, and no
+        #: letters around it -- the spelling job reads these fixtures too, and a
+        #: three-letter stand-in for a word kept that job red for two rounds
+        #: before somebody read its runs (round 264).
+        self.write("legacy.txt", b"\xe9\n")
         self.write("notes.md", "a line.\n")
         value, out = self.check()
         self.assertEqual(0, value, out)

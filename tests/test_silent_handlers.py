@@ -230,6 +230,12 @@ SILENT_TESTS = {
     # IDA shuts down must not turn a passing test into an error -- the teardown's
     # own steps have their tests, which is where a raise belongs
     ("test_the_sentences.py", "TestTheLoadSentences.tearDown"): (1, CLEANUP),
+    # a bytes literal that is not UTF-8 is not the fixture this asks about: the
+    # rule is about the ones that do not decode, so decoding one is how the walk
+    # tells the two apart (round 264)
+    ("test_workflows.py",
+     "TestTheWorkflowsAreFilesSomethingReads."
+     "test_no_fixture_spells_a_word_where_a_byte_was_meant"): (1, FALLBACK),
 }
 
 
@@ -422,8 +428,8 @@ class TestTheSuitesOwnSilentHandlers(unittest.TestCase):
     def setUp(self):
         self.found = scan(test_paths())
 
-    def test_the_walk_finds_the_four(self):
-        self.assertEqual(4, sum(self.found.values()), sorted(self.found))
+    def test_the_walk_finds_the_five(self):
+        self.assertEqual(5, sum(self.found.values()), sorted(self.found))
 
     def test_every_silent_handler_is_on_the_list(self):
         missing = sorted(set(self.found) - set(SILENT_TESTS))
