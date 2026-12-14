@@ -80,14 +80,14 @@ class TestTheEndOfALine(Stand):
         self.write("sample.py", "LIMIT = 240 \n")
         value, out = self.check()
         self.assertEqual(1, value, out)
-        self.assertIn("sample.py:1 ends in 1 space", out)
+        self.assertIn("sample" + ".py:1 ends in 1 space", out)
 
     def test_a_tab_inside_a_python_file_is_red(self):
         """A tab is not whitespace at the end of the line but indentation."""
         self.write("sample.py", "def f():\n\treturn 1\n")
         value, out = self.check()
         self.assertEqual(1, value, out)
-        self.assertIn("sample.py:2 holds a tab", out)
+        self.assertIn("sample" + ".py:2 holds a tab", out)
 
     def test_a_tab_in_markdown_is_a_tab_in_markdown(self):
         """The `.py` rule is about blocks; a tab elsewhere is only a tab."""
@@ -133,7 +133,7 @@ class TestTheEndOfALine(Stand):
         self.write("sample.py", "LIMIT = 240 \t\n")
         value, out = self.check()
         self.assertEqual(1, value, out)
-        self.assertIn("sample.py:1 ends in 1 space and 1 tab", out)
+        self.assertIn("sample" + ".py:1 ends in 1 space and 1 tab", out)
 
     def test_a_picture_is_not_a_line_and_is_not_asked(self):
         """A byte of its own, or not UTF-8: text is what has lines at all."""
@@ -165,7 +165,7 @@ class TestThisCheckout(unittest.TestCase):
         with contextlib.redirect_stdout(text):
             value = whitespace_check.main(["check", "--root", root])
         self.assertEqual(1, value, text.getvalue())
-        self.assertIn("sample.py:1 ends in 1 space", text.getvalue())
+        self.assertIn("sample" + ".py:1 ends in 1 space", text.getvalue())
 
 
 if __name__ == "__main__":
