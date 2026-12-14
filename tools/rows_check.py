@@ -81,7 +81,7 @@ PINS = {
         "get_chooser_rows(cri, chooser, ida_kernwin.GCRF_ALL)",
     ("pyclassinformer/pyclassinformer.py", 148):
         "On IDA 9.0, if the tree widget is directly docked",
-    ("pyclassinformer/method_classifier.py", 275): "a prefix is a guess",
+    ("pyclassinformer/method_classifier.py", 275): "a name prefix is a guess",
     ("pyclassinformer/method_classifier.py", 364):
         "setdefault(col.name, entry)",
     ("pyclassinformer/method_classifier.py", 386):

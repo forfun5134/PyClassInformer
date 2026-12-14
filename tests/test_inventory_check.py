@@ -1246,7 +1246,7 @@ class TestTheTestsEachRoundStates(Walked):
         with contextlib.redirect_stdout(out):
             value = inventory_check.check_round_claims()
         self.assertEqual(0, value, out.getvalue())
-        self.assertIn("19 rounds state how many tests they added, 19 with the "
+        self.assertIn("20 rounds state how many tests they added, 20 with the "
                       "number", out.getvalue())
 
 

@@ -549,11 +549,21 @@ ACCOUNTED.update({
 
 ACCOUNTED.update({
     # --- the comments ---------------------------------------------------
-    ("comments", "pyclassinformer/method_classifier.py", "-- a prefix is a guess,"):
-        "A prefix of a mangled name is matched as a guess: the class is named "
-        "after the longest prefix a symbol has, and a real binary where two "
-        "prefixes fit is what settles it -- the doubt §6 states, and no row of "
-        "real-ida-checks.md can ask it yet.",
+    ("comments", "pyclassinformer/method_classifier.py", "-- a name prefix is a"):
+        "A name prefix is not a class prefix: the sentence is about the *kind* "
+        "of a function's name, and the database is asked -- `name_kind()` "
+        "(bytes.hpp:927/933/943) -- whether the name at the function's start is "
+        "IDA's own, the prefix being the fallback for a database that cannot be "
+        "asked.  That guess was written down twice, seven prefixes in the port "
+        "and three here, so on an IDA too old to answer the two modules "
+        "disagreed about the same name in both directions: IDA's own "
+        "`thunk_140001020` was kept while the port counted it as IDA's, and a "
+        "name somebody wrote, `unknown_thing`, was renamed because `unknown_` is "
+        "wider than `unknown_libname_`.  One list now "
+        "(`ida_compat.AUTO_NAME_PREFIXES`, round 266), entered from both sides by "
+        "`test_ui.py` and `test_ida_compat.py`.  No class is guessed from a "
+        "prefix anywhere: this row said one was, from the longest prefix a "
+        "symbol has, until round 209.",
     ("comments", "pyclassinformer/msvc_rtti.py", "may be this is a bug"):
         "IDA accepts a structure type and does not apply it: the parse waits, "
         "applies the structs again and reports nothing, and row 9.89 is where "

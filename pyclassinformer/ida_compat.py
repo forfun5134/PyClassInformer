@@ -1360,3 +1360,45 @@ def get_struct_tid(name):
         except Exception:
             pass
     return ida_idaapi.BADADDR
+
+
+# --------------------------------------------------------------------------
+# the name IDA made
+# --------------------------------------------------------------------------
+# These two live at the end of the file rather than beside ``name_kind()``
+# because every other module's prose cites this one by line number: a block
+# inserted in the middle moves twenty citations and the branch table's keys,
+# and a round should move behaviour, not the line numbers of sentences it did
+# not write (round 266).
+#: The prefixes IDA puts on a name it invented, for a function.
+#:
+#: ``has_dummy_name()`` is "dummy (auto-generated, **with special prefix**) name"
+#: (bytes.hpp:927), and these are the prefixes of that sentence a function can
+#: carry: ``sub_140001000`` for a body nobody has named, ``nullsub_3`` for an
+#: empty one, ``unknown_libname_7`` for a library name IDA could not resolve,
+#: ``thunk_1400010a0`` for a body that only jumps, and the ``j_`` form of three
+#: of them for the jump IDA made a function of.
+AUTO_NAME_PREFIXES = ("sub_", "nullsub_", "unknown_libname_", "thunk_",
+                      "j_sub_", "j_nullsub_", "j_unknown_libname_")
+
+
+def is_auto_name(name):
+    """Does this name *look* like one IDA generated?  A fallback, not the rule.
+
+    The answer is wrong in both directions, which is why :func:`name_kind` is
+    asked first: an analyst's ``sub_parse_header`` reads exactly like IDA's
+    ``sub_140001000``, and a name IDA generated with no prefix at all carries
+    none of these (bytes.hpp:933, "auto-generated (no special prefix)").
+    ``name_kind()`` answers ``None`` only when this IDA cannot be asked -- the
+    three predicates or ``get_full_flags()`` are missing -- and then this is the
+    best answer there is.
+
+    It is **one** list, in this module beside the question it stands in for,
+    because two copies of it had come to disagree (round 266): the classifier's
+    fallback held three prefixes and the port's seven, so on a database that
+    cannot be asked a vfunc named ``thunk_140001020`` or ``j_sub_401000`` was
+    left unrenamed by the classifier and counted as IDA's own by the port, and a
+    name somebody wrote, ``unknown_thing``, was renamed because ``unknown_`` is
+    wider than ``unknown_libname_``.
+    """
+    return bool(name) and name.startswith(AUTO_NAME_PREFIXES)

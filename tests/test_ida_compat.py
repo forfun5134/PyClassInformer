@@ -245,6 +245,73 @@ class TestTheKindOfAName(CompatTestCase):
         self.assertIsNone(self.ida_compat.name_kind(0x1000))
 
 
+class TestTheGuessWhenNobodyCanBeAsked(CompatTestCase):
+    """``is_auto_name()``: the prefixes of a name IDA made, and their price.
+
+    ``has_dummy_name()`` is "dummy (auto-generated, **with special prefix**)
+    name" (bytes.hpp:927), and the prefixes a *function* can carry are the seven
+    of ``AUTO_NAME_PREFIXES``.  The predicate answers ``True`` for an analyst's
+    ``sub_parse_header`` as well -- the prefix cannot tell the two apart, which
+    is what round 83 was about -- and that is why it is only the fallback for
+    ``name_kind()`` answering ``None``, and not the rule.
+
+    It is one list for the whole package (round 266).  The classifier's copy
+    held three prefixes (``sub_``, ``unknown_``, ``nullsub_``) and the port's
+    seven, so on a database that cannot be asked the two modules disagreed about
+    the same name in both directions: IDA's own ``thunk_140001020`` and
+    ``j_sub_401000`` were left unrenamed by the classifier, and a name somebody
+    wrote, ``unknown_thing``, was renamed because ``unknown_`` is wider than
+    ``unknown_libname_``.
+    """
+
+    #: every prefix of the list, with a name IDA would make of it
+    NAMES = ("sub_140001000", "nullsub_3", "unknown_libname_7",
+             "thunk_140001020", "j_sub_401000", "j_nullsub_2",
+             "j_unknown_libname_9")
+
+    def test_every_prefix_ida_uses_is_one(self):
+        self.assertEqual(7, len(self.ida_compat.AUTO_NAME_PREFIXES))
+        for name in self.NAMES:
+            self.assertTrue(self.ida_compat.is_auto_name(name), name)
+
+    def test_a_name_that_is_not_one_of_the_prefixes(self):
+        for name in ("", "Dog::speak", "?speak@Dog@@UEAAXXZ", "MyMethod",
+                     "unknown_thing", "subway_140001000"):
+            self.assertFalse(self.ida_compat.is_auto_name(name), name)
+
+    def test_the_wider_prefix_is_not_there(self):
+        """``unknown_libname_`` is IDA's; ``unknown_`` is anybody's.
+
+        The classifier's fallback used to test ``unknown_``, which a person's
+        name can begin with -- and then the name was overwritten.
+        """
+        self.assertFalse(self.ida_compat.is_auto_name("unknown_thing"))
+        self.assertTrue(self.ida_compat.is_auto_name("unknown_libname_7"))
+
+    def test_the_port_uses_the_same_list_and_not_a_copy(self):
+        """One tuple in ``ida_compat``; the port reads it, it does not repeat it.
+
+        The identity of the object is not the test: ``ida_idaapi.require()``
+        reloads a module in place (py_idaapi.py:60), so a module that was
+        imported before the reload holds the *previous* tuple while the module
+        attribute is the new one -- equal, and not the same object.  What must
+        hold is that the seven prefixes are written down once and that both
+        callers answer alike.
+        """
+        harness.reset_modules()
+        import inspect
+        import pyclassinformer.ida_compat as ida_compat
+        import pyclassinformer.pci_port as pci_port
+        self.assertEqual(ida_compat.AUTO_NAME_PREFIXES, pci_port.AUTO_NAME_PREFIXES)
+        # the seven prefixes are written down once, in the module that owns the
+        # question: a second copy is a second answer waiting to happen
+        self.assertIn('AUTO_NAME_PREFIXES = ("sub_"', inspect.getsource(ida_compat))
+        self.assertNotIn('AUTO_NAME_PREFIXES = ("sub_"', inspect.getsource(pci_port))
+        for name in self.NAMES + ("", "Dog::speak", "unknown_thing"):
+            self.assertEqual(ida_compat.is_auto_name(name),
+                             pci_port.is_auto_name(name), name)
+
+
 class TestTheXrefFlags(CompatTestCase):
     """IDA 9.5 added ``XREF_EXACT``; older versions must still ask for xrefs."""
 

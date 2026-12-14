@@ -3443,6 +3443,76 @@ class TestMethodClassifier(unittest.TestCase):
         self.assertEqual(mc.rename_funcs([vfea], "Dog::"), 0)
         self.assertEqual(ida_funcs.get_func_name(vfea), "sub_parse_header")
 
+    def _classifier_without_the_name_predicates(self, name):
+        """``(renamed, the name now)`` for one slot on an IDA that cannot answer.
+
+        ``name_kind()`` answers ``None`` when any of its three predicates is
+        missing (``ida_compat.name_kind()``), which is what an IDA too old to
+        have them is, and then the fallback prefix decides.  The three are put
+        back whatever the test does.
+        """
+        img, expected = harness.build(classes_mixed(), x64=True, name_functions=False)
+        result = harness.quiet(harness.parse, img)
+        import ida_bytes
+        import ida_funcs
+        import image
+        import pyclassinformer.method_classifier as mc
+        vfea = list(result.values())[0].vfeas[0]
+        image.IMAGE.set_name(vfea, name, "dummy")
+        saved = {key: getattr(ida_bytes, key)
+                 for key in ("has_dummy_name", "has_auto_name", "has_user_name")}
+        for key in saved:
+            delattr(ida_bytes, key)
+        try:
+            renamed = mc.rename_funcs([vfea], "Dog::")
+            return renamed, ida_funcs.get_func_name(vfea)
+        finally:
+            for key, value in saved.items():
+                setattr(ida_bytes, key, value)
+
+    def test_a_name_ida_made_is_renamed_when_nobody_can_be_asked(self):
+        """The fallback held three prefixes; IDA's own list has seven (round 266).
+
+        ``AUTO_NAME_PREFIXES`` is in ``ida_compat`` now, beside ``name_kind()``,
+        and ``thunk_`` and the ``j_`` forms are in it: a method IDA had named
+        ``thunk_140001020`` used to keep that name for ever on a database whose
+        predicates are missing, while the port called the same name IDA's own --
+        two modules, one rule, two answers.  No test entered the fallback before
+        these, which is why the classifier's three prefixes could sit in the
+        source unanswered.
+        """
+        for name in ("thunk_140001020", "j_sub_401000", "j_nullsub_2"):
+            renamed, now = self._classifier_without_the_name_predicates(name)
+            self.assertEqual(1, renamed, name)
+            self.assertEqual("Dog::" + name, now, name)
+
+    def test_a_name_a_person_wrote_is_kept_when_nobody_can_be_asked(self):
+        """``unknown_`` is wider than IDA's ``unknown_libname_`` (round 266).
+
+        The fallback cannot be right in both directions (round 83, and the
+        docstring of ``ida_compat.is_auto_name()``): a name somebody wrote that
+        *does* begin with one of the prefixes is still renamed on a database that
+        cannot be asked.  What it must not do is rename a name that begins with
+        none of them, and ``unknown_thing`` began with the classifier's own
+        ``unknown_``, which IDA never writes by itself.
+        """
+        renamed, now = self._classifier_without_the_name_predicates("unknown_thing")
+        self.assertEqual(0, renamed)
+        self.assertEqual("unknown_thing", now)
+
+    def test_the_two_modules_ask_one_question_about_a_name(self):
+        """The classifier's fallback and the port's answer agree (round 266).
+
+        ``test_ida_compat`` holds the list itself; this is the *caller*: with the
+        predicates gone, a name the port calls IDA's own is a name the classifier
+        replaces, and one it does not is one the classifier keeps.
+        """
+        import pyclassinformer.pci_port as pci_port
+        for name in ("thunk_140001020", "j_unknown_libname_9", "unknown_libname_7",
+                     "unknown_thing", "MyMethod"):
+            renamed, now = self._classifier_without_the_name_predicates(name)
+            self.assertEqual(1 if pci_port.is_auto_name(name) else 0, renamed, name)
+
     def test_a_slot_inside_a_function_is_named_at_the_functions_start(self):
         """``set_name()``: "tail bytes can't have names" (name.hpp:39).
 
