@@ -230,11 +230,11 @@ def _say_keys_not_read(document):
 #: bumped whenever the layout of the port file changes incompatibly
 FORMAT_VERSION = 1
 
-#: the prefixes of a name IDA generates by itself (the list
-#: :func:`pyclassinformer.method_classifier.rename_func` replaces): only such a
-#: name is replaced without asking
-AUTO_NAME_PREFIXES = ("sub_", "nullsub_", "unknown_libname_", "thunk_",
-                      "j_sub_", "j_nullsub_", "j_unknown_libname_")
+#: the prefixes of a name IDA generates by itself: the list lives in
+#: ``ida_compat``, beside the question it stands in for, so that this module and
+#: the classifier cannot disagree about it (round 266: they did, three prefixes
+#: against seven; ``method_classifier.rename_func`` reads the same tuple)
+AUTO_NAME_PREFIXES = ida_compat.AUTO_NAME_PREFIXES
 
 #: the characters that make a "name" a demangled signature instead of a name
 _SIGNATURE_CHARS = " \t()"
@@ -326,7 +326,7 @@ class port_options(object):
 # --------------------------------------------------------------------------
 def is_auto_name(name):
     """Is this a name IDA generated (``sub_140001000``, ``nullsub_3``, ...)?"""
-    return bool(name) and name.startswith(AUTO_NAME_PREFIXES)
+    return ida_compat.is_auto_name(name)
 
 
 def name_is_ida_s_own(ea, name=""):

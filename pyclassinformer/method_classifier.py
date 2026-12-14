@@ -272,11 +272,11 @@ def rename_func(ea, prefix="", fn="", is_lib=False, counters=None):
     # method is a "nullsub_", a library name IDA could not resolve an
     # "unknown_libname_"); a name that was set by hand or by the user is left
     # alone.  The database says which kind of name it is (bytes.hpp:927/933/943)
-    # -- a prefix is a guess, and an analyst's "sub_parse_header" carries the
-    # prefix without being IDA's (round 83)
+    # -- a name prefix is a guess (round 83): an analyst's "sub_parse_header"
+    # has it without being IDA's, so this is the fallback, one list (round 266)
     kind = ida_compat.name_kind(start if start != ida_idaapi.BADADDR else ea)
     if (kind in ("dummy", "auto")) if kind is not None \
-            else func_name.startswith(("sub_", "unknown_", "nullsub_")):
+            else ida_compat.is_auto_name(func_name):
         # change the function name to the specific name
         if fn:
             func_name = fn
