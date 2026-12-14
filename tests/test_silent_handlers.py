@@ -171,6 +171,10 @@ SILENT_TOOLS = {
     # a pywrap that does not parse: the names it would have added are counted in
     # the "not resolvable" line instead of failing the walk
     ("sdk_check.py", "python_names"): (1, FALLBACK),
+    # a mutant that makes a test loop is not a test that noticed it: the walk
+    # records that the copy hung and answers so, and the case is a disagreement
+    # rather than a kill (round 261)
+    ("bounds_check.py", "_run"): (1, FALLBACK),
     # a file of the model that is not UTF-8, or that has a NUL in it, is not a
     # thing of lines: `whitespace_check` is about where lines stop, and a
     # picture has no lines to stop (round 259)
@@ -376,8 +380,8 @@ class TestTheToolsOwnSilentHandlers(unittest.TestCase):
     def setUp(self):
         self.found = scan(tool_paths())
 
-    def test_the_walk_finds_the_eight(self):
-        self.assertEqual(8, sum(self.found.values()), sorted(self.found))
+    def test_the_walk_finds_the_nine(self):
+        self.assertEqual(9, sum(self.found.values()), sorted(self.found))
 
     def test_every_silent_handler_is_on_the_list(self):
         missing = sorted(set(self.found) - set(SILENT_TOOLS))

@@ -1341,7 +1341,8 @@ class TestTheSourceItself(unittest.TestCase):
         done = subprocess.run(
             [sys.executable, "-W", "error::ResourceWarning", "-c",
              "open(" + repr(os.path.join(HERE, "run_tests.py")) + ").read()"],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            universal_newlines=True, timeout=300)
         self.assertEqual(0, done.returncode, done.stderr[-300:])
         self.assertIn("Exception ignored", done.stderr)
         self.assertIn("ResourceWarning", done.stderr)

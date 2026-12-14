@@ -1954,6 +1954,7 @@ python3 tools/rows_check.py check            # the rows of docs/real-ida-checks.
 python3 tools/tables_check.py check          # the tables of the five documents, as tables
 python3 tools/whitespace_check.py check      # where every line and every file stops
 python3 tools/encoding_check.py check       # every text file this tree opens, with a name for its bytes
+python3 tools/timeout_check.py check        # every process this tree spawns, with a bound on it
 # and, inside a real IDA: File > Script file > tools/ida_probe.py -- the eight open
 # doubts of §6 of docs/inventory.md, as one script that prints its evidence
 ```
@@ -2035,6 +2036,19 @@ or writes its mode as a keyword is read the same as a one-line `open()`.  Round 
 six each in `test_port` and `test_sentences_tool`, and the rest over five more
 files -- and all 56 say `utf-8` now.  A binary mode is not text and is not
 asked: sixteen calls read bytes and are left alone.
+
+The seventh gate reads what a call can do rather than what it says.  A child
+process that never ends looks like nothing at all from the outside: CI sits
+there until its own limit and the mutation walk sits there too, and "the test
+did not notice the mutation" and "the test is still running" are opposite facts.
+`python3 tools/timeout_check.py check` asks every `subprocess.run`, `subprocess.call`,
+`subprocess.check_output`, `subprocess.check_call` and `Popen` to name `timeout=`; refuses
+`os.system` and `os.popen` outright, because no bound can reach a command
+handed to a shell; and refuses `input` anywhere, because CI's stdin is not a
+terminal.  Round 261 found the walk's own spawn unbounded -- the one that runs a
+mutated copy of this suite, once per case -- and a `git` call in `test_hygiene.py`
+in the same shape; both name a bound now, and a case whose tests do not finish
+answers `hung`, which is neither of the two words the walk used to have.
 
 It is standard library only and compares, in both directions: every IDAPython
 call in the plugin against the Python signature in the SDK's `apidoc/`,

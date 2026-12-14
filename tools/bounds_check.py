@@ -415,6 +415,13 @@ def sites(root):
     return answers
 
 
+#: How long one case may take.  The slowest module of the suite is about three
+#: minutes on the machine this file was written on; half an hour is not a limit
+#: a real test meets, it is the point at which a mutant that loops forever would
+#: otherwise hang the whole walk in silence (round 261).
+TIMEOUT = 1800
+
+
 def _purge(folder):
     """Drop the bytecode, or a same-size edit inside one second is not seen."""
     for name in os.listdir(folder):
@@ -425,7 +432,7 @@ def _purge(folder):
 
 
 def _run(root, case):
-    """Mutate a copy of the tree and answer "killed" or "survives"."""
+    """Mutate a copy of the tree and answer "killed", "survives" or "hung"."""
     with tempfile.TemporaryDirectory(prefix="bounds-") as tmp:
         copy = os.path.join(tmp, "tree")
         shutil.copytree(root, copy, ignore=shutil.ignore_patterns(
@@ -439,11 +446,20 @@ def _run(root, case):
                 handle.write("\n".join(lines))
         _purge(copy)
         environment = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
-        done = subprocess.run([sys.executable, "-B", "-m", "unittest"]
-                              + list(case.modules),
-                              cwd=os.path.join(copy, "tests"),
-                              env=environment, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT)
+        hung = False
+        try:
+            done = subprocess.run([sys.executable, "-B", "-m", "unittest"]
+                                  + list(case.modules),
+                                  cwd=os.path.join(copy, "tests"),
+                                  env=environment, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, timeout=TIMEOUT)
+        except subprocess.TimeoutExpired:
+            hung = True
+    if hung:
+        #: A mutant that makes a test loop is not a test that noticed it: the
+        #: suite did not finish, so nothing was proved either way, and saying
+        #: "killed" here would be the one answer this file must never invent.
+        return "hung", ["the tests did not finish in %d seconds" % TIMEOUT]
     text = done.stdout.decode("utf-8", "replace")
     failed = [line for line in text.splitlines()
               if line.startswith(("FAIL:", "ERROR:"))]
