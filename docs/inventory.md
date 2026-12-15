@@ -1150,14 +1150,77 @@ one name between them).  The gate that holds §10 lost an arc on the way: the
 every match came through the mangled name or a base class takes it now, so the
 table of the branches no run took falls to **30** arcs (19 `database`, 5 `guard`,
 3 `call`, 3 `ida`) and no statement of the package or the plugin file is left
-out.  The checks that read the sources see **4437 calls, 0 wrong**, **1044
-templates, 952 countable and all filled, 92 the walk cannot count** and **279
-names over 17 modules, 677 calls, 26 probes, 0 missing**; the suite is **2460
+out.  The checks that read the sources see **4454 calls, 0 wrong**, **1068
+templates, 976 countable and all filled, 92 the walk cannot count** and **279
+names over 17 modules, 677 calls, 26 probes, 0 missing**; the suite is **2468
 tests**, the package is **6068 statements with none unexecuted** and **2464
 branches**, of which **30** are half-taken and each is a row with a reason; the
 model is **122** functions and **615** names, the citation count is **1669**
 (1084 naming a symbol their module exports, 125 the comment for a parameter, 460
 pointing into code) and the 112 quoted phrases are all in the file they cite.
+
+Round 270 asked the *report's* sums the question round 269 asked the port tool's:
+on a database nobody wrote by hand, do the three surfaces and the summary tell
+one story?  `tests/test_pipeline_invariants.py` builds twenty-four hierarchies --
+one to five classes drawn from ten names (one outside ASCII, a class whose name
+carries a `<`, and two templates whose argument lists carry a `,`), a base about
+half the time and a second base for three tenths of those, one to four slots per
+vftable, a second vftable at `+0x8` or `+0x10` for two fifths of the classes that
+have a base, both pointer widths, and one seed in four with a method list a walk
+stops in -- and asks the four accounts to agree.  Eight tests: the JSON, the CSV
+and the dump are the same eleven fields row for row (a class with two vftables is
+two rows a reader has to tell apart by their offset, and the dump's label carries
+it); the summary's eight counters are derivable from those rows (`classes` with
+two vftables counted once, `multiple_inheritance` the `M` flag and not a second
+base, `ref_funcs` the address of each referrer, and `abstract_classes` the
+classes with a pure slot rather than the rows); every class and every slot is
+named in a comment; a second `annotate()` counts nothing and changes nothing; the
+port file of the same run says the class, the offset, the slot count and the
+names of the report, and the text of that file reads back to it.  A ninth keeps
+the fixture honest, the way round 269's does for its counters: the shapes the
+eight are about -- both widths, two vftables of one class, multiple inheritance,
+a name outside ASCII, a template with a comma, a stopped walk, a row at an offset
+-- all still happen in the twenty-four, and a change to the generator that
+stopped one of them would be a red test before the others could call themselves
+covered.  The eight share one build per seed, so the module costs a fifth of a
+second and the suite's slowest test is not this one.
+
+No product bug came out of it, and that is the answer the round has to be able to
+report: the three surfaces have been compared by `TestTheFormatsAgree` over
+fixtures somebody had thought of, and twenty-four generated databases say the
+same thing about cases nobody did.  What the writing
+caught was in the test itself, twice.  The generator gave a class at most one
+base, so its comparison of `multiple_inheritance` could never have been about
+anything; and a class given two bases was written with the flags the builder
+defaults to, which is not `CHD_MULTINH` -- the counter would have compared zero
+with zero and passed, which is the failure round 268 spent a paragraph on at the
+level of the workflows.  Half of the two-base classes now leave the bit clear, so
+a summary that counted bases where it means the flag is red on a case that
+exists, and the fixture test says so if the shape ever stops being generated.
+
+A test-only round still has to prove its assertions can fail, so each of the
+eight was broken on a copy of the tree, one at a time, and each break reddened
+the test that names it: a vfunc counted twice and multiple inheritance counted by
+bases fall in `test_the_summary_is_what_the_rows_say`; two CSV cells swapped and
+a dump label without its offset fall in
+`test_the_three_surfaces_hold_the_same_rows`; a changed annotation prefix falls
+in `test_every_class_and_every_slot_is_described`, and a comment write that
+changes nothing but is counted falls in that test and in
+`test_a_second_annotation_writes_nothing`; a port file whose `slots` is one too
+many and a stopped walk whose reason is called `limit` fall in the last two.  The
+harness copies the tree per break, edits it and runs the module; it is not
+committed, because a test that rewrites the package to see whether another test
+notices is a test that can edit the repository it is guarding.
+
+The numbers: 2460 tests became **2468**, in a module of its own; the checks that
+read the sources see **4454 calls, 0 wrong**, **1068 templates, 976 countable and
+all filled, 92 the walk cannot count** and **279 names over 17 modules, 677
+calls, 26 probes, 0 missing**; nothing in the package or the plugin changed, so
+the **6068** statements with none unexecuted, the **2464** branches with **30**
+half-taken, §10's **30** arcs, §5's **134** literals in **34** values, the
+**141** rows (**32** cited, **8** probed), the **112** quoted phrases, the
+model's **122** functions and **615** names and the citation count **1669** all
+stand, and the five documents hold **1145** rows in **109** tables.
 
 ## 8. What the gate now holds
 
