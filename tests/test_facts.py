@@ -321,6 +321,32 @@ class TestTheHierarchyColumnOnAVirtualBaseWithTwoVftables(
         self.assertEqual(rows[0x20], ("B", "B at +0x20"))
 
 
+class TestTheHierarchyColumnOnAVirtualBaseThatStartsWithAnEmptyBase(
+        TestTheHierarchyColumnAndComment):
+    """The same three invariants where the hop's subobject starts with no vftable.
+
+    ``harness.VI_EMPTY_BASE_CLASSES``: ``V2 : A, B`` with ``A`` empty, inside
+    ``D : virtual V2``.  The class has two vftables, and the one at ``+0x18`` is
+    ``B``'s -- ``A`` sits at the start of ``V2``'s subobject and declares no
+    virtual method, so nothing there is a vftable and ``V2`` has none of its own.
+    Until round 278 the hop took the first vftable its contents claimed, so the
+    column read ``V2: A, B``, the comment ``V2 at +0x18`` and the two were
+    consistently wrong while the dump, the CSV, the JSON and the tree agreed with
+    them.
+    """
+
+    classes = harness.VI_EMPTY_BASE_CLASSES
+
+    def test_the_two_rows_of_the_object(self):
+        rows = {}
+        for vtable, col in self.result.items():
+            if col.name == "D":
+                rows[col.offset] = (self.report.hierarchy_summary(col, self.result),
+                                    self.ann.subobject_name(col))
+        self.assertEqual(rows, {0: ("D: V2, A, B", ""),
+                                0x18: ("B", "B at +0x18")})
+
+
 class TestOneCopyOfTheWording(unittest.TestCase):
     """No surface may grow its own copy of a shared fact again."""
 

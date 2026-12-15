@@ -278,10 +278,10 @@ class TestTheTableOfTheHops(unittest.TestCase):
         self.bca = object.__new__(msvc_rtti.RTTIBaseClassArray)
         self.bca.paths = {}
 
-    def _col(self, bases):
+    def _col(self, bases, offset=0):
         self.bca.bases = bases
-        return types.SimpleNamespace(offset=0, name="D", chdeea=None, chd=types.SimpleNamespace(
-            bca=self.bca))
+        return types.SimpleNamespace(offset=offset, name="D", chdeea=None,
+                                     chd=types.SimpleNamespace(bca=self.bca))
 
     def test_one_vftable_per_hop(self):
         """``D : virtual V1, virtual V2``: the last two vftables, in order."""
@@ -301,6 +301,24 @@ class TestTheTableOfTheHops(unittest.TestCase):
         """``M : B1, virtual V1``: ``B1`` at +0x10, the hop after it."""
         bases = [bcd("M", nb_cbs=2), bcd("B1", mdisp=16), bcd("V1", pdisp=8)]
         self.assertEqual(self.bca.vi_offsets(self._col(bases), [0, 16, 24]), [24])
+
+    def test_a_hop_whose_subobject_starts_with_an_empty_base_has_none(self):
+        """``V2 : A, B`` with ``A`` empty: the one vftable there is ``B``'s.
+
+        ``A`` sits where ``V2``'s subobject starts and declares no virtual
+        method, so nothing of ``V2``'s subobject is a vftable: the hop has none,
+        and the vftable at ``B``'s offset belongs to ``B`` (round 278).
+        """
+        bases = [bcd("D", nb_cbs=3), bcd("V2", pdisp=8, nb_cbs=2),
+                 bcd("A", mdisp=16), bcd("B", mdisp=24)]
+        self.assertEqual(self.bca.vi_offsets(self._col(bases), [0, 24]), [None])
+        # the unclaimed offset is not handed to the hop: ``B`` states it
+        self.assertEqual(
+            self.bca.fix_offset_final([0, 24], [bases[0], bases[1], bases[3]], 24,
+                                      self._col(bases, offset=24)), 24)
+        self.assertEqual(
+            self.bca.fix_offset_final([0, 24], [bases[0], bases[1], bases[2]], 24,
+                                      self._col(bases, offset=24)), -1)
 
     def test_a_hop_with_nothing_under_it_takes_the_next_free_vftable(self):
         """A damaged array with more hops than vftables leaves one of them out."""
@@ -337,7 +355,7 @@ class TestHierarchyOrder(unittest.TestCase):
     def test_the_offset_of_the_vftable_is_used_when_none_is_given(self):
         """``get_paths_by_offset()`` with no argument reads the vftable's own offset.
 
-        ``offset=None`` is the default every renderer uses (``msvc_rtti.py:1633``,
+        ``offset=None`` is the default every renderer uses (``msvc_rtti.py:1723``,
         and ``pci_annotate``'s ``subobject_name()`` relies on it); every test of
         the walk above passes an offset explicitly, so the line that fills the
         default in had never run.  Round 265 found it among §10's half-taken
@@ -355,7 +373,7 @@ class TestHierarchyOrder(unittest.TestCase):
         """``get_owner_name()`` without the parse result answers this vftable's name.
 
         ``vftables=None`` is what ``pci_port`` passes when it has one row and
-        not a database (``msvc_rtti.py:1712``); the other half of the branch had
+        not a database (``msvc_rtti.py:1731``); the other half of the branch had
         never run, so the answer for a caller without the parse was untested
         (round 265).
         """
@@ -806,6 +824,83 @@ class TestAVirtualBaseWithTwoVftables(unittest.TestCase):
         self.assertEqual(bcds, [0, 0, 0, 0x18, 0x20])
         self.assertEqual(pdisp, [0xFFFFFFFF, 8, 8, 0xFFFFFFFF, 0xFFFFFFFF])
         self.assertEqual(vdisp, [0, 0, 4, 0, 0])
+
+
+class TestAVirtualBaseThatStartsWithAnEmptyBase(unittest.TestCase):
+    """``V2 : A, B`` with ``A`` empty, inside ``D : virtual V2``: no vftable at the start.
+
+    ``A`` occupies the first bytes of ``V2``'s subobject and declares no virtual
+    method, so the subobject's only vftable is ``B``'s at ``+0x18`` and ``V2``
+    has none of its own -- the class has two vftables, not three, and the second
+    row is ``B``'s.  Until round 278 the table of the hops gave ``B``'s vftable
+    to ``V2``: the hop took the first vftable its contents *claimed* without
+    asking whether its subobject starts with one, so the dump titled the row
+    ``vftable of V2``, the list read ``V2: A, B``, the CSV and the JSON said
+    ``V2``, the tree wrote ``vtable__D for V2 (+0x18)`` and the comment said
+    ``V2 at +0x18`` -- while ``A``'s path, which no vftable of the class should
+    carry, joined the row as well.
+    """
+
+    def setUp(self):
+        self.img, self.expected = harness.build(harness.VI_EMPTY_BASE_CLASSES, x64=True)
+        self.result, self.output = harness.capture_stdout(harness.parse, self.img)
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        import pyclassinformer.pci_annotate as pci_annotate
+        import pyclassinformer.pci_report as pci_report
+        self.msvc_rtti = msvc_rtti
+        self.ann = pci_annotate
+        self.report = pci_report
+
+    def rows(self, name):
+        return sorted([col for col in self.result.values() if col.name == name],
+                      key=lambda col: col.offset)
+
+    def test_the_class_has_two_vftables_and_the_second_is_the_inner_base_s(self):
+        self.assertEqual([col.offset for col in self.rows("D")], [0, 0x18])
+        self.assertEqual([col.get_owner_name(self.result) for col in self.rows("D")],
+                         ["D", "B"])
+        self.assertEqual([self.ann.subobject_name(col) for col in self.rows("D")],
+                         ["", "B at +0x18"])
+
+    def test_the_empty_base_keeps_no_path_of_its_own(self):
+        """``A`` is at ``+0x10`` and nothing of the class is a vftable there."""
+        self.assertEqual([col.get_hierarchy_order() for col in self.rows("D")], [
+            "D (0,-1,0) -> V2 (0,8,0) -> A (16,-1,0), "
+            "D (0,-1,0) -> V2 (0,8,0) -> B (24,-1,0)",
+            "D (0,-1,0) -> V2 (0,8,0) -> B (24,-1,0)"])
+        self.assertEqual([len(col.get_paths_by_offset()) for col in self.rows("D")],
+                         [2, 1])
+        self.assertNotIn("paths list", self.output)
+
+    def test_the_class_names_the_empty_base_all_the_same(self):
+        self.assertEqual([self.report.hierarchy_summary(col, self.result)
+                          for col in self.rows("D")], ["D: V2, A, B", "B"])
+
+    def test_the_dump_names_the_row_after_the_base_that_states_it(self):
+        text = self.msvc_rtti.rtti_parser.render(self.result)
+        vtable = self.rows("D")[1].vftable
+        self.assertIn("vftable 0x{:x} (D +0x18, vftable of B)".format(vtable), text)
+        self.assertIn("hierarchy: D (0,-1,0) -> V2 (0,8,0) -> B (24,-1,0)", text)
+
+    def test_the_fixture_writes_the_empty_base_at_the_start(self):
+        """The numbers above come from the image, not from the test."""
+        info = self.expected["classes"]["D"]
+        bcds = [self.img.img.read_uint(ea + 8, 4) for ea in info["bcds"]]
+        pdisp = [self.img.img.read_uint(ea + 12, 4) for ea in info["bcds"]]
+        vdisp = [self.img.img.read_uint(ea + 16, 4) for ea in info["bcds"]]
+        self.assertEqual(bcds, [0, 0, 0x10, 0x18])
+        self.assertEqual(pdisp, [0xFFFFFFFF, 8, 0xFFFFFFFF, 0xFFFFFFFF])
+        self.assertEqual(vdisp, [0, 0, 0, 0])
+
+    def test_the_other_width_answers_the_same(self):
+        img, _expected = harness.build(harness.VI_EMPTY_BASE_CLASSES, x64=False)
+        result = harness.quiet(harness.parse, img)
+        rows = sorted([col for col in result.values() if col.name == "D"],
+                      key=lambda col: col.offset)
+        self.assertEqual([col.offset for col in rows], [0, 0x18])
+        self.assertEqual([col.get_owner_name(result) for col in rows], ["D", "B"])
+        self.assertEqual([self.ann.subobject_name(col) for col in rows],
+                         ["", "B at +0x18"])
 
 
 if __name__ == "__main__":

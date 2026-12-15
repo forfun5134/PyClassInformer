@@ -3290,6 +3290,47 @@ class TestTheAnswersTheCorpusNeverAsks(unittest.TestCase):
         bases = u.get_col_bases(first, {0: first, 8: second})
         self.assertEqual([0, 8], [bcd.mdisp for bcd in bases])
 
+    def test_a_path_that_names_no_entry_at_the_offset_starts_at_the_class(self):
+        """``_subobject_start()``: a path whose entries all sit somewhere else.
+
+        A class whose first base has no vftable keeps its only vftable at that
+        base's offset, and the paths of the class are handed on to the row --
+        but a damaged array can list a path that names no entry at the offset at
+        all.  Then the row starts at the class itself (round 278).
+        """
+        import pyclassinformer.pci_utils as pci_utils
+
+        class Bcd(object):
+            def __init__(self, name, mdisp):
+                self.name = name
+                self.mdisp = mdisp
+                self.pdisp = -1
+                self.vdisp = 0
+
+        parent, inner = Bcd("D", 0), Bcd("A", 0)
+
+        class Bca(object):
+            paths = {0: [[parent, inner]], 8: [[parent, inner]]}
+
+            def vi_offsets(self, col, col_offs):
+                return []
+
+        class Col(object):
+            def __init__(self, ea, offset):
+                self.ea = ea
+                self.tdea = 0x100
+                self.chdea = 0x200
+                self.offset = offset
+                self.chd = type("Chd", (), {"bca": Bca()})()
+
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        address = img.text.start_ea
+        first, second = Col(address, 0), Col(address + 16, 8)
+        u = pci_utils.utils.get()
+        u._cols_cache = None
+        bases = u.get_col_bases(second, {0: first, 8: second})
+        self.assertEqual(["D", "A"], [bcd.name for bcd in bases])
+
     def test_a_slot_below_the_first_address_is_not_a_vftable(self):
         """``is_vtable()``: a code segment that starts at the image's address 0.
 

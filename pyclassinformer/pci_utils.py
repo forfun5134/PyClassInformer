@@ -798,7 +798,9 @@ class utils(object):
             if not path:
                 continue
             # for SI and MI but there is only one vftable: every entry belongs
-            start = 0 if len(col_offs) < 2 else self._subobject_start(
+            # -- unless the class's own vftable is not at offset 0, which is
+            # where a class whose first base has no vftable keeps it (round 278)
+            start = 0 if not col.offset else self._subobject_start(
                 col, path, col.offset, spots, bca)
             # append the entry that starts the subobject and every entry after it
             for bcd in path[start:]:

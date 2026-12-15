@@ -1331,6 +1331,43 @@ class TestTheNamesItCouldNotRead(unittest.TestCase):
 
         self.assertEqual(pci_annotate.subobject_name(Locator()), "V2 at +0x18")
 
+    def test_a_hop_that_starts_with_an_empty_base_names_the_base_inside_it(self):
+        """``V2 : A, B`` with ``A`` empty: the hop has no vftable to name.
+
+        ``A`` sits where ``V2``'s subobject starts and declares no virtual
+        method, so the vftable at ``B``'s offset belongs to ``B``; the hop table
+        says so with a ``None`` where ``V2``'s own vftable would be, and the
+        comment answers the entry that states the offset (round 278).
+        """
+        import types
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        import pyclassinformer.pci_annotate as pci_annotate
+
+        def bcd(name, mdisp=0, pdisp=-1, nb_cbs=0):
+            return types.SimpleNamespace(name=name, mdisp=mdisp, pdisp=pdisp,
+                                         vdisp=0, nb_cbs=nb_cbs, ea=id(name),
+                                         pmd="({},{},{})".format(mdisp, pdisp, 0))
+
+        d, v2 = bcd("D", nb_cbs=3), bcd("V2", pdisp=8, nb_cbs=2)
+        a, b = bcd("A", mdisp=16), bcd("B", mdisp=24)
+        bca = object.__new__(msvc_rtti.RTTIBaseClassArray)
+        bca.bases = [d, v2, a, b]
+        bca.paths = {0: [[d, v2, a], [d, v2, b]], 24: [[d, v2, b]]}
+        bca.col_offs = [0, 16] if False else [0, 24]
+        path = [d, v2, b]
+
+        class Locator(object):
+            name = "D"
+            offset = 24
+            chd = types.SimpleNamespace(bca=bca)
+
+            def get_paths_by_offset(self):
+                return [path]
+
+        self.assertEqual(bca.vi_offsets(Locator(), [0, 24]), [None])
+        self.assertEqual(pci_annotate.subobject_name(Locator()), "B at +0x18")
+        self.assertEqual(pci_annotate._subobject_owner(path, 24, Locator()), "B")
+
     def test_an_array_that_cannot_be_read_leaves_the_deepest_name(self):
         """``_subobject_owner()``: a descriptor that raises answers as before.
 
