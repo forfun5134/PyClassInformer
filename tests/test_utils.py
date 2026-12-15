@@ -3245,6 +3245,51 @@ class TestTheAnswersTheCorpusNeverAsks(unittest.TestCase):
         bases = u.get_col_bases(first, {1: first, 2: second})
         self.assertEqual([8], [bcd.mdisp for bcd in bases])
 
+    def test_a_damaged_array_leaves_every_path_whole(self):
+        """``get_col_bases()``: a hop table that cannot be read.
+
+        ``vi_offsets()`` reads the array, and an array whose base class
+        descriptors are half mapped makes that read raise.  The paths are then
+        handed on unsliced, which is what every surface did before round 277 --
+        a class's base classes are worth more than the row that says which of
+        them starts the subobject.
+        """
+        import pyclassinformer.pci_utils as pci_utils
+
+        class Bcd(object):
+            def __init__(self, name, mdisp):
+                self.name = name
+                self.mdisp = mdisp
+                self.pdisp = -1
+                self.vdisp = 0
+
+        parent, inner = Bcd("D", 0), Bcd("B", 8)
+
+        class Bca(object):
+            #: the first path of the class is empty, which an array that lost an
+            #: entry has: the entries it had are gone, the path is still listed
+            paths = {0: [[], [parent, inner]], 8: [[parent, inner]]}
+
+            def vi_offsets(self, col, col_offs):
+                raise ValueError("the array is not mapped")
+
+        class Col(object):
+            def __init__(self, ea, offset):
+                self.ea = ea
+                self.tdea = 0x100
+                self.chdea = 0x200
+                self.offset = offset
+                self.chd = type("Chd", (), {"bca": Bca()})()
+
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        address = img.text.start_ea
+        first = Col(address, 0)
+        second = Col(address + 16, 8)
+        u = pci_utils.utils.get()
+        u._cols_cache = None
+        bases = u.get_col_bases(first, {0: first, 8: second})
+        self.assertEqual([0, 8], [bcd.mdisp for bcd in bases])
+
     def test_a_slot_below_the_first_address_is_not_a_vftable(self):
         """``is_vtable()``: a code segment that starts at the image's address 0.
 

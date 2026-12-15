@@ -749,6 +749,29 @@ class utils(object):
         col_offs = self.get_col_offs_by_cols(cols)
         return col_offs
 
+    def _subobject_start(self, col, path, offset, spots, bca):
+        """The position in ``path`` of the entry that starts the subobject.
+
+        The entry whose ``mdisp`` is the vftable's offset, unless a *virtual*
+        base owns that vftable: a virtual base never states its offset, so the
+        array is read for it (``vi_offsets()``), and a base inside it that also
+        sits there -- ``A`` at ``V2``'s offset -- starts at the same address but
+        inside the base, which is the one that owns the vftable (round 277).
+        """
+        deepest = None
+        for position, bcd in enumerate(path):
+            if getattr(bcd, "pdisp", -1) >= 0:
+                deepest = position
+        hop_of = getattr(bca, "vi_hop", None)
+        if deepest is not None and hop_of is not None:
+            index, count = hop_of(col, path)
+            if count and index < len(spots) and spots[index] == offset:
+                return deepest
+        for position, bcd in enumerate(path):
+            if getattr(bcd, "mdisp", None) == offset:
+                return position
+        return deepest if deepest is not None else 0
+
     def get_col_bases(self, col, vftables):
         """The base class descriptors of the hierarchy path of this vftable.
 
@@ -763,19 +786,22 @@ class utils(object):
         bca = col.chd.bca if getattr(col, "chd", None) is not None else None
         if bca is None:
             return bases
+        #: where each virtual base's own vftable is, in the array's order
+        spots = []
+        if len(col_offs) > 1:
+            try:
+                spots = bca.vi_offsets(col, col_offs)
+            except Exception:
+                spots = []
         paths = bca.paths.get(col.offset, [])
         for path in paths:
-            append = False
-            for bcd in path:
-                # for SI and MI but there is only a vftable
-                if len(col_offs) < 2:
-                    append = True
-                # for MI and there are multiple vftables
-                elif bcd.mdisp == col.offset:
-                    append = True
-                elif bcd.pdisp >= 0:
-                    append = True
-                # if append flag is enabled, append it and subsequent BCDs after it
-                if append and bcd not in bases:
+            if not path:
+                continue
+            # for SI and MI but there is only one vftable: every entry belongs
+            start = 0 if len(col_offs) < 2 else self._subobject_start(
+                col, path, col.offset, spots, bca)
+            # append the entry that starts the subobject and every entry after it
+            for bcd in path[start:]:
+                if bcd not in bases:
                     bases.append(bcd)
         return bases

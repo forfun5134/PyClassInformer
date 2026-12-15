@@ -1228,7 +1228,7 @@ def listed_citations(root=None):
                     if files:
                         source = files[-1]
                     elif match.group("file"):
-                        #: ``(`msvc_rtti.py:1731-1766`)`` -- the file is inside the
+                        #: ``(`msvc_rtti.py:1797-1832`)`` -- the file is inside the
                         #: citation, and the next row's `:1669` belongs to it too
                         source = match.group("file")
                     else:
@@ -1559,7 +1559,7 @@ BRANCH_ANSWERS = {
         "returns for a False either of them leaves."),
     ("pyclassinformer/msvc_rtti.py", 647, 645): (
         "guard", "`symbol_vftables_skipped()` writes one of two reasons and no "
-        "third (`:2429`, `:2437`), so the loop cannot meet one it does not "
+        "third (`:2495`, `:2503`), so the loop cannot meet one it does not "
         "count; the `or \"no reason recorded\"` at `:655` is for a reason a "
         "later round adds."),
     ("pyclassinformer/msvc_rtti.py", 735, 731): (
@@ -1569,28 +1569,28 @@ BRANCH_ANSWERS = {
         "database", "A type descriptor shorter than four bytes: "
         "`fallback_type_name()` answers nothing for a name too short to strip "
         "(§9.4) and the shortest real mangled name is longer than that."),
-    ("pyclassinformer/msvc_rtti.py", 1351, 1354): (
+    ("pyclassinformer/msvc_rtti.py", 1413, 1416): (
         "call", "`reported=None` is the default for a caller outside the parse: "
-        "the parse passes the run's set (`:1984`)."),
-    ("pyclassinformer/msvc_rtti.py", 1450, 1460): (
+        "the parse passes the run's set (`:2074`)."),
+    ("pyclassinformer/msvc_rtti.py", 1512, 1522): (
         "database", "The unwind loop with nothing to pop: a base class array "
         "whose `nb_cbs` counts disagree, which is a damaged array."),
-    ("pyclassinformer/msvc_rtti.py", 2035, 2037): (
+    ("pyclassinformer/msvc_rtti.py", 2101, 2103): (
         "database", "A locator with no type descriptor (`col.td is None`): the "
         "parse drops such a candidate."),
-    ("pyclassinformer/msvc_rtti.py", 2037, 2033): (
+    ("pyclassinformer/msvc_rtti.py", 2103, 2099): (
         "database", "A locator with no hierarchy descriptor, for the same "
         "reason."),
-    ("pyclassinformer/msvc_rtti.py", 2046, 2042): (
+    ("pyclassinformer/msvc_rtti.py", 2112, 2108): (
         "database", "A base class descriptor whose type descriptor was "
         "rejected: the parse drops it, so it never reaches the eas table."),
-    ("pyclassinformer/pci_annotate.py", 412, -387): (
+    ("pyclassinformer/pci_annotate.py", 418, -393): (
         "database", "A locator whose type descriptor pointer is `BADADDR`: the "
         "parse reports no such candidate."),
-    ("pyclassinformer/pci_annotate.py", 439, 457): (
+    ("pyclassinformer/pci_annotate.py", 445, 463): (
         "database", "A hierarchy descriptor that is there and whose address is "
         "`BADADDR`."),
-    ("pyclassinformer/pci_annotate.py", 447, 449): (
+    ("pyclassinformer/pci_annotate.py", 453, 455): (
         "database", "A hierarchy descriptor without a base class array, in one "
         "the parser accepted."),
     ("pyclassinformer/pci_chooser.py", 236, 235): (

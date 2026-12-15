@@ -136,7 +136,7 @@ def hierarchy_names(col, unique=True):
     return names
 
 
-def _subobject_owner(path, offset, paths=None):
+def _subobject_owner(path, offset, col=None):
     """The class of the subobject at ``offset``: the shallowest entry that sits there.
 
     A path runs from the complete object down to the deepest base, and the
@@ -165,14 +165,20 @@ def _subobject_owner(path, offset, paths=None):
     # subobject starts at the offset is ``V2`` -- the deepest hop of the path,
     # whose own vftable is the first of the class that carries a path through it
     # (the class's own vftable at 0 carries them all).  Round 276.
-    virtual = [bcd for bcd in path[1:] if getattr(bcd, "pdisp", -1) >= 0]
-    if virtual and paths:
-        deepest = virtual[-1]
-        starts = [start for start in sorted(paths)
-                  if start > 0 and any(bcd is deepest
-                                       for item in paths[start] for bcd in item)]
-        if starts and offset == starts[0]:
-            return deepest.name
+    virtual = [position for position, bcd in enumerate(path)
+               if getattr(bcd, "pdisp", -1) >= 0]
+    if virtual and col is not None:
+        #: where each virtual base's own vftable is, from the array itself
+        try:
+            bca = col.chd.bca
+            offsets = (getattr(bca, "col_offs", None)
+                       or sorted(getattr(col, "paths", None) or {}))
+            spots = bca.vi_offsets(col, offsets)
+            index, count = bca.vi_hop(col, path)
+        except Exception:
+            spots, index, count = [], 0, 0
+        if count and index < len(spots) and spots[index] == offset:
+            return path[virtual[-1]].name
     for bcd in path[1:]:
         if getattr(bcd, "mdisp", None) == offset:
             return bcd.name
@@ -193,7 +199,7 @@ def subobject_name(col):
     except Exception:
         pass
     if paths and paths[0]:
-        name = _subobject_owner(paths[0], offset, getattr(col, "paths", None))
+        name = _subobject_owner(paths[0], offset, col)
     return "{} at +{:#x}".format(name, offset)
 
 

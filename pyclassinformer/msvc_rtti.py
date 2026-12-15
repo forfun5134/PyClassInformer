@@ -1270,6 +1270,58 @@ class RTTIBaseClassArray(RTTIStruc):
                 return index, len(hops)
         return 0, len(hops)
 
+    def vi_offsets(self, col, col_offs):
+        """The offset of each virtual base's own vftable, in the array's order.
+
+        A virtual base's entry never states where its subobject sits -- ``mdisp``
+        stays 0 and the displacement lives in the vbtable -- so the array has to
+        be read for it:
+
+        * a base *inside* the virtual base does state its offset, and it is a
+          vftable of this class (``V2 : A, B`` lists ``A`` at ``+0x18`` and ``B``
+          at ``+0x20``), so an entry with ``pdisp`` -1 and a ``mdisp`` that is one
+          of the vftable offsets places the vftable of that inner subobject;
+        * the virtual base's own vftable is the smallest one of the vftables
+          under it (``V2``'s is ``A``'s, because a class's first base starts where
+          the class does), and when nothing under it has a vftable it is the
+          smallest vftable offset that no entry has claimed yet.
+
+        The answer is a list with one offset (or ``None``) per hop, in the order
+        the array lists the hops, because MSVC lays the virtual bases out at the
+        end of the object in that order.  Round 277: a virtual base with two
+        vftables of its own took the vftable of the next virtual base, because
+        the rule counted one vftable per hop.
+        """
+        bca = getattr(getattr(col, "chd", None), "bca", None)
+        bases = list(getattr(bca, "bases", None) or [])
+        offsets = sorted(col_offs)
+        #: the vftables an entry of the array states the offset of
+        claimed = set()
+        for entry in bases:
+            if getattr(entry, "pdisp", -1) < 0:
+                mdisp = getattr(entry, "mdisp", 0)
+                if mdisp in offsets and mdisp > 0:
+                    claimed.add(mdisp)
+        answer = []
+        for position, entry in enumerate(bases):
+            if getattr(entry, "pdisp", -1) < 0:
+                continue
+            #: the entries under this hop are the next ``nb_cbs`` of the array,
+            #: which is depth first
+            below = bases[position + 1:position + 1 + (getattr(entry, "nb_cbs", 0) or 0)]
+            inner = sorted(mdisp for mdisp in
+                           (getattr(item, "mdisp", 0) for item in below
+                            if getattr(item, "pdisp", -1) < 0)
+                           if mdisp in offsets and mdisp > 0)
+            spot = inner[0] if inner else None
+            if spot is None:
+                spot = next((offset for offset in offsets[1:]
+                             if offset not in claimed), None)
+            answer.append(spot)
+            if spot is not None:
+                claimed.add(spot)
+        return answer
+
     def is_path_added(self, curr_path, offset, paths):
         """Whether this path is new at ``offset``, and so has to be added.
 
@@ -1320,12 +1372,22 @@ class RTTIBaseClassArray(RTTIStruc):
         if col.offset == offsets[0]:
             return col.offset
 
-        # the vftable of the virtual base's own subobject: the n-th virtual base
-        # of the array sits in the n-th of the last vftables, because MSVC lays
-        # the virtual bases out at the end of the object
+        # where the vftable of this path belongs: the offset the array states
+        # for the leaf, or the one the virtual base it lives under owns
         hop, hops = self.vi_hop(col, curr_path)
-        slot = len(offsets) - (hops or 1) + hop
-        if 1 <= slot < len(offsets) and col.offset == offsets[slot]:
+        spots = self.vi_offsets(col, offsets)
+        leaf = curr_path[-1]
+        if getattr(leaf, "pdisp", -1) < 0:
+            # a base inside a virtual base states its own offset (round 276);
+            # a base of it that has no vftable of its own joins the vftable of
+            # the virtual base it starts in
+            if leaf.mdisp in offsets and leaf.mdisp > 0:
+                spot = leaf.mdisp
+            else:
+                spot = spots[hop] if hop < len(spots) else None
+        else:
+            spot = spots[hop] if hop < len(spots) else None
+        if spot is not None and col.offset == spot:
             return col.offset
 
         # any other vftable does not carry this path.  Until round 275 the
@@ -1466,6 +1528,10 @@ class RTTIBaseClassArray(RTTIStruc):
             self.bases[i].depth = curr_depth
 
         self.paths = result_paths
+        #: the offsets of every vftable of the class, which is what tells a
+        #: virtual base's own vftable from the ones inside it (`vi_offsets()`);
+        #: the array is parsed once per vftable, so each holds its class's list
+        self.col_offs = sorted(col_offs)
 
         if self.bases and (col.offset not in self.paths or not self.paths[col.offset]):
             print("[PyClassInformer] Warning: Dispatching class hierarchy paths of the BCA at {:#x} "
