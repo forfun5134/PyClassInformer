@@ -975,7 +975,7 @@ class TestTheTwoOtherKindsOfInheritance(unittest.TestCase):
 
     `CHD_MULTINH` is the one the fixtures had: a class with two vftables.  The
     other two bits of the hierarchy descriptor -- ``CHD_VIRTINH`` (0x02) and
-    ``CHD_AMBIGUOUS`` (0x04) -- are read at `msvc_rtti.py:2250-2253` and counted
+    ``CHD_AMBIGUOUS`` (0x04) -- are read at `msvc_rtti.py:2255-2258` and counted
     into the summary's ``virtual_inheritance``/``ambiguous_inheritance``, and no
     run had ever set either: the body of both ``if``s was the half of the branch
     the coverage never took.  A class whose hierarchy says so now builds, and the
@@ -1516,7 +1516,7 @@ class TestTheParsersOwnFallbacks(unittest.TestCase):
         import pyclassinformer.ida_compat as ida_compat
         import pyclassinformer.msvc_rtti as msvc_rtti
         #: The pass that raises is the *second* one, the one that fixes the
-        #: member types up (``msvc_rtti.py:1923-1927``); the first pass
+        #: member types up (``msvc_rtti.py:1928-1932``); the first pass
         #: registers the structures with ``create_struct()``, which applies the
         #: member types itself and therefore raises too -- leaving the
         #: "layout only" fallback whose ``tid`` is ``BADADDR``.  Registering

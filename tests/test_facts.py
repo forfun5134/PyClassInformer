@@ -397,6 +397,31 @@ class TestTheHierarchyColumnOnAClassWithNoVftableOfItsOwn(
                                 "M": ("V", "V at +0x8")})
 
 
+class TestTheHierarchyColumnOnAClassWithNoVftableAtZero(
+        TestTheHierarchyColumnAndComment):
+    """The same three invariants where the class has no vftable at 0.
+
+    ``harness.VI_ONLY_VIRTUAL_VFTABLES_CLASSES``: ``struct V1 { virtual void
+    v1(); }; struct V2 { virtual void v2(); }; struct D : virtual V1, virtual
+    V2 { };`` -- ``D`` declares nothing, so its object starts with the vbtable
+    and its two vftables are the two hops', at +0x8 and +0x10.  Until round 281
+    the rule that the class's own vftable carries every path read the lowest
+    vftable as that one: the row at +0x8 read ``V1: V2`` in the column, a base
+    class ``V1`` does not have, and the comment (``V1 at +0x8``) agreed with it.
+    """
+
+    classes = harness.VI_ONLY_VIRTUAL_VFTABLES_CLASSES
+
+    def test_the_two_rows_of_the_object(self):
+        rows = {}
+        for vtable, col in self.result.items():
+            if col.name == "D":
+                rows[col.offset] = (self.report.hierarchy_summary(col, self.result),
+                                    self.ann.subobject_name(col))
+        self.assertEqual(rows, {0x8: ("V1", "V1 at +0x8"),
+                                0x10: ("V2", "V2 at +0x10")})
+
+
 class TestOneCopyOfTheWording(unittest.TestCase):
     """No surface may grow its own copy of a shared fact again."""
 
