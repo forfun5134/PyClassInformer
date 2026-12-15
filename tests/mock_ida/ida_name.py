@@ -120,6 +120,29 @@ def get_short_name(ea):
     return get_name(ea)
 
 
+def get_name_ea(ea, name):
+    """``name.hpp:279-288`` -- "address of the name or #BADADDR".
+
+    "This function resolves a name into an address. It can handle regular global
+    and local names, as well as debugger names", and ``from`` is "linear address
+    where the name is used ... #BADADDR means that local names won't be
+    consulted" (``:281-285``).  The model has no local names -- ``set_name()``
+    writes one table, ``image.IMAGE.names``, and a name in it belongs to one
+    address (:meth:`Image.owner_of_name`) -- so the two addresses a caller can
+    pass answer the same thing, and a name no address holds is ``BADADDR``, which
+    is the answer a caller can act on: a name another item holds is a
+    ``set_name()`` this database refuses (``:49``), and the port tool asks this
+    question before it asks IDA to write (round 269).
+
+    ``name`` being ``None`` is "any name in the program or nullptr" (``:286``):
+    the model answers ``BADADDR`` for it, because a null name is no name.
+    """
+    if not name:
+        return image.BADADDR
+    owner = image.IMAGE.owner_of_name(name)
+    return image.BADADDR if owner is None else owner
+
+
 def _free_variation(name, ea):
     """``name`` with the numerical suffix ``SN_FORCE`` documents.
 

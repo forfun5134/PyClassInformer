@@ -668,13 +668,13 @@ ACCOUNTED.update({
         "which is what decides the two tiers of a match (pci_port.py:413, "
         ":500, :1692).",
     ("strings", "pyclassinformer/pci_port.py", "'other_signature'"):
-        "The verdict of ``_rename_verdict()`` (pci_port.py:2211-2232), the "
+        "The verdict of ``_rename_verdict()`` (pci_port.py:2265-2286), the "
         "counter of ``_failed()`` and the key of ``refusal_sentence()``: one "
         "word for one refusal, and the test that counts it holds all three "
         "(round 184: this row named a ``_verdict`` that no module has).",
     ("strings", "pyclassinformer/pci_port.py", "'renamed'"):
         "The verdict, the counter and the label of ``COUNTER_TEXT`` "
-        "(pci_port.py:2539) -- ``format_counters()`` prints the label, so the "
+        "(pci_port.py:2610) -- ``format_counters()`` prints the label, so the "
         "two are one word by test.",
     ("strings", "pyclassinformer_plugin.py", "'no qt'"):
         "``entries_not_drawn()``'s answer for a session with no Qt "
@@ -1628,10 +1628,6 @@ BRANCH_ANSWERS = {
     ("pyclassinformer/pci_port.py", 1806, 1808): (
         "call", "`plan(document, result, u=None)`: every caller in the package "
         "passes the run's `utils`."),
-    ("pyclassinformer/pci_port.py", 1957, 1959): (
-        "database", "A port file whose every match came through the mangled "
-        "name or a base class; each fixture matches at least one by class "
-        "name."),
     ("pyclassinformer/pci_utils.py", 453, 451): (
         "database", "A database whose first segment is not the code one: every "
         "fixture starts with `.text`."),
