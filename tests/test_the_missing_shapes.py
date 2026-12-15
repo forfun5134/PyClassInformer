@@ -1,12 +1,13 @@
-"""Four databases the corpus did not have, and what the plugin says about them.
+"""Five databases the corpus did not have, and what the plugin says about them.
 
 Section 10 of `docs/inventory.md` is a table of the branches no run of the suite
 had taken, one row per arc, and its ``database`` rows are the ones a fixture a
-later round could build: a file whose *shape* the corpus does not contain.  Four
+later round could build: a file whose *shape* the corpus does not contain.  Five
 of those shapes are built here -- a database whose first segment is not the code
 one, a base class descriptor with no hierarchy descriptor pointer, a class type
-that lists one base name twice, and a vftable IDA only names ``off_...`` with no
-locator pointer in front of it -- and each test says what the plugin answers.
+that lists one base name twice, a vftable IDA only names ``off_...`` with no
+locator pointer in front of it, and (round 273) a class with *two* vftables and a
+hierarchy the parser had to ignore -- and each test says what the plugin answers.
 
 The third is where the round found something.  `base_names_from_types()` answers
 the base class *names* of a type, and a type can hold one name twice (a
@@ -19,6 +20,19 @@ entry of one name.  One run, four accounts, two answers.  The names now pass
 through :func:`pyclassinformer.msvc_rtti.base_names_once` wherever they are
 shown, and ``col.type_bases`` keeps what the type holds, so the record is not
 edited to make the sentence agree with it.
+
+The fifth was added in round 273, and the Method Classifier tree is where it
+bites.  A class with several vftables is given one row per subobject, named after
+the base class the subobject belongs to (``vtable__Derived for Base2 (+0x8)``),
+and that name is what makes the rows distinct -- the *third* case, a class whose
+hierarchy could not be read, has no base class to name, so both rows were called
+``vtable__Derived``: the folder holds one entry of a name, ``add_entry()``
+answered -1 for the second and ``add_item()`` dropped the row from the folder
+*and* from the list, without a word.  The tree said one vftable where the dump,
+the JSON, the CSV and the list said two.  Round 272 had already built this
+database to ask the port file what it does with an unmapped base class array and
+found it right; the tree was not part of that question.  The offset now names the
+subobject when no base class can.
 """
 
 import json
@@ -233,6 +247,74 @@ class TestAVftableNamedAutoWithoutAColPointer(unittest.TestCase):
                      if str(row[0]).startswith("0x"))
         self.assertEqual("vtable__Dog", names[hex(self.vtable)])
         self.assertNotIn("off_140003000", names.values())
+
+
+class TestAClassWithTwoVftablesAndNoHierarchy(unittest.TestCase):
+    """`mc_tree.py:336`: the row of a subobject carries the offset in its name.
+
+    A class with several vftables gets one row per vftable, and the name of the
+    row comes from the *base class* the subobject belongs to.  When the parser
+    had to ignore the hierarchy (a base class array that is not mapped) there is
+    no base class to name, and the two rows were called the same thing: the
+    folder answered -1 for the second entry and the row went missing -- from
+    ``items`` (the list the chooser shows) as well as from the folder -- while
+    every other surface of the run had two rows for the class (round 273).
+    """
+
+    #: the offset of ``pBaseClassArray`` in a class hierarchy descriptor, x64
+    BCA_FIELD = 12
+
+    def setUp(self):
+        import pyclassinformer.method_classifier as mc
+        import pyclassinformer.pci_config as pci_config
+        img, _expected = harness.build(harness.MI_CLASSES, x64=True,
+                                       extra_setup=self._unmapped_base_array)
+        self.result = harness.quiet(harness.parse, img)
+        self.tree = harness.quiet(mc.method_classifier, self.result,
+                                  config=pci_config.pci_config())
+
+    def _unmapped_base_array(self, img):
+        """Write 0 into the ``pBaseClassArray`` of the class with two vftables."""
+        chd = img.expected["vftables"][max(img.expected["vftables"])]["chd"]
+        img.img.write_uint(chd + self.BCA_FIELD, 0, 4)
+
+    def vftable_rows(self):
+        return [row for row in self.tree.items if str(row[1]).startswith("vtable__")]
+
+    def test_the_two_vftables_of_the_class_are_both_there(self):
+        derived = [col for col in self.result.values() if col.name == "Derived"]
+        self.assertEqual([0, 8], sorted(col.offset for col in derived))
+        # the record: no path, because the base class array could not be read
+        for col in derived:
+            self.assertEqual({}, col.paths)
+
+    def test_the_tree_has_one_row_for_each_vftable(self):
+        rows = self.vftable_rows()
+        self.assertEqual(len(self.result), len(rows))
+        self.assertEqual(["vtable__Base1", "vtable__Base2", "vtable__Derived",
+                          "vtable__Derived (+0x8)"],
+                         sorted(str(row[1]) for row in rows))
+
+    def test_the_row_of_the_second_subobject_carries_its_offset(self):
+        second = [row for row in self.vftable_rows()
+                  if str(row[1]) == "vtable__Derived (+0x8)"]
+        self.assertEqual(1, len(second))
+        self.assertEqual("0x8", second[0][2])
+        self.assertEqual(8, self.result[second[0][9]].offset)
+
+    def test_the_other_surfaces_have_two_rows_for_the_class(self):
+        """The tree is the one that lost one: the JSON, the CSV and the port did not."""
+        import csv
+        import io as io_module
+        import pyclassinformer.pci_report as pci_report
+        document, _text, port = _rows(self.result)
+        offsets = sorted(row["offset"] for row in document["vftables"]
+                         if row["class"] == "Derived")
+        self.assertEqual([0, 8], offsets)
+        self.assertEqual([0, 8], sorted(row["offset"] for row in port["vftables"]
+                                        if row["class"] == "Derived"))
+        rows = list(csv.reader(io_module.StringIO(pci_report.build_csv(self.result))))
+        self.assertEqual(1 + len(self.result), len(rows))
 
 
 if __name__ == "__main__":

@@ -26,9 +26,9 @@ offline suite can settle them.
 | --- | --- | --- |
 | `mc_tree.my_dirspec_t.get_attrs()` (`mc_tree.py:142`) | "print additional attributes of the entry. for example, is union? is mapped?" (`dirtree.hpp:146`), as a `qstring` | A folder is a class name and a row is a method name; neither has an attribute the name does not already say.  The answer is `""` -- the *type* the method returns -- and it was an empty `pass` (`None`) until this round (§2) |
 | `mc_tree.my_dirspec_t.unlink_inode()` (`mc_tree.py:155`) | "event: unlinked an inode" (`dirtree.hpp:156`) | The SDK's own body is empty -- the only method of the class that has a default -- and this dirspec owns no resource: `inodes` is the line index (an inode *is* its position), `name_index` maps a path to it, and a parse builds a new tree rather than removing entries from this one |
-| `mc_tree.mc_tree_t.OnInsertLine()` (`mc_tree.py:473`), `OnDeleteLine()` (`:486`) | "User asked to insert an element" (`py_kernwin_choose.py:333`) and "User deleted an element" (`:342`), answered `(changed, selection)` (`plugins/idapython/examples/ui/tabular_views/custom/choose.py:105-119`) | The rows are the parsed methods and the next parse decides what is there; the chooser sets no `CH_CAN_INS`/`CH_CAN_DEL`, so IDA does not offer the keys.  The answer is the documented "as it was": `(Choose.NOTHING_CHANGED, sel)` |
-| `mc_tree.mc_tree_t.OnEditLine()` (`mc_tree.py:494`) | F2 on a cell, because the chooser sets `CH_RENAME_IS_EDIT` ("triggering a 'edit/rename' (i.e., F2 shortcut) on a cell, should call the edit() callback for the corresponding row", `kernwin.hpp:3251`) | This one *is* reachable, and it changes nothing: a name of this tree comes from the binary.  The answer is the same documented pair, not `None` |
-| `mc_tree.mc_tree_t.OnRefresh()` (`mc_tree.py:526`) | "The chooser needs to be refreshed." (`py_kernwin_choose.py:387`), not fired: nothing in the plugin asks | `None` is the SDK's own answer -- `return None # call standard refresh` (`choose.py:121-123` of the same example) -- and the rows are built once, in `__init__()` |
+| `mc_tree.mc_tree_t.OnInsertLine()` (`mc_tree.py:483`), `OnDeleteLine()` (`:486`) | "User asked to insert an element" (`py_kernwin_choose.py:333`) and "User deleted an element" (`:342`), answered `(changed, selection)` (`plugins/idapython/examples/ui/tabular_views/custom/choose.py:105-119`) | The rows are the parsed methods and the next parse decides what is there; the chooser sets no `CH_CAN_INS`/`CH_CAN_DEL`, so IDA does not offer the keys.  The answer is the documented "as it was": `(Choose.NOTHING_CHANGED, sel)` |
+| `mc_tree.mc_tree_t.OnEditLine()` (`mc_tree.py:504`) | F2 on a cell, because the chooser sets `CH_RENAME_IS_EDIT` ("triggering a 'edit/rename' (i.e., F2 shortcut) on a cell, should call the edit() callback for the corresponding row", `kernwin.hpp:3251`) | This one *is* reachable, and it changes nothing: a name of this tree comes from the binary.  The answer is the same documented pair, not `None` |
+| `mc_tree.mc_tree_t.OnRefresh()` (`mc_tree.py:536`) | "The chooser needs to be refreshed." (`py_kernwin_choose.py:387`), not fired: nothing in the plugin asks | `None` is the SDK's own answer -- `return None # call standard refresh` (`choose.py:121-123` of the same example) -- and the rows are built once, in `__init__()` |
 | `SymbolVftable`'s constant properties -- `flags`, `flag_names`, `nb_bases`, `bca_skipped`, `bcaea`, `bases`, `paths`, `get_paths_by_offset` and `get_hierarchy_order` (`msvc_rtti.py:1731-1766`) | nothing: this is the "vftable of which only a symbol knows the class (no RTTI for it)" object, and the list, the reports and the comments have to render it next to a real locator | Every one of them answers "not there": `flags`/`flag_names` `""`, `nb_bases` `0`, `bases` `[]`, `paths` `{}`, `bcaea` `BADADDR`.  They exist so that one renderer handles both kinds of row -- `has_rtti = False` (`:1669`) is what tells the surfaces to skip the RTTI lines -- and `SymbolVftable`'s docstring (`:1650-1662`) says so above them |
 | `pci_chooser_t.OnInit()` (`pci_chooser.py:336`) | "Initialize the chooser and populate it." -- and "This callback is optional" (`py_kernwin_choose.py:284-289`) | `True` is what both of the SDK's examples return (`examples/ui/tabular_views/custom/choose.py:80-82`, `func_chooser.py:31-35`); the rows of this list are built in `__init__()`, so there is nothing left to populate |
 | `msvc_rtti.RTTIStruc.get_members()` (`msvc_rtti.py:1021`) | nothing: it is the model's own abstract classmethod, not a callback of IDA's | the base class of the RTTI structures answers `raise NotImplementedError`, and every structure that inherits it has a layout of its own (`CHD_MEMBERS`, `BCD_MEMBERS` and the rest); `tests/test_rtti.py` walks the subclasses and names them, so a sixth class without `get_members()` fails the suite before the base's `raise` could ever be reached |
@@ -56,7 +56,7 @@ tests name the SDK line, or the rule the code states itself.
 
 | Site | What was wrong | SDK | Fixed by |
 | --- | --- | --- | --- |
-| `tests/mock_ida/ida_kernwin.py` `Choose.NOTHING_CHANGED`/`ALL_CHANGED` | They were `(0,)` and `(1,)` -- the *tuples the examples return* -- so the plugin's own `(Choose.NOTHING_CHANGED, )` (`mc_tree.py:458`, `pci_chooser.py:354`) was a tuple inside a tuple and no test could tell it from the right answer.  `SELECTION_CHANGED` was missing | `NOTHING_CHANGED 0`, `ALL_CHANGED 1`, `SELECTION_CHANGED 2` (`py_kernwin_choose.py:101-104`) | the three scalars, and `test_ui.py` asserts them |
+| `tests/mock_ida/ida_kernwin.py` `Choose.NOTHING_CHANGED`/`ALL_CHANGED` | They were `(0,)` and `(1,)` -- the *tuples the examples return* -- so the plugin's own `(Choose.NOTHING_CHANGED, )` (`mc_tree.py:468`, `pci_chooser.py:354`) was a tuple inside a tuple and no test could tell it from the right answer.  `SELECTION_CHANGED` was missing | `NOTHING_CHANGED 0`, `ALL_CHANGED 1`, `SELECTION_CHANGED 2` (`py_kernwin_choose.py:101-104`) | the three scalars, and `test_ui.py` asserts them |
 | `mc_tree.my_dirspec_t.get_attrs()` | `None`, not a string | `qstring get_attrs(inode_t)` (`dirtree.hpp:146`) | `return ""` |
 | `mc_tree.mc_tree_t.OnInsertLine/OnDeleteLine/OnEditLine` | `None`, not the documented pair; `OnEditLine` can be reached through `CH_RENAME_IS_EDIT` | `(Choose.ALL_CHANGED, n)` / `(Choose.NOTHING_CHANGED, )` (`choose.py:105-128`) | `(Choose.NOTHING_CHANGED, sel)` |
 | `mc_tree.mc_tree_t.OnSelectionChange()` | unpacked `dirspec.get_name_idx()`, which answers `None` for an inode that is not an entry: a `TypeError` inside a UI callback | `get_name()` "return false if the entry does not exist" (`dirtree.hpp:133-137`) -- the Python side answers `None` | the guard, and a test that a selection with no entry changes nothing |
@@ -67,6 +67,7 @@ tests name the SDK line, or the rule the code states itself.
 | `msvc_rtti.hierarchy_from_types()` and the JSON's `hierarchy_from_types` | the base class *names* of a class type were printed as the type holds them, and a type can hold one name twice: the note, the dump and the JSON said `Dog -> Animal -> Animal -> Beast` -- a chain that visits one class twice -- while the port file had dropped the repeat since the names it composed were matched against a vftable -- and the tree agreed only because the folder refuses a second entry of one name -- so one run gave four accounts and two answers (round 271; the row of §10 that said a repeated base name was a shape the corpus did not have is what found it) | `base_class_names()` answers one name per base class *member*, and the offsets the members carry are dropped when the names are taken, so the repeat says nothing the sentence can show | `base_names_once()`, which the note, the dump and the comment (`hierarchy_from_types()`), the JSON and the tree all pass the names through; `col.type_bases` is the record and keeps what the type holds |
 | `pyclassinformer.run_pci()`'s fallbacks | nine `getattr(config, "name", <default>)` calls, and one of them -- `annotate` -- defaulted to `False` while `pci_config.annotate` is `True`: a caller handing the function a plain object got no comments, and nothing said why (round 196) | the option's own default is written once, in the `pci_config` class (`pci_config.py:82-145`), which is what `pci_config()` builds and what the dialog shows | the fallback is `True`, and `tests/test_hygiene.py` `TestTheOptionFallbacks` compares every fallback in the package with the class: a second answer to "what is it when nobody says" now fails the suite |
 | `pci_port.collect()`'s vftable row | a run whose end check raised says so in the report (`structure_check_failed`, and the slot per vftable), and the port file *converted* from that report marks the row `complete: false` -- but the file `collect()` **saved** from the same run said `complete: true`: the module's own words are that a method list counts as complete only when neither the walk nor the end check stopped, and the saved row read only the walk.  So the plan of the saved file matched two vftables (`2 by class name`) that the report of the same run refused, and a list whose tail may belong to the next structure was named (round 272) | the run records both reasons per vftable -- `msvc_rtti.walk_stopped()` and `msvc_rtti.end_check_unchecked()` -- and the two documents built from one database (`collect()`, `document_from_report()`) disagreed about `complete` because only the second read the second reason | `vftable_record()` writes `end_check_failed_at` beside `walk_stopped_at`, takes `complete` from both, and `document_from_report()` writes the same address instead of dropping the report's dict: the two documents of one database now agree field by field, and `_not_whole_text()` refuses a row in the words of the reason it was refused for ("may include slots that belong to the next structure (its end check raised at 0x...)", not "is short (it stopped at an unknown slot)") |
+| `mc_tree.mc_tree_t` and the name of a vftable row | a class with **two** vftables whose hierarchy the parser had to ignore (a base class array that is not mapped) had both of its rows called ``vtable__Derived``: a folder answers -1 for a name it already holds, and `add_item()` adds the row only when that answer is not -1 -- so the second vftable was in neither the folder nor the tree's own list, and nothing said so, while the dump, the JSON, the CSV and the result list all had two rows for the class (round 273; round 272 had already built this database to ask the *port file* what it does with an unmapped base class array and found it right, and the tree was not part of that question) | the name of a subobject's row came only from the base class the hierarchy names (``vtable__Derived for Base2 (+0x8)``), and a hierarchy that could not be read has no base class to name | the row carries the offset when there is no base class to carry instead (``vtable__Derived (+0x8)``), so one vftable is one row whatever the hierarchy says; `test_ui.py` holds the invariant on the ordinary fixture and `tests/test_the_missing_shapes.py` builds the shape |
 
 The mock divergence is the one that mattered beyond the test: `constants` in
 `tools/sdk_check.py` compared integers and skipped every other uppercase name of
@@ -1353,6 +1354,49 @@ the citation count stands at **1658** (1084 naming a symbol their module
 exports, 125 the comment for a parameter, **449** pointing into code), and the
 five documents hold **1145** rows in **109** tables.
 
+Round 273 asked the question of round 272's own database of a different surface.
+That round built a class whose hierarchy descriptor points at a base class array
+that is not mapped -- the parser warns and goes on, which is what it should do --
+and asked the *port file* what it then reports; the answer was right.  This round
+asked the *tree*.  A class gets one ``vtable__`` row per vftable, and the rows are
+told apart by the base class a subobject belongs to (``vtable__Derived for
+Base2 (+0x8)``); a hierarchy the parser had to ignore names no base class, so both
+rows of ``Derived`` were ``vtable__Derived``, ``add_entry()`` answered ``-1`` for a
+name its folder already held, and `add_item()` adds a row only when that answer is
+not ``-1`` -- so the second vftable was in neither the folder nor the tree's own
+list, with nothing said, while the dump, the JSON, the CSV and the result list had
+two rows for the class.  One run, four surfaces, and the tree was the one that
+lied.  The name of a subobject now carries the offset when no base class can carry
+it (``vtable__Derived (+0x8)``), so one vftable is one row whatever the hierarchy
+says, and the naming of a database whose hierarchies are whole is unchanged.  The
+invariant is asked twice: `test_ui.py`'s `TestMethodTree` counts the ``vtable__``
+items of the ordinary fixture against its vftables and refuses two rows of one
+name, and `tests/test_the_missing_shapes.py` builds the shape (the fifth of §10's
+``database`` rows: a class with two vftables and a base class array that is not
+mapped) and counts the four surfaces.  With the old `mc_tree.py` the two tests say
+``4 != 3`` and ``1 != 0``.
+
+The file grew by 9 lines, and moving lines moves every citation of them: 41
+citations of `mc_tree.py` were re-anchored (37 in this document, 4 in the API
+document) from a map of the old file to the new one, and the tests' own two were
+written against the new lines.  Each gate reddened before it was green --
+`test_docs` on the citations the 9 lines moved, `tables_check` on the row of §2,
+`calls` on the five call sites the naming branch adds (and the one template), and
+`test_the_missing_shapes.py`'s own docstring on a line number that had moved under
+it.
+
+The numbers: 2487 tests became **2492**; the checks that read the sources see
+**4502 calls, 0 wrong**, **1070 templates, 978 countable and all filled, 92 the
+walk cannot count** and **279 names over 17 modules, 677 calls, 26 probes, 0
+missing**; the package is **6088** statements with none unexecuted and **2474**
+branches, of which **25** are half-taken (14 ``database``, 5 ``guard``, 3
+``call``, 3 ``ida``); §10's rows stand at **25**, §5's **134** literals in
+**34** values stand, the **141** rows (**32** cited, **8** probed) stand, the
+**112** quoted phrases stand, the model is **122** functions and **615** names,
+the citation count stands at **1658** (1084 naming a symbol their module
+exports, 125 the comment for a parameter, **449** pointing into code), and the
+five documents hold **1146** rows in **109** tables.
+
 ## 8. What the gate now holds
 
 Round 250 counted what "in nothing" was made of, and found that one of the four
@@ -1762,13 +1806,13 @@ Five citations in the document pointed at the wrong line, and every one of them
 was inside a line that exists and is not blank -- which is exactly what round
 192's gate checks, so the gate said green while a reader who went there found a
 comment or the tail of the function before.  Section 1 named `OnInsertLine()` at
-`mc_tree.py:469`, `OnDeleteLine()` at `:503`, `OnEditLine()` at `:490` and
+`mc_tree.py:479`, `OnDeleteLine()` at `:503`, `OnEditLine()` at `:490` and
 `OnRefresh()` at `:522`, and the four definitions are at 473, 486, 494 and 526
 (the same methods, cited correctly by §9 and §10 of this file -- one document,
 two answers); the stand-in's nine properties were given as `:1699-1737` and the
 block is `:1705-1740`.  The API document cited a chooser's `OnClose()` at
 `pci_chooser.py:407` (410), the three tree callbacks at one line,
-`mc_tree.py:450`, which is a line of `OnGetLine()` (the three are 473, 486 and
+`mc_tree.py:460`, which is a line of `OnGetLine()` (the three are 473, 486 and
 494), `_type_exists()` at `:1055` (1094), the two reads of
 `_existing_struct_matches()` at `:1057` and `:1064` (1114 and 1125), the three
 behind `get_struct_tid()` at `:1293` (1345, 1351, 1359), the key
@@ -1782,7 +1826,7 @@ immediately followed by its own `(`file.py:N`)` citation must point at a line
 the definition of that name occupies -- its `def`, its decorators, or its body.  The
 walk reads every document, every tool and every test, and a mutation proves it
 still sees one: `OnRefresh()` put back at `:522` fails with
-"names OnRefresh() at mc_tree.py:522, and OnRefresh() is at 526-534".  The form
+"names OnRefresh() at mc_tree.py:532, and OnRefresh() is at 526-534".  The form
 the rule cannot settle (three names and one citation, or a name and a citation
 with a sentence between them) was read by hand this round, and the six it found
 are fixed.
@@ -3790,7 +3834,7 @@ round; they are the script's, not a reader's.
 | --- | --- | --- |
 | ``my_dirspec_t.get_attrs`` | ``mc_tree.py:142`` | A folder is a class name and a row is a method name, so the answer is the empty ``qstring`` the SDK declares (dirtree.hpp:146). |
 | ``my_dirspec_t.unlink_inode`` | ``mc_tree.py:155`` | The SDK's own body marks the parameter unused -- ``{ qnotused(inode); }`` (dirtree.hpp:156) -- and this dirspec owns no resource: an inode *is* its position in ``inodes``. |
-| ``mc_tree_t.OnRefresh`` | ``mc_tree.py:526`` | ``None`` is the SDK's own answer -- ``return None # call standard refresh`` (choose.py:121-123) -- and the rows are built once, in ``__init__()``. |
+| ``mc_tree_t.OnRefresh`` | ``mc_tree.py:536`` | ``None`` is the SDK's own answer -- ``return None # call standard refresh`` (choose.py:121-123) -- and the rows are built once, in ``__init__()``. |
 | ``SymbolVftable.flags`` | ``msvc_rtti.py:1731`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
 | ``SymbolVftable.flag_names`` | ``msvc_rtti.py:1735`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
 | ``SymbolVftable.nb_bases`` | ``msvc_rtti.py:1739`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
@@ -3808,7 +3852,7 @@ round; they are the script's, not a reader's.
 | ``my_dirspec_t.get_name`` ``flags`` | ``mc_tree.py:130`` | The flags are the dirtree API's ``name_flags`` (dirtree.hpp:131-132, the declaration at :134-137) and the name does not depend on them. |
 | ``my_dirspec_t.get_attrs`` ``inode`` | ``mc_tree.py:142`` | The dirtree API passes the inode (dirtree.hpp:146); the attributes of a folder do not depend on which entry is asked about. |
 | ``my_dirspec_t.unlink_inode`` ``inode`` | ``mc_tree.py:155`` | The dirtree API passes the inode (dirtree.hpp:156); nothing is freed here, so which one it is cannot matter. |
-| ``mc_tree_t.OnRefresh`` ``sel`` | ``mc_tree.py:526`` | The chooser API passes the selection (py_kernwin_choose.py:385) and this list is rebuilt from the parse, not from the selection. |
+| ``mc_tree_t.OnRefresh`` ``sel`` | ``mc_tree.py:536`` | The chooser API passes the selection (py_kernwin_choose.py:385) and this list is rebuilt from the parse, not from the selection. |
 | ``SymbolVftable.get_paths_by_offset`` ``offset`` | ``msvc_rtti.py:1763`` | The real locator reads the offset; a vftable that only a symbol names has no base class array to read it from, and the signature is the one the renderers call. |
 | ``SymbolVftable.get_owner_name`` ``vftables`` | ``msvc_rtti.py:1769`` | The real locator is handed the vftable list to choose from; here the symbol already names the owning class, so there is nothing to choose. |
 | ``filter_action_t.activate`` ``ctx`` | ``pci_chooser.py:57`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
@@ -3896,18 +3940,18 @@ round; they are the script's, not a reader's.
 | ``my_dirspec_t.get_inode`` | ``mc_tree.py:133`` | A ``dirtree_t`` callback: the tree IDA built calls it by name (dirtree.hpp:314 is the class), and the table above says what the empty answer means. |
 | ``my_dirspec_t.get_attrs`` | ``mc_tree.py:142`` | A ``dirtree_t`` callback: the tree IDA built calls it by name (dirtree.hpp:314 is the class), and the table above says what the empty answer means. |
 | ``my_dirspec_t.unlink_inode`` | ``mc_tree.py:155`` | A ``dirtree_t`` callback: the tree IDA built calls it by name (dirtree.hpp:314 is the class), and the table above says what the empty answer means. |
-| ``mc_tree_t.OnInit`` | ``mc_tree.py:440`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
-| ``mc_tree_t.OnGetSize`` | ``mc_tree.py:444`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
-| ``mc_tree_t.OnGetLine`` | ``mc_tree.py:447`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
-| ``mc_tree_t.OnSelectLine`` | ``mc_tree.py:451`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
-| ``mc_tree_t.OnGetEA`` | ``mc_tree.py:460`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
-| ``mc_tree_t.OnGetLineAttr`` | ``mc_tree.py:463`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
-| ``mc_tree_t.OnInsertLine`` | ``mc_tree.py:473`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
-| ``mc_tree_t.OnDeleteLine`` | ``mc_tree.py:486`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
-| ``mc_tree_t.OnEditLine`` | ``mc_tree.py:494`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
-| ``mc_tree_t.OnSelectionChange`` | ``mc_tree.py:506`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
-| ``mc_tree_t.OnRefresh`` | ``mc_tree.py:526`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
-| ``mc_tree_t.OnGetDirTree`` | ``mc_tree.py:536`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``mc_tree_t.OnInit`` | ``mc_tree.py:450`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``mc_tree_t.OnGetSize`` | ``mc_tree.py:454`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``mc_tree_t.OnGetLine`` | ``mc_tree.py:457`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``mc_tree_t.OnSelectLine`` | ``mc_tree.py:461`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``mc_tree_t.OnGetEA`` | ``mc_tree.py:470`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``mc_tree_t.OnGetLineAttr`` | ``mc_tree.py:473`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``mc_tree_t.OnInsertLine`` | ``mc_tree.py:483`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``mc_tree_t.OnDeleteLine`` | ``mc_tree.py:496`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``mc_tree_t.OnEditLine`` | ``mc_tree.py:504`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``mc_tree_t.OnSelectionChange`` | ``mc_tree.py:516`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``mc_tree_t.OnRefresh`` | ``mc_tree.py:536`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
+| ``mc_tree_t.OnGetDirTree`` | ``mc_tree.py:546`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
 | ``find_symbol_vftables`` | ``msvc_rtti.py:901`` | The seam `test_symbols` drives the whole PDB-only path through: a vftable that only a symbol names has no RTTI to find it by. |
 | ``filter_action_t.activate`` | ``pci_chooser.py:57`` | ``action_handler_t.activate()`` is called by IDA when the action is invoked (kernwin.hpp:5030), and the context it is handed is the one the table above says is not read. |
 | ``export_action_t.activate`` | ``pci_chooser.py:115`` | ``action_handler_t.activate()`` is called by IDA when the action is invoked (kernwin.hpp:5030), and the context it is handed is the one the table above says is not read. |
@@ -4046,8 +4090,8 @@ build:
 | `pci_utils.py:136` | an attribute `udm_t` will not take |
 | `pci_utils.py:169` | `get_udt_details()` saying no after `find_udm()` named the index |
 | `pci_utils.py:173` | the copy of the member the kernel did not fill in |
-| `mc_tree.py:519` | the row IDA moved to another folder |
-| `mc_tree.py:463` | the unwrap of `OnGetLineAttr`, which went with the lines it was made of |
+| `mc_tree.py:529` | the row IDA moved to another folder |
+| `mc_tree.py:473` | the unwrap of `OnGetLineAttr`, which went with the lines it was made of |
 
 `mc_tree_t` builds its chooser as `TREE_FLAGS | CH_ATTRS` and *not* `CH_MULTI`, so the row
 it is asked about is an integer: the `isinstance(n, list)` unwrap of

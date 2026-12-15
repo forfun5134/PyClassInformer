@@ -735,7 +735,12 @@ PyClassInformer also displays a new widget named "Method Classifier". It lists a
 > vftable, named with the offset of the class (`vtable__Derived for Base2 (+0x8)`,
 > `virtual methods/for Base2 (+0x8)/`), and its second locator is
 > listed as `COL at 0x... (+0x8)`, so the items of the primary vftable and of a
-> base subobject can be told apart.
+> base subobject can be told apart. When the hierarchy of such a class could not
+> be read (a base class array that is not mapped) there is no base class to name
+> the subobject by, and the row is named after the offset alone
+> (`vtable__Derived (+0x8)`): one row per vftable either way -- the second one
+> used to be dropped, from the tree *and* from its list, because both rows were
+> called `vtable__Derived` (round 273).
 
 > [!NOTE]
 > This is only available IDA 7.7 or later.

@@ -312,9 +312,19 @@ class mc_tree_t(ida_kernwin.Choose):
                     name = alternative
                 else:
                     name = "vtable__" + class_name
-            # add the actual class name information
+            # add the actual class name information.  A vftable of a base
+            # subobject is named after that base class and its offset; when the
+            # hierarchy of the class could not be read there is no base class to
+            # name, and the offset alone has to tell the second vftable of a
+            # class from the first -- without it both rows were called
+            # ``vtable__Derived``, ``add_entry()`` answered -1 for the second,
+            # and the row was dropped from the folder *and* from the list, so
+            # the tree showed one vftable of a class the list showed two of
+            # (round 273)
             if class_name != actual_class_name:
                 name += " for {} (+{:#x})".format(actual_class_name, col.offset)
+            elif col.offset:
+                name += " (+{:#x})".format(col.offset)
             self.add_item(dp, vftable_ea, name, col.offset, col.cdOffset, col.flags,
                           col.nb_bases, col.pure_virtual_count, len(col.refeas),
                           lib=is_lib, library=library)
