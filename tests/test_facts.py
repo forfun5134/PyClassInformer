@@ -294,6 +294,33 @@ class TestTheHierarchyColumnOnABaseInsideAVirtualBase(
         self.assertEqual(rows[0x18], ("V2: P", "V2 at +0x18"))
 
 
+class TestTheHierarchyColumnOnAVirtualBaseWithTwoVftables(
+        TestTheHierarchyColumnAndComment):
+    """The same three invariants where a virtual base has two vftables.
+
+    ``harness.VI_MULTI_CLASSES``: ``V2 : A, B`` in ``D : virtual V1, virtual
+    V2``.  Two hops, four vftables: the hop table of round 275 counted one
+    vftable per hop and gave the last two to the hops, so ``V1``'s own row kept
+    no path (the parser's "paths list ... empty" warning), the column read ``V1``
+    at +0x18 and ``V2`` at +0x20, the comment agreed with the column and both
+    were wrong -- the array says ``A`` sits at +0x18 and ``B`` at +0x20, and
+    ``B`` has a vftable of its own (round 277).
+    """
+
+    classes = harness.VI_MULTI_CLASSES
+
+    def test_the_four_rows_of_the_object(self):
+        rows = {}
+        for vtable, col in self.result.items():
+            if col.name == "D":
+                rows[col.offset] = (self.report.hierarchy_summary(col, self.result),
+                                    self.ann.subobject_name(col))
+        self.assertEqual(rows[0], ("D: V1, V2, A, B", ""))
+        self.assertEqual(rows[0x10], ("V1", "V1 at +0x10"))
+        self.assertEqual(rows[0x18], ("V2: A", "V2 at +0x18"))
+        self.assertEqual(rows[0x20], ("B", "B at +0x20"))
+
+
 class TestOneCopyOfTheWording(unittest.TestCase):
     """No surface may grow its own copy of a shared fact again."""
 

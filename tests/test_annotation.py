@@ -1301,39 +1301,43 @@ class TestTheNamesItCouldNotRead(unittest.TestCase):
 
         The offset of a virtual base is nowhere in the array, so the only entry
         that names the vftable's offset can be a base *inside* it.  The class
-        whose subobject starts there is the virtual base -- the first offset of
-        the class that carries a path through it -- and it is the row every
-        other surface writes (round 276).
+        whose subobject starts there is the virtual base, and the array says
+        where its own vftable is (``vi_offsets()``) -- round 276 found the row
+        wrong, round 277 gave every surface the same table to read.
         """
         import types
+        import pyclassinformer.msvc_rtti as msvc_rtti
         import pyclassinformer.pci_annotate as pci_annotate
 
-        def bcd(name, mdisp=0, pdisp=-1):
-            return types.SimpleNamespace(name=name, mdisp=mdisp, pdisp=pdisp)
+        def bcd(name, mdisp=0, pdisp=-1, nb_cbs=0):
+            return types.SimpleNamespace(name=name, mdisp=mdisp, pdisp=pdisp,
+                                         vdisp=0, nb_cbs=nb_cbs, ea=id(name),
+                                         pmd="({},{},{})".format(mdisp, pdisp, 0))
 
-        d, v2, p = bcd("D"), bcd("V2", pdisp=8), bcd("P", mdisp=24)
-        path = [d, v2, p]
-        paths = {0: [[d, bcd("V1", pdisp=8)], path], 16: [[d, bcd("V1", pdisp=8)]],
-                 24: [path]}
+        d, v1, v2, p = (bcd("D", nb_cbs=3, pdisp=-1), bcd("V1", pdisp=8),
+                        bcd("V2", pdisp=8, nb_cbs=1), bcd("P", mdisp=24))
+        bca = object.__new__(msvc_rtti.RTTIBaseClassArray)
+        bca.bases = [d, v1, v2, p]
+        bca.paths = {0: [[d, v1], [d, v2, p]], 16: [[d, v1]], 24: [[d, v2, p]]}
+        bca.col_offs = [0, 16, 24]
 
         class Locator(object):
             name = "D"
             offset = 24
+            chd = types.SimpleNamespace(bca=bca)
 
             def get_paths_by_offset(self):
-                return [path]
+                return [[d, v2, p]]
 
-        locator = Locator()
-        locator.paths = paths
-        self.assertEqual(pci_annotate.subobject_name(locator), "V2 at +0x18")
+        self.assertEqual(pci_annotate.subobject_name(Locator()), "V2 at +0x18")
 
-    def test_a_base_inside_a_virtual_base_at_a_later_offset_keeps_its_name(self):
-        """``V2 : A, B``: the vftable at ``V2``'s offset is ``V2``'s, ``B``'s is later.
+    def test_an_array_that_cannot_be_read_leaves_the_deepest_name(self):
+        """``_subobject_owner()``: a descriptor that raises answers as before.
 
-        The virtual base's own subobject is the *first* vftable the class
-        carries a path through; a base inside it that has a vftable of its own
-        sits at a later offset, and there the entry that names the offset is the
-        answer.
+        The hop table is a reading of the array, and an array the database has
+        half a mapping for makes that reading raise.  The comment falls back to
+        the rule the surfaces kept before round 276 -- the deepest entry of the
+        path -- rather than costing the comment of the whole run.
         """
         import types
         import pyclassinformer.pci_annotate as pci_annotate
@@ -1341,20 +1345,55 @@ class TestTheNamesItCouldNotRead(unittest.TestCase):
         def bcd(name, mdisp=0, pdisp=-1):
             return types.SimpleNamespace(name=name, mdisp=mdisp, pdisp=pdisp)
 
-        d, v2, b = bcd("D"), bcd("V2", pdisp=8), bcd("B", mdisp=32)
-        through = [d, v2, b]
-        paths = {0: [through], 24: [[d, v2, bcd("A", mdisp=24)]], 32: [through]}
+        path = [bcd("D"), bcd("V2", pdisp=8)]
+        self.assertEqual(pci_annotate._subobject_owner(path, 24), "V2")
+        broken = types.SimpleNamespace(
+            chd=types.SimpleNamespace(bca=types.SimpleNamespace(
+                col_offs=[0, 16], paths={0: [path]})))
+        self.assertEqual(pci_annotate._subobject_owner(path, 24, broken), "V2")
 
-        class Locator(object):
-            name = "D"
-            offset = 32
+    def test_a_base_inside_a_virtual_base_at_a_later_offset_keeps_its_name(self):
+        """``V2 : A, B``: ``V2``'s own vftable is ``A``'s; ``B``'s is its own.
 
-            def get_paths_by_offset(self):
-                return [through]
+        Both ``A`` and ``B`` state their offsets, so the entry that names the
+        offset is the answer -- except at ``V2``'s own vftable, where ``A`` sits
+        too and the outer class wins (round 277).
+        """
+        import types
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        import pyclassinformer.pci_annotate as pci_annotate
 
-        locator = Locator()
-        locator.paths = paths
-        self.assertEqual(pci_annotate.subobject_name(locator), "B at +0x20")
+        def bcd(name, mdisp=0, pdisp=-1, nb_cbs=0):
+            return types.SimpleNamespace(name=name, mdisp=mdisp, pdisp=pdisp,
+                                         vdisp=0, nb_cbs=nb_cbs, ea=id(name),
+                                         pmd="({},{},{})".format(mdisp, pdisp, 0))
+
+        d = bcd("D", nb_cbs=5)
+        v1 = bcd("V1", pdisp=8)
+        v2 = bcd("V2", pdisp=8, nb_cbs=2)
+        a, b = bcd("A", mdisp=24), bcd("B", mdisp=32)
+        bca = object.__new__(msvc_rtti.RTTIBaseClassArray)
+        bca.bases = [d, v1, v2, a, b]
+        bca.paths = {0: [[d, v1], [d, v2, a], [d, v2, b]],
+                     16: [[d, v1]], 24: [[d, v2, a]], 32: [[d, v2, b]]}
+        bca.col_offs = [0, 16, 24, 32]
+
+        def locator(offset, path):
+            class Locator(object):
+                name = "D"
+                chd = types.SimpleNamespace(bca=bca)
+
+                def get_paths_by_offset(self):
+                    return [path]
+
+            item = Locator()
+            item.offset = offset
+            return item
+
+        self.assertEqual(pci_annotate.subobject_name(locator(24, [d, v2, a])),
+                         "V2 at +0x18")
+        self.assertEqual(pci_annotate.subobject_name(locator(32, [d, v2, b])),
+                         "B at +0x20")
 
 
 class TestACommentWhenTheStructuresWillNotAnswer(unittest.TestCase):

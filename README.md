@@ -565,8 +565,10 @@ vftables: its entry of the base class array carries no offset of its own (`mdisp
 stays 0) but a vbtable hop (`pdisp`, the vbptr, and `vdisp`, the slot), so the
 array cannot tell the vftables of a class apart by offset. `fix_offset_final()`
 reads the answer from the array itself: the class's own vftable carries every
-virtual base of the object, and the n-th virtual base of the array keeps the
-n-th of the *last* vftables, which is where MSVC lays the virtual bases out;
+virtual base of the object, and `vi_offsets()` gives each virtual base of the
+array one vftable -- the *first* one that has its subobject's start inside it,
+which is the offset the bases it contains state, and ``None`` where the array
+states none, so the next vftable no entry claims is the last resort;
 `is_path_added()` then keeps one copy of a path per offset. Nothing is
 remembered between the vftables of a class, so the order the scan finds them in
 cannot change the answer - until round 275 a per-class table did remember, and a
@@ -584,6 +586,21 @@ entry of the path that has a hop, and the comment, the list's `Hierarchy` cell,
 the CSV's `Owner`, the JSON's `owner` and the tree's row name `V2`.  Until round
 276 the last entry decided it, so the vftable of `V2` kept no hierarchy at all,
 its row read `D`, and the path of `V2` was filed under `V1`.
+
+A virtual base may also have **more than one vftable of its own**: in
+`V2 : A, B` (with `B` declaring a virtual method of its own) the subobject of
+`V2` at `+0x18` holds `A`'s vftable there and `B`'s at `+0x20`, so the object
+has four vftables and the array two hops.  Counting one vftable per hop gave the
+last two to the hops, which left the vftable of `V1` with no path, named
+`+0x18` after `V1` and `+0x20` after `V2` -- three surfaces' worth of wrong
+answer on a layout a compiler writes.  The array says where each subobject
+starts (the bases inside it state their `mdisp`), so `vi_offsets()` reads the
+vftables of the hops off the array, `get_col_bases()` slices a path at the start
+of the subobject it belongs to, and `_subobject_owner()` names the class at that
+start -- `V1 at +0x10`, `V2 at +0x18`, `B at +0x20`.  `harness.VI_MULTI_CLASSES`
+builds the shape; since the array of a class is parsed once per vftable, each
+copy carries the class's own list of offsets (`RTTIBaseClassArray.col_offs`),
+which is what an annotation made without the parse result needs.
 
 Two details keep the comments useful instead of noisy:
 

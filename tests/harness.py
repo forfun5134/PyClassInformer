@@ -423,3 +423,25 @@ VI_INNER_CLASSES = [
          {"offset": 16, "methods": ["D::v1"]},
          {"offset": 24, "methods": ["D::v2"]}]},
 ]
+
+#: A virtual base with **two** vftables of its own: ``V2 : A, B`` inside
+#: ``D : virtual V1, virtual V2``.  ``V2``'s subobject starts at ``+0x18`` and
+#: holds ``A``'s vftable there and ``B``'s at ``+0x20``, so the object has four
+#: vftables and the array has two hops -- one hop per virtual base, but no
+#: longer one *vftable* per hop.  Round 277: the two hops took the last two
+#: vftables (``+0x18`` for ``V1``, ``+0x20`` for ``V2``), which left ``V1``'s own
+#: row empty and gave ``B``'s row to ``V2``.
+VI_MULTI_CLASSES = [
+    {"name": "A", "bases": [], "vftables": [{"offset": 0, "methods": ["A::a"]}]},
+    {"name": "B", "bases": [], "vftables": [{"offset": 0, "methods": ["B::b"]}]},
+    {"name": "V1", "bases": [], "vftables": [{"offset": 0, "methods": ["V1::v1"]}]},
+    {"name": "V2", "bases": ["A", "B"], "vftables": [
+        {"offset": 0, "methods": ["V2::a", "V2::v2"]},
+        {"offset": 8, "methods": ["V2::b"]}]},
+    {"name": "D", "bases": [("V1", 0, 8, 0, 16), ("V2", 0, 8, 4, 24)],
+     "chd_flags": 0x02, "vftables": [
+         {"offset": 0, "methods": ["D::d"]},
+         {"offset": 16, "methods": ["D::v1"]},
+         {"offset": 24, "methods": ["D::a"]},
+         {"offset": 32, "methods": ["D::b"]}]},
+]

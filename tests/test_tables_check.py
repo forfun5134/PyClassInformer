@@ -169,7 +169,7 @@ class TestThisRepository(unittest.TestCase):
             value = tables_check.check(ROOT)
         text = out.getvalue()
         self.assertEqual(0, value, text)
-        self.assertIn("tables: 109 tables in 5 documents, 1147 rows, 0 rows that "
+        self.assertIn("tables: 109 tables in 5 documents, 1148 rows, 0 rows that "
                       "are not the width of their header, 0 tables with no "
                       "header, 0 rows that do not close, 0 fences left open", text)
 
