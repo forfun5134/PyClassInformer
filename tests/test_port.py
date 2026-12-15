@@ -67,6 +67,31 @@ def share_between_classes(img):
     img._define_offset(dog, first)
 
 
+class EndCheckRaises(object):
+    """A run whose end checks all raise, around the ``parse`` that asks them.
+
+    ``ida_bytes.is_struct`` is the question the end check asks about the slot
+    after the last one; a build whose ``ida_bytes`` does not answer it (an older
+    SDK, a damaged database) is a build where no list was checked.  The run
+    records the slot and the exception per vftable, so the report, the tree and
+    the note all say "may include slots that belong to the next structure".
+    """
+
+    def __enter__(self):
+        import ida_bytes
+        self.saved = ida_bytes.is_struct
+
+        def boom(flags):
+            raise ValueError("no structure information")
+        ida_bytes.is_struct = boom
+        return self
+
+    def __exit__(self, *exception):
+        import ida_bytes
+        ida_bytes.is_struct = self.saved
+        return False
+
+
 def names_of(result):
     """``{class: [function name, ...]}`` of a parse result."""
     import ida_funcs
@@ -621,7 +646,11 @@ class TestThePortFile(unittest.TestCase):
             pci_report.write(path, self.result, "json")
             document, out = harness.capture_stdout(pci_port.read_document, path)
             self.assertIn("is a report of this plugin, not a port file", out)
-            self.assertIn("carries no comment of the analyst's", out)
+            self.assertIn("does not carry is a comment of the analyst's", out)
+            # the rule of a whole method list is the port file's rule too
+            # (round 272), and the sentence says so at the moment of reading
+            self.assertIn("which is the rule the port file's lists follow",
+                          out)
             self.assertNotIn("[PyClassInformer] Warning:", out)
             self.assertEqual(document["converted_from"], "report")
             self.assertEqual(document["format"], pci_port.KIND)
@@ -1464,6 +1493,10 @@ class TestAFileThisPluginDidNotWrite(unittest.TestCase):
          "has a vftable that is not a number"),
         ("a mangled name that is a number", {"mangled": 7},
          "has a mangled that is not text"),
+        ("an end check address that is text", {"end_check_failed_at": "0x1000"},
+         "has a end_check_failed_at that is not a number"),
+        ("an end check address that is a flag", {"end_check_failed_at": True},
+         "has a end_check_failed_at that is not a number"),
     )
 
     def test_every_wrong_type_is_refused_and_named(self):
@@ -1471,6 +1504,31 @@ class TestAFileThisPluginDidNotWrite(unittest.TestCase):
             document, out = self.refused(self.with_row(**change))
             self.assertIsNone(document, title)
             self.assertIn(sentence, out, title)
+
+    def test_the_address_of_a_raised_check_may_be_absent(self):
+        """A run that recorded the failure and no slot writes ``null``."""
+        import pyclassinformer.pci_port as pci_port
+        document, _out = self.refused(self.with_row(complete=False,
+                                                    end_check_failed_at=None))
+        self.assertIsNotNone(document)
+        self.assertEqual("", pci_port.document_problem(document))
+
+    def test_the_key_that_names_a_raised_check_is_read(self):
+        """It is a field of the format now, not a key of a later version."""
+        import pyclassinformer.pci_port as pci_port
+        document = self.with_row(complete=False,
+                                 end_check_failed_at=0x1400030e8)
+        self.assertEqual([], pci_port.keys_not_read(document))
+        # and a file of an older version that carries no such key still reads:
+        # ``complete`` is the writer's answer either way
+        without = self.with_row(complete=False)
+        without["vftables"][0].pop("end_check_failed_at", None)
+        self.assertEqual([], pci_port.keys_not_read(without))
+        self.assertEqual("", pci_port.document_problem(without))
+        document["vftables"][0]["later"] = 1
+        out = harness.capture_stdout(pci_port._say_keys_not_read, document)[1]
+        self.assertIn("a vftable carries class, mangled, comment", out)
+        self.assertIn("end_check_failed_at, complete, library", out)
 
     def test_a_slot_flag_that_is_text_is_refused(self):
         row = dict(self.document["vftables"][0])
@@ -1659,12 +1717,16 @@ class TestTheTwoFilesAgree(unittest.TestCase):
     not the class-wide ``all_hierarchy_paths`` (round 94).
     """
 
-    def fields(self, classes):
+    def fields(self, classes, end_check_raises=False):
         """``{(class, offset): the facts both files carry}`` for both files."""
         import pyclassinformer.pci_port as pci_port
         import pyclassinformer.pci_report as pci_report
         img, _expected = harness.build(classes, x64=True)
-        result = harness.quiet(harness.parse, img)
+        if end_check_raises:
+            with EndCheckRaises():
+                result = harness.quiet(harness.parse, img)
+        else:
+            result = harness.quiet(harness.parse, img)
         port_doc = pci_port.collect(result)
         report_doc, why_not = pci_port.document_from_report(
             json.loads(pci_report.build_json(result)))
@@ -1676,6 +1738,7 @@ class TestTheTwoFilesAgree(unittest.TestCase):
                 rows[(row["class"], row["offset"])] = {
                     "slots": row["slots"],
                     "complete": row["complete"],
+                    "end_check_failed_at": row["end_check_failed_at"],
                     "library": row["library"],
                     "mangled": row["mangled"],
                     "bases": row["bases"],
@@ -1687,6 +1750,56 @@ class TestTheTwoFilesAgree(unittest.TestCase):
     def test_single_inheritance(self):
         port_rows, report_rows = self.fields(harness.SI_CLASSES)
         self.assertEqual(port_rows, report_rows)
+
+    def test_a_checked_end_is_absent_in_both_files(self):
+        for classes in (harness.SI_CLASSES, harness.MI_CLASSES):
+            port_rows, report_rows = self.fields(classes)
+            for rows in (port_rows, report_rows):
+                for row in rows.values():
+                    self.assertTrue(row["complete"])
+                    self.assertIsNone(row["end_check_failed_at"])
+
+    def test_an_end_check_that_raised_is_the_same_fact_in_both_files(self):
+        """A list nobody checked must not be *complete* in one file and not the other.
+
+        A run whose end checks raise is a run where every method list may run
+        into the next structure, and the report says so: ``complete`` false and
+        the slot the check raised at.  The saved port file said ``complete``
+        true for the same vftables of the same run, so the file a person carries
+        to another database promised lists it had not checked -- and the plan
+        took them: two wrong names, where the report of the same run wrote none
+        (round 272).
+        """
+        port_rows, report_rows = self.fields(harness.SI_CLASSES,
+                                             end_check_raises=True)
+        self.assertEqual(port_rows, report_rows)
+        for row in port_rows.values():
+            self.assertFalse(row["complete"])
+            self.assertIsInstance(row["end_check_failed_at"], int)
+
+    def test_the_two_files_refuse_a_list_that_was_not_checked(self):
+        """One fact, one plan: the same words from either file, and no names."""
+        import pyclassinformer.pci_port as pci_port
+        import pyclassinformer.pci_report as pci_report
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        with EndCheckRaises():
+            source = harness.quiet(harness.parse, img)
+        documents = [pci_port.collect(source),
+                     pci_port.document_from_report(
+                         json.loads(pci_report.build_json(source)))[0]]
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True,
+                                       name_functions=False)
+        target = harness.quiet(harness.parse, img)
+        plans = [pci_port.plan(document, target) for document in documents]
+        for plan in plans:
+            self.assertEqual(0, len(plan["matched"]))
+            self.assertEqual(2, len(plan["unmatched"]))
+            for row in plan["unmatched"]:
+                self.assertIn("may include slots that belong to the next "
+                              "structure", row["reason"])
+                self.assertIn("its end check raised at 0x", row["reason"])
+        self.assertEqual(pci_port.format_plan(plans[0]),
+                         pci_port.format_plan(plans[1]))
 
     def test_multiple_inheritance_carries_every_base_class(self):
         port_rows, report_rows = self.fields(harness.MI_CLASSES)
@@ -2130,6 +2243,33 @@ class TestThePlan(unittest.TestCase):
         animal = [entry for entry in answer["unmatched"] if entry["class"] == "Animal"][0]
         self.assertIn("the method list of the port file is short", animal["reason"])
         self.assertIn("0x140003100", animal["reason"])
+
+    def test_a_list_whose_end_check_raised_in_the_port_file_is_not_matched(self):
+        """The other reason a list is not whole, said as itself (round 272).
+
+        A file whose ``complete`` is false because its end check raised does not
+        say the file is *short*: it says the slots after the raise may be
+        another structure's.  The sentence used to be the short one for both,
+        with "an unknown slot" where the address should be.
+        """
+        document = json.loads(json.dumps(self.document))
+        for row in document["vftables"]:
+            if row["class"] == "Animal":
+                row["complete"] = False
+                row["walk_stopped_at"] = None
+                row["end_check_failed_at"] = 0x1400030e8
+        import pyclassinformer.pci_port as pci_port
+        img, result = target_of(harness.SI_CLASSES)
+        answer = pci_port.plan(document, result)
+        animal = [entry for entry in answer["unmatched"]
+                  if entry["class"] == "Animal"][0]
+        self.assertIn("may include slots that belong to the next structure",
+                      animal["reason"])
+        self.assertIn("its end check raised at 0x1400030e8", animal["reason"])
+        self.assertNotIn("is short", animal["reason"])
+        # the class that is whole is still matched: one row's doubt is not
+        # another row's
+        self.assertEqual(["Dog"], [row["class"] for row in answer["matched"]])
 
     def test_the_offset_decides_between_the_vftables_of_a_class(self):
         """Multiple inheritance: offset 0 and offset 8 are different vftables."""
@@ -5501,7 +5641,7 @@ class TestTheArgumentsThePortTakes(unittest.TestCase):
         """``collect(result, u=...)`` reads ``u`` instead of asking for one.
 
         ``pci_port.collect()`` defaults to ``pci_utils.utils.get()``
-        (``pci_port.py:1004``) and every caller in the package leaves it out;
+        (``pci_port.py:1017``) and every caller in the package leaves it out;
         the other side had never run, so a version that ignored the argument
         and read the global anyway would have passed the suite.
         """
@@ -5517,7 +5657,7 @@ class TestTheArgumentsThePortTakes(unittest.TestCase):
 
         A caller-provided locator object -- the shape several tests of this
         file build with ``types.SimpleNamespace`` -- has no
-        ``get_owner_name()``, and ``pci_port.py:1732`` is the branch for it;
+        ``get_owner_name()``, and ``pci_port.py:1751`` is the branch for it;
         it had never run, so the order it answers without an owner was untested
         (round 265).
         """
@@ -5535,7 +5675,7 @@ class TestTheArgumentsThePortTakes(unittest.TestCase):
         """``flagged=None`` is the dry run of a caller that keeps no set.
 
         The run's preview passes the set that makes one function one flag
-        (``pci_port.py:2315-2319``); a caller that passes none gets every
+        (``pci_port.py:2353-2357``); a caller that passes none gets every
         question counted, and that half had never run (round 265).
         """
         import ida_funcs

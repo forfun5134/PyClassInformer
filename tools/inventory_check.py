@@ -633,6 +633,15 @@ ACCOUNTED.update({
         "\"One of its base classes may be a sub-class the older name does not "
         "know\" is why the port asks the class name before the slot count; the "
         "two tiers are the answer.",
+    ("comments", "pyclassinformer/pci_port.py", "slots after it may belong to"):
+        "The admission of ``end_check_text()`` in the file that now carries the "
+        "same fact: a list whose end check raised may run into the next "
+        "structure, which is why ``complete`` is false for that reason and "
+        "``end_check_failed_at`` names the slot (round 272).",
+    ("comments", "pyclassinformer/pci_port.py", "the numbers of a row that"):
+        "The addresses of a row that a whole list does not have: ``walk_stopped_at"
+        "`` and ``end_check_failed_at`` are ``null`` when neither stopped, which "
+        "``document_problem()`` accepts -- the two reasons a list is not whole.",
     ("comments", "pyclassinformer/pci_port.py", "what a name this tool composes"):
         "\"May be made of\" is the set a name this tool composes is allowed to "
         "use (``is_identifier()``), not a doubt about it.",
@@ -665,16 +674,16 @@ ACCOUNTED.update({
         "vocabularies that share it, kept apart by which function answers.",
     ("strings", "pyclassinformer/pci_port.py", "'class'"):
         "``class_path_kind()``'s answer for a name path that names a class, "
-        "which is what decides the two tiers of a match (pci_port.py:413, "
+        "which is what decides the two tiers of a match (pci_port.py:417, "
         ":500, :1692).",
     ("strings", "pyclassinformer/pci_port.py", "'other_signature'"):
-        "The verdict of ``_rename_verdict()`` (pci_port.py:2265-2286), the "
+        "The verdict of ``_rename_verdict()`` (pci_port.py:2303-2324), the "
         "counter of ``_failed()`` and the key of ``refusal_sentence()``: one "
         "word for one refusal, and the test that counts it holds all three "
         "(round 184: this row named a ``_verdict`` that no module has).",
     ("strings", "pyclassinformer/pci_port.py", "'renamed'"):
         "The verdict, the counter and the label of ``COUNTER_TEXT`` "
-        "(pci_port.py:2610) -- ``format_counters()`` prints the label, so the "
+        "(pci_port.py:2648) -- ``format_counters()`` prints the label, so the "
         "two are one word by test.",
     ("strings", "pyclassinformer_plugin.py", "'no qt'"):
         "``entries_not_drawn()``'s answer for a session with no Qt "
@@ -1604,16 +1613,16 @@ BRANCH_ANSWERS = {
     ("pyclassinformer/pci_config_form.py", 107, 101): (
         "guard", "`opened_with` is filled at `:64` before the only caller of "
         "this method (`OnFormChange`) can reach it."),
-    ("pyclassinformer/pci_port.py", 1161, 1159): (
+    ("pyclassinformer/pci_port.py", 1174, 1172): (
         "database", "A port file whose hierarchy entry has no class name -- a "
         "damaged file, which `document_problem()` refuses before this walk "
         "reads it."),
-    ("pyclassinformer/pci_port.py", 1163, 1156): (
+    ("pyclassinformer/pci_port.py", 1176, 1169): (
         "database", "A path whose every entry has no class name."),
-    ("pyclassinformer/pci_port.py", 1686, 1695): (
+    ("pyclassinformer/pci_port.py", 1705, 1714): (
         "database", "A vftable whose mangled name is empty or is its own class "
         "name: a vftable only a symbol names has no type descriptor name."),
-    ("pyclassinformer/pci_port.py", 1806, 1808): (
+    ("pyclassinformer/pci_port.py", 1844, 1846): (
         "call", "`plan(document, result, u=None)`: every caller in the package "
         "passes the run's `utils`."),
     ("pyclassinformer/pci_utils.py", 487, 489): (

@@ -1432,7 +1432,7 @@ The whole Output window of such a run, off an exported report:
 
 ```
 [PyClassInformer] Report exported to C:/samples/test_x64_pci.json
-[PyClassInformer] test_x64_pci.json is a report of this plugin, not a port file: its names are used.  A report carries no comment of the analyst's, and a method list counts as complete only when neither the walk nor the end check stopped.
+[PyClassInformer] test_x64_pci.json is a report of this plugin, not a port file: its names are used.  What a report does not carry is a comment of the analyst's; its method lists are whole only when neither the walk nor the end check stopped, which is the rule the port file's lists follow too.
 [PyClassInformer] Port file of test_x64.exe (x64, 2 vftables), written by PyClassInformer 1.1 on 2026-11-08T09:12:44Z, converted from a report.
 [PyClassInformer] Port plan: 2 vftables can take names (2 by class name).
 [PyClassInformer] Ported the names of 2 vftables: 4 renamed.
@@ -1453,16 +1453,20 @@ then the only file there is -- but its per-slot names are the same names, so
 pointing either reading entry at a report works, and says what it is first:
 
 ```
-[PyClassInformer] report.json is a report of this plugin, not a port file: its names are used.  A report carries no comment of the analyst's, and a method list counts as complete only when neither the walk nor the end check stopped.
+[PyClassInformer] report.json is a report of this plugin, not a port file: its names are used.  What a report does not carry is a comment of the analyst's; its method lists are whole only when neither the walk nor the end check stopped, which is the rule the port file's lists follow too.
 [PyClassInformer] Port file of test_x64.exe (x64, 2 vftables), written by PyClassInformer 1.1 on 2026-11-08T09:12:44Z, converted from a report.
 ```
 
 What a report does not carry is why it is not simply a port file: the analyst's
-comments (a report never had them) are the one thing that does not travel, and a
-row counts as complete only when neither the walk nor the end check stopped (the
-tail of a list whose end check raised may belong to the next structure). The
-match, the plan and the counters are the ones of a port file that has the same
-names -- the same database, read both ways, gives the same plan. That includes
+comments (a report never had them) are the one thing that does not travel. A row
+counts as complete only when neither the walk nor the end check stopped (the
+tail of a list whose end check raised may belong to the next structure), and the
+saved port file counts it the same way -- it names the slot in
+`end_check_failed_at` (round 272: the saved file used to say `complete` about
+lists whose check had raised, and the plan of one database then named two
+vftables from one file and none from the other). The match, the plan and the
+counters are the ones of a port file that has the same names -- the same
+database, read both ways, gives the same plan. That includes
 the class hierarchy: a report files the paths of *every* vftable of a class
 (`all_hierarchy_paths`), and the conversion reads those. The per-vftable
 `hierarchy` names only the chain of one subobject, and a class with two vftables
@@ -1711,7 +1715,8 @@ them by accident either.
   "architecture": "x64",
   "vftables": [
     {"vftable": 5368721816, "class": "Dog", "offset": 0, "slots": 2,
-     "complete": true, "walk_stopped_at": null, "library": false,
+     "complete": true, "walk_stopped_at": null,
+     "end_check_failed_at": null, "library": false,
      "mangled": ".?AVDog@@",
      "bases": ["Dog", "Animal"],
      "comment": "the callback table",
@@ -1726,9 +1731,18 @@ them by accident either.
 ```
 
 `complete` is the *whole* list: a slot count that is short because the walk
-stopped is not the count of the class, and a port file that says `false` is never
-used for a match (the side that reads it says so). `class` is the class name as
-this database spells it (the demangled type descriptor), `mangled` the name of
+stopped, or because the end check raised, is not the count of the class, and a
+port file that says `false` is never used for a match (the side that reads it
+says so, in the words of the reason it is false). The two reasons are two keys,
+because they are not the same news: `walk_stopped_at` is the slot the walk
+stopped at (IDA has not made code there), and `end_check_failed_at` the slot the
+end check raised at (the slots after it may belong to the next structure); a list
+that is whole carries `null` in both. The same two keys are written into a
+document converted from a JSON report, and the file that was *saved* names them
+as well (round 272: it named only the first, so a run whose end check raised
+saved a document that promised lists nobody had checked, and the plan used
+them). `class` is the class name as this database spells it (the demangled type
+descriptor), `mangled` the name of
 the type descriptor itself: the second one is the identity of the class across
 databases, the first one is the name a reader shows. `comment` is the item
 comment of the analyst's on the vftable, and the `comment`/`repeatable` pair of
