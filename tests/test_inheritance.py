@@ -360,6 +360,57 @@ class TestAPathThatCrossesTwoHops(unittest.TestCase):
         self.assertEqual(
             self.bca.fix_offset_final([0, 16, 32], self.path, 0, self._col(24)), -1)
 
+
+class TestTheOnlyVftableOfAClass(unittest.TestCase):
+    """``fix_offset_final``: the class's only vftable is its virtual base's.
+
+    ``struct V { virtual void v(); }; struct D : virtual V { };`` -- ``D``
+    declares no virtual method of its own, so it has no vftable at 0 and the one
+    at ``+8`` belongs to ``V``'s subobject.  Round 280: the single-vftable rule
+    of round 278 asked the array for an entry that states ``+8``, and a virtual
+    base never states its own offset, so the class's only vftable kept no path.
+    """
+
+    def setUp(self):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        self.bca = object.__new__(msvc_rtti.RTTIBaseClassArray)
+        self.bca.paths = {}
+        self.hop = bcd("V", pdisp=0, ea=0x2000)
+        self.bases = [bcd("D", nb_cbs=1, ea=0x1000), self.hop]
+        self.bca.bases = self.bases
+        self.path = list(self.bases)
+
+    def _col(self, offset):
+        return types.SimpleNamespace(
+            offset=offset, name="D", chdea=0x5000,
+            chd=types.SimpleNamespace(bca=types.SimpleNamespace(bases=self.bases)))
+
+    def test_the_only_vftable_of_the_class_carries_the_path(self):
+        self.assertEqual(
+            self.bca.fix_offset_final([8], self.path, 8, self._col(8)), 8)
+
+    def test_a_hop_that_owns_no_vftable_of_the_class_carries_nothing(self):
+        other = bcd("W", pdisp=0, ea=0x2100)
+        bases = [bcd("D", nb_cbs=2, ea=0x1000), self.hop, other]
+        self.bases = bases
+        self.bca.bases = bases
+        self.assertEqual(
+            self.bca.fix_offset_final([8], [bases[0], other], 8, self._col(8)), -1)
+
+    def test_a_base_that_states_the_offset_still_decides_alone(self):
+        """The round-278 answer for a class whose only vftable a base starts."""
+        empty = bcd("A", mdisp=0, ea=0x3000)
+        plain = bcd("B", mdisp=8, ea=0x3100)
+        bases = [bcd("V2", nb_cbs=2, ea=0x4000), empty, plain]
+        col = types.SimpleNamespace(
+            offset=8, name="V2", chdea=0x6000,
+            chd=types.SimpleNamespace(bca=types.SimpleNamespace(bases=bases)))
+        self.assertEqual(
+            self.bca.fix_offset_final([8], [bases[0], plain], 8, col), 8)
+        # the base with no virtual method of its own states +0x0, not +0x8
+        self.assertEqual(
+            self.bca.fix_offset_final([8], [bases[0], empty], 8, col), -1)
+
     def test_a_hop_that_starts_with_a_base_of_its_own_keeps_none_of_them(self):
         """``V2 : A, virtual W``: the vftable at ``V2``'s offset is ``A``'s.
 
@@ -442,6 +493,19 @@ class TestTheTableOfTheHops(unittest.TestCase):
         """A damaged array with more hops than vftables leaves one of them out."""
         bases = [bcd("D", nb_cbs=2), bcd("V1", pdisp=8), bcd("V2", pdisp=8)]
         self.assertEqual(self.bca.vi_offsets(self._col(bases), [0, 16]), [16, None])
+
+    def test_the_only_vftable_of_a_class_can_be_a_virtual_bases(self):
+        """``D : virtual V`` with ``D`` declaring nothing: the vftable is at ``+8``.
+
+        A class with no virtual method of its own has no vftable at 0, so the one
+        its virtual base's subobject starts with is the only one it has -- and
+        the rule that skipped the class's own offset has nothing to skip
+        (round 280).
+        """
+        bases = [bcd("D", nb_cbs=1), bcd("V", pdisp=0)]
+        self.assertEqual(self.bca.vi_offsets(self._col(bases), [8]), [8])
+        # ... while a class with a vftable at 0 keeps it, as it did
+        self.assertEqual(self.bca.vi_offsets(self._col(bases), [0, 8]), [8])
 
 
 class TestHierarchyOrder(unittest.TestCase):
@@ -1094,6 +1158,93 @@ class TestAVirtualBaseInsideAVirtualBase(unittest.TestCase):
                          ["D", "V2", "W"])
         self.assertEqual([self.ann.subobject_name(col) for col in rows],
                          ["", "V2 at +0x10", "W at +0x20"])
+
+
+class TestAClassWhoseOnlyVftableIsItsVirtualBases(unittest.TestCase):
+    """``D : virtual V`` with ``D`` declaring nothing: one row, at ``+0x8``.
+
+    ``D`` has no virtual method of its own, so its object starts with the vbtable
+    and its *only* vftable -- at ``+0x8`` -- is the one ``V``'s subobject starts
+    with.  ``M : D`` is the same object under a plain base.  Until round 280 the
+    parser read such a vftable as the class's own and asked the array for an
+    entry that states ``+0x8``: no entry does, a virtual base never states its
+    own offset, so both rows kept no path.  The column, the CSV's ``Owner``, the
+    JSON and the tree named the class, the comment read ``D at +0x8``, and the
+    parser warned that it was dispatching a path it could not place.
+    """
+
+    def setUp(self):
+        self.img, self.expected = harness.build(harness.VI_NO_OWN_VFTABLE_CLASSES, x64=True)
+        self.result, self.output = harness.capture_stdout(harness.parse, self.img)
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        import pyclassinformer.pci_annotate as pci_annotate
+        import pyclassinformer.pci_report as pci_report
+        self.msvc_rtti = msvc_rtti
+        self.ann = pci_annotate
+        self.report = pci_report
+
+    def rows(self, name):
+        return sorted([col for col in self.result.values() if col.name == name],
+                      key=lambda col: col.offset)
+
+    def test_the_class_has_one_row_at_the_offset_of_its_virtual_base(self):
+        self.assertEqual([col.offset for col in self.rows("D")], [0x8])
+        self.assertEqual([col.get_owner_name(self.result) for col in self.rows("D")],
+                         ["V"])
+        self.assertEqual([self.ann.subobject_name(col) for col in self.rows("D")],
+                         ["V at +0x8"])
+
+    def test_the_only_vftable_of_the_class_carries_its_path(self):
+        self.assertEqual([col.get_hierarchy_order() for col in self.rows("D")],
+                         ["D (0,-1,0) -> V (0,0,0)"])
+        self.assertEqual([len(col.get_paths_by_offset()) for col in self.rows("D")],
+                         [1])
+        self.assertNotIn("paths list", self.output)
+
+    def test_the_column_of_the_row_starts_at_the_subobject(self):
+        self.assertEqual([self.report.hierarchy_summary(col, self.result)
+                          for col in self.rows("D")], ["V"])
+
+    def test_the_plain_derived_class_answers_the_same(self):
+        self.assertEqual([col.offset for col in self.rows("M")], [0x8])
+        self.assertEqual([col.get_owner_name(self.result) for col in self.rows("M")],
+                         ["V"])
+        self.assertEqual([self.ann.subobject_name(col) for col in self.rows("M")],
+                         ["V at +0x8"])
+        self.assertEqual([col.get_hierarchy_order() for col in self.rows("M")],
+                         ["M (0,-1,0) -> D (0,-1,0) -> V (0,0,0)"])
+        self.assertEqual([self.report.hierarchy_summary(col, self.result)
+                          for col in self.rows("M")], ["V"])
+
+    def test_the_dump_names_the_row_after_the_base(self):
+        text = self.msvc_rtti.rtti_parser.render(self.result)
+        for name in ("D", "M"):
+            row = self.rows(name)[0]
+            self.assertIn("vftable 0x{:x} ({} +0x8, vftable of V)".format(
+                row.vftable, name), text)
+
+    def test_the_fixture_writes_the_only_vftable_at_the_virtual_base(self):
+        """The numbers above come from the image, not from the test."""
+        entries = [entry for entry in self.expected["vftables"].values()
+                   if entry["class"] in ("D", "M")]
+        self.assertEqual(sorted(entry["offset"] for entry in entries), [8, 8])
+        info = self.expected["classes"]["D"]
+        bcds = [self.img.img.read_uint(ea + 8, 4) for ea in info["bcds"]]
+        pdisp = [self.img.img.read_uint(ea + 12, 4) for ea in info["bcds"]]
+        self.assertEqual(bcds, [0, 0])
+        self.assertEqual(pdisp, [0xFFFFFFFF, 0])
+
+    def test_the_other_width_answers_the_same(self):
+        img, _expected = harness.build(harness.VI_NO_OWN_VFTABLE_CLASSES, x64=False)
+        result = harness.quiet(harness.parse, img)
+        for name in ("D", "M"):
+            rows = sorted([col for col in result.values() if col.name == name],
+                          key=lambda col: col.offset)
+            self.assertEqual([col.offset for col in rows], [0x8])
+            self.assertEqual([col.get_owner_name(result) for col in rows], ["V"])
+            self.assertEqual([self.ann.subobject_name(col) for col in rows],
+                             ["V at +0x8"])
+            self.assertEqual([len(col.get_paths_by_offset()) for col in rows], [1])
 
 
 if __name__ == "__main__":

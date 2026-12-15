@@ -1344,7 +1344,10 @@ class RTTIBaseClassArray(RTTIStruc):
         * the virtual base's own vftable is the smallest one of the vftables
           under it (``V2``'s is ``A``'s, because a class's first base starts where
           the class does), and when nothing under it has a vftable it is the
-          smallest vftable offset that no entry has claimed yet.
+          smallest vftable offset that no entry has claimed yet -- every vftable
+          but offset 0, which is the class's own (a class that declares no
+          virtual method of its own has none there, and then all of them are
+          candidates, round 280).
 
         The answer is a list with one offset (or ``None``) per hop, in the order
         the array lists the hops, because MSVC lays the virtual bases out at the
@@ -1384,8 +1387,8 @@ class RTTIBaseClassArray(RTTIStruc):
                 #: a hop whose subobject the array does not describe at all (a
                 #: class with nothing under its virtual base): the first vftable
                 #: no entry has claimed, in the order the class lays them out
-                spot = next((offset for offset in offsets[1:]
-                             if offset not in claimed), None)
+                spot = next((offset for offset in offsets
+                             if offset and offset not in claimed), None)
             answer.append(spot)
             if spot is not None:
                 claimed.add(spot)
@@ -1441,6 +1444,17 @@ class RTTIBaseClassArray(RTTIStruc):
             spot = sorted(col_offs)[0] if col_offs else 0
             if not spot or any(getattr(bcd, "mdisp", 0) == spot for bcd in curr_path):
                 return curr_off
+            #: the only vftable can be a *virtual base's*: a class that declares
+            #: no virtual method of its own has no vftable at 0, so the one its
+            #: virtual base's subobject starts with is the only one it has -- and
+            #: no entry of the array states that offset, a virtual base's entry
+            #: never does (``struct V { virtual void v(); }; struct D : virtual V
+            #: { };`` has one vftable, at +0x8, and it is V's, round 280)
+            if found:
+                spots = self.vi_offsets(col, col_offs)
+                for index, position in self.vi_hop_positions(col, curr_path):
+                    if index < len(spots) and spots[index] == spot:
+                        return curr_off
             return -1
         if not found:
             return curr_off
