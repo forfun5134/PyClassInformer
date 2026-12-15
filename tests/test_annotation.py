@@ -316,6 +316,57 @@ class TestMultipleInheritance(AnnotationBase):
         self.assertEqual(subobjects, {"", "Base2 at +0x8"})
 
 
+class TestADiamond(AnnotationBase):
+    """A subobject whose base class sits at the same offset as the subobject.
+
+    ``D : L, R`` where both ``L`` and ``R`` derive from ``Top`` -- a diamond of
+    non-virtual inheritance (``harness.DIAMOND_CLASSES``).  ``D`` has a vftable
+    per subobject: the one at 0 belongs to ``L`` and the one at +0x8 to ``R``,
+    and ``Top``'s subobject sits *inside* ``R`` at +0x8 too.  So the path of the
+    second vftable is ``D -> R -> Top`` and its last entry is ``Top``, which is
+    what the comment named it after -- while the dump, the Hierarchy column, the
+    CSV's ``Owner``, the JSON's ``owner`` and the tree's row (``vtable__D for R
+    (+0x8)``) all gave the vftable to ``R`` (round 274).
+    """
+
+    classes = harness.DIAMOND_CLASSES
+
+    def texts(self):
+        return self.comments() + self.func_comments()
+
+    def test_the_vftable_of_a_subobject_names_the_base_that_owns_it(self):
+        self.ann.annotate(self.result)
+        texts = self.texts()
+        self.assertIn("[PyClassInformer] vftable of D (1 virtual method; "
+                      "D: L, Top, R; subobject: R at +0x8)", texts)
+        # ``Top`` is at +0x8 as well, but the vftable there is the subobject's
+        # own, and the subobject is ``R``
+        for text in texts:
+            self.assertNotIn("subobject: Top at +0x8", text)
+
+    def test_the_primary_vftable_is_not_a_subobject(self):
+        self.ann.annotate(self.result)
+        self.assertIn("[PyClassInformer] vftable of D (2 virtual methods; "
+                      "D: L, Top, R)", self.texts())
+
+    def test_both_branches_of_the_diamond_are_documented(self):
+        """The two ``Top`` subobjects are two entries of the array, at two offsets."""
+        self.ann.annotate(self.result)
+        texts = self.texts()
+        self.assertIn("[PyClassInformer] base class Top of D (mdisp 0, pdisp -1, "
+                      "vdisp 0)", texts)
+        self.assertIn("[PyClassInformer] base class Top of D (mdisp 8, pdisp -1, "
+                      "vdisp 0)", texts)
+
+    def test_the_comment_keeps_the_names_once(self):
+        """``D: L, Top, R``: the array holds ``Top`` twice and the comment once."""
+        d = [col for col in self.result.values() if col.name == "D"][0]
+        self.assertEqual([bcd.name for bcd in d.bases],
+                         ["D", "L", "Top", "R", "Top"])
+        self.assertEqual(self.ann.hierarchy_names(d), ["D", "L", "Top", "R"])
+        self.assertEqual(self.ann.hierarchy_text(d), "D: L, Top, R")
+
+
 def both_subobject_vftables(img):
     """Make a many-inheritance constructor reference both of its vftables.
 
@@ -1113,7 +1164,7 @@ class TestTheNamesItCouldNotRead(unittest.TestCase):
         """No path at all is not a raise: the offset still says it is a subobject.
 
         ``subobject_name()`` uses the last name of a path when there is one
-        (``pci_annotate.py:147``) and falls back to the class's own name when
+        (``pci_annotate.py:169``) and falls back to the class's own name when
         the walk answers nothing; the three tests around this one raise, answer
         at offset zero, or find a path, so the empty answer had never happened
         (round 265 measured it).  A locator that mapped but whose paths the
@@ -1129,6 +1180,27 @@ class TestTheNamesItCouldNotRead(unittest.TestCase):
                 return []
 
         self.assertEqual(pci_annotate.subobject_name(NoPath()), "Base2 at +0x8")
+
+    def test_a_path_that_names_no_subobject_falls_back_to_its_last_entry(self):
+        """A damaged path can hold no entry at the vftable's offset.
+
+        ``_subobject_owner()`` answers the shallowest entry whose ``mdisp`` is
+        the offset; when the array was damaged enough that no entry names it,
+        the deepest name of the path is still a base class of the class, and
+        that is the answer -- the shape that had never happened (round 274).
+        """
+        import types
+        import pyclassinformer.pci_annotate as pci_annotate
+
+        class Damaged(object):
+            name = "Derived"
+            offset = 8
+
+            def get_paths_by_offset(self):
+                return [[types.SimpleNamespace(name="Derived", mdisp=0),
+                         types.SimpleNamespace(name="Base2", mdisp=4)]]
+
+        self.assertEqual(pci_annotate.subobject_name(Damaged()), "Base2 at +0x8")
 
     def test_a_vftable_at_offset_zero_is_not_a_subobject(self):
         import pyclassinformer.pci_annotate as pci_annotate

@@ -12,6 +12,8 @@ import sys
 import types
 import unittest
 
+import harness
+
 #: `python3 -m unittest test_inheritance` from `tests/` puts neither the mock nor
 #: the package on the path; the runner adds both, this keeps the file runnable
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -286,6 +288,113 @@ class TestTheBaseNamesFromTheTypes(unittest.TestCase):
             _ for _ in ()).throw(OSError("no base classes"))
         self.assertEqual(self.rtti.base_names_from_types("Dog"), [])
 
+
+
+class TestTheBaseClassArrayOfAFixture(unittest.TestCase):
+    """What the synthetic builder writes, and what MSVC writes: one array.
+
+    The builder wrote the class and its *direct* bases, gave every entry after
+    the class zero contained bases and put a repeated base at its first
+    occurrence's offset -- an array no compiler emits.  A hierarchy three deep
+    and a base class reachable twice therefore could not be described at all,
+    and every test of the hierarchy machinery used a path at most two deep
+    (round 274).
+    """
+
+    def test_a_chain_three_deep_counts_what_each_entry_contains(self):
+        img, expected = harness.build(harness.CHAIN_CLASSES, x64=True)
+        info = expected["classes"]["C"]
+        contained = [img.img.read_uint(ea + 4, 4) for ea in info["bcds"]]
+        offsets = [img.img.read_uint(ea + 8, 4) for ea in info["bcds"]]
+        self.assertEqual(contained, [2, 1, 0])
+        # one uniform inheritance chain: every subobject is at offset 0
+        self.assertEqual(offsets, [0, 0, 0])
+
+    def test_a_base_reachable_twice_is_written_twice(self):
+        img, expected = harness.build(harness.DIAMOND_CLASSES, x64=True)
+        info = expected["classes"]["D"]
+        contained = [img.img.read_uint(ea + 4, 4) for ea in info["bcds"]]
+        offsets = [img.img.read_uint(ea + 8, 4) for ea in info["bcds"]]
+        # [D, L, Top, R, Top]: D contains four entries, L and R one each, and
+        # the two Top subobjects sit at the offsets of the bases that hold them
+        self.assertEqual(contained, [4, 1, 0, 1, 0])
+        self.assertEqual(offsets, [0, 0, 0, 8, 8])
+
+
+class TestAHierarchyThreeDeep(unittest.TestCase):
+    """``C : B : A``: the path of the class, and what each surface makes of it."""
+
+    def setUp(self):
+        self.img, self.expected = harness.build(harness.CHAIN_CLASSES, x64=True)
+        self.result = harness.quiet(harness.parse, self.img)
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        self.msvc_rtti = msvc_rtti
+        self.col = [col for col in self.result.values() if col.name == "C"][0]
+
+    def test_the_path_holds_every_class_of_the_chain(self):
+        paths = self.col.get_paths_by_offset()
+        self.assertEqual([[bcd.name for bcd in path] for path in paths],
+                         [["C", "B", "A"]])
+
+    def test_each_entry_knows_its_depth_and_what_it_contains(self):
+        path = self.col.get_paths_by_offset()[0]
+        self.assertEqual([bcd.depth for bcd in path], [0, 1, 2])
+        self.assertEqual([bcd.nb_cbs for bcd in path], [2, 1, 0])
+        # the position of the entry in the array of the class, which is what
+        # the JSON's "index" says: one array holds the whole hierarchy
+        self.assertEqual([bcd.index for bcd in path], [0, 1, 2])
+
+    def test_the_dump_and_the_list_show_the_chain(self):
+        self.assertEqual(self.col.get_hierarchy_order(),
+                         "C (0,-1,0) -> B (0,-1,0) -> A (0,-1,0)")
+        import pyclassinformer.pci_report as pci_report
+        self.assertEqual(pci_report.hierarchy_summary(self.col, self.result), "C: B, A")
+
+    def test_the_tree_nests_one_folder_per_class(self):
+        import pyclassinformer.mc_tree as mc_tree
+        import pyclassinformer.method_classifier as method_classifier
+        paths = method_classifier.get_base_classes(self.result)
+        tree = mc_tree.show_mc_tree_t(self.result, paths)
+        folders = [folder for folder, name in tree.dirspec.inodes]
+        self.assertIn("/C/hierarchy/C (0,-1,0)/B (0,-1,0)/A (0,-1,0)/", folders)
+
+
+class TestABaseReachableTwice(unittest.TestCase):
+    """``D : L, R`` with both deriving from ``Top`` (a diamond, not virtual)."""
+
+    def setUp(self):
+        self.img, self.expected = harness.build(harness.DIAMOND_CLASSES, x64=True)
+        self.result = harness.quiet(harness.parse, self.img)
+        self.four = [col for col in self.result.values() if col.name == "D"]
+        self.primary = [col for col in self.four if not col.offset][0]
+        self.second = [col for col in self.four if col.offset][0]
+
+    def test_the_class_has_one_path_per_subobject(self):
+        paths = self.primary.paths
+        self.assertEqual(sorted(paths), [0, 8])
+        self.assertEqual([[bcd.name for bcd in path] for path in paths[0]],
+                         [["D", "L", "Top"]])
+        self.assertEqual([[bcd.name for bcd in path] for path in paths[8]],
+                         [["D", "R", "Top"]])
+
+    def test_each_vftable_reads_its_own_branch(self):
+        self.assertEqual(self.primary.get_hierarchy_order(),
+                         "D (0,-1,0) -> L (0,-1,0) -> Top (0,-1,0)")
+        self.assertEqual(self.second.get_hierarchy_order(),
+                         "D (0,-1,0) -> R (8,-1,0) -> Top (8,-1,0)")
+
+    def test_the_vftable_of_a_subobject_belongs_to_the_shallowest_base_there(self):
+        """``R`` is at +0x8 and so is the ``Top`` inside it; the vftable is ``R``'s."""
+        self.assertEqual(self.second.get_owner_name(self.result), "R")
+        import pyclassinformer.pci_annotate as pci_annotate
+        import pyclassinformer.pci_report as pci_report
+        self.assertEqual(pci_annotate.subobject_name(self.second), "R at +0x8")
+        self.assertEqual(pci_report.hierarchy_summary(self.second, self.result), "R: Top")
+
+    def test_the_class_reaches_top_through_both_bases(self):
+        names = [bcd.name for bcd in self.primary.bases]
+        self.assertEqual(names, ["D", "L", "Top", "R", "Top"])
+        self.assertEqual(self.primary.nb_bases, 5)
 
 
 if __name__ == "__main__":

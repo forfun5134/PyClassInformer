@@ -1597,13 +1597,13 @@ BRANCH_ANSWERS = {
     ("pyclassinformer/msvc_rtti.py", 2040, 2036): (
         "database", "A base class descriptor whose type descriptor was "
         "rejected: the parse drops it, so it never reaches the eas table."),
-    ("pyclassinformer/pci_annotate.py", 366, -341): (
+    ("pyclassinformer/pci_annotate.py", 388, -363): (
         "database", "A locator whose type descriptor pointer is `BADADDR`: the "
         "parse reports no such candidate."),
-    ("pyclassinformer/pci_annotate.py", 393, 411): (
+    ("pyclassinformer/pci_annotate.py", 415, 433): (
         "database", "A hierarchy descriptor that is there and whose address is "
         "`BADADDR`."),
-    ("pyclassinformer/pci_annotate.py", 401, 403): (
+    ("pyclassinformer/pci_annotate.py", 423, 425): (
         "database", "A hierarchy descriptor without a base class array, in one "
         "the parser accepted."),
     ("pyclassinformer/pci_chooser.py", 236, 235): (

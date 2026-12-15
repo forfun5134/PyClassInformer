@@ -348,3 +348,28 @@ MI_CLASSES = [
         {"offset": 0, "methods": ["Derived::a1", "Derived::x"]},
         {"offset": 8, "methods": ["Derived::b1"]}]},
 ]
+
+#: A hierarchy three deep: ``C : B : A``, one vftable each.  The base class
+#: array of ``C`` is ``[C, B, A]`` with ``numContainedBases`` 2, 1 and 0, which
+#: is the shape MSVC writes and the shape the builder could not describe until
+#: round 274 (it wrote 2, 0, 0 -- as if ``A`` were a second direct base of ``C``
+#: -- and put ``A`` at offset 8 of a single inheritance object).
+CHAIN_CLASSES = [
+    {"name": "A", "bases": [], "vftables": [{"offset": 0, "methods": ["A::a"]}]},
+    {"name": "B", "bases": ["A"], "vftables": [{"offset": 0, "methods": ["B::a", "B::b"]}]},
+    {"name": "C", "bases": ["B"], "vftables": [{"offset": 0, "methods": ["C::b", "C::c"]}]},
+]
+
+#: One base class reachable twice: ``D : L, R`` where both ``L`` and ``R``
+#: derive from ``Top`` (a diamond of non-virtual inheritance).  ``Top`` appears
+#: twice in the base class array of ``D`` -- at the offsets of its two
+#: subobjects -- and ``D`` has a vftable per subobject, at 0 (``L``) and 8
+#: (``R``).
+DIAMOND_CLASSES = [
+    {"name": "Top", "bases": [], "vftables": [{"offset": 0, "methods": ["Top::top"]}]},
+    {"name": "L", "bases": ["Top"], "vftables": [{"offset": 0, "methods": ["L::top", "L::left"]}]},
+    {"name": "R", "bases": ["Top"], "vftables": [{"offset": 0, "methods": ["R::top", "R::right"]}]},
+    {"name": "D", "bases": ["L", "R"], "chd_flags": 0x05, "vftables": [
+        {"offset": 0, "methods": ["D::top", "D::left"]},
+        {"offset": 8, "methods": ["D::right"]}]},
+]
