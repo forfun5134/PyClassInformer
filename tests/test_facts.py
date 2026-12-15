@@ -447,6 +447,32 @@ class TestTheHierarchyColumnOnAPlainBaseWithAVirtualBase(
                                 0x20: ("W", "W at +0x20")})
 
 
+class TestTheHierarchyColumnOnAClassWithAVirtualBaseAndPlainOnes(
+        TestTheHierarchyColumnAndComment):
+    """The same three invariants where a virtual base and plain ones meet.
+
+    ``harness.VI_AND_PLAIN_CLASSES``: ``D : virtual V, B1, B2``.  The virtual
+    base is laid out last and the plain ones take the vftables at 0 and +0x8,
+    so the class's own row must name every one of them -- ``D: V, B1, B2``.
+    Until round 283 a path that crosses no hop was answered with the offset of
+    its own subobject before the rule that the vftable at 0 is the complete
+    object's: the column read ``D: V, B1`` and ``Hierarchy Order`` left ``B2``
+    out of the class's own row.
+    """
+
+    classes = harness.VI_AND_PLAIN_CLASSES
+
+    def test_the_three_rows_of_the_object(self):
+        rows = {}
+        for vtable, col in self.result.items():
+            if col.name == "D":
+                rows[col.offset] = (self.report.hierarchy_summary(col, self.result),
+                                    self.ann.subobject_name(col))
+        self.assertEqual(rows, {0: ("D: V, B1, B2", ""),
+                                0x8: ("B2", "B2 at +0x8"),
+                                0x10: ("V", "V at +0x10")})
+
+
 class TestOneCopyOfTheWording(unittest.TestCase):
     """No surface may grow its own copy of a shared fact again."""
 

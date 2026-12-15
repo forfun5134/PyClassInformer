@@ -1456,19 +1456,19 @@ class RTTIBaseClassArray(RTTIStruc):
                     if index < len(spots) and spots[index] == spot:
                         return curr_off
             return -1
+        #: the vftable at 0 is the complete object's, so *every* path stays on it
+        #: -- a plain one too, which states no hop and which the rule below
+        #: would have kept on its own subobject's row (``D : virtual V, B`` has
+        #: vftables at 0, +0x8 and +0x10, and B's path is on the one at 0 as
+        #: well, round 283).  A class with no virtual base has no such row, and
+        #: one that declares no virtual method of its own has the hops' only:
+        #: ``V1`` at +0x8 and ``V2`` at +0x10 in ``D : virtual V1, V2``
+        if not col.offset and self.virtual_bases(col):
+            return col.offset
         if not found:
             return curr_off
 
         offsets = sorted(col_offs)
-        #: the vftable at 0 is the complete object's, so every virtual base of the
-        #: object stays on it.  It carries no paths only when the class has none
-        #: at 0 at all: a class that declares no virtual method of its own and
-        #: has virtual bases that do has the hops' vftables and nothing else
-        #: (``D : virtual V1, virtual V2`` lays the vbtable at 0, ``V1`` at +0x8,
-        #: ``V2`` at +0x10) -- and reading the lowest vftable as the class's own
-        #: put V2's path on V1's row (round 281)
-        if not col.offset:
-            return col.offset
 
         #: a base that states its own offset carries the vftable there, and
         #: it need not be the leaf of the path: ``D : B1, B2`` where ``B2 :

@@ -512,6 +512,28 @@ MI_VIRTUAL_BASE_CLASSES = [
                   {"offset": 32, "methods": ["D::w"]}]},
 ]
 
+#: A class **with a virtual base and plain ones at once**: ``struct V { virtual
+#: void v(); }; struct B1 { virtual void b1(); }; struct B2 { virtual void
+#: b2(); }; struct D : virtual V, B1, B2 { };``.  The virtual base is declared
+#: first, so it goes to the end of the object -- ``B1``'s subobject takes the
+#: primary vftable at 0, ``B2``'s its own at ``+0x8`` and ``V``'s at ``+0x10``
+#: -- while its entry of the array comes first, a hop (``mdisp`` 16, ``pdisp``
+#: 8).  Round 283: a path that crosses no hop was answered with the offset its
+#: own subobject sits at, and that answer came *before* the rule that the
+#: vftable at 0 is the complete object's, so ``B2`` was missing from the
+#: class's own row -- ``D: V, B1`` in the list's ``Hierarchy`` cell -- and its
+#: path was on the row at ``+0x8`` only.
+VI_AND_PLAIN_CLASSES = [
+    {"name": "V", "bases": [], "vftables": [{"offset": 0, "methods": ["V::v"]}]},
+    {"name": "B1", "bases": [], "vftables": [{"offset": 0, "methods": ["B1::b1"]}]},
+    {"name": "B2", "bases": [], "vftables": [{"offset": 0, "methods": ["B2::b2"]}]},
+    {"name": "D", "bases": [("V", 16, 8, 0), ("B1", 0, -1, 0), ("B2", 8, -1, 0)],
+     "chd_flags": 0x02, "vftables": [
+         {"offset": 0, "methods": ["D::b1"]},
+         {"offset": 8, "methods": ["D::b2"]},
+         {"offset": 16, "methods": ["D::v"]}]},
+]
+
 VI_ONLY_VIRTUAL_VFTABLES_CLASSES = [
     {"name": "V1", "bases": [], "vftables": [{"offset": 0, "methods": ["V1::v1"]}]},
     {"name": "V2", "bases": [], "vftables": [{"offset": 0, "methods": ["V2::v2"]}]},
