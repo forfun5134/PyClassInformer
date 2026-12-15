@@ -489,6 +489,29 @@ VI_EMPTY_BASE_CLASSES = [
 #: every path of the class read the *lowest* vftable as the class's own, so
 #: ``V1``'s row carried V2's path as well and read ``V1: V2`` in the list's
 #: ``Hierarchy`` cell.
+#: A **plain** base that has a virtual base of its own: ``struct W { virtual
+#: void w(); }; struct B1 { virtual void b1(); }; struct B2 : virtual W {
+#: virtual void b2(); }; struct D : B1, B2 { };``.  ``B2``'s subobject sits at
+#: ``+0x10`` and holds its own vftable there -- the array states that offset
+#: (``mdisp`` 16) -- while ``W`` sits at ``+0x20``.  Round 282: only the *leaf*
+#: of a path was asked for its offset, so the row at ``+0x10`` kept no path at
+#: all and was named ``D`` with an empty hierarchy.  The mock repeats the
+#: vbptr displacement ``B2`` states for itself (``pdisp`` 8, that is ``B2``'s
+#: own vbptr); a real ``D`` reaches ``W`` through the vbptr at ``+0x18``, and
+#: the parser reads ``pdisp`` only as "this base is reached through a
+#: vbtable".
+MI_VIRTUAL_BASE_CLASSES = [
+    {"name": "W", "bases": [], "vftables": [{"offset": 0, "methods": ["W::w"]}]},
+    {"name": "B1", "bases": [], "vftables": [{"offset": 0, "methods": ["B1::b1"]}]},
+    {"name": "B2", "bases": [("W", 16, 8, 0, 16)], "chd_flags": 0x02,
+     "vftables": [{"offset": 0, "methods": ["B2::b2"]},
+                  {"offset": 16, "methods": ["B2::w"]}]},
+    {"name": "D", "bases": [("B1", 0, -1, 0), ("B2", 16, -1, 0)], "chd_flags": 0x02,
+     "vftables": [{"offset": 0, "methods": ["D::b1"]},
+                  {"offset": 16, "methods": ["D::b2"]},
+                  {"offset": 32, "methods": ["D::w"]}]},
+]
+
 VI_ONLY_VIRTUAL_VFTABLES_CLASSES = [
     {"name": "V1", "bases": [], "vftables": [{"offset": 0, "methods": ["V1::v1"]}]},
     {"name": "V2", "bases": [], "vftables": [{"offset": 0, "methods": ["V2::v2"]}]},
