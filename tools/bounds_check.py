@@ -116,9 +116,9 @@ CASES = (
          ["test_report", "test_hygiene"]),
     # 8 -- the RVA size: the base-class array's stride, and the COL fallback
     Case("the base-class array's stride", "the RVA is four bytes",
-         [("pyclassinformer/msvc_rtti.py", 1210, "self.size = 4 * nb_classes",
+         [("pyclassinformer/msvc_rtti.py", 1236, "self.size = 4 * nb_classes",
            "self.size = 8 * nb_classes"),
-          ("pyclassinformer/msvc_rtti.py", 1323, "bcdoff = ea + i * 4",
+          ("pyclassinformer/msvc_rtti.py", 1349, "bcdoff = ea + i * 4",
            "bcdoff = ea + i * 8"),
           ("pyclassinformer/pci_utils.py", 742, "off = 4", "off = 8")],
          ["test_rtti", "test_utils", "test_report"]),
@@ -127,9 +127,9 @@ CASES = (
     Case("`pci_utils.py:588`", "the alignment mask",
          [("pyclassinformer/pci_utils.py", 588, "return (colptr & 3) == 0",
            "return (colptr & 7) == 0"),
-          ("pyclassinformer/msvc_rtti.py", 1327, "(bcdea & 3) != 0",
+          ("pyclassinformer/msvc_rtti.py", 1353, "(bcdea & 3) != 0",
            "(bcdea & 7) != 0"),
-          ("pyclassinformer/msvc_rtti.py", 1939, "(colea & 3) == 0",
+          ("pyclassinformer/msvc_rtti.py", 1965, "(colea & 3) == 0",
            "(colea & 7) == 0")],
          ["test_utils", "test_rtti"]),
     # 10 -- the bit-to-byte unit, at all four sites that convert
@@ -170,7 +170,7 @@ CASES = (
     # 15 -- the cosmetic rule above a class's dump: the row says no test reads
     # it, so this one must survive too
     Case("the rule above a class's dump", "the 78-column rule",
-         [("pyclassinformer/msvc_rtti.py", 2307, '"=" * 78', '"=" * 60')],
+         [("pyclassinformer/msvc_rtti.py", 2333, '"=" * 78', '"=" * 60')],
          ["test_ui", "test_report"], expect="survives",
          why="the width is cosmetic and no reader depends on it"),
     # 16 -- the Qt binding boundary
@@ -266,7 +266,7 @@ EDGES = (
            "if length > max_len:")],
          ["test_utils"]),
     Case("`msvc_rtti.MAX_BASE_CLASSES`", "0x4000 base classes",
-         [("pyclassinformer/msvc_rtti.py", 1135,
+         [("pyclassinformer/msvc_rtti.py", 1161,
            "1 <= self.nb_classes <= MAX_BASE_CLASSES",
            "1 <= self.nb_classes < MAX_BASE_CLASSES")],
          ["test_rtti"]),

@@ -505,7 +505,7 @@ def note_base_classes_from_types(name, bases, instead=False):
     symbol names has no binary hierarchy at all, so nothing is replaced.
     Returns ``''`` when the types know no base class.
     """
-    bases = list(bases or ())
+    bases = base_names_once(bases)
     if not bases:
         return ""
     return ("[PyClassInformer] Note: the base classes of {} are taken from the type "
@@ -795,6 +795,32 @@ def has_rtti(col):
     return getattr(col, "ea", ida_idaapi.BADADDR) != ida_idaapi.BADADDR
 
 
+def base_names_once(names):
+    """``names`` with no empty name and no repeat, in the order they came.
+
+    A class type can hold one base name twice -- a flattened or a hand-written
+    structure, two subobjects of one base -- and ``base_class_names()`` answers
+    the names of the members, so the repeat is real at that level.  Every
+    surface that *shows* the names shows them once: the note, the dump and the
+    vftable comment (through :func:`hierarchy_from_types`), the JSON's
+    ``hierarchy_from_types`` and the tree's rows.  The port file had dropped the
+    repeat since the names it composed were matched against a vftable, so the
+    report of one run said ``Dog -> Animal -> Animal -> Beast`` about a class the
+    file called ``Dog -> Animal -> Beast`` -- one fact, two answers (round 271).
+    ``col.type_bases`` is the record of the type and keeps what the type holds.
+    """
+    kept = []
+    for name in names or ():
+        if name and name not in kept:
+            kept.append(name)
+    return kept
+
+
+def type_base_names(col):
+    """The base class names of ``col`` taken from the types, once each."""
+    return base_names_once(getattr(col, "type_bases", ()) or ())
+
+
 def hierarchy_from_types(col):
     """``Dog -> Animal``: the base classes the types know, or ``''``.
 
@@ -802,7 +828,7 @@ def hierarchy_from_types(col):
     comment of a rejected hierarchy descriptor all print this string, so they
     cannot drift apart.
     """
-    bases = list(getattr(col, "type_bases", ()) or ())
+    bases = type_base_names(col)
     if not bases:
         return ""
     name = getattr(col, "name", "") or ""
