@@ -87,10 +87,10 @@ PINS = {
     ("pyclassinformer/method_classifier.py", 386):
         "def class_prefix(class_name, contested):",
     ("pyclassinformer/method_classifier.py", 474): "class_name = col.name",
-    ("pyclassinformer/msvc_rtti.py", 1693):
+    ("pyclassinformer/msvc_rtti.py", 1698):
         "self.sig = ida_bytes.get_32bit",
-    ("pyclassinformer/msvc_rtti.py", 2155): "may be this is a bug on IDA",
-    ("pyclassinformer/msvc_rtti.py", 2186): "may be this is a bug on IDA",
+    ("pyclassinformer/msvc_rtti.py", 2160): "may be this is a bug on IDA",
+    ("pyclassinformer/msvc_rtti.py", 2191): "may be this is a bug on IDA",
 }
 
 #: One backticked span of §6, and what a citation inside it looks like:

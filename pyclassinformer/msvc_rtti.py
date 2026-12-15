@@ -1460,9 +1460,14 @@ class RTTIBaseClassArray(RTTIStruc):
             return curr_off
 
         offsets = sorted(col_offs)
-        # the class's own vftable carries every virtual base of the object, so
-        # all of them stay on it
-        if col.offset == offsets[0]:
+        #: the vftable at 0 is the complete object's, so every virtual base of the
+        #: object stays on it.  It carries no paths only when the class has none
+        #: at 0 at all: a class that declares no virtual method of its own and
+        #: has virtual bases that do has the hops' vftables and nothing else
+        #: (``D : virtual V1, virtual V2`` lays the vbtable at 0, ``V1`` at +0x8,
+        #: ``V2`` at +0x10) -- and reading the lowest vftable as the class's own
+        #: put V2's path on V1's row (round 281)
+        if not col.offset:
             return col.offset
 
         # where the vftable of this path belongs: the offset the array states

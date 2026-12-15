@@ -480,6 +480,23 @@ VI_EMPTY_BASE_CLASSES = [
 #: nothing).  Round 280: the parser read that vftable as the class's own, looked
 #: for an entry that states ``+8``, found none -- a virtual base never states its
 #: offset -- and left the row with no path at all.
+#: A class that declares no virtual method of its own and has **two** virtual
+#: bases that do: ``struct V1 { virtual void v1(); }; struct V2 { virtual void
+#: v2(); }; struct D : virtual V1, virtual V2 { };``.  ``D``'s object starts
+#: with the vbtable, ``V1``'s subobject -- its vftable -- at ``+0x8`` and
+#: ``V2``'s at ``+0x10``, so the class has **no vftable at 0**: the two it has
+#: are the two hops'.  Round 281: the rule that a class's own vftable carries
+#: every path of the class read the *lowest* vftable as the class's own, so
+#: ``V1``'s row carried V2's path as well and read ``V1: V2`` in the list's
+#: ``Hierarchy`` cell.
+VI_ONLY_VIRTUAL_VFTABLES_CLASSES = [
+    {"name": "V1", "bases": [], "vftables": [{"offset": 0, "methods": ["V1::v1"]}]},
+    {"name": "V2", "bases": [], "vftables": [{"offset": 0, "methods": ["V2::v2"]}]},
+    {"name": "D", "bases": [("V1", 0, 0, 0, 8), ("V2", 0, 0, 4, 16)],
+     "chd_flags": 0x02, "vftables": [{"offset": 8, "methods": ["D::v1"]},
+                                    {"offset": 16, "methods": ["D::v2"]}]},
+]
+
 VI_NO_OWN_VFTABLE_CLASSES = [
     {"name": "V", "bases": [], "vftables": [{"offset": 0, "methods": ["V::v"]}]},
     {"name": "D", "bases": [("V", 0, 0, 0, 8)], "chd_flags": 0x02, "vftables": [
