@@ -246,18 +246,6 @@ def _vftable_facts(col, vtable):
     return ", ".join(facts)
 
 
-def vi_offs_for(vi_offs_by_chd, col):
-    """The virtual inheritance state of the class hierarchy that owns ``col``.
-
-    The state belongs to the hierarchy, not to the order in which the vftables
-    are scanned: the two vftables of a class share one class hierarchy
-    descriptor (and their paths must be classified against each other), while
-    another class can sit between them in the scan.  Keying by the descriptor
-    also keeps two different classes that happen to share a name apart.
-    """
-    return vi_offs_by_chd.setdefault(getattr(col, "chdea", ida_idaapi.BADADDR), {})
-
-
 def merge_ranges(ranges):
     """Sort ranges and merge the ones that touch: ``.rdata``+``.data`` is one."""
     merged = []
@@ -1253,31 +1241,51 @@ class RTTIBaseClassArray(RTTIStruc):
         # for other cases such as SI and MI with a single vftable
         return sorted(col_offs)[0] if col_offs else curr_off
 
-    def is_path_added(self, curr_path, offset, vi_offs, col):
+    def vi_hop(self, col, bcd):
+        """``(n, k)``: ``bcd`` is the n-th of the ``k`` virtual bases of its array.
+
+        MSVC lays the virtual bases out at the end of the object, in the order
+        the base class array lists them, and each of them carries ``pdisp >= 0``
+        in that array -- one hop per virtual base.
+        """
+        bca = getattr(getattr(col, "chd", None), "bca", None)
+        hops = [entry for entry in (getattr(bca, "bases", None) or [])
+                if getattr(entry, "pdisp", -1) >= 0]
+        for index, entry in enumerate(hops):
+            # a path holds the entries of this array, so the instance is enough;
+            # the address is compared too for a path built from another array
+            if entry is bcd or (getattr(entry, "ea", None) is not None
+                                and getattr(entry, "ea", None) == getattr(bcd, "ea", None)):
+                return index, len(hops)
+        return 0, len(hops)
+
+    def is_path_added(self, curr_path, offset, paths):
+        """Whether this path is new at ``offset``, and so has to be added.
+
+        ``paths`` holds the paths this vftable has so far.  The names are
+        compared, not the instances: the same base class has a different
+        descriptor in the array of each vftable, and a damaged array can list
+        one base class twice.
+        """
         # if the offset has negative value, the path will not be added
         if offset < 0:
             return False
-
-        # if the path does not have any VI classes, it will be added.
-        if len(vi_offs) == 0:
-            return True
-
-        # if the path has a VI class and the path is for the current COL, the path will be added.
-        if col.offset in vi_offs:
-            # here, it needs to compare the names instead of instances
-            # because they are different on each vftable
-            if [x.name for x in vi_offs[col.offset]] == [x.name for x in curr_path]:
-                return True
-        return False
+        for known in paths.get(offset, []):
+            if [x.name for x in known] == [x.name for x in curr_path]:
+                return False
+        return True
 
     # calc final offset mainly for VI
-    def fix_offset_final(self, col_offs, curr_path, curr_off, vi_offs, col):
-        """The COL offset this path belongs to, or -1 when another vftable owns it.
+    def fix_offset_final(self, col_offs, curr_path, curr_off, col):
+        """The COL offset this path belongs to, or -1 when no vftable owns it.
 
-        ``vi_offs`` maps an offset to the path that was first seen at that
-        offset.  A virtual base appears in several vftables and only one of them
-        carries the slot for it, so a path that is already recorded for another
-        vftable is skipped (-1) here.
+        A virtual base is reached through the vbtable of the object, so its entry
+        of the base class array carries ``pdisp >= 0`` and no offset of its own
+        (``mdisp`` stays 0 even when the subobject sits at +0x10).  Two vftables
+        show such a path: the class's own, whose hierarchy holds every virtual
+        base of the object, and the vftable of that base subobject.  The array
+        says which one is which, so the order the vftables are scanned in cannot
+        change the answer.
         """
         # get first VI class
         found = False
@@ -1290,44 +1298,29 @@ class RTTIBaseClassArray(RTTIStruc):
         if len(col_offs) <= 1 or not found:
             return curr_off
 
-        # for VI.  When this vftable's offset is already known, it owns the
-        # paths recorded at it.
-        if col.offset in vi_offs:
-            curr_off = col.offset
-        # if the current col offset is not in vi_offs, the path is not processed yet.
-        else:
-            for p in vi_offs:
-                # check vi_offs table to get the correct offset by comparing the current
-                # path and paths in the vi_offs.
-                # here, it needs to compare the names instead of instances because they
-                # are different on each vftable
-                if [x.name for x in vi_offs[p]] == [x.name for x in curr_path]:
-                    # sometimes, a class has two or more vftables, and a vfptr is at
-                    # its COL's offset but another is not at COL's offsets because of VI.
-                    # E.g.
-                    # XXXXX::xxx (0,-1,0) -> XXXXX::yyy (0,4,4)
-                    # in this case, the current path is necessary on both vftables.
-                    # here, a path that is already added in the past will also be added
-                    # to another vftable that is not stored in vi_offs yet.
-                    if curr_off in col_offs and col.offset != curr_off:
-                        pass
-                    # otherwise, this path will be skipped adding the current vftable
-                    # because it is already processed.
-                    else:
-                        return -1
-                else:
-                    # processing the path is the first time.
-                    # this path will be added on the current vftable.
-                    pass
+        offsets = sorted(col_offs)
+        # the class's own vftable carries every virtual base of the object, so
+        # all of them stay on it
+        if col.offset == offsets[0]:
+            return col.offset
 
-            # update vi_offs if the offset is empty, processing the path is the first
-            # time, or a special case (see above)
-            curr_off = col.offset
-            vi_offs[col.offset] = curr_path
+        # the vftable of the virtual base's own subobject: the n-th virtual base
+        # of the array sits in the n-th of the last vftables, because MSVC lays
+        # the virtual bases out at the end of the object
+        hop, hops = self.vi_hop(col, curr_path[-1])
+        slot = len(offsets) - (hops or 1) + hop
+        if 1 <= slot < len(offsets) and col.offset == offsets[slot]:
+            return col.offset
 
-        return curr_off
+        # any other vftable does not carry this path.  Until round 275 the
+        # answer came from the order the vftables were scanned instead: a
+        # per-class table held one path per offset and each vftable handed its
+        # paths to the next one, so a class with two virtual bases kept only the
+        # first -- ``D : virtual V1, virtual V2`` read ``D: V1`` everywhere and
+        # the vftable at +0x18 was named V1
+        return -1
 
-    def parse_bca(self, col, col_offs, vi_offs, reported=None):
+    def parse_bca(self, col, col_offs, reported=None):
         ea = col.chd.bca.ea
         nb_classes = col.chd.nb_classes
 
@@ -1425,10 +1418,10 @@ class RTTIBaseClassArray(RTTIStruc):
                 path = curr_path.copy()
 
                 # get the final offset mainly for VI
-                offset = self.fix_offset_final(col_offs, path, curr_off, vi_offs, col)
+                offset = self.fix_offset_final(col_offs, path, curr_off, col)
 
                 # append result according to the obtained offset
-                if self.is_path_added(path, offset, vi_offs, col):
+                if self.is_path_added(path, offset, result_paths):
                     if offset in result_paths:
                         result_paths[offset].append(path)
                     else:
@@ -1978,10 +1971,9 @@ class rtti_parser(object):
         rtti_parser.reapply_structs(result)
         _wait_for_analysis()
 
-        # parse BCA.  The virtual inheritance state is per class hierarchy (see
-        # vi_offs_for), so it does not matter whether the vftables of a class are
-        # next to each other in the scan.
-        vi_offs_by_chd = {}
+        # parse BCA.  Which offset a path belongs to is read from the base class
+        # array of the vftable (see fix_offset_final), not from the paths of the
+        # vftables parsed before it (round 275)
         #: the base class arrays whose problems were already reported: a class
         #: with several vftables parses the same array once per vftable
         reported_bcas = set()
@@ -1996,10 +1988,8 @@ class rtti_parser(object):
             # the parser already reported why)
             if col.chd is None or col.chd.bca is None:
                 continue
-            vi_offs = vi_offs_for(vi_offs_by_chd, col)
             try:
-                for bcd, depth in col.chd.bca.parse_bca(col, col_offs, vi_offs,
-                                                       reported_bcas):
+                for bcd, depth in col.chd.bca.parse_bca(col, col_offs, reported_bcas):
                     pass
             except Exception as e:
                 print("[PyClassInformer] Warning: parsing the class hierarchy of {} "

@@ -148,12 +148,18 @@ def _subobject_owner(path, offset):
     a base of its own -- the comment said ``subobject: Top at +0x8`` about a
     vftable the dump, the Hierarchy column, the CSV's ``Owner``, the JSON's
     ``owner`` and the tree's row (``vtable__D for R (+0x8)``) all gave to ``R``.
+
+    A *virtual* base is the case where no entry names the offset at all: MSVC
+    keeps its displacement in the vbtable, so its ``mdisp`` stays 0 however deep
+    in the object it sits.  The path still ends at it -- the hop is the last
+    entry -- so the last entry is the base that owns the vftable there
+    (``D +0x18`` is ``V2``'s in ``harness.VI_CLASSES``, round 275).
     """
     for bcd in path[1:]:
         if getattr(bcd, "mdisp", None) == offset:
             return bcd.name
-    # no entry names the offset (a damaged array the parser built a path for
-    # anyway): the deepest name is still a base class of the class
+    # no entry names the offset: a virtual base (see above), or a damaged array
+    # the parser built a path for anyway -- the deepest name is what is left
     return path[-1].name
 
 

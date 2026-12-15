@@ -242,6 +242,33 @@ class TestTheHierarchyColumnOnADiamond(TestTheHierarchyColumnAndComment):
     classes = harness.DIAMOND_CLASSES
 
 
+class TestTheHierarchyColumnOnAVirtualBase(TestTheHierarchyColumnAndComment):
+    """The same three invariants where a class shares two virtual bases.
+
+    ``harness.VI_CLASSES``: ``D : virtual V1, virtual V2``.  Both hops read
+    ``mdisp 0`` -- the displacement of a virtual base is in the vbtable, not in
+    the array -- so no offset tells the two vftables at +0x10 and +0x18 apart.
+    Until round 275 the second path was refused, so the column read ``D: V1``
+    and the vftable of ``V2`` was filed under ``V1``.
+    """
+
+    classes = harness.VI_CLASSES
+
+    def test_the_class_lists_both_virtual_bases_and_each_has_its_own_row(self):
+        rows = {}
+        for vtable, col in self.result.items():
+            if col.name in ("D", "M"):
+                rows[(col.name, col.offset)] = (
+                    self.report.hierarchy_summary(col, self.result),
+                    self.ann.subobject_name(col))
+        self.assertEqual(rows[("D", 0)], ("D: V1, V2", ""))
+        self.assertEqual(rows[("D", 0x10)], ("V1", "V1 at +0x10"))
+        self.assertEqual(rows[("D", 0x18)], ("V2", "V2 at +0x18"))
+        # ``M : B1, virtual V1``: the plain base keeps the middle vftable
+        self.assertEqual(rows[("M", 0x10)], ("B1", "B1 at +0x10"))
+        self.assertEqual(rows[("M", 0x18)], ("V1", "V1 at +0x18"))
+
+
 class TestOneCopyOfTheWording(unittest.TestCase):
     """No surface may grow its own copy of a shared fact again."""
 

@@ -360,6 +360,35 @@ CHAIN_CLASSES = [
     {"name": "C", "bases": ["B"], "vftables": [{"offset": 0, "methods": ["C::b", "C::c"]}]},
 ]
 
+#: Virtual bases, as MSVC lays them out on x64.  A virtual base has no offset
+#: of its own in the base class array -- ``mdisp`` stays 0 -- and its entry
+#: carries the vbtable hop instead (``pdisp`` 8, the vbptr of the object, and
+#: ``vdisp``, the slot: 0 for the first virtual base, 4 for the second).  MSVC
+#: lays the virtual bases out at the end of the object in the order the array
+#: lists them, so each one also has a vftable of its own, after the ones of the
+#: non-virtual subobjects: ``D`` has theirs at +0x10 and +0x18, ``M`` at +0x18
+#: with its plain base ``B1`` at +0x10.  ``E`` derives from ``D`` with no
+#: virtual base of its own, so the hop sits at the end of its chain.
+VI_CLASSES = [
+    {"name": "V1", "bases": [], "vftables": [{"offset": 0, "methods": ["V1::a", "V1::b"]}]},
+    {"name": "V2", "bases": [], "vftables": [{"offset": 0, "methods": ["V2::c", "V2::d"]}]},
+    {"name": "D", "bases": [("V1", 0, 8, 0), ("V2", 0, 8, 4)], "chd_flags": 0x02,
+     "vftables": [
+         {"offset": 0, "methods": ["D::a", "D::d"]},
+         {"offset": 16, "methods": ["D::b"]},
+         {"offset": 24, "methods": ["D::c"]}]},
+    {"name": "E", "bases": ["D"], "chd_flags": 0x02, "vftables": [
+        {"offset": 0, "methods": ["E::a", "E::d"]},
+        {"offset": 16, "methods": ["E::b"]},
+        {"offset": 24, "methods": ["E::c"]}]},
+    {"name": "B1", "bases": [], "vftables": [{"offset": 0, "methods": ["B1::a"]}]},
+    {"name": "M", "bases": [("B1", 16, -1, 0), ("V1", 0, 8, 0)], "chd_flags": 0x02,
+     "vftables": [
+         {"offset": 0, "methods": ["M::a", "M::m"]},
+         {"offset": 16, "methods": ["M::b"]},
+         {"offset": 24, "methods": ["M::c"]}]},
+]
+
 #: One base class reachable twice: ``D : L, R`` where both ``L`` and ``R``
 #: derive from ``Top`` (a diamond of non-virtual inheritance).  ``Top`` appears
 #: twice in the base class array of ``D`` -- at the offsets of its two

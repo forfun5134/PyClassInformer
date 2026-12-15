@@ -367,6 +367,56 @@ class TestADiamond(AnnotationBase):
         self.assertEqual(self.ann.hierarchy_text(d), "D: L, Top, R")
 
 
+class TestAVirtualBase(AnnotationBase):
+    """A class with two virtual bases, and no offset to tell them apart by.
+
+    ``D : virtual V1, virtual V2`` (``harness.VI_CLASSES``): MSVC writes
+    ``mdisp 0`` for a virtual base and keeps its displacement in the vbtable,
+    so ``D``'s array cannot say which of its three vftables is which.  Until
+    round 275 the comment, like every other surface, gave the second base's
+    vftable to the first one -- ``subobject: V1 at +0x18`` -- and named ``V1``
+    alone in the class's hierarchy.
+    """
+
+    classes = harness.VI_CLASSES
+
+    def texts(self):
+        return self.comments() + self.func_comments()
+
+    def test_each_subobject_names_the_base_that_owns_it(self):
+        self.ann.annotate(self.result)
+        texts = self.texts()
+        self.assertIn("[PyClassInformer] vftable of D (1 virtual method; "
+                      "D: V1, V2; subobject: V1 at +0x10)", texts)
+        self.assertIn("[PyClassInformer] vftable of D (1 virtual method; "
+                      "D: V1, V2; subobject: V2 at +0x18)", texts)
+        # ``M``'s virtual base *is* at +0x18; ``D``'s is not
+        for text in [t for t in texts if "vftable of D" in t]:
+            self.assertNotIn("subobject: V1 at +0x18", text)
+
+    def test_the_class_comment_lists_both_virtual_bases(self):
+        self.ann.annotate(self.result)
+        self.assertIn("[PyClassInformer] vftable of D (2 virtual methods; "
+                      "D: V1, V2)", self.texts())
+
+    def test_the_two_hops_are_documented_with_their_slot(self):
+        """``pdisp`` is the vbptr, ``vdisp`` the slot in the vbtable."""
+        self.ann.annotate(self.result)
+        texts = self.texts()
+        self.assertIn("[PyClassInformer] base class V1 of D (mdisp 0, pdisp 8, "
+                      "vdisp 0)", texts)
+        self.assertIn("[PyClassInformer] base class V2 of D (mdisp 0, pdisp 8, "
+                      "vdisp 4)", texts)
+
+    def test_a_plain_base_beside_a_virtual_one_keeps_its_own_offset(self):
+        self.ann.annotate(self.result)
+        texts = self.texts()
+        self.assertIn("[PyClassInformer] vftable of M (1 virtual method; "
+                      "M: B1, V1; subobject: B1 at +0x10)", texts)
+        self.assertIn("[PyClassInformer] vftable of M (1 virtual method; "
+                      "M: B1, V1; subobject: V1 at +0x18)", texts)
+
+
 def both_subobject_vftables(img):
     """Make a many-inheritance constructor reference both of its vftables.
 

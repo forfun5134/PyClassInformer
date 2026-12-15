@@ -561,14 +561,19 @@ The wording of a field is defined once (`msvc_rtti.pmd_text()`, `contained_text(
 surfaces cannot drift apart again.
 
 Virtual inheritance is the case where a base class subobject is shared by several
-vftables. Which vftable owns a hierarchy path is decided by the offsets of the
-locators of the class (`RTTIBaseClassArray.fix_offset()`, `fix_offset_final()`,
-`is_path_added()`), and that bookkeeping is kept **per class hierarchy
-descriptor** (`msvc_rtti.vi_offs_for()`): two vftables of one class share it, and
-another class - or another class that happens to have the same name - cannot
-influence it, no matter in which order the vftables are found in the scan. The
-offset logic itself has unit tests that build the descriptors directly, because
-the synthetic image builder does not model a virtual inheritance layout.
+vftables: its entry of the base class array carries no offset of its own (`mdisp`
+stays 0) but a vbtable hop (`pdisp`, the vbptr, and `vdisp`, the slot), so the
+array cannot tell the vftables of a class apart by offset. `fix_offset_final()`
+reads the answer from the array itself: the class's own vftable carries every
+virtual base of the object, and the n-th virtual base of the array keeps the
+n-th of the *last* vftables, which is where MSVC lays the virtual bases out;
+`is_path_added()` then keeps one copy of a path per offset. Nothing is
+remembered between the vftables of a class, so the order the scan finds them in
+cannot change the answer - until round 275 a per-class table did remember, and a
+class with two virtual bases lost the second one (it appeared on no surface at
+all) while the vftable of the second base was named after the first.
+`harness.VI_CLASSES` builds that layout, in the shape MSVC gives it on x64, so
+the image tests cover it as well as the unit tests of the offset logic.
 
 Two details keep the comments useful instead of noisy:
 

@@ -1,10 +1,10 @@
 """Unit tests of the hierarchy machinery of the parser.
 
-These use the parser's own objects without reading a database: the offset
+These use the parser's own objects without reading a database -- the offset
 classification of a base class path (``fix_offset`` / ``fix_offset_final`` /
-``is_path_added``) and the scope of the virtual inheritance state.  A virtual
-inheritance *image* is not built here - the synthetic image builder does not
-model one - so nothing below claims that a real MSVC layout was reproduced.
+``is_path_added``) -- and then the images ``harness`` builds: single, multiple,
+chained, diamond and (since round 275) virtual inheritance, where a virtual
+base has no offset of its own and is reached through the vbtable hop instead.
 """
 
 import os
@@ -59,6 +59,7 @@ class TestOffsetOfAPath(unittest.TestCase):
 
 
 class TestWhetherAPathBelongsToThisVftable(unittest.TestCase):
+    """``is_path_added``: is this path new at that offset of this vftable?"""
 
     def setUp(self):
         import pyclassinformer.msvc_rtti as msvc_rtti
@@ -67,119 +68,142 @@ class TestWhetherAPathBelongsToThisVftable(unittest.TestCase):
         self.bca.paths = {}
 
     def test_a_negative_offset_is_never_added(self):
-        self.assertFalse(self.bca.is_path_added([bcd("D")], -1, {}, col()))
+        self.assertFalse(self.bca.is_path_added([bcd("D")], -1, {}))
 
-    def test_without_virtual_inheritance_every_path_is_added(self):
-        self.assertTrue(self.bca.is_path_added([bcd("D")], 0, {}, col()))
+    def test_a_path_that_is_not_recorded_yet_is_added(self):
+        self.assertTrue(self.bca.is_path_added([bcd("D")], 0, {}))
 
-    def test_a_virtual_base_is_added_to_the_vftable_that_owns_its_offset(self):
-        recorded = {0: [bcd("D"), bcd("V")]}
-        self.assertTrue(self.bca.is_path_added(
-            [bcd("D"), bcd("V")], 0, recorded, col(offset=0)))
+    def test_a_path_recorded_at_its_offset_is_not_added_twice(self):
+        recorded = {0: [[bcd("D"), bcd("V")]]}
+        self.assertFalse(self.bca.is_path_added([bcd("D"), bcd("V")], 0, recorded))
 
-    def test_it_is_not_added_to_another_vftable(self):
-        recorded = {0: [bcd("D"), bcd("V")]}
-        # the same names, but the owner is another locator
-        self.assertFalse(self.bca.is_path_added(
-            [bcd("D"), bcd("V")], 0, recorded, col(offset=8)))
-        # the locator owns the offset, but the recorded path is another one
-        self.assertFalse(self.bca.is_path_added(
-            [bcd("D"), bcd("W")], 0, recorded, col(offset=0)))
+    def test_a_path_with_other_names_at_the_same_offset_is_added(self):
+        """Two virtual bases share the offset of the class's own vftable."""
+        recorded = {0: [[bcd("D"), bcd("V1")]]}
+        self.assertTrue(self.bca.is_path_added([bcd("D"), bcd("V2")], 0, recorded))
+
+
+class TestTheHopOfAVirtualBase(unittest.TestCase):
+    """``vi_hop``: which of the virtual bases of an array a path ends at."""
+
+    def setUp(self):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        self.bca = object.__new__(msvc_rtti.RTTIBaseClassArray)
+        self.hops = [bcd("V1", pdisp=8, ea=0x2000), bcd("V2", pdisp=8, vdisp=4, ea=0x3000)]
+        self.bases = [bcd("D", nb_cbs=2, ea=0x1000), bcd("B1", mdisp=16, ea=0x1800)] + self.hops
+        self.col = types.SimpleNamespace(offset=0, name="D", chd=types.SimpleNamespace(
+            bca=types.SimpleNamespace(bases=self.bases)))
+
+    def test_the_first_and_the_second_virtual_base_of_an_array(self):
+        self.assertEqual(self.bca.vi_hop(self.col, self.hops[0]), (0, 2))
+        self.assertEqual(self.bca.vi_hop(self.col, self.hops[1]), (1, 2))
+
+    def test_an_entry_the_path_copied_is_found_by_its_address(self):
+        """The walk hands out the entries of the array, but a copy is answered too."""
+        copy = bcd("V2", pdisp=8, vdisp=4, ea=0x3000)
+        self.assertIsNot(copy, self.hops[1])
+        self.assertEqual(self.bca.vi_hop(self.col, copy), (1, 2))
+
+    def test_an_array_without_a_virtual_base_has_no_hop(self):
+        col = types.SimpleNamespace(offset=0, name="D", chd=types.SimpleNamespace(
+            bca=types.SimpleNamespace(bases=[bcd("D"), bcd("B", mdisp=8)])))
+        self.assertEqual(self.bca.vi_hop(col, bcd("B", mdisp=8)), (0, 0))
+
+    def test_a_class_without_a_hierarchy_descriptor_has_no_hop_either(self):
+        col = types.SimpleNamespace(offset=0, name="D", chd=None)
+        self.assertEqual(self.bca.vi_hop(col, bcd("V", pdisp=8)), (0, 0))
 
 
 class TestTheFinalOffset(unittest.TestCase):
-    """``fix_offset_final`` decides which vftable a virtual base path joins."""
+    """``fix_offset_final``: which vftable a path with a virtual base joins.
+
+    The array of the class answers it: the class's own vftable carries every
+    virtual base of the object, and the n-th virtual base of the array has the
+    n-th of the *last* vftables, because MSVC lays the virtual bases out at the
+    end of the object.  Nothing here depends on a path that was processed
+    before this one.
+    """
 
     def setUp(self):
         import pyclassinformer.msvc_rtti as msvc_rtti
         self.bca = object.__new__(msvc_rtti.RTTIBaseClassArray)
         self.bca.bases = []
         self.bca.paths = {}
+        self.hop1 = bcd("V1", pdisp=8, ea=0x2000)
+        self.hop2 = bcd("V2", pdisp=8, vdisp=4, ea=0x3000)
+
+    def _col(self, offset, hops=(), plain=()):
+        """A locator whose class hierarchy lists ``hops`` virtual bases, in order."""
+        bases = [bcd("D", nb_cbs=len(hops), ea=0x1000)] + list(plain) + list(hops)
+        return types.SimpleNamespace(
+            offset=offset, name="D", chdea=0x5000,
+            chd=types.SimpleNamespace(bca=types.SimpleNamespace(bases=bases)))
 
     def test_a_single_vftable_is_unchanged(self):
-        path = [bcd("D"), bcd("V", pdisp=8)]
-        self.assertEqual(self.bca.fix_offset_final([0], path, 0, {}, col()), 0)
+        path = [bcd("D"), self.hop1]
+        self.assertEqual(
+            self.bca.fix_offset_final([0], path, 0, self._col(0, [self.hop1])), 0)
 
     def test_a_path_without_a_virtual_base_is_unchanged(self):
         path = [bcd("D"), bcd("B", mdisp=8)]
-        self.assertEqual(self.bca.fix_offset_final([0, 8], path, 8, {}, col(8)), 8)
+        self.assertEqual(self.bca.fix_offset_final([0, 8], path, 8, self._col(8)), 8)
 
-    def test_the_owner_keeps_its_offset(self):
-        path = [bcd("D"), bcd("V", pdisp=8)]
-        recorded = {8: [bcd("D"), bcd("V")]}
+    def test_the_class_vftable_carries_every_virtual_base(self):
+        """``D : virtual V1, virtual V2``: both are part of ``D``'s hierarchy."""
+        hops = [self.hop1, self.hop2]
+        for hop in hops:
+            self.assertEqual(
+                self.bca.fix_offset_final([0, 16, 24], [bcd("D"), hop], 0,
+                                          self._col(0, hops)), 0)
+
+    def test_each_virtual_base_has_the_vftable_of_its_own_subobject(self):
+        hops = [self.hop1, self.hop2]
         self.assertEqual(
-            self.bca.fix_offset_final([0, 8], path, 0, recorded, col(offset=8)), 8)
-
-    def test_a_new_path_takes_the_offset_of_this_vftable_and_is_recorded(self):
-        path = [bcd("D"), bcd("V", pdisp=8)]
-        recorded = {}
-        offset = self.bca.fix_offset_final([0, 8], path, 0, recorded, col(offset=0))
-        self.assertEqual(offset, 0)
-        self.assertEqual(list(recorded), [0])
-        self.assertIs(recorded[0], path)
-
-    def test_a_path_that_another_vftable_already_has_is_skipped(self):
-        path = [bcd("D"), bcd("V", pdisp=8)]
-        recorded = {0: [bcd("D"), bcd("V")]}
-        # the paths have the same names, and this locator's offset is not one
-        # of the offsets of the class: the path belongs to the other vftable
+            self.bca.fix_offset_final([0, 16, 24], [bcd("D"), self.hop1], 0,
+                                      self._col(16, hops)), 16)
         self.assertEqual(
-            self.bca.fix_offset_final([0, 8], path, 16, recorded, col(offset=16)), -1)
-        self.assertEqual(list(recorded), [0])
+            self.bca.fix_offset_final([0, 16, 24], [bcd("D"), self.hop2], 0,
+                                      self._col(24, hops)), 24)
 
-    def test_a_path_needed_by_both_vftables_is_not_skipped(self):
-        """A path whose own offset is one of the offsets of the class is kept by
-        the second vftable as well.
+    def test_one_virtual_base_does_not_take_the_vftable_of_the_other(self):
+        hops = [self.hop1, self.hop2]
+        self.assertEqual(
+            self.bca.fix_offset_final([0, 16, 24], [bcd("D"), self.hop1], 0,
+                                      self._col(24, hops)), -1)
+        self.assertEqual(
+            self.bca.fix_offset_final([0, 16, 24], [bcd("D"), self.hop2], 0,
+                                      self._col(16, hops)), -1)
 
-        ``D (0,-1,0) -> V (0,4,4)`` starts at offset 0, but the locator that
-        carries it sits at offset 8 (the virtual base is only reachable through
-        the vbtable), so the path has to be recorded for both.
-        """
-        path = [bcd("D"), bcd("V", pdisp=8)]
-        recorded = {0: [bcd("D"), bcd("V")]}
-        offset = self.bca.fix_offset_final([0, 8], path, 0, recorded, col(offset=8))
-        self.assertEqual(offset, 8)
-        self.assertEqual(sorted(recorded), [0, 8])
+    def test_a_plain_base_before_the_virtual_one_keeps_the_middle_vftable(self):
+        """``M : B1, virtual V1``: ``B1`` is not a hop, so the hop is the last."""
+        path = [bcd("M"), self.hop1]
+        plain = [bcd("B1", mdisp=16)]
+        self.assertEqual(
+            self.bca.fix_offset_final([0, 16, 24], path, 0, self._col(24, [self.hop1], plain)), 24)
+        self.assertEqual(
+            self.bca.fix_offset_final([0, 16, 24], path, 0, self._col(16, [self.hop1], plain)), -1)
 
+    def test_more_hops_than_vftables_leave_the_earlier_bases_with_the_class(self):
+        """The vftables there are go to the virtual bases at the end of the object."""
+        hops = [self.hop1, self.hop2]
+        self.assertEqual(
+            self.bca.fix_offset_final([0, 16], [bcd("D"), self.hop2], 0,
+                                      self._col(16, hops)), 16)
+        self.assertEqual(
+            self.bca.fix_offset_final([0, 16], [bcd("D"), self.hop1], 0,
+                                      self._col(16, hops)), -1)
+        self.assertEqual(
+            self.bca.fix_offset_final([0, 16], [bcd("D"), self.hop1], 0,
+                                      self._col(0, hops)), 0)
 
-class TestVirtualInheritanceState(unittest.TestCase):
-    """The state is per class hierarchy, not per scan order."""
-
-    def test_the_vftables_of_one_class_share_it(self):
-        import pyclassinformer.msvc_rtti as msvc_rtti
-        state = {}
-        first = msvc_rtti.vi_offs_for(state, col(offset=0, chdea=0x5000))
-        second = msvc_rtti.vi_offs_for(state, col(offset=8, chdea=0x5000))
-        self.assertIs(first, second)
-        first[0] = [bcd("D")]
-        self.assertEqual(second, {0: [bcd("D")]})
-
-    def test_another_class_does_not_interfere(self):
-        """Another class may sit between the two vftables of a class."""
-        import pyclassinformer.msvc_rtti as msvc_rtti
-        state = {}
-        a1 = msvc_rtti.vi_offs_for(state, col(offset=0, chdea=0x5000))
-        b1 = msvc_rtti.vi_offs_for(state, col(offset=0, chdea=0x6000))
-        a2 = msvc_rtti.vi_offs_for(state, col(offset=8, chdea=0x5000))
-        self.assertIsNot(a1, b1)
-        self.assertIs(a1, a2)
-        a1[8] = [bcd("D")]
-        self.assertEqual(b1, {})
-        self.assertEqual(a2, {8: [bcd("D")]})
-
-    def test_two_classes_with_the_same_name_are_kept_apart(self):
-        import pyclassinformer.msvc_rtti as msvc_rtti
-        state = {}
-        first = msvc_rtti.vi_offs_for(state, col(name="Same", chdea=0x5000))
-        second = msvc_rtti.vi_offs_for(state, col(name="Same", chdea=0x6000))
-        self.assertIsNot(first, second)
-
-    def test_a_class_without_a_hierarchy_descriptor_has_its_own_state(self):
-        import pyclassinformer.msvc_rtti as msvc_rtti
-        import ida_idaapi
-        state = {}
-        self.assertIs(msvc_rtti.vi_offs_for(state, col(chdea=ida_idaapi.BADADDR)),
-                      msvc_rtti.vi_offs_for(state, col(chdea=ida_idaapi.BADADDR)))
+    def test_the_answer_does_not_depend_on_what_was_processed_before(self):
+        """The order the vftables are scanned in cannot change the answer."""
+        hops = [self.hop1, self.hop2]
+        path = [bcd("D"), self.hop2]
+        first = self.bca.fix_offset_final([0, 16, 24], path, 0, self._col(24, hops))
+        again = self.bca.fix_offset_final([0, 16, 24], path, 0, self._col(24, hops))
+        self.assertEqual(first, 24)
+        self.assertEqual(again, 24)
 
 
 class TestHierarchyOrder(unittest.TestCase):
@@ -211,7 +235,7 @@ class TestHierarchyOrder(unittest.TestCase):
     def test_the_offset_of_the_vftable_is_used_when_none_is_given(self):
         """``get_paths_by_offset()`` with no argument reads the vftable's own offset.
 
-        ``offset=None`` is the default every renderer uses (``msvc_rtti.py:1629``,
+        ``offset=None`` is the default every renderer uses (``msvc_rtti.py:1622``,
         and ``pci_annotate``'s ``subobject_name()`` relies on it); every test of
         the walk above passes an offset explicitly, so the line that fills the
         default in had never run.  Round 265 found it among §10's half-taken
@@ -229,7 +253,7 @@ class TestHierarchyOrder(unittest.TestCase):
         """``get_owner_name()`` without the parse result answers this vftable's name.
 
         ``vftables=None`` is what ``pci_port`` passes when it has one row and
-        not a database (``msvc_rtti.py:1645``); the other half of the branch had
+        not a database (``msvc_rtti.py:1638``); the other half of the branch had
         never run, so the answer for a caller without the parse was untested
         (round 265).
         """
@@ -395,6 +419,122 @@ class TestABaseReachableTwice(unittest.TestCase):
         names = [bcd.name for bcd in self.primary.bases]
         self.assertEqual(names, ["D", "L", "Top", "R", "Top"])
         self.assertEqual(self.primary.nb_bases, 5)
+
+
+class TestAVirtualBase(unittest.TestCase):
+    """``D : virtual V1, virtual V2``: a class that shares two virtual bases.
+
+    In MSVC's x64 layout the two hops of ``D``'s array read ``mdisp 0, pdisp 8``
+    with ``vdisp`` 0 and 4: a virtual base has no offset of its own (the
+    displacement lives in the vbtable the vbptr at +0x8 points at), so the
+    array cannot say by offset which vftable is which.  Until round 275 the
+    parser decided it by the order it scanned the vftables in: the first path
+    it met was handed to every vftable of the class after the first, so ``D``
+    listed ``D: V1`` on every surface, the vftable at +0x18 was named ``V1``,
+    and ``V2`` -- an entry of the array -- appeared nowhere at all.  The array
+    is read now: the class's own vftable carries every virtual base, and the
+    n-th hop has the n-th of the last vftables, which is where MSVC lays the
+    virtual bases out (``harness.VI_CLASSES``).
+    """
+
+    def setUp(self):
+        self.img, self.expected = harness.build(harness.VI_CLASSES, x64=True)
+        self.result = harness.quiet(harness.parse, self.img)
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        import pyclassinformer.pci_annotate as pci_annotate
+        import pyclassinformer.pci_report as pci_report
+        self.msvc_rtti = msvc_rtti
+        self.ann = pci_annotate
+        self.report = pci_report
+
+    def rows(self, name):
+        """The locators of ``name``, in offset order."""
+        return sorted([col for col in self.result.values() if col.name == name],
+                      key=lambda col: col.offset)
+
+    def test_the_class_holds_a_path_for_every_virtual_base(self):
+        primary = self.rows("D")[0]
+        self.assertEqual(sorted(primary.paths), [0])
+        self.assertEqual([[bcd.name for bcd in path] for path in primary.paths[0]],
+                         [["D", "V1"], ["D", "V2"]])
+        self.assertEqual(primary.get_hierarchy_order(),
+                         "D (0,-1,0) -> V1 (0,8,0), D (0,-1,0) -> V2 (0,8,4)")
+
+    def test_each_virtual_base_has_the_vftable_of_its_own_subobject(self):
+        first, second, third = self.rows("D")
+        self.assertEqual((first.offset, second.offset, third.offset), (0, 0x10, 0x18))
+        self.assertEqual(first.get_owner_name(self.result), "D")
+        self.assertEqual(second.get_owner_name(self.result), "V1")
+        self.assertEqual(third.get_owner_name(self.result), "V2")
+
+    def test_the_dump_names_the_base_of_each_subobject(self):
+        text = self.msvc_rtti.rtti_parser.render(self.result)
+        self.assertIn("vftable 0x{:x} (D +0x10, vftable of V1)".format(
+            [vtable for vtable, col in self.result.items()
+             if col.name == "D" and col.offset == 0x10][0]), text)
+        self.assertIn("vftable 0x{:x} (D +0x18, vftable of V2)".format(
+            [vtable for vtable, col in self.result.items()
+             if col.name == "D" and col.offset == 0x18][0]), text)
+        # ...and the class's own line lists both paths, not just the first
+        self.assertIn("hierarchy: D (0,-1,0) -> V1 (0,8,0), D (0,-1,0) -> V2 (0,8,4)",
+                      text)
+
+    def test_no_vftable_of_the_class_is_left_without_a_hierarchy(self):
+        for col in self.rows("D") + self.rows("E") + self.rows("M"):
+            self.assertTrue(col.get_paths_by_offset(), hex(col.offset))
+            self.assertTrue(self.report.hierarchy_summary(col, self.result), col.offset)
+
+    def test_a_hop_at_the_end_of_a_longer_chain(self):
+        """``E : D``: the chain is ``E (0,-1,0) -> D (0,-1,0) -> V (0,8,4)``."""
+        primary, first, second = self.rows("E")
+        self.assertEqual(primary.get_hierarchy_order(),
+                         "E (0,-1,0) -> D (0,-1,0) -> V1 (0,8,0), "
+                         "E (0,-1,0) -> D (0,-1,0) -> V2 (0,8,4)")
+        self.assertEqual(self.report.hierarchy_summary(primary, self.result),
+                         "E: D, V1, V2")
+        self.assertEqual(first.get_owner_name(self.result), "V1")
+        self.assertEqual(second.get_owner_name(self.result), "V2")
+
+    def test_a_plain_base_keeps_the_vftable_between_the_two(self):
+        """``M : B1, virtual V1``: ``B1`` at +0x10, the virtual base at +0x18."""
+        primary, plain, virtual = self.rows("M")
+        self.assertEqual(self.report.hierarchy_summary(primary, self.result), "M: V1")
+        self.assertEqual(plain.get_owner_name(self.result), "B1")
+        self.assertEqual(self.ann.subobject_name(plain), "B1 at +0x10")
+        self.assertEqual(virtual.get_owner_name(self.result), "V1")
+        self.assertEqual(self.ann.subobject_name(virtual), "V1 at +0x18")
+
+    def test_the_json_files_both_paths_of_the_class(self):
+        primary = self.rows("D")[0]
+        vtable = [ea for ea, col in self.result.items() if col is primary][0]
+        d = self.report.vftable_to_dict(primary, vtable, self.result)
+        self.assertEqual(d["owner"], "D")
+        self.assertEqual([[bcd["class"] for bcd in path] for path in d["hierarchy"]],
+                         [["D", "V1"], ["D", "V2"]])
+        # the class's whole hierarchy, which is what the port file reads
+        every = [(item["offset"], item["path"]) for item in d["all_hierarchy_paths"]]
+        self.assertIn((0, ["D", "V1"]), every)
+        self.assertIn((0, ["D", "V2"]), every)
+
+    def test_the_tree_puts_each_vftable_under_the_class_that_owns_it(self):
+        import pyclassinformer.mc_tree as mc_tree
+        import pyclassinformer.method_classifier as method_classifier
+        paths = method_classifier.get_base_classes(self.result)
+        tree = mc_tree.show_mc_tree_t(self.result, paths)
+        names = [name for folder, name in tree.dirspec.inodes if name.startswith("vtable__D")]
+        self.assertIn("vtable__D for V1 (+0x10)", names)
+        self.assertIn("vtable__D for V2 (+0x18)", names)
+
+    def test_the_fixture_writes_the_hop_of_a_real_msvc_layout(self):
+        """The numbers above come from the image, not from the test."""
+        info = self.expected["classes"]["D"]
+        bcds = [self.img.img.read_uint(ea + 8, 4) for ea in info["bcds"]]
+        pdisp = [self.img.img.read_uint(ea + 12, 4) for ea in info["bcds"]]
+        vdisp = [self.img.img.read_uint(ea + 16, 4) for ea in info["bcds"]]
+        # a virtual base has no offset of its own, and the array keeps its hop
+        self.assertEqual(bcds, [0, 0, 0])
+        self.assertEqual(pdisp, [0xFFFFFFFF, 8, 8])
+        self.assertEqual(vdisp, [0, 0, 4])
 
 
 if __name__ == "__main__":
