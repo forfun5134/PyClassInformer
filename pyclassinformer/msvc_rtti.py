@@ -1241,8 +1241,26 @@ class RTTIBaseClassArray(RTTIStruc):
         # for other cases such as SI and MI with a single vftable
         return sorted(col_offs)[0] if col_offs else curr_off
 
+    def virtual_bases(self, col):
+        """The entries of the base class array that are virtual bases, in order."""
+        bca = getattr(getattr(col, "chd", None), "bca", None)
+        return [entry for entry in (getattr(bca, "bases", None) or [])
+                if getattr(entry, "pdisp", -1) >= 0]
+
+    def vi_index(self, col, entry):
+        """The place of ``entry`` among the virtual bases of the array, or None."""
+        for index, known in enumerate(self.virtual_bases(col)):
+            # a path holds the entries of this array, so the instance is enough;
+            # the address is compared too for a path built from another array
+            if known is entry:
+                return index
+            address = getattr(entry, "ea", None)
+            if address is not None and address == getattr(known, "ea", None):
+                return index
+        return None
+
     def vi_hop(self, col, path):
-        """``(n, k)``: the virtual base of ``path`` is the n-th of the ``k``.
+        """``(n, k)``: the *deepest* virtual base of ``path`` is the n-th of the ``k``.
 
         MSVC lays the virtual bases out at the end of the object, in the order
         the base class array lists them, and each of them carries ``pdisp >= 0``
@@ -1253,22 +1271,64 @@ class RTTIBaseClassArray(RTTIStruc):
         ``D : virtual V1, virtual V2`` ends at ``P`` -- a plain entry, whose
         ``mdisp`` is ``V2``'s offset -- and the subobject that reaches the
         vbtable is ``V2``, the deepest hop of the path.
+
+        A path can cross more than one hop (``vi_hop_positions()``); this answers
+        for the deepest, which is the one the path ends in.
         """
-        bca = getattr(getattr(col, "chd", None), "bca", None)
-        hops = [entry for entry in (getattr(bca, "bases", None) or [])
-                if getattr(entry, "pdisp", -1) >= 0]
+        hops = self.virtual_bases(col)
         target = None
         for entry in path:
             if getattr(entry, "pdisp", -1) >= 0:
                 target = entry
-        for index, entry in enumerate(hops):
-            # a path holds the entries of this array, so the instance is enough;
-            # the address is compared too for a path built from another array
-            if entry is target or (target is not None
-                                   and getattr(entry, "ea", None) is not None
-                                   and getattr(entry, "ea", None) == getattr(target, "ea", None)):
-                return index, len(hops)
-        return 0, len(hops)
+        index = self.vi_index(col, target) if target is not None else None
+        return (index if index is not None else 0), len(hops)
+
+    def vi_hop_positions(self, col, path):
+        """``[(n, position)]``: every virtual base of the array the path crosses.
+
+        ``n`` is the place of the hop among the virtual bases of the array, which
+        is what ``vi_offsets()`` answers for, and ``position`` its place in the
+        path.  One path can cross two hops: ``V2 : virtual W`` inside
+        ``D : virtual V2`` lists ``[D, V2, W]``, and the vftables of both ``V2``
+        -- the subobject the path enters -- and ``W`` -- the subobject it ends in
+        -- are on it.  Round 279: only the deepest hop was asked, so ``V2``'s row
+        kept no path at all, was filed under the class and the parser warned that
+        it was dispatching paths it could not place.
+        """
+        answer = []
+        for position, entry in enumerate(path):
+            if getattr(entry, "pdisp", -1) < 0:
+                continue
+            index = self.vi_index(col, entry)
+            if index is not None:
+                answer.append((index, position))
+        return answer
+
+    def hop_contents(self, col, entry):
+        """The entries of the array under ``entry``: the next ``nb_cbs`` ones.
+
+        The base class array is depth first, so the bases of an entry follow it.
+        """
+        bca = getattr(getattr(col, "chd", None), "bca", None)
+        bases = list(getattr(bca, "bases", None) or [])
+        for position, known in enumerate(bases):
+            if known is entry:
+                return bases[position + 1:
+                              position + 1 + (getattr(entry, "nb_cbs", 0) or 0)]
+        return []
+
+    def vi_starts_with_a_base_of_its_own(self, col, entry):
+        """Whether a plain base of the hop starts the hop's own subobject.
+
+        ``V2 : A, B`` in ``D : virtual V2``: ``A`` sits where ``V2``'s subobject
+        starts and states that offset itself, so the vftable there is ``A``'s and
+        only the paths that end in ``A`` are its (round 277).  A hop with no
+        plain base under it starts with itself -- its own vftable, or nothing at
+        all -- and then the vftables of the bases inside it are all on the paths
+        that cross it (rounds 276, 279).
+        """
+        return any(getattr(below, "pdisp", -1) < 0
+                   for below in self.hop_contents(col, entry))
 
     def vi_offsets(self, col, col_offs):
         """The offset of each virtual base's own vftable, in the array's order.
@@ -1303,12 +1363,12 @@ class RTTIBaseClassArray(RTTIStruc):
                 if mdisp in offsets and mdisp > 0:
                     claimed.add(mdisp)
         answer = []
-        for position, entry in enumerate(bases):
+        for entry in bases:
             if getattr(entry, "pdisp", -1) < 0:
                 continue
             #: the entries under this hop are the next ``nb_cbs`` of the array,
             #: which is depth first
-            below = bases[position + 1:position + 1 + (getattr(entry, "nb_cbs", 0) or 0)]
+            below = self.hop_contents(col, entry)
             inner = [getattr(item, "mdisp", 0) for item in below
                      if getattr(item, "pdisp", -1) < 0]
             if inner:
@@ -1404,9 +1464,22 @@ class RTTIBaseClassArray(RTTIStruc):
                 spot = leaf.mdisp
             else:
                 spot = spots[hop] if hop < len(spots) else None
-        else:
-            spot = spots[hop] if hop < len(spots) else None
-        if spot is not None and col.offset == spot:
+            if spot is not None and col.offset == spot:
+                return col.offset
+            return -1
+
+        #: a path that ends on a virtual base is carried by the vftable of every
+        #: hop it crosses, not only by the one it ends in: ``V2 : virtual W``
+        #: inside ``D : virtual V2`` states one path, ``[D, V2, W]``, and the
+        #: vftables of both hops are on it (round 279).  A hop that starts with a
+        #: plain base of its own hands the vftable at its offset to that base,
+        #: which states the offset itself, so such a hop carries only the paths
+        #: that end in it (round 277)
+        for index, position in self.vi_hop_positions(col, curr_path):
+            if index >= len(spots) or spots[index] != col.offset:
+                continue
+            if self.vi_starts_with_a_base_of_its_own(col, curr_path[position]):
+                continue
             return col.offset
 
         # any other vftable does not carry this path.  Until round 275 the

@@ -1622,7 +1622,7 @@ class TestTextLayout(unittest.TestCase):
         """Verbose mode prints each of its three blocks only when it has one.
 
         Every fixture the suite builds has a virtual method and a constructor,
-        so the two conditions at ``msvc_rtti.py:2296`` and ``:2303`` had only
+        so the two conditions at ``msvc_rtti.py:2369`` and ``:2303`` had only
         ever been true, and a verbose dump that printed an empty list for a
         vftable with nothing in it would have passed the suite.  Round 265
         found them in §10's half-taken branches, where the section had argued
@@ -1639,7 +1639,7 @@ class TestTextLayout(unittest.TestCase):
         """``render()`` of a parse that found nothing: no text, and no line.
 
         ``show()`` writes what ``render()`` answered only when there is
-        something (``msvc_rtti.py:2328``); that other half had never run,
+        something (``msvc_rtti.py:2401``); that other half had never run,
         because every test that renders hands it a parse that found a class.
         """
         self.assertEqual("", self.msvc_rtti.rtti_parser.render({}))

@@ -463,3 +463,22 @@ VI_EMPTY_BASE_CLASSES = [
         {"offset": 0, "methods": ["D::d"]},
         {"offset": 24, "methods": ["D::b"]}]},
 ]
+
+#: A virtual base **inside** a virtual base: ``V2 : virtual W`` in
+#: ``D : virtual V2``.  ``V2``'s subobject starts at ``+0x10`` and holds its own
+#: vftable there, its vbtable at ``+0x18`` and ``W`` at ``+0x20``, so the object
+#: has three vftables and the array has two hops -- one for ``V2``, one for ``W``
+#: -- and the single path ``[D, V2, W]`` crosses both of them.  Round 279: the
+#: parser asked only the *deepest* hop of a path where its vftable was, so
+#: ``V2``'s row kept no path at all, was filed under ``D`` and the parser warned
+#: that it was dispatching paths it could not place.
+VI_NESTED_CLASSES = [
+    {"name": "W", "bases": [], "vftables": [{"offset": 0, "methods": ["W::w"]}]},
+    {"name": "V2", "bases": [("W", 0, 8, 0, 16)], "chd_flags": 0x02, "vftables": [
+        {"offset": 0, "methods": ["V2::v2"]},
+        {"offset": 16, "methods": ["V2::w"]}]},
+    {"name": "D", "bases": [("V2", 0, 8, 0, 16)], "chd_flags": 0x02, "vftables": [
+        {"offset": 0, "methods": ["D::d"]},
+        {"offset": 16, "methods": ["D::v2"]},
+        {"offset": 32, "methods": ["D::w"]}]},
+]

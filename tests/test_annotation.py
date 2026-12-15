@@ -1389,6 +1389,39 @@ class TestTheNamesItCouldNotRead(unittest.TestCase):
                 col_offs=[0, 16], paths={0: [path]})))
         self.assertEqual(pci_annotate._subobject_owner(path, 24, broken), "V2")
 
+    def test_a_hop_table_without_the_hop_list_answers_the_deepest_hop(self):
+        """``_subobject_owner()``: the reading before round 279 is still there.
+
+        The comment is also written for a descriptor whose hop table is the one
+        place of the deepest hop -- the answer every surface gave before
+        ``vi_hop_positions()`` existed -- and that descriptor names the
+        virtual base rather than losing the comment.
+        """
+        import types
+        import pyclassinformer.pci_annotate as pci_annotate
+
+        def bcd(name, mdisp=0, pdisp=-1):
+            return types.SimpleNamespace(name=name, mdisp=mdisp, pdisp=pdisp)
+
+        path = [bcd("D"), bcd("V2", pdisp=8), bcd("A", mdisp=24)]
+        bca = types.SimpleNamespace(
+            col_offs=[0, 24], paths={0: [path]},
+            vi_offsets=lambda col, col_offs: [24],
+            vi_hop=lambda col, p: (0, 1))
+        locator = types.SimpleNamespace(
+            name="D", offset=24, chd=types.SimpleNamespace(bca=bca))
+        # the base inside the virtual base states the offset, so the deepest
+        # entry is `A`: the answer has to come from the hop, not from the leaf
+        self.assertEqual(pci_annotate._subobject_owner(path, 24, locator), "V2")
+        # and a hop list that raises is the same table read one way further
+        raising = types.SimpleNamespace(
+            col_offs=[0, 24], paths={0: [path]},
+            vi_offsets=lambda col, col_offs: [24],
+            vi_hop=lambda col, p: (0, 1),
+            vi_hop_positions=lambda col, p: (_ for _ in ()).throw(ValueError("no")))
+        locator.chd.bca = raising
+        self.assertEqual(pci_annotate._subobject_owner(path, 24, locator), "V2")
+
     def test_a_base_inside_a_virtual_base_at_a_later_offset_keeps_its_name(self):
         """``V2 : A, B``: ``V2``'s own vftable is ``A``'s; ``B``'s is its own.
 

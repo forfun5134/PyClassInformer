@@ -168,17 +168,40 @@ def _subobject_owner(path, offset, col=None):
     virtual = [position for position, bcd in enumerate(path)
                if getattr(bcd, "pdisp", -1) >= 0]
     if virtual and col is not None:
-        #: where each virtual base's own vftable is, from the array itself
+        #: where each virtual base's own vftable is, from the array itself --
+        #: and, separately, which hops the path crosses: two readings, so one of
+        #: them failing does not take the other with it
+        bca = None
+        spots, crosses = [], []
         try:
             bca = col.chd.bca
             offsets = (getattr(bca, "col_offs", None)
                        or sorted(getattr(col, "paths", None) or {}))
             spots = bca.vi_offsets(col, offsets)
-            index, count = bca.vi_hop(col, path)
         except Exception:
-            spots, index, count = [], 0, 0
-        if count and index < len(spots) and spots[index] == offset:
-            return path[virtual[-1]].name
+            pass
+        hops_of = getattr(bca, "vi_hop_positions", None)
+        if hops_of is not None:
+            try:
+                crosses = hops_of(col, path)
+            except Exception:
+                crosses = []
+        #: a virtual base inside a virtual base puts two hops on one path, so
+        #: the vftable is the one of the deepest hop that sits at the offset
+        #: (round 279)
+        owner = None
+        for index, position in crosses:
+            if index < len(spots) and spots[index] == offset:
+                owner = position
+        if owner is not None:
+            return path[owner].name
+        if not crosses:
+            try:
+                index, count = bca.vi_hop(col, path)
+            except Exception:
+                index, count = 0, 0
+            if count and index < len(spots) and spots[index] == offset:
+                return path[virtual[-1]].name
     for bcd in path[1:]:
         if getattr(bcd, "mdisp", None) == offset:
             return bcd.name

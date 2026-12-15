@@ -75,6 +75,9 @@ SILENT = {
     ("msvc_rtti.py", "rtti_parser.get_refeas"): (1, FALLBACK),
     ("msvc_rtti.py", "rtti_parser.prepare"): (1, FALLBACK),
     ("msvc_rtti.py", "rva"): (1, FALLBACK),
+    # the hop table is a reading of the array: one that cannot be read leaves
+    # the comment to the entries themselves (round 279)
+    ("pci_annotate.py", "_subobject_owner"): (1, FALLBACK),
     ("pci_annotate.py", "comment_vftable"): (1, COSMETIC),
     ("pci_annotate.py", "in_a_function"): (1, FALLBACK),
     ("pci_annotate.py", "subobject_name"): (1, COSMETIC),

@@ -762,6 +762,22 @@ class utils(object):
         for position, bcd in enumerate(path):
             if getattr(bcd, "pdisp", -1) >= 0:
                 deepest = position
+        #: every hop the path crosses can own the vftable at ``offset`` -- a
+        #: virtual base inside a virtual base puts two of them on one path
+        #: (round 279) -- so the *deepest* of those that sit there is the one
+        #: whose subobject the vftable starts
+        hops_of = getattr(bca, "vi_hop_positions", None)
+        if hops_of is not None:
+            try:
+                crosses = hops_of(col, path)
+            except Exception:
+                crosses = []
+            owner = None
+            for index, position in crosses:
+                if index < len(spots) and spots[index] == offset:
+                    owner = position
+            if owner is not None:
+                return owner
         hop_of = getattr(bca, "vi_hop", None)
         if deepest is not None and hop_of is not None:
             index, count = hop_of(col, path)
