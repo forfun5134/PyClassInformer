@@ -127,6 +127,66 @@ class TestTheHopOfAVirtualBase(unittest.TestCase):
         self.assertEqual(self.bca.vi_hop(col, [bcd("V", pdisp=8)]), (0, 0))
 
 
+class TestTheHopsAPathCrosses(unittest.TestCase):
+    """``vi_hop_positions``: every virtual base of an array a path passes through.
+
+    One path can cross two hops: ``V2 : virtual W`` inside ``D : virtual V2``
+    lists ``[D, V2, W]``, and the vftables of both ``V2`` (as the subobject the
+    path enters) and ``W`` (the subobject it ends in) are on it.  Round 279: only
+    the *deepest* hop was asked where its vftable was, so ``V2``'s row kept no
+    path at all, was filed under the class and the parser warned that it was
+    dispatching paths it could not place.
+    """
+
+    def setUp(self):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        self.bca = object.__new__(msvc_rtti.RTTIBaseClassArray)
+        self.bca.paths = {}
+        self.hop_v2 = bcd("V2", pdisp=8, nb_cbs=1, ea=0x2000)
+        self.hop_w = bcd("W", mdisp=16, pdisp=8, ea=0x3000)
+        self.bases = [bcd("D", nb_cbs=2, ea=0x1000), self.hop_v2, self.hop_w]
+        self.bca.bases = self.bases
+        self.col = types.SimpleNamespace(offset=0, name="D", chd=types.SimpleNamespace(
+            bca=types.SimpleNamespace(bases=self.bases)))
+
+    def test_both_hops_of_a_path_are_reported(self):
+        self.assertEqual(
+            self.bca.vi_hop_positions(self.col, [self.bases[0], self.hop_v2, self.hop_w]),
+            [(0, 1), (1, 2)])
+
+    def test_a_path_that_ends_on_its_hop(self):
+        self.assertEqual(self.bca.vi_hop_positions(self.col, [self.bases[0], self.hop_v2]),
+                         [(0, 1)])
+
+    def test_a_path_without_a_virtual_base_crosses_none(self):
+        self.assertEqual(
+            self.bca.vi_hop_positions(self.col, [bcd("D"), bcd("B", mdisp=8)]), [])
+
+    def test_a_hop_copied_out_of_the_array_is_found_by_its_address(self):
+        copy = bcd("V2", pdisp=8, nb_cbs=1, ea=0x2000)
+        self.assertIsNot(copy, self.hop_v2)
+        self.assertEqual(
+            self.bca.vi_hop_positions(self.col, [self.bases[0], copy, self.hop_w]),
+            [(0, 1), (1, 2)])
+
+    def test_the_deepest_hop_is_still_what_vi_hop_answers(self):
+        self.assertEqual(
+            self.bca.vi_hop(self.col, [self.bases[0], self.hop_v2, self.hop_w]), (1, 2))
+
+    def test_an_entry_the_array_does_not_hold_is_not_a_hop_of_it(self):
+        """``hop_contents()``, and a hop descriptor of another array.
+
+        A path built from another array is compared by address, and one that is
+        nowhere in this array is no hop of it -- it is left out of the list
+        rather than answered for a position the array does not have.
+        """
+        self.assertEqual(self.bca.hop_contents(self.col, self.hop_v2), [self.hop_w])
+        stranger = bcd("X", pdisp=8, ea=0x9000)
+        self.assertEqual(self.bca.hop_contents(self.col, stranger), [])
+        self.assertEqual(
+            self.bca.vi_hop_positions(self.col, [self.bases[0], stranger]), [])
+
+
 class TestTheFinalOffset(unittest.TestCase):
     """``fix_offset_final``: which vftable a path with a virtual base joins.
 
@@ -263,6 +323,64 @@ class TestTheFinalOffset(unittest.TestCase):
         self.assertEqual(again, 24)
 
 
+class TestAPathThatCrossesTwoHops(unittest.TestCase):
+    """``fix_offset_final`` where a virtual base sits inside a virtual base.
+
+    ``V2 : virtual W`` in ``D : virtual V2``: the array lists ``[D, V2, W]``, two
+    hops and one path, and the object has a vftable at each of ``+0x10``
+    (``V2``'s own, where its subobject starts) and ``+0x20`` (``W``'s).  Round
+    279: the path was offered to the vftable of the deepest hop only, so ``V2``'s
+    row kept no path and the parser warned that it was dispatching paths it could
+    not place.
+    """
+
+    def setUp(self):
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        self.bca = object.__new__(msvc_rtti.RTTIBaseClassArray)
+        self.bca.paths = {}
+        self.hop_v2 = bcd("V2", pdisp=8, nb_cbs=1, ea=0x2000)
+        self.hop_w = bcd("W", mdisp=16, pdisp=8, ea=0x3000)
+        self.bases = [bcd("D", nb_cbs=2, ea=0x1000), self.hop_v2, self.hop_w]
+        self.path = list(self.bases)
+
+    def _col(self, offset):
+        return types.SimpleNamespace(
+            offset=offset, name="D", chdea=0x5000,
+            chd=types.SimpleNamespace(bca=types.SimpleNamespace(bases=self.bases)))
+
+    def test_the_vftable_of_the_hop_the_path_enters_carries_it(self):
+        self.assertEqual(
+            self.bca.fix_offset_final([0, 16, 32], self.path, 0, self._col(16)), 16)
+
+    def test_the_vftable_of_the_hop_the_path_ends_in_carries_it(self):
+        self.assertEqual(
+            self.bca.fix_offset_final([0, 16, 32], self.path, 0, self._col(32)), 32)
+
+    def test_no_other_vftable_of_the_class_carries_it(self):
+        self.assertEqual(
+            self.bca.fix_offset_final([0, 16, 32], self.path, 0, self._col(24)), -1)
+
+    def test_a_hop_that_starts_with_a_base_of_its_own_keeps_none_of_them(self):
+        """``V2 : A, virtual W``: the vftable at ``V2``'s offset is ``A``'s.
+
+        ``A`` states its offset itself, so the vftable there is the one ``A``
+        carries, and the vftables of the bases inside ``V2`` are not on ``V2``'s
+        paths (round 277).  Only a hop with no plain base under it starts with
+        itself (round 279).
+        """
+        plain = bcd("A", mdisp=24, ea=0x4000)
+        bases = [bcd("D", nb_cbs=3, ea=0x1000),
+                 bcd("V2", pdisp=8, nb_cbs=2, ea=0x2000), plain,
+                 bcd("W", pdisp=8, ea=0x3000)]
+        path = [bases[0], bases[1], bases[3]]
+        col = types.SimpleNamespace(
+            offset=24, name="D", chdea=0x5000,
+            chd=types.SimpleNamespace(bca=types.SimpleNamespace(bases=bases)))
+        self.assertEqual(self.bca.fix_offset_final([0, 24, 32], path, 0, col), -1)
+        col.offset = 32
+        self.assertEqual(self.bca.fix_offset_final([0, 24, 32], path, 0, col), 32)
+
+
 class TestTheTableOfTheHops(unittest.TestCase):
     """``vi_offsets``: where each virtual base's own vftable is.
 
@@ -355,7 +473,7 @@ class TestHierarchyOrder(unittest.TestCase):
     def test_the_offset_of_the_vftable_is_used_when_none_is_given(self):
         """``get_paths_by_offset()`` with no argument reads the vftable's own offset.
 
-        ``offset=None`` is the default every renderer uses (``msvc_rtti.py:1723``,
+        ``offset=None`` is the default every renderer uses (``msvc_rtti.py:1796``,
         and ``pci_annotate``'s ``subobject_name()`` relies on it); every test of
         the walk above passes an offset explicitly, so the line that fills the
         default in had never run.  Round 265 found it among §10's half-taken
@@ -373,7 +491,7 @@ class TestHierarchyOrder(unittest.TestCase):
         """``get_owner_name()`` without the parse result answers this vftable's name.
 
         ``vftables=None`` is what ``pci_port`` passes when it has one row and
-        not a database (``msvc_rtti.py:1731``); the other half of the branch had
+        not a database (``msvc_rtti.py:1804``); the other half of the branch had
         never run, so the answer for a caller without the parse was untested
         (round 265).
         """
@@ -901,6 +1019,81 @@ class TestAVirtualBaseThatStartsWithAnEmptyBase(unittest.TestCase):
         self.assertEqual([col.get_owner_name(result) for col in rows], ["D", "B"])
         self.assertEqual([self.ann.subobject_name(col) for col in rows],
                          ["", "B at +0x18"])
+
+
+class TestAVirtualBaseInsideAVirtualBase(unittest.TestCase):
+    """``V2 : virtual W`` in ``D : virtual V2``: one path, two hops, three rows.
+
+    ``V2``'s subobject starts at ``+0x10`` and holds its own vftable there, its
+    vbtable at ``+0x18`` and ``W`` at ``+0x20``, so the class has three vftables
+    and the array two hops -- one for ``V2``, one for ``W`` -- while the class
+    has a single path, ``[D, V2, W]``, which crosses both.  Until round 279 the
+    path was offered to the vftable of the *deepest* hop alone: ``V2``'s row kept
+    no path at all, so its column, the CSV's ``Owner``, the JSON and the tree
+    named ``D``, the comment read ``D at +0x10``, and the parser warned that it
+    was dispatching paths it could not place.
+    """
+
+    def setUp(self):
+        self.img, self.expected = harness.build(harness.VI_NESTED_CLASSES, x64=True)
+        self.result, self.output = harness.capture_stdout(harness.parse, self.img)
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        import pyclassinformer.pci_annotate as pci_annotate
+        import pyclassinformer.pci_report as pci_report
+        self.msvc_rtti = msvc_rtti
+        self.ann = pci_annotate
+        self.report = pci_report
+
+    def rows(self, name):
+        return sorted([col for col in self.result.values() if col.name == name],
+                      key=lambda col: col.offset)
+
+    def test_the_class_has_three_vftables_one_per_row(self):
+        self.assertEqual([col.offset for col in self.rows("D")], [0, 0x10, 0x20])
+        self.assertEqual([col.get_owner_name(self.result) for col in self.rows("D")],
+                         ["D", "V2", "W"])
+        self.assertEqual([self.ann.subobject_name(col) for col in self.rows("D")],
+                         ["", "V2 at +0x10", "W at +0x20"])
+
+    def test_the_single_path_of_the_class_joins_both_hops(self):
+        self.assertEqual([col.get_hierarchy_order() for col in self.rows("D")], [
+            "D (0,-1,0) -> V2 (0,8,0) -> W (16,8,0)"] * 3)
+        self.assertEqual([len(col.get_paths_by_offset()) for col in self.rows("D")],
+                         [1, 1, 1])
+        self.assertNotIn("paths list", self.output)
+
+    def test_the_column_of_each_row_starts_at_its_own_subobject(self):
+        self.assertEqual([self.report.hierarchy_summary(col, self.result)
+                          for col in self.rows("D")], ["D: V2, W", "V2: W", "W"])
+
+    def test_the_dump_names_the_row_after_the_hop_it_starts_in(self):
+        text = self.msvc_rtti.rtti_parser.render(self.result)
+        rows = self.rows("D")
+        self.assertIn("vftable 0x{:x} (D +0x10, vftable of V2)".format(rows[1].vftable),
+                      text)
+        self.assertIn("vftable 0x{:x} (D +0x20, vftable of W)".format(rows[2].vftable),
+                      text)
+
+    def test_the_fixture_writes_two_hops_and_one_path(self):
+        """The numbers above come from the image, not from the test."""
+        info = self.expected["classes"]["D"]
+        bcds = [self.img.img.read_uint(ea + 8, 4) for ea in info["bcds"]]
+        pdisp = [self.img.img.read_uint(ea + 12, 4) for ea in info["bcds"]]
+        vdisp = [self.img.img.read_uint(ea + 16, 4) for ea in info["bcds"]]
+        self.assertEqual(bcds, [0, 0, 0x10])
+        self.assertEqual(pdisp, [0xFFFFFFFF, 8, 8])
+        self.assertEqual(vdisp, [0, 0, 0])
+
+    def test_the_other_width_answers_the_same(self):
+        img, _expected = harness.build(harness.VI_NESTED_CLASSES, x64=False)
+        result = harness.quiet(harness.parse, img)
+        rows = sorted([col for col in result.values() if col.name == "D"],
+                      key=lambda col: col.offset)
+        self.assertEqual([col.offset for col in rows], [0, 0x10, 0x20])
+        self.assertEqual([col.get_owner_name(result) for col in rows],
+                         ["D", "V2", "W"])
+        self.assertEqual([self.ann.subobject_name(col) for col in rows],
+                         ["", "V2 at +0x10", "W at +0x20"])
 
 
 if __name__ == "__main__":

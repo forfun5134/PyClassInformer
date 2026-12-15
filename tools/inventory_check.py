@@ -1223,7 +1223,7 @@ def listed_citations(root=None):
                     if files:
                         source = files[-1]
                     elif match.group("file"):
-                        #: ``(`msvc_rtti.py:1797-1832`)`` -- the file is inside the
+                        #: ``(`msvc_rtti.py:1870-1905`)`` -- the file is inside the
                         #: citation, and the next row's `:1669` belongs to it too
                         source = match.group("file")
                     else:
@@ -1564,28 +1564,28 @@ BRANCH_ANSWERS = {
         "database", "A type descriptor shorter than four bytes: "
         "`fallback_type_name()` answers nothing for a name too short to strip "
         "(§9.4) and the shortest real mangled name is longer than that."),
-    ("pyclassinformer/msvc_rtti.py", 1432, 1435): (
+    ("pyclassinformer/msvc_rtti.py", 1505, 1508): (
         "call", "`reported=None` is the default for a caller outside the parse: "
         "the parse passes the run's set (`:2074`)."),
-    ("pyclassinformer/msvc_rtti.py", 1531, 1541): (
+    ("pyclassinformer/msvc_rtti.py", 1604, 1614): (
         "database", "The unwind loop with nothing to pop: a base class array "
         "whose `nb_cbs` counts disagree, which is a damaged array."),
-    ("pyclassinformer/msvc_rtti.py", 2120, 2122): (
+    ("pyclassinformer/msvc_rtti.py", 2193, 2195): (
         "database", "A locator with no type descriptor (`col.td is None`): the "
         "parse drops such a candidate."),
-    ("pyclassinformer/msvc_rtti.py", 2122, 2118): (
+    ("pyclassinformer/msvc_rtti.py", 2195, 2191): (
         "database", "A locator with no hierarchy descriptor, for the same "
         "reason."),
-    ("pyclassinformer/msvc_rtti.py", 2131, 2127): (
+    ("pyclassinformer/msvc_rtti.py", 2204, 2200): (
         "database", "A base class descriptor whose type descriptor was "
         "rejected: the parse drops it, so it never reaches the eas table."),
-    ("pyclassinformer/pci_annotate.py", 418, -393): (
+    ("pyclassinformer/pci_annotate.py", 441, -416): (
         "database", "A locator whose type descriptor pointer is `BADADDR`: the "
         "parse reports no such candidate."),
-    ("pyclassinformer/pci_annotate.py", 445, 463): (
+    ("pyclassinformer/pci_annotate.py", 468, 486): (
         "database", "A hierarchy descriptor that is there and whose address is "
         "`BADADDR`."),
-    ("pyclassinformer/pci_annotate.py", 453, 455): (
+    ("pyclassinformer/pci_annotate.py", 476, 478): (
         "database", "A hierarchy descriptor without a base class array, in one "
         "the parser accepted."),
     ("pyclassinformer/pci_chooser.py", 236, 235): (

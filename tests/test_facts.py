@@ -347,6 +347,32 @@ class TestTheHierarchyColumnOnAVirtualBaseThatStartsWithAnEmptyBase(
                                 0x18: ("B", "B at +0x18")})
 
 
+class TestTheHierarchyColumnOnAVirtualBaseInsideAVirtualBase(
+        TestTheHierarchyColumnAndComment):
+    """The same three invariants where a virtual base sits in a virtual base.
+
+    ``harness.VI_NESTED_CLASSES``: ``V2 : virtual W`` in ``D : virtual V2``.  The
+    class has one path, ``[D, V2, W]``, and three vftables -- its own at 0,
+    ``V2``'s at +0x10 and ``W``'s at +0x20 -- so the path crosses two hops.
+    Until round 279 it was offered to the vftable of the deepest hop alone: the
+    row at +0x10 kept no path, the column read ``D``, the comment ``D at +0x10``
+    and the two were consistently wrong while the dump, the CSV, the JSON and the
+    tree agreed with them.
+    """
+
+    classes = harness.VI_NESTED_CLASSES
+
+    def test_the_three_rows_of_the_object(self):
+        rows = {}
+        for vtable, col in self.result.items():
+            if col.name == "D":
+                rows[col.offset] = (self.report.hierarchy_summary(col, self.result),
+                                    self.ann.subobject_name(col))
+        self.assertEqual(rows, {0: ("D: V2, W", ""),
+                                0x10: ("V2: W", "V2 at +0x10"),
+                                0x20: ("W", "W at +0x20")})
+
+
 class TestOneCopyOfTheWording(unittest.TestCase):
     """No surface may grow its own copy of a shared fact again."""
 

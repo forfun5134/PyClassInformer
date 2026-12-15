@@ -619,6 +619,28 @@ class whose only vftable is a base's keeps the paths that sit there. Until round
 the hop took the first vftable its contents claimed, and both rows of such a class
 were named after the wrong one. `harness.VI_EMPTY_BASE_CLASSES` builds the shape.
 
+A virtual base may itself sit inside a virtual base, and then one path crosses
+two hops:
+
+```cpp
+struct W { virtual void w(); };
+struct V2 : virtual W { virtual void v2(); };
+struct D : virtual V2 { };
+```
+
+`D`'s object holds its own vftable at the start, `V2`'s at `+0x10` (with `V2`'s
+vbtable behind it) and `W`'s at `+0x20`, so the array is `D`, `V2`, `W` - two
+hops - while the class has a single path, `D -> V2 -> W`, and the vftables of
+both hops are on it.  A hop that starts with a plain base of its own hands the
+vftable at its offset to that base (round 277), so only a hop with nothing plain
+under it keeps the paths of the bases inside it: `vi_hop_positions()` answers
+every hop of a path, and a row takes the deepest of them that sits at its
+offset.  Until round 279 the path was offered to the vftable of the deepest hop
+alone, so the row at `+0x10` kept no path at all: it was named `D` on the dump's
+title, the list, the CSV, the JSON and the comment, and the parse warned that it
+was dispatching paths it could not place.  `harness.VI_NESTED_CLASSES` builds the
+shape.
+
 Two details keep the comments useful instead of noisy:
 
 - the CRT's pure call stub (`_purecall`) belongs to every abstract class, so it
@@ -707,7 +729,7 @@ that test with a category that says why silence is right there:
 | `cleanup` | teardown: unhooking, unregistering | `qtutils.enable_toolbar_t.__del__` |
 
 A new silent handler fails the test until it is either given a message or put on
-the list, and the list fails the test when it goes stale. 97 handlers in 72
+the list, and the list fails the test when it goes stale. 98 handlers in 73
 functions are on the list today, in the package and in the file IDA loads; the test checks those two numbers against the
 scan, so this sentence cannot drift away from the code.  The same walk reads the
 rest of the repository, one folder per round: the tools that say everything

@@ -2418,7 +2418,7 @@ them was a wrong *explanation* rather than a wrong call.
       ``pci_port.py:1395`` and ``:2013`` -- ``grep`` finds their text in ``tests/``,
       and ``:1138`` / ``:2013`` are spelled out in the port tests;
     * **two** are quoted by nothing and can only be reached with a crafted
-      binary: ``msvc_rtti.py:1425`` (a base class array whose paths list is empty
+      binary: ``msvc_rtti.py:1498`` (a base class array whose paths list is empty
       for an offset) and ``pci_utils.py:533`` (a class name longer than the 8192
       bytes ``get_strlit()`` reads).  Both are warnings about a damaged input, so
       the input has to be damaged to reach them -- recorded here instead of
@@ -2456,7 +2456,7 @@ them was a wrong *explanation* rather than a wrong call.
     | 5 | the hierarchy the database's types know | a PDB that brings types | ``test_inheritance`` | 4.1-4.4 |
     | 6 | the result list (columns, rows, double-click jump, right-click menu) | the run opens ``[PyClassInformer] N vftables`` | ``test_ui.TestChooser`` and the list tests | 6.1, 6.5, 9.31 |
     | 7 | the Output dump, the summary, the verbose dump | ``rtti``, ``summary``, ``verbose`` | ``test_report`` (125) | 8.1-8.6, 8.10-8.11 |
-    | 8 | comments on the vftables, the ctors/dtors and the structures | ``annotate`` | ``test_annotation`` (116) | 2.3, 8.13, 9.9-9.10, 9.35 |
+    | 8 | comments on the vftables, the ctors/dtors and the structures | ``annotate`` | ``test_annotation`` (117) | 2.3, 8.13, 9.9-9.10, 9.35 |
     | 9 | renaming the virtual methods and the possible ctors/dtors | ``rnvm``, ``rncd`` | ``test_ui.TestMethodClassifier`` | 6.8, 9.4, 9.26-9.28 |
     | 10 | the class folders of *Functions*/*Names*, and the tree window | ``exana``, ``mvvm``, ``mvcd`` | ``test_ui`` (the folder and tree classes) | 6.2-6.3, 6.6-6.7 |
     | 11 | library classes: the ``FUNC_LIB`` flag and the colours | automatic | ``test_utils``, ``test_colors``, ``lib_classes.json``'s own rules test | 5.7-5.8, 9.14, 9.34, 9.37 |
@@ -3897,9 +3897,9 @@ them was a wrong *explanation* rather than a wrong call.
       added later is covered the day it is added), and asks for the name where
       the document put it: an attribute of that module, or a method of a class
       the module defines -- the document writes ``pci_chooser.OnPopup()`` for a
-      method, which is where a reader would look for it.  It is 161 names over 16
+      method, which is where a reader would look for it.  It is 165 names over 16
       modules today (16 in the README, 88 in this document, 3 in
-      `docs/real-ida-checks.md`, 54 in `docs/inventory.md`), and the failure
+      `docs/real-ida-checks.md`, 58 in `docs/inventory.md`), and the failure
       names the line:
       "ida-9.5-api-check.md:1610 names pyclassinformer.run(), which
       pyclassinformer/pyclassinformer.py does not have".  Those five numbers are
@@ -7122,7 +7122,7 @@ them was a wrong *explanation* rather than a wrong call.
      | `ida_compat.py:1008` | hands in a member kind the legacy backend does not write |
      | `msvc_rtti.py:449` | a demangler that answers for `??_7Dog@@6B@` |
      | `msvc_rtti.py:975` | a `func_name()` that cannot name the address at all |
-     | `msvc_rtti.py:1598` | a `get_name()` that answers `None` |
+     | `msvc_rtti.py:1671` | a `get_name()` that answers `None` |
      | `pci_port.py:2401` | a `func_start()` that raises |
 
      **`second` was dead code, and it was removed**, with a test standing where
@@ -7161,9 +7161,9 @@ them was a wrong *explanation* rather than a wrong call.
      | --- | --- | --- |
      | `msvc_rtti.py:1061` | a type descriptor whose name member is not in the structure's layout at all (`offsets = {}`) | the name cannot be read |
      | `msvc_rtti.py:1078` | a name that is `hello`, not `?AVDog@@` | the name demangles to nothing |
-     | `msvc_rtti.py:1590` | a locator whose type descriptor has no name, so the parse reports the *other* vftable of the image | a locator that is not one |
-     | `msvc_rtti.py:1929` | a range of eight bytes, one pointer and no more | `rtti_parser.parse()` says `{}` |
-     | `msvc_rtti.py:1321` | a base class array whose path names a different vftable | the path is new, so nothing is compared |
+     | `msvc_rtti.py:1663` | a locator whose type descriptor has no name, so the parse reports the *other* vftable of the image | a locator that is not one |
+     | `msvc_rtti.py:2002` | a range of eight bytes, one pointer and no more | `rtti_parser.parse()` says `{}` |
+     | `msvc_rtti.py:1381` | a base class array whose path names a different vftable | the path is new, so nothing is compared |
      | `pci_port.py:2653` | a plan with a `hierarchy_text` comment, previewed with `dry_run=True` | the counter says `1` |
 
      **The seventh was not an input but dead code, and it was removed.**
@@ -7600,7 +7600,7 @@ is missing falls in four groups:
 Rounds 157 to 161 closed 60 of them by making the failure each is for: measured
 as above, the count fell from 81 to 21.  Round
 157 took nine: the three ways `set_func_comment()` refuses
-(`pci_annotate.py:271`, `:256`, `:262`), the three of
+(`pci_annotate.py:285`, `:256`, `:262`), the three of
 `set_type_comment()` (`:305`, `:319`, `:329`), and the name fallbacks --
 `hierarchy_summary()` and `hierarchy_order()` (`pci_report.py:205`, `:228`),
 `subobject_name()` and `hierarchy_names()` (`pci_annotate.py:169`, `:128`),
@@ -7613,7 +7613,7 @@ Round 158 took the rest of what a `raise` can reach: the string and byte reads o
 (`msvc_rtti.py:398`, `:430`), `rva()`, `demangle_rtti_name()`, `func_name()`,
 `class_name_from_vftable_symbol()`, `symbol_vftables()` and `in_ranges()`
 (`msvc_rtti.py:167`, `:919`, `:966`, `:446`, `:863`, `:885`), the annotation's
-own walks (`pci_annotate.py:446`, `:448`, `:478`), the port's comment write
+own walks (`pci_annotate.py:460`, `:448`, `:478`), the port's comment write
 (`pci_port.py:2106`), the list's export entry (`pci_chooser.py:137`), the menu
 walk (`qtutils.py:156`), the colours (`get_func_colors.py:148`, `:150`, `:159`,
 `:163`), the per-database context (`pci_utils.py:426`) and the version and module
@@ -7645,7 +7645,7 @@ Round 161 took the last ones the model can still reach: the menu the teardown
 deletes (`ida_compat.py:655`) and the detach/attach pair that puts an entry back
 into a menu (`:834`, `:839`), the four attribute copies of `copy_udm()`
 (`pci_utils.py:134`, `:145`), and the parser's own three -- the member-type pass
-of `prepare()` (`msvc_rtti.py:1935`), the offsets `parse()` asks a locator for
+of `prepare()` (`msvc_rtti.py:2008`), the offsets `parse()` asks a locator for
 (`:1942`) and the typed addresses `reapply_structs()` asks the database for
 (`:2014`).  None of them changed a line of the plugin either; what changed is
 that the fallback each one chooses is now a test, including the one that is

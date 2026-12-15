@@ -3331,6 +3331,66 @@ class TestTheAnswersTheCorpusNeverAsks(unittest.TestCase):
         bases = u.get_col_bases(second, {0: first, 8: second})
         self.assertEqual(["D", "A"], [bcd.name for bcd in bases])
 
+    def test_a_hop_list_that_cannot_be_read_falls_back_to_the_hop_table(self):
+        """``_subobject_start()``: a hop list that raises is not a lost row.
+
+        ``vi_hop_positions()`` is one reading of the array and ``vi_hop()``
+        another; an array the database has half a mapping for makes the first
+        raise, and the row still starts at the subobject the second names
+        (round 279).
+        """
+        import pyclassinformer.pci_utils as pci_utils
+
+        class Bcd(object):
+            def __init__(self, name, mdisp=0, pdisp=-1):
+                self.name = name
+                self.mdisp = mdisp
+                self.pdisp = pdisp
+                self.vdisp = 0
+
+        parent, hop, inner = Bcd("D"), Bcd("V2", pdisp=8), Bcd("A", mdisp=24)
+        path = [parent, hop, inner]
+
+        class Raising(object):
+            paths = {0: [path], 24: [path]}
+
+            def vi_offsets(self, col, col_offs):
+                return [24]
+
+            def vi_hop_positions(self, col, path):
+                raise ValueError("the array is not mapped")
+
+            def vi_hop(self, col, path):
+                return 0, 1
+
+        class OnlyHop(object):
+            #: the same table without ``vi_hop_positions()``: what a stand-in
+            #: written before round 279 has
+            paths = {0: [path], 24: [path]}
+
+            def vi_offsets(self, col, col_offs):
+                return [24]
+
+            def vi_hop(self, col, path):
+                return 0, 1
+
+        class Col(object):
+            def __init__(self, ea, offset, bca):
+                self.ea = ea
+                self.tdea = 0x100
+                self.chdea = 0x200
+                self.offset = offset
+                self.chd = type("Chd", (), {"bca": bca})()
+
+        img, _expected = harness.build(harness.SI_CLASSES, x64=True)
+        address = img.text.start_ea
+        u = pci_utils.utils.get()
+        for bca in (Raising(), OnlyHop()):
+            first, second = Col(address, 0, bca), Col(address + 16, 24, bca)
+            u._cols_cache = None
+            bases = u.get_col_bases(second, {0: first, 24: second})
+            self.assertEqual(["V2", "A"], [bcd.name for bcd in bases])
+
     def test_a_slot_below_the_first_address_is_not_a_vftable(self):
         """``is_vtable()``: a code segment that starts at the image's address 0.
 

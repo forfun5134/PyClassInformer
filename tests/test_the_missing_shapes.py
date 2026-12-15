@@ -103,7 +103,7 @@ class TestTheFirstSegmentIsNotCode(unittest.TestCase):
 
 
 class TestABaseClassDescriptorWithoutItsHierarchy(unittest.TestCase):
-    """`msvc_rtti.py:1357`: a base class descriptor with no CHD pointer.
+    """`msvc_rtti.py:1417`: a base class descriptor with no CHD pointer.
 
     The pointer is what says how many classes the base *contains*; the base's
     own type descriptor names it.  A damaged array can lose the pointer and keep
