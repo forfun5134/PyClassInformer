@@ -371,7 +371,7 @@ class TestTheStructuresThatRaise(unittest.TestCase):
     ``create_struct()`` is called through :mod:`pyclassinformer.ida_compat`, and
     an *exception* there is not the ``False`` of the rows above: the parser falls
     back to a layout computed from the member list and keeps going
-    (``msvc_rtti.py:1035-1042``).  Nothing tested that sentence, so nothing would
+    (``msvc_rtti.py:1023-1030``).  Nothing tested that sentence, so nothing would
     have noticed it going away.
     """
 
@@ -743,7 +743,7 @@ class TestNames(unittest.TestCase):
 
         The two-at-sign spelling is the whole-name case and was tested; the one
         at sign is what a name written by hand or cut by a database occasionally
-        has, and the branch that drops it (`msvc_rtti.py:956-957`) had never run.
+        has, and the branch that drops it (`msvc_rtti.py:944-945`) had never run.
         """
         import pyclassinformer.msvc_rtti as msvc_rtti
         self.assertEqual(msvc_rtti.fallback_type_name("?AVDog@"), "Dog")
@@ -975,7 +975,7 @@ class TestTheTwoOtherKindsOfInheritance(unittest.TestCase):
 
     `CHD_MULTINH` is the one the fixtures had: a class with two vftables.  The
     other two bits of the hierarchy descriptor -- ``CHD_VIRTINH`` (0x02) and
-    ``CHD_AMBIGUOUS`` (0x04) -- are read at `msvc_rtti.py:2187-2190` and counted
+    ``CHD_AMBIGUOUS`` (0x04) -- are read at `msvc_rtti.py:2177-2180` and counted
     into the summary's ``virtual_inheritance``/``ambiguous_inheritance``, and no
     run had ever set either: the body of both ``if``s was the half of the branch
     the coverage never took.  A class whose hierarchy says so now builds, and the
@@ -1516,7 +1516,7 @@ class TestTheParsersOwnFallbacks(unittest.TestCase):
         import pyclassinformer.ida_compat as ida_compat
         import pyclassinformer.msvc_rtti as msvc_rtti
         #: The pass that raises is the *second* one, the one that fixes the
-        #: member types up (``msvc_rtti.py:1857-1861``); the first pass
+        #: member types up (``msvc_rtti.py:1850-1854``); the first pass
         #: registers the structures with ``create_struct()``, which applies the
         #: member types itself and therefore raises too -- leaving the
         #: "layout only" fallback whose ``tid`` is ``BADADDR``.  Registering
@@ -1805,7 +1805,7 @@ class TestTheAnswersNobodyAsked(unittest.TestCase):
         """A dropped list with one kind in it names that kind only.
 
         The test above hands the sentence both reasons at once, so the two
-        conditions at ``msvc_rtti.py:662`` and ``:665`` had only ever been true
+        conditions at ``msvc_rtti.py:650`` and ``:653`` had only ever been true
         together: a summary that named the reason no dropped vftable has would
         have passed the suite (round 265 measured it).
         """
@@ -1978,31 +1978,6 @@ class TestTheAnswersNobodyAsked(unittest.TestCase):
         vtable = sorted(result)[0]
         self.assertEqual({}, msvc_rtti.rtti_parser.parse(vtable, vtable + 8))
         self.assertTrue(msvc_rtti.rtti_parser.parse(vtable, vtable + 64))
-
-    def test_a_path_recorded_for_another_vftable(self):
-        """``fix_offset_final()``'s ``pass``: the path is not the recorded one.
-
-        A virtual base appears in several vftables, and the path of one is not
-        the path of another; the loop compares them by name and does nothing
-        when they differ (the path is new, so it belongs to this vftable).  §12
-        called it an input the corpus lacks -- it is a structure of the
-        database's own objects, which a test can hand in (round 222).
-        """
-        import pyclassinformer.msvc_rtti as msvc_rtti
-
-        class Bcd(object):
-            def __init__(self, name, pdisp):
-                self.name = name
-                self.pdisp = pdisp
-
-        class Col(object):
-            offset = 0
-
-        array = msvc_rtti.RTTIBaseClassArray(0, 1)
-        recorded = {8: [Bcd("another class", 0)]}
-        self.assertEqual(0, array.fix_offset_final(
-            [0, 8], [Bcd("this class", 0)], 0, recorded, Col()))
-        self.assertEqual(["this class"], [bcd.name for bcd in recorded[0]])
 
     def test_an_address_with_no_name_is_not_a_pure_stub(self):
         import pyclassinformer.msvc_rtti as msvc_rtti

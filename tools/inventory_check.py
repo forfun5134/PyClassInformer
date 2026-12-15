@@ -589,14 +589,7 @@ ACCOUNTED.update({
         "for single inheritance and for multiple inheritance with one vftable; "
         "``fix_offset()`` states both cases and reads the offset from the array, "
         "which is what a class with virtual bases shows in a real binary.  Row "
-        "9.90 is where a real database settles it.",
-    ("comments", "pyclassinformer/msvc_rtti.py", "sometimes, a class has two or"):
-        "The same disagreement at the other end: a class with two vftables and "
-        "virtual inheritance can have one path at two locator offsets, and the "
-        "code keeps the path on both vftables rather than dropping the second.  "
-        "A synthetic image cannot build that (it needs virtual inheritance *and* "
-        "two vftables on one COL), so this sentence is the documentation and "
-        "row 9.90 the measurement.",
+        "9.88(e) is where a real database settles it.",
     ("comments", "pyclassinformer/pyclassinformer.py", "the Functions subview freezes. I think"):
         "A report from using the plugin, not a claim about the SDK: on IDA 9.0 "
         "a tree widget docked straight into the Functions tab froze the tab "
@@ -618,9 +611,6 @@ ACCOUNTED.update({
     ("comments", "pyclassinformer/msvc_rtti.py", "vftable ends, so the slots of"):
         "The same admission in its second line: the slots of the next "
         "structure may be in the list, which is what the report says.",
-    ("comments", "pyclassinformer/msvc_rtti.py", "XXXXX::xxx (0,-1,0) -> XXXXX::yyy (0,4,4)"):
-        "``xxx``/``yyy`` are placeholders in an example of two subobject "
-        "offsets, not an admission: XXX matched a name here.",
     ("comments", "pyclassinformer/pci_chooser.py", "window shows, which may be a"):
         "The list may show a subset of the rows after a filter; that is what "
         "the filter does, and the chooser's own size callback answers the "
@@ -1567,43 +1557,40 @@ BRANCH_ANSWERS = {
         "guard", "`registered` cannot be False here: the call at `:688` and the "
         "retry at `:710` are the only two places that set it, and `:713` "
         "returns for a False either of them leaves."),
-    ("pyclassinformer/msvc_rtti.py", 659, 657): (
+    ("pyclassinformer/msvc_rtti.py", 647, 645): (
         "guard", "`symbol_vftables_skipped()` writes one of two reasons and no "
-        "third (`:2423`, `:2431`), so the loop cannot meet one it does not "
-        "count; the `or \"no reason recorded\"` at `:667` is for a reason a "
+        "third (`:2413`, `:2421`), so the loop cannot meet one it does not "
+        "count; the `or \"no reason recorded\"` at `:655` is for a reason a "
         "later round adds."),
-    ("pyclassinformer/msvc_rtti.py", 747, 743): (
+    ("pyclassinformer/msvc_rtti.py", 735, 731): (
         "guard", "`truncated_slots` is written with `no_code` or `limit` and no "
         "other word (`pci_utils.py:333-337`)."),
-    ("pyclassinformer/msvc_rtti.py", 1098, 1101): (
+    ("pyclassinformer/msvc_rtti.py", 1086, 1089): (
         "database", "A type descriptor shorter than four bytes: "
         "`fallback_type_name()` answers nothing for a name too short to strip "
         "(§9.4) and the shortest real mangled name is longer than that."),
-    ("pyclassinformer/msvc_rtti.py", 1342, 1345): (
+    ("pyclassinformer/msvc_rtti.py", 1335, 1338): (
         "call", "`reported=None` is the default for a caller outside the parse: "
-        "the parse passes the run's set (`:1975`)."),
-    ("pyclassinformer/msvc_rtti.py", 1431, 1438): (
-        "database", "A path the walk refuses because it was already added: "
-        "virtual inheritance with two paths to one locator offset."),
-    ("pyclassinformer/msvc_rtti.py", 1441, 1451): (
+        "the parse passes the run's set (`:1968`)."),
+    ("pyclassinformer/msvc_rtti.py", 1434, 1444): (
         "database", "The unwind loop with nothing to pop: a base class array "
         "whose `nb_cbs` counts disagree, which is a damaged array."),
-    ("pyclassinformer/msvc_rtti.py", 2029, 2031): (
+    ("pyclassinformer/msvc_rtti.py", 2019, 2021): (
         "database", "A locator with no type descriptor (`col.td is None`): the "
         "parse drops such a candidate."),
-    ("pyclassinformer/msvc_rtti.py", 2031, 2027): (
+    ("pyclassinformer/msvc_rtti.py", 2021, 2017): (
         "database", "A locator with no hierarchy descriptor, for the same "
         "reason."),
-    ("pyclassinformer/msvc_rtti.py", 2040, 2036): (
+    ("pyclassinformer/msvc_rtti.py", 2030, 2026): (
         "database", "A base class descriptor whose type descriptor was "
         "rejected: the parse drops it, so it never reaches the eas table."),
-    ("pyclassinformer/pci_annotate.py", 388, -363): (
+    ("pyclassinformer/pci_annotate.py", 394, -369): (
         "database", "A locator whose type descriptor pointer is `BADADDR`: the "
         "parse reports no such candidate."),
-    ("pyclassinformer/pci_annotate.py", 415, 433): (
+    ("pyclassinformer/pci_annotate.py", 421, 439): (
         "database", "A hierarchy descriptor that is there and whose address is "
         "`BADADDR`."),
-    ("pyclassinformer/pci_annotate.py", 423, 425): (
+    ("pyclassinformer/pci_annotate.py", 429, 431): (
         "database", "A hierarchy descriptor without a base class array, in one "
         "the parser accepted."),
     ("pyclassinformer/pci_chooser.py", 236, 235): (

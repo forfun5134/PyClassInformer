@@ -179,6 +179,9 @@ class RTTIImage(object):
             if cls["name"] not in names:
                 names.append(cls["name"])
             for base in cls.get("bases", []):
+                # a base is a name, or (name, mdisp, pdisp, vdisp) for a virtual
+                # base (see _walk)
+                base = base[0] if isinstance(base, tuple) else base
                 if base not in names:
                     names.append(base)
 
@@ -358,16 +361,28 @@ class RTTIImage(object):
         return layout + bases
 
     def _walk(self, cls, table):
-        """The entries of the bases of ``cls``, depth first, with their offsets."""
+        """The entries of the bases of ``cls``, depth first, with their offsets.
+
+        A base is a name, or ``(name, mdisp, pdisp, vdisp)`` for a base whose
+        position the class has to state: a **virtual** base is reached through
+        the vbtable of the object, so it has no offset of its own (``pdisp`` is
+        where the vbptr sits, ``vdisp`` the slot in the table) and the builder
+        cannot work either out -- the class dictionary names both.
+        """
         direct = list(cls.get("bases", []))
-        for index, base in enumerate(direct):
-            # the subobject offset of a direct base: a single base is at 0, and
-            # several are the poly subobjects this builder assumes (8, 16, ...)
-            offset = self.poly_size * index if len(direct) > 1 else 0
+        for index, item in enumerate(direct):
+            if isinstance(item, tuple):
+                base, mdisp, pdisp, vdisp = item
+            else:
+                base, pdisp, vdisp = item, -1, 0
+                # the subobject offset of a direct base: a single base is at 0,
+                # and several are the poly subobjects this builder assumes
+                mdisp = self.poly_size * index if len(direct) > 1 else 0
             below = list(self._walk(table.get(base, {"name": base}), table))
-            yield (base, offset, -1, 0, len(below))
-            for name, below_offset, pdisp, vdisp, contained in below:
-                yield (name, offset + below_offset, pdisp, vdisp, contained)
+            yield (base, mdisp, pdisp, vdisp, len(below))
+            for name, below_offset, below_pdisp, below_vdisp, contained in below:
+                yield (name, mdisp + below_offset, below_pdisp, below_vdisp,
+                       contained)
 
     # ------------------------------------------------------------------
     def add_symbol_vftable(self, class_name, methods, demangled=False, in_data=False):
