@@ -136,18 +136,40 @@ def hierarchy_names(col, unique=True):
     return names
 
 
+def _subobject_owner(path, offset):
+    """The class of the subobject at ``offset``: the shallowest entry that sits there.
+
+    A path runs from the complete object down to the deepest base, and the
+    offset of a subobject accumulates down the chain: in a diamond both ``R``
+    (at +0x8) and the ``Top`` inside it (also at +0x8) sit at ``+0x8``, and the
+    vftable there belongs to ``R``.  The *last* entry was used until round 274,
+    which names the same class on a path two deep (a class with one base, the
+    only shape the fixtures had) and the wrong class as soon as a base class has
+    a base of its own -- the comment said ``subobject: Top at +0x8`` about a
+    vftable the dump, the Hierarchy column, the CSV's ``Owner``, the JSON's
+    ``owner`` and the tree's row (``vtable__D for R (+0x8)``) all gave to ``R``.
+    """
+    for bcd in path[1:]:
+        if getattr(bcd, "mdisp", None) == offset:
+            return bcd.name
+    # no entry names the offset (a damaged array the parser built a path for
+    # anyway): the deepest name is still a base class of the class
+    return path[-1].name
+
+
 def subobject_name(col):
     """``'Base2 at +0x8'`` when the vftable belongs to a base subobject."""
     offset = getattr(col, "offset", 0) or 0
     if not offset:
         return ""
     name = getattr(col, "name", "")
+    paths = []
     try:
         paths = col.get_paths_by_offset()
-        if paths and paths[0]:
-            name = paths[0][-1].name
     except Exception:
         pass
+    if paths and paths[0]:
+        name = _subobject_owner(paths[0], offset)
     return "{} at +{:#x}".format(name, offset)
 
 

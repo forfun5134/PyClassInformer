@@ -2456,7 +2456,7 @@ them was a wrong *explanation* rather than a wrong call.
     | 5 | the hierarchy the database's types know | a PDB that brings types | ``test_inheritance`` | 4.1-4.4 |
     | 6 | the result list (columns, rows, double-click jump, right-click menu) | the run opens ``[PyClassInformer] N vftables`` | ``test_ui.TestChooser`` and the list tests | 6.1, 6.5, 9.31 |
     | 7 | the Output dump, the summary, the verbose dump | ``rtti``, ``summary``, ``verbose`` | ``test_report`` (125) | 8.1-8.6, 8.10-8.11 |
-    | 8 | comments on the vftables, the ctors/dtors and the structures | ``annotate`` | ``test_annotation`` (101) | 2.3, 8.13, 9.9-9.10, 9.35 |
+    | 8 | comments on the vftables, the ctors/dtors and the structures | ``annotate`` | ``test_annotation`` (106) | 2.3, 8.13, 9.9-9.10, 9.35 |
     | 9 | renaming the virtual methods and the possible ctors/dtors | ``rnvm``, ``rncd`` | ``test_ui.TestMethodClassifier`` | 6.8, 9.4, 9.26-9.28 |
     | 10 | the class folders of *Functions*/*Names*, and the tree window | ``exana``, ``mvvm``, ``mvcd`` | ``test_ui`` (the folder and tree classes) | 6.2-6.3, 6.6-6.7 |
     | 11 | library classes: the ``FUNC_LIB`` flag and the colours | automatic | ``test_utils``, ``test_colors``, ``lib_classes.json``'s own rules test | 5.7-5.8, 9.14, 9.34, 9.37 |
@@ -3897,9 +3897,9 @@ them was a wrong *explanation* rather than a wrong call.
       added later is covered the day it is added), and asks for the name where
       the document put it: an attribute of that module, or a method of a class
       the module defines -- the document writes ``pci_chooser.OnPopup()`` for a
-      method, which is where a reader would look for it.  It is 156 names over 16
+      method, which is where a reader would look for it.  It is 157 names over 16
       modules today (17 in the README, 88 in this document, 3 in
-      `docs/real-ida-checks.md`, 48 in `docs/inventory.md`), and the failure
+      `docs/real-ida-checks.md`, 49 in `docs/inventory.md`), and the failure
       names the line:
       "ida-9.5-api-check.md:1610 names pyclassinformer.run(), which
       pyclassinformer/pyclassinformer.py does not have".  Those five numbers are
@@ -7600,10 +7600,10 @@ is missing falls in four groups:
 Rounds 157 to 161 closed 60 of them by making the failure each is for: measured
 as above, the count fell from 81 to 21.  Round
 157 took nine: the three ways `set_func_comment()` refuses
-(`pci_annotate.py:249`, `:256`, `:262`), the three of
+(`pci_annotate.py:271`, `:256`, `:262`), the three of
 `set_type_comment()` (`:305`, `:319`, `:329`), and the name fallbacks --
 `hierarchy_summary()` and `hierarchy_order()` (`pci_report.py:205`, `:228`),
-`subobject_name()` and `hierarchy_names()` (`pci_annotate.py:149`, `:128`),
+`subobject_name()` and `hierarchy_names()` (`pci_annotate.py:169`, `:128`),
 `base_names()` (`pci_port.py:860`) and `get_moff_by_name()` (`pci_utils.py:627`).
 
 Round 158 took the rest of what a `raise` can reach: the string and byte reads of
@@ -7613,7 +7613,7 @@ Round 158 took the rest of what a `raise` can reach: the string and byte reads o
 (`msvc_rtti.py:410`, `:442`), `rva()`, `demangle_rtti_name()`, `func_name()`,
 `class_name_from_vftable_symbol()`, `symbol_vftables()` and `in_ranges()`
 (`msvc_rtti.py:167`, `:931`, `:978`, `:458`, `:875`, `:897`), the annotation's
-own walks (`pci_annotate.py:424`, `:448`, `:478`), the port's comment write
+own walks (`pci_annotate.py:446`, `:448`, `:478`), the port's comment write
 (`pci_port.py:2106`), the list's export entry (`pci_chooser.py:137`), the menu
 walk (`qtutils.py:156`), the colours (`get_func_colors.py:148`, `:150`, `:159`,
 `:163`), the per-database context (`pci_utils.py:426`) and the version and module

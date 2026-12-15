@@ -284,7 +284,7 @@ EDGES = (
            "if count <= MAX_WARNINGS:", "if count < MAX_WARNINGS:")],
          ["test_ui"]),
     Case("`pci_annotate.MAX_ROLES`", "exactly three roles",
-         [("pyclassinformer/pci_annotate.py", 548,
+         [("pyclassinformer/pci_annotate.py", 570,
            "if len(texts) > MAX_ROLES:", "if len(texts) >= MAX_ROLES:")],
          ["test_annotation"]),
     Case("`qtutils._import_qt()`", "IDA 9.2 exactly",

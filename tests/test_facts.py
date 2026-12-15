@@ -185,8 +185,12 @@ class TestTheHierarchyColumnAndComment(unittest.TestCase):
     """Documented: the column names the classes that share the vftable, the
     comment names the whole class hierarchy.  The two must not be "unified"."""
 
+    #: the fixture the invariants below are asked of; the subclass asks them of
+    #: a hierarchy whose subobject has a base class of its own
+    classes = harness.MI_CLASSES
+
     def setUp(self):
-        self.img, self.expected = harness.build(harness.MI_CLASSES, x64=True)
+        self.img, self.expected = harness.build(self.classes, x64=True)
         self.result = harness.quiet(harness.parse, self.img)
         import pyclassinformer.pci_annotate as pci_annotate
         import pyclassinformer.pci_report as pci_report
@@ -222,6 +226,20 @@ class TestTheHierarchyColumnAndComment(unittest.TestCase):
                 continue
             column = self.report.hierarchy_summary(col, self.result)
             self.assertEqual(column.split(":")[0], col.name, vtable)
+
+
+class TestTheHierarchyColumnOnADiamond(TestTheHierarchyColumnAndComment):
+    """The same three invariants on a hierarchy deeper than a single base.
+
+    ``harness.DIAMOND_CLASSES``: the vftable of ``D`` at +0x8 belongs to ``R``,
+    and ``Top`` -- a base of ``R`` -- sits at +0x8 too.  The annotation named
+    the *last* entry of the path (``Top``) where the column, the JSON's
+    ``owner``, the CSV's ``Owner`` and the tree named ``R``; the fixtures had no
+    path deeper than two, where the last entry *is* the subobject's class, so
+    every test above passed on the wrong answer (round 274).
+    """
+
+    classes = harness.DIAMOND_CLASSES
 
 
 class TestOneCopyOfTheWording(unittest.TestCase):

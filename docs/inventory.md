@@ -68,6 +68,7 @@ tests name the SDK line, or the rule the code states itself.
 | `pyclassinformer.run_pci()`'s fallbacks | nine `getattr(config, "name", <default>)` calls, and one of them -- `annotate` -- defaulted to `False` while `pci_config.annotate` is `True`: a caller handing the function a plain object got no comments, and nothing said why (round 196) | the option's own default is written once, in the `pci_config` class (`pci_config.py:82-145`), which is what `pci_config()` builds and what the dialog shows | the fallback is `True`, and `tests/test_hygiene.py` `TestTheOptionFallbacks` compares every fallback in the package with the class: a second answer to "what is it when nobody says" now fails the suite |
 | `pci_port.collect()`'s vftable row | a run whose end check raised says so in the report (`structure_check_failed`, and the slot per vftable), and the port file *converted* from that report marks the row `complete: false` -- but the file `collect()` **saved** from the same run said `complete: true`: the module's own words are that a method list counts as complete only when neither the walk nor the end check stopped, and the saved row read only the walk.  So the plan of the saved file matched two vftables (`2 by class name`) that the report of the same run refused, and a list whose tail may belong to the next structure was named (round 272) | the run records both reasons per vftable -- `msvc_rtti.walk_stopped()` and `msvc_rtti.end_check_unchecked()` -- and the two documents built from one database (`collect()`, `document_from_report()`) disagreed about `complete` because only the second read the second reason | `vftable_record()` writes `end_check_failed_at` beside `walk_stopped_at`, takes `complete` from both, and `document_from_report()` writes the same address instead of dropping the report's dict: the two documents of one database now agree field by field, and `_not_whole_text()` refuses a row in the words of the reason it was refused for ("may include slots that belong to the next structure (its end check raised at 0x...)", not "is short (it stopped at an unknown slot)") |
 | `mc_tree.mc_tree_t` and the name of a vftable row | a class with **two** vftables whose hierarchy the parser had to ignore (a base class array that is not mapped) had both of its rows called ``vtable__Derived``: a folder answers -1 for a name it already holds, and `add_item()` adds the row only when that answer is not -1 -- so the second vftable was in neither the folder nor the tree's own list, and nothing said so, while the dump, the JSON, the CSV and the result list all had two rows for the class (round 273; round 272 had already built this database to ask the *port file* what it does with an unmapped base class array and found it right, and the tree was not part of that question) | the name of a subobject's row came only from the base class the hierarchy names (``vtable__Derived for Base2 (+0x8)``), and a hierarchy that could not be read has no base class to name | the row carries the offset when there is no base class to carry instead (``vtable__Derived (+0x8)``), so one vftable is one row whatever the hierarchy says; `test_ui.py` holds the invariant on the ordinary fixture and `tests/test_the_missing_shapes.py` builds the shape |
+| `pci_annotate.subobject_name()` | The comment of a subobject's vftable named the **deepest** class of its hierarchy path.  A path runs from the complete object down to the deepest base and the offset of a subobject accumulates down it, so in a diamond ``R`` sits at ``+0x8`` and the ``Top`` inside ``R`` sits there too: the comment said ``subobject: Top at +0x8`` about a vftable the dump, the list's ``Hierarchy`` cell, the CSV's ``Owner``, the JSON's ``owner`` and the Method Classifier's row (``vtable__D for R (+0x8)``) all gave to ``R``.  Every fixture had a path two deep, where the last entry *is* the subobject's class, so the five surfaces agreed on every test and the disagreement could only appear on a shape the corpus could not build (round 274; the fixture builder is part of this round -- it wrote ``numContainedBases`` 0 for every entry after the class and put a repeated base at its first occurrence's offset, an array no compiler writes) | the rule the other five surfaces already kept: the owner of a subobject's vftable is the *shallowest* base class that sits at the vftable's offset | the path is scanned from the class down and the first entry whose ``mdisp`` is the offset answers, so a two-deep path answers as it always did and a diamond answers ``R``; the last entry is still the answer when no entry names the offset (a damaged array) |
 
 The mock divergence is the one that mattered beyond the test: `constants` in
 `tools/sdk_check.py` compared integers and skipped every other uppercase name of
@@ -1396,6 +1397,63 @@ branches, of which **25** are half-taken (14 ``database``, 5 ``guard``, 3
 the citation count stands at **1658** (1084 naming a symbol their module
 exports, 125 the comment for a parameter, **449** pointing into code), and the
 five documents hold **1146** rows in **109** tables.
+
+Round 274 asked whether the inheritance the tool reports is one inheritance, and
+built the two shapes the corpus could not build to ask it: a hierarchy three deep
+(``C : B : A``) and a base class reachable twice (``D : L, R`` with both deriving
+from ``Top``).  The fixture builder had to come first.  It wrote the class and its
+*direct* bases, gave every entry after the class zero ``numContainedBases`` and put a
+repeated base at its *first* occurrence's offset -- an array no compiler writes, so a
+path deeper than two could not be described at all and a diamond could not be built.
+It walks the class table now and writes what MSVC writes: the class, then every base
+in depth-first order, each with the number of entries its own hierarchy holds and the
+offset of its subobject.  The fixtures that existed before are byte for byte the same
+image, on both widths.
+
+The second shape found the defect.  The disassembly comment of a subobject's vftable
+named the *deepest* class of its hierarchy path.  In the diamond the path of the
+vftable at ``+0x8`` is ``D -> R -> Top``, and ``Top``'s subobject sits at ``+0x8``
+too, so the comment said ``subobject: Top at +0x8`` about a vftable the dump, the
+list's ``Hierarchy`` cell, the CSV's ``Owner``, the JSON's ``owner`` and the Method
+Classifier's row (``vtable__D for R (+0x8)``) all gave to ``R``.  Every fixture had a
+path two deep, where the last entry *is* the subobject's class, so the five surfaces
+agreed on every test and only a shape the corpus could not build could disagree.
+`subobject_name()` scans the path from the class down and answers the first entry
+whose ``mdisp`` is the vftable's offset, which is ``R``, and still answers the last
+entry when no entry names the offset -- a damaged array the parser built a path for
+anyway.
+
+The two shapes are pinned three ways: `tests/test_inheritance.py` asks the array the
+builder writes (contained counts and offsets), the depth of every entry of a chain
+and the row of each vftable of a diamond; `tests/test_facts.py` asks the three
+invariants it already asked of the multiple inheritance fixture -- the column, the
+comment and the owning class are one answer -- of the diamond, where the third failed;
+and `tests/test_annotation.py` asks the comment's own words, both branches of the
+diamond, and the fallback for a damaged path.  With the old `subobject_name()` those
+tests say ``'R' != 'Top'`` and the comment says ``subobject: Top at +0x8``.
+
+The numbering: 21 lines of `pci_annotate.py` moved, so 12 citations of it were
+re-anchored (9 in the two documents, 3 in `tools/inventory_check.py`'s branch table),
+and `tools/bounds_check.py`'s row for ``MAX_ROLES`` moved with them.  Each gate
+reddened before it was green: `bounds_check` on that row, `test_docs` on the two
+citations the lines moved and on the count in `tests/README.md` (a file that now
+imports the harness is one fewer that does not), `tables_check` on the row this
+section gained, `inventory_check` on the branch answers the shift orphaned (two
+without a row, three rows without a branch), `calls` on the count the new code
+changes, and the suite on the one statement no test had reached -- the fallback for a
+damaged path.
+
+The numbers: 2509 tests became **2510**; the checks that read the sources see
+**4516 calls, 0 wrong**, **1070 templates, 978 countable and all filled, 92 the walk
+cannot count** and **279 names over 17 modules, 677 calls, 26 probes, 0 missing**;
+the package is **6094** statements with none unexecuted and **2478** branches, of
+which **25** are half-taken (14 ``database``, 5 ``guard``, 3 ``call``, 3 ``ida``);
+§10's rows stand at **25**, §5's **134** literals in **34** values stand, the
+**141** rows (**32** cited, **8** probed) stand, the **112** quoted phrases stand,
+the model is **122** functions and **615** names, the citation count stands at
+**1658** (1084 naming a symbol their module exports, 125 the comment for a
+parameter, **449** pointing into code), and the five documents hold **1147** rows in
+**109** tables.
 
 ## 8. What the gate now holds
 
@@ -4146,9 +4204,9 @@ section used to name has no member left -- and the section named it first.
 | `pyclassinformer/msvc_rtti.py:2029` | `if col.td is not None:` | the arc to `:2031` | database | A locator with no type descriptor (`col.td is None`): the parse drops such a candidate. |
 | `pyclassinformer/msvc_rtti.py:2031` | `if col.chd is not None:` | the arc to `:2027` | database | A locator with no hierarchy descriptor, for the same reason. |
 | `pyclassinformer/msvc_rtti.py:2040` | `if bcd.td is not None:` | the arc to `:2036` | database | A base class descriptor whose type descriptor was rejected: the parse drops it, so it never reaches the eas table. |
-| `pyclassinformer/pci_annotate.py:366` | `if col.tdea != ida_idaapi.BADADDR:` | the end of the function | database | A locator whose type descriptor pointer is `BADADDR`: the parse reports no such candidate. |
-| `pyclassinformer/pci_annotate.py:393` | `if col.chdea != ida_idaapi.BADADDR:` | the arc to `:411` | database | A hierarchy descriptor that is there and whose address is `BADADDR`. |
-| `pyclassinformer/pci_annotate.py:401` | `if col.bcaea != ida_idaapi.BADADDR:` | the arc to `:403` | database | A hierarchy descriptor without a base class array, in one the parser accepted. |
+| `pyclassinformer/pci_annotate.py:388` | `if col.tdea != ida_idaapi.BADADDR:` | the end of the function | database | A locator whose type descriptor pointer is `BADADDR`: the parse reports no such candidate. |
+| `pyclassinformer/pci_annotate.py:415` | `if col.chdea != ida_idaapi.BADADDR:` | the arc to `:433` | database | A hierarchy descriptor that is there and whose address is `BADADDR`. |
+| `pyclassinformer/pci_annotate.py:423` | `if col.bcaea != ida_idaapi.BADADDR:` | the arc to `:425` | database | A hierarchy descriptor without a base class array, in one the parser accepted. |
 | `pyclassinformer/pci_chooser.py:236` | `if what in known:` | the arc to `:235` | guard | `POPUP_PORT_ORDER` and `PORT_ACTIONS` hold the same three entries, and since round 265 a test says so; a drift fails the suite before the menu can lose an entry. |
 | `pyclassinformer/pci_config_form.py:107` | `if self.opened_with is not None:` | the arc to `:101` | guard | `opened_with` is filled at `:64` before the only caller of this method (`OnFormChange`) can reach it. |
 | `pyclassinformer/pci_port.py:1174` | `if name and name not in names:` | the arc to `:1172` | database | A port file whose hierarchy entry has no class name -- a damaged file, which `document_problem()` refuses before this walk reads it. |

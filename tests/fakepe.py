@@ -73,6 +73,10 @@ class RTTIImage(object):
         #: for the rare data that lives in .data instead of .rdata
         self.dseg_alloc = Allocator(self.data.start_ea, self.data.end_ea)
 
+        #: the offset of a second direct base: a poly subobject is 8 bytes in
+        #: the layouts this builder writes, on both widths (the value the base
+        #: class descriptors of the 32 bit fixtures have always carried)
+        self.poly_size = 8
         #: when False, functions are left unnamed (IDA would show sub_XXX)
         self.name_functions = True
         #: 32 bit ARM stores the Thumb state in bit 0 of a function pointer
@@ -149,8 +153,25 @@ class RTTIImage(object):
         ``classes`` is a list of dicts:
             {"name": "Dog", "bases": ["Animal"], "chd_flags": 0,
              "vftables": [{"offset": 0, "methods": ["Dog::v1"]}]}
+
+        ``bases`` names the *direct* base classes, in declaration order, and the
+        base class array is written the way MSVC writes it: the class itself,
+        then every base in depth-first order -- each base followed by its own
+        bases -- with ``numContainedBases`` counting the entries that base's own
+        hierarchy holds and ``mdisp`` naming the subobject's offset.  A class
+        with one direct base puts it at offset 0 and a class with several puts
+        them at 8, 16, ... (the poly subobject size this builder assumes), and a
+        base of a base sits at its parent's offset plus its own.  Until round
+        274 the array held the class and its direct bases only, every entry
+        after the class claimed zero contained bases, and a repeated base was
+        written at the *first* occurrence's offset, so a hierarchy deeper than
+        one level and a base reachable twice could not be described at all.
         """
         img = self.img
+
+        # the classes by name, for the hierarchy walk (a base that is named but
+        # not described here has no base classes of its own)
+        table = {cls["name"]: cls for cls in classes}
 
         # collect every type name (classes and bases)
         names = []
@@ -181,7 +202,8 @@ class RTTIImage(object):
         class_info = {}
         for cls in classes:
             name = cls["name"]
-            entries = [name] + list(cls.get("bases", []))
+            layout = self._layout(cls, table)
+            entries = [entry[0] for entry in layout]
             # BCA layout: the class itself, then every base in order.  A damaged
             # image may claim more entries than the array holds ("bca_holes"),
             # the extra slots stay zero.
@@ -190,8 +212,8 @@ class RTTIImage(object):
             bca_ea = self.data_alloc.alloc(4 * (len(entries) + holes))
             bcd_eas = [self.data_alloc.alloc(28) for _ in entries]
             class_info[name] = {"chd": chd_ea, "bca": bca_ea, "bcds": bcd_eas,
-                                "entries": entries, "flags": cls.get("chd_flags", 0),
-                                "holes": holes}
+                                "entries": entries, "layout": layout,
+                                "flags": cls.get("chd_flags", 0), "holes": holes}
 
         for cls in classes:
             name = cls["name"]
@@ -221,13 +243,13 @@ class RTTIImage(object):
             # BCDs
             for i, entry in enumerate(info["entries"]):
                 bcd_ea = info["bcds"][i]
-                nb_cbs = 0
-                if i == 0:
-                    nb_cbs = len(info["entries"]) - 1
+                # numContainerBases: how many entries this one's own hierarchy
+                # holds (0 for a class with no base class of its own)
+                nb_cbs = info["layout"][i][4]
                 img.write_uint(bcd_ea, self.rva(self.td_eas[entry]), 4)   # pTypeDescriptor
                 img.write_uint(bcd_ea + 4, nb_cbs, 4)                    # numContainerBases
                 # mdisp/pdisp/vdisp describe the position of the base class
-                mdisp, pdisp, vdisp = self._pmd(cls, entry)
+                mdisp, pdisp, vdisp = info["layout"][i][1:4]
                 img.write_uint(bcd_ea + 8, mdisp & 0xFFFFFFFF, 4)        # mdisp
                 img.write_uint(bcd_ea + 12, pdisp & 0xFFFFFFFF, 4)       # pdisp
                 img.write_uint(bcd_ea + 16, vdisp & 0xFFFFFFFF, 4)       # vdisp
@@ -321,20 +343,31 @@ class RTTIImage(object):
         return self.expected
 
     # ------------------------------------------------------------------
-    def _pmd(self, cls, entry):
-        """Return the (mdisp, pdisp, vdisp) of a base class in a hierarchy."""
-        if entry == cls["name"]:
-            return (0, -1, 0)
-        bases = cls.get("bases", [])
-        if entry in bases:
-            index = bases.index(entry)
-            # single inheritance: the base is at offset 0
-            if len(bases) == 1:
-                return (0, -1, 0)
-            # multiple inheritance: each base has its own subobject
-            return (8 * index, -1, 0)
-        # indirect base
-        return (0, -1, 0)
+    def _layout(self, cls, table):
+        """``[(name, mdisp, pdisp, vdisp, contained)]``: the base class array.
+
+        The class itself first, then its bases in depth-first order, each
+        followed by its own bases.  ``contained`` is the number of entries the
+        entry's own hierarchy holds, which is what MSVC writes into
+        ``numContainedBases``: the base class array of a class is the class's
+        whole hierarchy, not its direct bases.
+        """
+        layout = [(cls["name"], 0, -1, 0, 0)]
+        bases = list(self._walk(cls, table))
+        layout[0] = (cls["name"], 0, -1, 0, len(bases))
+        return layout + bases
+
+    def _walk(self, cls, table):
+        """The entries of the bases of ``cls``, depth first, with their offsets."""
+        direct = list(cls.get("bases", []))
+        for index, base in enumerate(direct):
+            # the subobject offset of a direct base: a single base is at 0, and
+            # several are the poly subobjects this builder assumes (8, 16, ...)
+            offset = self.poly_size * index if len(direct) > 1 else 0
+            below = list(self._walk(table.get(base, {"name": base}), table))
+            yield (base, offset, -1, 0, len(below))
+            for name, below_offset, pdisp, vdisp, contained in below:
+                yield (name, offset + below_offset, pdisp, vdisp, contained)
 
     # ------------------------------------------------------------------
     def add_symbol_vftable(self, class_name, methods, demangled=False, in_data=False):
