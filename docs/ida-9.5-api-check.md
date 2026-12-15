@@ -7561,7 +7561,7 @@ is missing falls in four groups:
 * **what only a window answers.** A chooser's `OnClose()`
   (`pci_chooser.py:410`), a menu's title
   (`qtutils.py:156`), and the tree's `OnInsertLine`,
-  `OnDeleteLine` and `OnEditLine` (`mc_tree.py:473`, `:486`, `:494`) are called
+  `OnDeleteLine` and `OnEditLine` (`mc_tree.py:483`, `:486`, `:494`) are called
   by Qt or by IDA's own tree, not by the suite.
 * **what only a plugin load answers.** The load IDA itself performs --
   `init()`, then `finish_the_load()`, then the watch ticking until the entries

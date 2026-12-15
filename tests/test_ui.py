@@ -3668,6 +3668,22 @@ class TestMethodTree(unittest.TestCase):
             out.setdefault(dirpath, []).append(name)
         return out
 
+    def test_every_vftable_of_the_database_has_a_row(self):
+        """One row per vftable, and no two rows with one name.
+
+        A row is added only when the folder takes a new name: a name it already
+        holds answers -1, and the row is then in neither the folder nor the
+        list (see the fifth shape of `test_the_missing_shapes.py`, round 273).
+        This is the invariant that keeps that from happening quietly: the number
+        of ``vtable__`` rows is the number of vftables of the run.
+        """
+        names = [row[1] for row in self._rows() if row[1].startswith("vtable__")]
+        self.assertEqual(len(self.result), len(names))
+        self.assertEqual(len(names), len(set(names)))
+        # the second vftable of the multiple-inheritance fixture is one of them,
+        # and its row carries the subobject the hierarchy names
+        self.assertIn("vtable__Derived for Base2 (+0x8)", names)
+
     def test_the_vftable_of_a_base_subobject_has_its_own_folder(self):
         """The secondary vftable and its methods name the subobject offset."""
         paths = self._paths()
