@@ -66,6 +66,7 @@ tests name the SDK line, or the rule the code states itself.
 | `ida_compat.apply_member_types()` | it ended with `_save_tinfo(tif, info.name); return True`: the answer of the save was dropped, so a type IDA refused to keep read like a kept one (round 195) | `set_named_type()` answers a `tinfo_code_t` (`typeinf.hpp:4073`), and `_save_tinfo()` already turns that into a bool | it returns what the save answered, and `test_ida_compat.py` `test_a_save_that_is_refused_is_what_the_answer_says` makes the save refuse.  Every caller ignores the answer on purpose: no offset, name or report depends on how a structure is rendered, which is what the docstring promises |
 | `msvc_rtti.hierarchy_from_types()` and the JSON's `hierarchy_from_types` | the base class *names* of a class type were printed as the type holds them, and a type can hold one name twice: the note, the dump and the JSON said `Dog -> Animal -> Animal -> Beast` -- a chain that visits one class twice -- while the port file had dropped the repeat since the names it composed were matched against a vftable -- and the tree agreed only because the folder refuses a second entry of one name -- so one run gave four accounts and two answers (round 271; the row of §10 that said a repeated base name was a shape the corpus did not have is what found it) | `base_class_names()` answers one name per base class *member*, and the offsets the members carry are dropped when the names are taken, so the repeat says nothing the sentence can show | `base_names_once()`, which the note, the dump and the comment (`hierarchy_from_types()`), the JSON and the tree all pass the names through; `col.type_bases` is the record and keeps what the type holds |
 | `pyclassinformer.run_pci()`'s fallbacks | nine `getattr(config, "name", <default>)` calls, and one of them -- `annotate` -- defaulted to `False` while `pci_config.annotate` is `True`: a caller handing the function a plain object got no comments, and nothing said why (round 196) | the option's own default is written once, in the `pci_config` class (`pci_config.py:82-145`), which is what `pci_config()` builds and what the dialog shows | the fallback is `True`, and `tests/test_hygiene.py` `TestTheOptionFallbacks` compares every fallback in the package with the class: a second answer to "what is it when nobody says" now fails the suite |
+| `pci_port.collect()`'s vftable row | a run whose end check raised says so in the report (`structure_check_failed`, and the slot per vftable), and the port file *converted* from that report marks the row `complete: false` -- but the file `collect()` **saved** from the same run said `complete: true`: the module's own words are that a method list counts as complete only when neither the walk nor the end check stopped, and the saved row read only the walk.  So the plan of the saved file matched two vftables (`2 by class name`) that the report of the same run refused, and a list whose tail may belong to the next structure was named (round 272) | the run records both reasons per vftable -- `msvc_rtti.walk_stopped()` and `msvc_rtti.end_check_unchecked()` -- and the two documents built from one database (`collect()`, `document_from_report()`) disagreed about `complete` because only the second read the second reason | `vftable_record()` writes `end_check_failed_at` beside `walk_stopped_at`, takes `complete` from both, and `document_from_report()` writes the same address instead of dropping the report's dict: the two documents of one database now agree field by field, and `_not_whole_text()` refuses a row in the words of the reason it was refused for ("may include slots that belong to the next structure (its end check raised at 0x...)", not "is short (it stopped at an unknown slot)") |
 
 The mock divergence is the one that mattered beyond the test: `constants` in
 `tools/sdk_check.py` compared integers and skipped every other uppercase name of
@@ -179,7 +180,7 @@ the plugin do.  The column says what happens *at* the bound.
 | `100`, `10` | `ida_compat.get_ida_version()` (`ida_compat.py:174`) | the two decimal digits of `IDA_SDK_VERSION`, which the header writes as one number: `950` is IDA 9.5 (`pro.h:36`) | the major is `ver // 100` and the minor `(ver % 100) // 10`, so 950 answers ``(9, 5)`` and 240 answers ``(2, 4)``; the kernel-version string is the fallback for a build whose SDK number is not there | `test_ida_compat.py:59` compares the tuple for five versions, including the two-digit minor the division is for |
 | the nine column widths | the tree's column list (`mc_tree.py:34-44`) | presentation: the width of each column of the Method Classifier's tree | nothing -- a width is the chooser's layout, and no reader depends on it; the *types* of the nine columns are the `chcol()` calls beside them, which round 194 resolved once for both choosers | no test reads a width (a test that did would freeze a layout IDA is free to change); `test_ui` reads the titles, which is what a caller sees -- round 225 moved `EA`'s width from 15 to 14 and every test stayed green, which is what this cell claims |
 | `0xffffffff`, `0x80000000` | `pci_utils.to_signed32()` (`pci_utils.py:592-593`) | not a bound: an RVA is a **signed** 32-bit offset from the image base, so a value with the high bit set is a negative displacement | without the sign extension every such reference would land past 4 GB and be dropped | `test_utils.py` `to_signed32(0x80000000) == -0x80000000` |
-| `5` | `MAX_WARNINGS` in two modules (`pci_port.py:244`, `method_classifier.py:214`) | how many failures of one kind a run *prints*, before the rest is a count | the rest is said once as "and N more" (`pci_port.py:2624`, `method_classifier.py:555-564`); nothing is hidden | `test_port.py:2335` counts the lines it prints; `test_ui.py:3301` drives the classifier's counter -- and round 227: that test derived every figure from `mc.MAX_WARNINGS`, so the classifier's copy of the 5 was the one site nothing compared with a number; the test now says 5, 8 and "and 3 more" itself |
+| `5` | `MAX_WARNINGS` in two modules (`pci_port.py:248`, `method_classifier.py:214`) | how many failures of one kind a run *prints*, before the rest is a count | the rest is said once as "and N more" (`pci_port.py:2662`, `method_classifier.py:555-564`); nothing is hidden | `test_port.py:2335` counts the lines it prints; `test_ui.py:3301` drives the classifier's counter -- and round 227: that test derived every figure from `mc.MAX_WARNINGS`, so the classifier's copy of the 5 was the one site nothing compared with a number; the test now says 5, 8 and "and 3 more" itself |
 | `78` | the rule above a class's dump (`msvc_rtti.py:2333`, `:2335`, `:2352`) | presentation: three copies of one width, in the tree dump's header | nothing -- the width is cosmetic and no reader depends on it | no test reads it (a test that did would freeze a cosmetic choice) -- round 225 moved the `78` to `60` and every test stayed green |
 | `920` | `qtutils._import_qt()` (`qtutils.py:60`) | not a bound: IDA **9.2** is the version that began shipping PySide6, so it decides which binding is tried first | the other binding is still tried as a fallback, so a wrong guess costs one failed import | `test_qtutils.py:124` (`(919, "pyqt5")`, `(920, "pyside6")`) |
 | `128` | `qtutils.dark_mode_checker_t._is_dark_mode(threshold=128)` (`qtutils.py:285`) | the luminance below which every channel of a widget's background counts as dark | a widget at exactly `0x808080` is *not* dark (`:298`); the caller may pass its own threshold | `test_qtutils.py:289-301` (black, white, each primary, `0x7f7f7f`, `0x808080`) |
@@ -196,7 +197,7 @@ bounds: `".text"`, `".data"`, `".rdata"` (the PE segment names, `pci_utils.py`
 `segment_view`), `"??_7"` (the vftable symbol, `msvc_rtti.VFTABLE_SYMBOL`),
 `"??_R0"`/`"??_R1"`/`"??_R2"`/`"??_R3"`/`"??_R4"` (the RTTI symbols), the
 `"??0"`/`"??1"`/`"??_G"`/`"??_E"`/`"??_D"` prefixes the port reads a
-constructor/destructor from (`pci_port.py:483`), and `"Functions"` -- IDA's own
+constructor/destructor from (`pci_port.py:487`), and `"Functions"` -- IDA's own
 window title, which `get_func_colors.get_chooser_data()` defaults to and the dock
 call in `pyclassinformer.py:165` names.
 
@@ -1282,7 +1283,75 @@ stand, the model is **122** functions and **615** names, and the citation count
 falls to **1658** (1084 naming a symbol their module exports, 125 the comment for
 a parameter, **449** pointing into code) -- eleven fewer into code, because the
 rows of §10 that were taken each cited a line of the package and are gone from
-the table.  The five documents hold **1142** rows in **109** tables.
+the table.
+
+Round 272 went looking for a shape the corpus did not have and found the answer
+somewhere else.  The shape was a class hierarchy descriptor whose
+``pBaseClassArray`` was unmapped, and every surface agreed about it -- the count
+of base classes was kept, the hierarchy was empty, the JSON said ``base class
+array 0x... is not mapped`` and the vftable comment said ``ignored, base class
+array 0x... is not mapped`` -- so the probe is recorded as *checked and clean*
+rather than fixed.  What the round did find was in the port tool, while asking
+the same question of a different field: `complete` is the one key of a port file
+that decides whether a method list may name the slots of this database, and its
+module promises that a list is complete only when **neither** the walk nor the
+end check stopped.
+
+Only one of the two producers of a port document read the second reason.  The
+report of a run whose end checks all raised (``ida_bytes.is_struct`` does not
+answer the question, which is a build whose ``ida_bytes`` is older than the
+check, or a damaged database) says ``structure_check_failed`` and names the slot
+of every vftable, and the document *converted* from it -- by
+`document_from_report()` -- marks every row ``complete: false``.  The document
+**saved** from the same run, by `collect()`, marked the same rows
+``complete: true``: it read ``msvc_rtti.walk_stopped()`` and not
+``msvc_rtti.end_check_unchecked()``.  The plan of the two files then said two
+different things about one database: the saved file matched its two vftables
+(``Port plan: 2 vftables can take names (2 by class name)``), the converted file
+matched none, and the names the saved file wrote were read off lists whose tail
+may belong to the next structure -- the thing the module's own first page calls
+worse than no name.
+
+The row carries the second reason now, beside the first: ``end_check_failed_at``
+is the slot the check raised at (``null`` when it did not), `complete` is false
+for either reason, and both producers write the same two keys -- so the two
+documents of one database agree field by field, which is the invariant
+`tests/test_port.py`'s `TestTheTwoFilesAgree` now asks with the end check
+raising.  `ROW_ABSENT` holds the two addresses a whole list does not have, so
+`document_problem()` accepts ``null`` in either and refuses text in both, and
+`_not_whole_text()` gives the refusal the words of the reason that fits:
+``may include slots that belong to the next structure (its end check raised at
+0x...)``, where both reasons used to be ``is short (it stopped at an unknown
+slot)``.  ``FORMAT_VERSION`` is not bumped: a file without the key still reads
+(a writer that knew only the walk answered `complete` itself), and an older
+reader of a new file honours ``complete: false`` and loses only the address --
+the sentence it prints then is the short one, which is the wrong *why* and the
+right *no*.  The sentence `read_document()` prints for a report was rewritten
+with it: it said a method list counts as complete only when neither stopped,
+which read as a difference between the two files, and the rule is the same one.
+
+The file grew by 38 lines, and moving lines moves every citation of them:
+44 citations of `pci_port.py` were re-anchored (26 in this document, 10 in the
+API document, 5 in the tests, 3 in `tools/inventory_check.py`) from a map of the
+old file to the new one, with the two rows of `tools/bounds_check.py` that name
+a line of it (the ``MAX_WARNINGS`` constant and the comparison at its edge) and
+four keys of `BRANCH_ANSWERS`.  Each gate reddened before it was green --
+`bounds_check` on both rows, `test_docs` on two citations that landed on a blank
+line, `inventory_check` on the two `#` comments the new code writes (and on the
+sample output and the walk table of the API document), `tables_check` on the row
+this section gained, `calls` on the count the new `format()` calls change.
+
+The numbers: 2481 tests became **2487**; the checks that read the sources see
+**4497 calls, 0 wrong**, **1069 templates, 977 countable and all filled, 92 the
+walk cannot count** and **279 names over 17 modules, 677 calls, 26 probes, 0
+missing**; the package is **6086** statements with none unexecuted and **2472**
+branches, of which **25** are half-taken (14 ``database``, 5 ``guard``, 3
+``call``, 3 ``ida``); §10's rows stand at **25**, §5's **134** literals in
+**34** values stand, the **141** rows (**32** cited, **8** probed) stand, the
+**112** quoted phrases stand, the model is **122** functions and **615** names,
+the citation count stands at **1658** (1084 naming a symbol their module
+exports, 125 the comment for a parameter, **449** pointing into code), and the
+five documents hold **1145** rows in **109** tables.
 
 ## 8. What the gate now holds
 
@@ -3322,7 +3391,7 @@ the sentence in §8 that the walk reads.
 One finding came from a different walk -- the shuffled suite.  Seven new tests
 move every later test, and seed 4 landed `test_port_file_checks` after a test
 that reloads the plugin, where `pci_port.is_a_version` -- the alias round 194
-wrote to hold "the one place that rule is written" (`pci_port.py:1044`) -- is no
+wrote to hold "the one place that rule is written" (`pci_port.py:1057`) -- is no
 longer the `is_a_version` of the `pci_config` module the rest of the run reads.
 Not a behaviour bug: `ida_idaapi.require()` reloads the module it is given (the
 package calls it in the twenty places `sdk_check` lists), the alias keeps the
@@ -3747,8 +3816,8 @@ round; they are the script's, not a reader's.
 | ``export_action_t.activate`` ``ctx`` | ``pci_chooser.py:115`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
 | ``export_action_t.update`` ``ctx`` | ``pci_chooser.py:137`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
 | ``pci_form_t.OnFormChange`` ``fid`` | ``pci_config_form.py:59`` | The form API passes the field id; the two rules of this form -- the answers of the last run, and what "report only" hides -- do not depend on which field changed. |
-| ``port_action_t.activate`` ``ctx`` | ``pci_port.py:2875`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
-| ``port_action_t.update`` ``ctx`` | ``pci_port.py:2884`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
+| ``port_action_t.activate`` ``ctx`` | ``pci_port.py:2913`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
+| ``port_action_t.update`` ``ctx`` | ``pci_port.py:2922`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
 | ``pci_plugin_t.exec_pci_action.activate`` ``ctx`` | ``pyclassinformer_plugin.py:565`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
 | ``pci_plugin_t.exec_pci_action.update`` ``ctx`` | ``pyclassinformer_plugin.py:570`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
 | ``pci_plugmod_t.run`` ``arg`` | ``pyclassinformer_plugin.py:1093`` | ``plugmod_t.run()`` is IDA's plugin entry (py_idaapi.py:470) and this plugin takes no argument: the options come from its dialog. |
@@ -3768,9 +3837,11 @@ round; they are the script's, not a reader's.
 | ``XXXXX::xxx (0,-1,0) -> XXXXX::yyy (0,4,4)`` | ``msvc_rtti.py:1308`` | ``xxx``/``yyy`` are placeholders in an example of two subobject offsets, not an admission: XXX matched a name here. |
 | ``may be this is a bug`` | ``msvc_rtti.py:2008`` | IDA accepts a structure type and does not apply it: the parse waits, applies the structs again and reports nothing, and row 9.89 is where a real run says which of the two passes is refused. |
 | ``window shows, which may be a`` | ``pci_chooser.py:274`` | The list may show a subset of the rows after a filter; that is what the filter does, and the chooser's own size callback answers the filtered count. |
-| ``what a name this tool composes`` | ``pci_port.py:579`` | "May be made of" is the set a name this tool composes is allowed to use (``is_identifier()``), not a doubt about it. |
-| ``may belong to the next structure.`` | ``pci_port.py:1306`` | "A vftable's slots may belong to the next structure" is a fact about a vftable whose end the walk could not find, and the row carries ``walk_stopped`` for it. |
-| ``slots), but one of its base`` | ``pci_port.py:1693`` | "One of its base classes may be a sub-class the older name does not know" is why the port asks the class name before the slot count; the two tiers are the answer. |
+| ``the numbers of a row that`` | ``pci_port.py:136`` | The addresses of a row that a whole list does not have: ``walk_stopped_at`` and ``end_check_failed_at`` are ``null`` when neither stopped, which ``document_problem()`` accepts -- the two reasons a list is not whole. |
+| ``what a name this tool composes`` | ``pci_port.py:583`` | "May be made of" is the set a name this tool composes is allowed to use (``is_identifier()``), not a doubt about it. |
+| ``slots after it may belong to`` | ``pci_port.py:981`` | The admission of ``end_check_text()`` in the file that now carries the same fact: a list whose end check raised may run into the next structure, which is why ``complete`` is false for that reason and ``end_check_failed_at`` names the slot (round 272). |
+| ``may belong to the next structure.`` | ``pci_port.py:1322`` | "A vftable's slots may belong to the next structure" is a fact about a vftable whose end the walk could not find, and the row carries ``walk_stopped`` for it. |
+| ``slots), but one of its base`` | ``pci_port.py:1712`` | "One of its base classes may be a sub-class the older name does not know" is why the port asks the class name before the slot count; the two tiers are the answer. |
 | ````structure_check_failed`` says that the method lists`` | ``pci_report.py:53`` | The report says itself that a method list may be too long: the key is in every row that walked past a vftable's end. |
 | ``says which, so the row itself`` | ``pci_utils.py:372`` | The same key, read the other way: the row cannot say its list may be long without it, so the sentence is the answer and not a doubt. |
 | ``the Functions subview freezes. I think`` | ``pyclassinformer.py:149`` | A report from using the plugin, not a claim about the SDK: on IDA 9.0 a tree widget docked straight into the Functions tab froze the tab behind it, so the load creates the widget floating and docks it afterwards, each step guarded on its own.  `set_dock_pos()` answers "success" (kernwin.hpp:5493) and the answer is read (round 141); a version that does not freeze loses one call, a version that does is not frozen.  Row 9.81 is the load that would see either. |
@@ -3781,9 +3852,9 @@ round; they are the script's, not a reader's.
 | --- | --- | --- |
 | ``_create_struct_typeinf`` ``msize == 4`` | ``ida_compat.py:1058`` | A 4-byte member is an ``int`` and a wider one a ``__int64``: ``msize`` comes from the same table ``compute_layout()`` reads, so the 4 is a reading of that table and not a second decision. |
 | ``fallback_type_name`` ``len(s) > 3`` | ``msvc_rtti.py:952`` | The shortest mangled name that still has one: ``?A`` (the kind) plus a character, so ``.?AVX`` is the first worth stripping and anything shorter is left as it is rather than turned into an empty name. |
-| ``slot_signature`` ``len(signature) > 3`` | ``pci_port.py:799`` | ``@Z`` is the terminator alone and says nothing about the method, while the shortest real signature (``@UEAAXXZ``) is eight: the 3 is the boundary the comment above the line explains, and the empty answer means "cannot tell". |
-| ``describe_unmatched`` ``argument limit`` | ``pci_port.py:1982`` | How many unmatched names one sentence lists; at the bound the line says how many are left out (``and N more``). |
-| ``format_counters`` ``len(entry) > 2`` | ``pci_port.py:2662`` | A counter row is ``(key, singular, many)``: three parts is the shape this module writes, and a two-part row has one spelling for both counts rather than a missing one. |
+| ``slot_signature`` ``len(signature) > 3`` | ``pci_port.py:803`` | ``@Z`` is the terminator alone and says nothing about the method, while the shortest real signature (``@UEAAXXZ``) is eight: the 3 is the boundary the comment above the line explains, and the empty answer means "cannot tell". |
+| ``describe_unmatched`` ``argument limit`` | ``pci_port.py:2020`` | How many unmatched names one sentence lists; at the bound the line says how many are left out (``and N more``). |
+| ``format_counters`` ``len(entry) > 2`` | ``pci_port.py:2700`` | A counter row is ``(key, singular, many)``: three parts is the shape this module writes, and a two-part row has one spelling for both counts rather than a missing one. |
 | ``get_offset_ptr`` ``off_size == 8`` | ``pci_utils.py:194`` | The same reading for a 64-bit segment: eight bytes, ``get_qword()``. |
 | ``get_offset_ptr`` ``off_size == 4`` | ``pci_utils.py:196`` | The same reading for a 32-bit segment: four bytes, ``get_dword()``. |
 | ``get_offset_ptr`` ``off_size == 2`` | ``pci_utils.py:198`` | ``off_size`` is ``1 << (bitness + 1)``, so 2 is a 16-bit segment and its offset is a word -- the width is read off the segment and not chosen here (segment.hpp:228-232: 0=16bit, 1=32bit, 2=64bit). |
@@ -3807,9 +3878,9 @@ round; they are the script's, not a reader's.
 | ``'lib'`` | ``mc_tree.py:299`` | ``library_state()`` answers it (msvc_rtti.py:778-780) and the summary, the tree and the report read the same word back; ``test_rtti`` and ``test_report`` hold both ends. |
 | ``'user'`` | ``msvc_rtti.py:228`` | ``library_state()`` answers it (msvc_rtti.py:780) and ``ida_compat`` asks the same word of a name's source (ida_compat.py:551): two vocabularies that share it, kept apart by which function answers. |
 | ``'limit'`` | ``msvc_rtti.py:589`` | The reason ``walk_stopped()`` records when the slot walk hit ``max_entries``, and the key of the counter ``{"no_code": n, "limit": n}`` (msvc_rtti.py:732-742) that ``structure_check_failed`` is built from. |
-| ``'class'`` | ``pci_port.py:427`` | ``class_path_kind()``'s answer for a name path that names a class, which is what decides the two tiers of a match (pci_port.py:413, :500, :1692). |
-| ``'other_signature'`` | ``pci_port.py:2397`` | The verdict of ``_rename_verdict()`` (pci_port.py:2265-2286), the counter of ``_failed()`` and the key of ``refusal_sentence()``: one word for one refusal, and the test that counts it holds all three (round 184: this row named a ``_verdict`` that no module has). |
-| ``'renamed'`` | ``pci_port.py:2553`` | The verdict, the counter and the label of ``COUNTER_TEXT`` (pci_port.py:2610) -- ``format_counters()`` prints the label, so the two are one word by test. |
+| ``'class'`` | ``pci_port.py:431`` | ``class_path_kind()``'s answer for a name path that names a class, which is what decides the two tiers of a match (pci_port.py:417, :500, :1692). |
+| ``'other_signature'`` | ``pci_port.py:2435`` | The verdict of ``_rename_verdict()`` (pci_port.py:2303-2324), the counter of ``_failed()`` and the key of ``refusal_sentence()``: one word for one refusal, and the test that counts it holds all three (round 184: this row named a ``_verdict`` that no module has). |
+| ``'renamed'`` | ``pci_port.py:2591`` | The verdict, the counter and the label of ``COUNTER_TEXT`` (pci_port.py:2648) -- ``format_counters()`` prints the label, so the two are one word by test. |
 | ``'no qt'`` | ``pyclassinformer_plugin.py:364`` | ``entries_not_drawn()``'s answer for a session with no Qt (pyclassinformer_plugin.py:606-613), and the default of ``say_the_entries_were_attached_again()``: the reload of a plugin in idalib is the case both mean (round 184: this row named a ``menu_state`` that no module has). |
 | ``'read'`` | ``pyclassinformer_plugin.py:799`` | ``entries_not_drawn()``'s answer for a menu it could read (pyclassinformer_plugin.py:600-617), and the key ``pci_config._said_once("read", path)`` uses -- the same word in two vocabularies, and neither reads the other's set (round 184: this row named a ``menu_state`` that no module has). |
 
@@ -3850,8 +3921,8 @@ round; they are the script's, not a reader's.
 | ``pci_chooser_t.OnGetLineAttr`` | ``pci_chooser.py:366`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
 | ``pci_chooser_t.OnPopup`` | ``pci_chooser.py:373`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
 | ``pci_chooser_t.OnClose`` | ``pci_chooser.py:410`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
-| ``build_document`` | ``pci_port.py:1036`` | A documented seam: the port file of a result as JSON text, which a script can write without the dialog; `test_port` is its caller. |
-| ``port_action_t.activate`` | ``pci_port.py:2875`` | ``action_handler_t.activate()`` is called by IDA when the action is invoked (kernwin.hpp:5030), and the context it is handed is the one the table above says is not read. |
+| ``build_document`` | ``pci_port.py:1049`` | A documented seam: the port file of a result as JSON text, which a script can write without the dialog; `test_port` is its caller. |
+| ``port_action_t.activate`` | ``pci_port.py:2913`` | ``action_handler_t.activate()`` is called by IDA when the action is invoked (kernwin.hpp:5030), and the context it is handed is the one the table above says is not read. |
 | ``segment_view.as_tuple`` | ``pci_utils.py:56`` | The tuple a caller unpacks when it wants the four numbers of a segment without the object; `test_search_area` is its caller. |
 | ``segment_view.__repr__`` | ``pci_utils.py:60`` | Python calls it, not a line of the code: ``in`` and ``len()`` (SaidOnce), ``repr()`` (the two views), the timer registry (``_entry_watch_t.__call__``) and the garbage collector (the two ``__del__``). |
 | ``utils.get_strlen`` | ``pci_utils.py:558`` | The length of a string without reading it, which is what the report does; `test_utils` is the caller here. |
@@ -3873,7 +3944,7 @@ round; they are the script's, not a reader's.
 ```text
 bodies: 12 findings, 12 on the list, 0 unaccounted
 parameters: 16 findings, 16 on the list, 0 unaccounted
-comments: 17 findings, 17 on the list, 0 unaccounted
+comments: 19 findings, 19 on the list, 0 unaccounted
 literals: 19 findings, 19 on the list, 0 unaccounted
 strings: 9 findings, 9 on the list, 0 unaccounted
 reach: 52 findings, 52 on the list, 0 unaccounted
@@ -4036,10 +4107,10 @@ section used to name has no member left -- and the section named it first.
 | `pyclassinformer/pci_annotate.py:401` | `if col.bcaea != ida_idaapi.BADADDR:` | the arc to `:403` | database | A hierarchy descriptor without a base class array, in one the parser accepted. |
 | `pyclassinformer/pci_chooser.py:236` | `if what in known:` | the arc to `:235` | guard | `POPUP_PORT_ORDER` and `PORT_ACTIONS` hold the same three entries, and since round 265 a test says so; a drift fails the suite before the menu can lose an entry. |
 | `pyclassinformer/pci_config_form.py:107` | `if self.opened_with is not None:` | the arc to `:101` | guard | `opened_with` is filled at `:64` before the only caller of this method (`OnFormChange`) can reach it. |
-| `pyclassinformer/pci_port.py:1161` | `if name and name not in names:` | the arc to `:1159` | database | A port file whose hierarchy entry has no class name -- a damaged file, which `document_problem()` refuses before this walk reads it. |
-| `pyclassinformer/pci_port.py:1163` | `if names:` | the arc to `:1156` | database | A path whose every entry has no class name. |
-| `pyclassinformer/pci_port.py:1686` | `if mangled and mangled != tname:` | the arc to `:1695` | database | A vftable whose mangled name is empty or is its own class name: a vftable only a symbol names has no type descriptor name. |
-| `pyclassinformer/pci_port.py:1806` | `if u is None:` | the arc to `:1808` | call | `plan(document, result, u=None)`: every caller in the package passes the run's `utils`. |
+| `pyclassinformer/pci_port.py:1174` | `if name and name not in names:` | the arc to `:1172` | database | A port file whose hierarchy entry has no class name -- a damaged file, which `document_problem()` refuses before this walk reads it. |
+| `pyclassinformer/pci_port.py:1176` | `if names:` | the arc to `:1169` | database | A path whose every entry has no class name. |
+| `pyclassinformer/pci_port.py:1705` | `if mangled and mangled != tname:` | the arc to `:1714` | database | A vftable whose mangled name is empty or is its own class name: a vftable only a symbol names has no type descriptor name. |
+| `pyclassinformer/pci_port.py:1844` | `if u is None:` | the arc to `:1846` | call | `plan(document, result, u=None)`: every caller in the package passes the run's `utils`. |
 | `pyclassinformer/pci_utils.py:487` | `if rl is None:` | the arc to `:489` | call | `valid_ptr(ea, rl)`: no line of the package passes `rl`. |
 | `pyclassinformer/pci_utils.py:680` | `if same_td or same_chd:` | the arc to `:671` | database | A vftable among `vftables` that shares neither descriptor with this one, in the path that has no descriptors at all. |
 | `pyclassinformer/pci_utils.py:693` | `if other is not None:` | the arc to `:691` | database | An address two xref lists share that no locator of the result sits at. |

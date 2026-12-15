@@ -140,7 +140,7 @@ class TestABaseClassDescriptorWithoutItsHierarchy(unittest.TestCase):
 
 
 class TestARepeatedBaseName(unittest.TestCase):
-    """`pci_port.py:874`: a type whose base list holds one name twice.
+    """`pci_port.py:878`: a type whose base list holds one name twice.
 
     ``type_bases`` is the record of what the class type holds, and the round
     that added this test changed nothing about it: the repeat stays in the

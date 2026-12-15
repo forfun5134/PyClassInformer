@@ -131,7 +131,11 @@ KIND = "pyclassinformer-port"
 #: function was marked as library code, and ``"bases": [1]`` raised a TypeError
 #: out of the menu action instead of refusing the file (round 93)
 ROW_TEXT = ("class", "mangled", "comment")
-ROW_NUMBERS = ("vftable", "offset", "slots", "walk_stopped_at")
+ROW_NUMBERS = ("vftable", "offset", "slots", "walk_stopped_at",
+               "end_check_failed_at")
+#: the numbers of a row that are addresses and may be absent: a method list that
+#: is whole carries neither of them
+ROW_ABSENT = ("walk_stopped_at", "end_check_failed_at")
 ROW_FLAGS = ("complete", "library")
 SLOT_TEXT = ("name", "method", "signature", "comment", "repeatable")
 SLOT_FLAGS = ("pure",)
@@ -216,7 +220,7 @@ def _say_keys_not_read(document):
             print("[PyClassInformer] Warning: {} has {} this version does not "
                   "read ({}), so {} not applied; a vftable carries class, "
                   "mangled, comment, vftable, offset, slots, walk_stopped_at, "
-                  "complete, library, methods and bases."
+                  "end_check_failed_at, complete, library, methods and bases."
                   .format(place, count, listed, verb))
         else:
             print("[PyClassInformer] Warning: {} has {} this version does not "
@@ -972,14 +976,23 @@ def vftable_record(col, vtable, u=None, counters=None):
                         "comment": _method_comment(vfea, False, counters),
                         "repeatable": _method_comment(vfea, True, counters)})
     stopped = msvc_rtti.walk_stopped(vtable, u)
+    # a method list is short for two reasons, and the report names both: the walk
+    # stopped at a slot IDA has not made code, or the end check raised and the
+    # slots after it may belong to the next structure.  This file named only the
+    # first, so the *saved* document of a run whose end check raised said
+    # ``complete`` about a list nobody had checked, and a list that may run into
+    # the next structure was matched -- while the document converted from the
+    # report of the same run refused it (round 272)
+    unchecked = msvc_rtti.end_check_unchecked(vtable, u)
     return {
         "vftable": vtable,
         "class": getattr(col, "name", "") or "",
         "offset": getattr(col, "offset", 0) or 0,
         "slots": len(methods),
         # a short method list must not match a shorter vftable of another build
-        "complete": stopped is None,
+        "complete": stopped is None and unchecked is None,
         "walk_stopped_at": stopped["slot"] if stopped else None,
+        "end_check_failed_at": unchecked["slot"] if unchecked else None,
         "library": msvc_rtti.library_state(col) == "lib",
         # the type descriptor name: the same in every database of one binary,
         # unlike the demangled class name above (see _index)
@@ -1086,7 +1099,7 @@ def document_problem(document):
             # True is an int in Python, and a flag is not an address
             if key in row and (isinstance(row[key], bool)
                                or not isinstance(row[key], int)):
-                if key == "walk_stopped_at" and row[key] is None:
+                if key in ROW_ABSENT and row[key] is None:
                     continue
                 return "vftable entry {} has a {} that is not a number".format(
                     index, key)
@@ -1296,6 +1309,9 @@ def document_from_report(report, notes=None):
         stopped = row.get("method_walk_stopped_at")
         if not isinstance(stopped, dict):
             stopped = {}
+        unchecked = row.get("end_check_failed_at")
+        if not isinstance(unchecked, dict):
+            unchecked = {}
         entries.append({
             "vftable": row.get("vftable"),
             "class": class_name,
@@ -1303,9 +1319,12 @@ def document_from_report(report, notes=None):
             "slots": len(methods),
             # a report can be short for two reasons: the walk stopped before a
             # slot IDA has not made code, or the end check raised and the tail
-            # may belong to the next structure.  A port file knows the first
-            "complete": not stopped and not row.get("end_check_failed_at"),
+            # may belong to the next structure.  A port file knows both
+            "complete": not stopped and not unchecked,
             "walk_stopped_at": stopped.get("slot") if stopped else None,
+            # the reason, named like the saved file names it, so that the two
+            # documents of one database agree field by field (round 272)
+            "end_check_failed_at": unchecked.get("slot") if unchecked else None,
             "library": row.get("library_state") == "lib",
             "mangled": _report_mangled(row),
             "bases": _report_paths(row),
@@ -1450,9 +1469,10 @@ def read_document(path):
         return None
     name = os.path.basename(path) or path
     print("[PyClassInformer] {} is a report of this plugin, not a port file: its "
-          "names are used.  A report carries no comment of the analyst's, and a "
-          "method list counts as complete only when neither the walk nor the end "
-          "check stopped.".format(name))
+          "names are used.  What a report does not carry is a comment of the "
+          "analyst's; its method lists are whole only when neither the walk nor "
+          "the end check stopped, which is the rule the port file's lists follow "
+          "too.".format(name))
     # a conversion that is less right than the port file of the same database
     # says so, one warning per damaged vftable (round 95)
     for note in notes:
@@ -1656,8 +1676,7 @@ def _class_candidates(index, key, slots):
     if not rows:
         return ([], "the class is not in the port file")
     if not any(row.get("complete", True) for row in rows):
-        return ([], "the method list of the port file is short (it stopped at "
-                    "{})".format(_address_text(rows[0].get("walk_stopped_at"))))
+        return ([], _not_whole_text(rows[0]))
     counts = sorted({row.get("slots") for row in rows})
     if slots not in counts:
         return ([], "{} here, {} in the port file".format(
@@ -1745,6 +1764,25 @@ def _mangled_name(col):
 
 def _address_text(address):
     return "{:#x}".format(address) if address else "an unknown slot"
+
+
+def _not_whole_text(row):
+    """Why the port file cannot answer with this vftable: which of its two reasons.
+
+    A method list of this file is *complete* only when neither the walk nor the
+    end check stopped (see :func:`collect`), and the two are not the same news:
+    a walk that stopped says the file is short, while a check that raised says
+    the slots after it may be another structure's.  The row carries the address
+    of each, so the sentence can be the one that fits instead of "it stopped at
+    an unknown slot" for a list that did not stop at a slot at all (round 272).
+    """
+    raised = row.get("end_check_failed_at")
+    if raised:
+        return ("the method list of the port file may include slots that belong "
+                "to the next structure (its end check raised at {})"
+                .format(_address_text(raised)))
+    return ("the method list of the port file is short (it stopped at {})"
+            .format(_address_text(row.get("walk_stopped_at"))))
 
 
 def _bases_text(names, class_name):
