@@ -2191,6 +2191,66 @@ def _function_start(ea):
         return (ida_idaapi.BADADDR, "{}: {}".format(type(e).__name__, e))
 
 
+def _same_item(first, second):
+    """Do two addresses name the same item?  A slot may point into a function.
+
+    ``set_name()`` names an *item*, and a vftable slot may point past the start
+    of a function chunk (``get_func_flags()`` takes any address in one,
+    funcs.hpp:881).  Two addresses are one item when they are one function,
+    which is what :func:`_function_start` answers.
+    """
+    if first == second:
+        return True
+    here, _why = _function_start(first)
+    there, _why = _function_start(second)
+    return here != ida_idaapi.BADADDR and here == there
+
+
+def _name_taken_by(name, ea, would_write=None):
+    """The other address that already has ``name``, or ``None``.
+
+    A name is one item's.  Without ``SN_FORCE`` -- which this tool never passes,
+    because it answers a duplicate with a variation of the name nobody asked for
+    (name.hpp:81) -- ``set_name()`` answers ``0`` when another address holds it
+    (``:49``: "retval 0 failure").  So the write was going to fail, and a preview
+    that counted it as a rename was promising something the run could not do
+    (round 269; the counter ``taken`` says it in both).
+
+    ``would_write`` is the preview's answer for the functions it has already
+    named: a dry run writes nothing, so the second slot of two that want one
+    name has to see it there.  The run itself needs no such bookkeeping -- it
+    wrote the name, and the database answers with it.
+
+    An IDA that raises is "cannot tell": the write will find out, and the
+    counters of this run say what it found.
+    """
+    try:
+        holder = ida_name.get_name_ea(ida_idaapi.BADADDR, name)
+    except Exception:
+        holder = ida_idaapi.BADADDR
+    if holder != ida_idaapi.BADADDR and not _same_item(holder, ea):
+        # a preview has written nothing, so a function it has already renamed
+        # still holds the name it had: the *run* has given that function another
+        # name by now, and this one is free for the slot that wants it.  Without
+        # this the preview refuses a write the run makes (round 269)
+        written = (would_write or {}).get(holder)
+        if written is None or written[0] == name:
+            return holder
+    for other in sorted(would_write or {}):
+        entry = would_write[other] or ("", False)
+        if entry[0] == name and not _same_item(other, ea):
+            return other
+    return None
+
+
+def _taken_sentence(name, holder, ea):
+    """Why a name of the port file is not written here: another item has it."""
+    return ("the name {} is already the name of the item at {:#x} in this "
+            "database, and a name belongs to one item (name.hpp:49: set_name() "
+            "answers 0 when another address holds it), so the function at "
+            "{:#x} keeps its own.".format(msvc_rtti.shown(name), holder, ea))
+
+
 def _ida_owns_name(ea, name):
     """``name_is_ida_s_own()`` with the question answered when it raises.
 
@@ -2445,8 +2505,14 @@ def apply_plan(answer, options=None, dry_run=False):
                                                   action.get("signature_there"))))
                         would_write[ea] = (current, ida_own)
                     elif verdict == "renamed":
-                        _count(counters, "renamed")
-                        would_write[ea] = (action["name"], False)
+                        holder = _name_taken_by(action["name"], ea, would_write)
+                        if holder:
+                            _failed(counters, "taken",
+                                    _taken_sentence(action["name"], holder, ea))
+                            would_write[ea] = (current, ida_own)
+                        else:
+                            _count(counters, "renamed")
+                            would_write[ea] = (action["name"], False)
                     else:
                         _count(counters, verdict)
                         would_write[ea] = (current, ida_own)
@@ -2480,12 +2546,23 @@ def apply_plan(answer, options=None, dry_run=False):
                 current, ida_own = would_write[start]
                 verdict = _rename_verdict(current, action, options, ida_own)
             else:
-                verdict = _rename_verdict(current, action, options,
-                                          _ida_owns_name(start, current))
+                ida_own = _ida_owns_name(start, current)
+                verdict = _rename_verdict(current, action, options, ida_own)
             if verdict == "same":
                 _count(counters, "same")
             elif verdict == "renamed":
-                if dry_run:
+                # a name another item of this database holds is a write that
+                # ``set_name()`` answers 0 to, and this is the branch where a
+                # preview and a run would otherwise disagree: the preview has
+                # written nothing, so it looks in what it would have written
+                holder = _name_taken_by(action["name"], start,
+                                        would_write if dry_run else None)
+                if holder:
+                    _failed(counters, "taken",
+                            _taken_sentence(action["name"], holder, start))
+                    if dry_run:
+                        would_write[start] = (current, ida_own)
+                elif dry_run:
                     _count(counters, "renamed")
                     would_write[start] = (action["name"], False)
                 else:
@@ -2567,6 +2644,9 @@ COUNTER_WORDS = (
     ("not_a_name", "could not be named here"),
     ("too_long", "too long for IDA"),
     ("failed", "refused by IDA"),
+    #: not a failure of IDA's: the name was never this slot's to write, and the
+    #: preview could see it (round 269)
+    ("taken", "had a name another item holds"),
     ("raised", "raised an exception"),
     ("added", "function added", "functions added"),
     ("library", "marked library"),

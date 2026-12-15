@@ -1612,6 +1612,18 @@ the walk stopped.
   written** -- the function keeps its name, the run counts it as
   `could not be named here`, and the first one is named in a warning with its
   address.
+  `ida_name.set_name()` also refuses a name **another item already holds**
+  (its return value is 0 unless `SN_FORCE` is asked for, and that flag answers
+  with a variation of the name nobody asked for, so this tool never passes it),
+  and that is a question the tool can ask itself: `ida_name.get_name_ea()`
+  says whose the name is. So a name the port file gives to two slots -- a
+  hand-edited file, two methods one demangler reads alike -- or one this
+  database already has at another address is **counted as**
+  `had a name another item holds`, and said once with both addresses, instead
+  of being handed to a `set_name()` that answers 0. The preview and the run
+  count the same thing, which is what makes the dry run a preview: it has
+  written nothing, so it remembers the names it would have written, and a name
+  an earlier slot has *freed* is one a later slot takes (round 269).
 - **`FUNC_LIB`** on those functions when the class is a library class in the
   port file: the answer came from the class name, so it is the same fact in both
   databases (the same flag the *Virtual method classification* sets, and the same

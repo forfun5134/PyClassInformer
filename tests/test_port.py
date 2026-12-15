@@ -2547,6 +2547,135 @@ class TestApplying(unittest.TestCase):
         self.assertEqual(counters, written)
         self.assertIn("3 renamed, 1 already named, 1 function added.", out)
 
+    def test_a_dry_run_counts_a_name_two_slots_want_as_taken(self):
+        """Two slots that would take one name: the preview says whose it is.
+
+        A port file can name two slots the same way -- a hand-edited file, a
+        class whose two methods the demangler reads alike -- and only the first
+        of them can have it: ``set_name()`` answers 0 for a name another item
+        holds (name.hpp:49) and this tool never passes ``SN_FORCE``, whose
+        variation would be a name nobody asked for (``:81``).  Both slots here
+        are in no function, so the preview is also in the branch that *makes*
+        functions: it has written nothing to the database and the name it would
+        have written lives in its own bookkeeping (round 269 found the branch
+        unreached -- the two slots of one class with one name and ``add_funcs``
+        is what enters it).
+        """
+        import copy
+        import ida_funcs
+        import pyclassinformer.pci_port as pci_port
+        document = copy.deepcopy(self.document)
+        dog = [row for row in document["vftables"] if row["class"] == "Dog"][0]
+        dog["methods"][0]["name"] = "Dog::speak"
+        dog["methods"][1]["name"] = "Dog::speak"
+        img, result = target_of(harness.SI_CLASSES)
+        column = [col for col in result.values() if col.name == "Dog"][0]
+        for vfea in column.vfeas:
+            ida_funcs.del_func(vfea)
+        options = pci_port.port_options(add_funcs=True)
+        preview, said = harness.capture_stdout(
+            pci_port.apply_document, document, result,
+            options=options, dry_run=True)
+        self.assertEqual(preview["taken"], 1, said)
+        self.assertEqual(preview["renamed"], 3, said)
+        self.assertEqual(preview["added"], 2, said)
+        self.assertIn("the name Dog::speak is already the name of the item at "
+                      "{:#x}".format(column.vfeas[0]), said)
+        # the run makes the same count -- it has written the name, so it reads
+        # it out of the database instead of out of its own bookkeeping
+        written, said = harness.capture_stdout(
+            pci_port.apply_document, document, result, options=options)
+        self.assertEqual(preview, written, said)
+        self.assertEqual("Dog::speak", ida_funcs.get_func_name(column.vfeas[0]))
+
+    def test_a_preview_knows_a_name_an_earlier_slot_freed(self):
+        """The preview must not refuse a name the run can write.
+
+        The tool writes the names in the order of the slots and never deletes
+        one, so a name a *later* slot wants is free when an earlier slot has
+        renamed the function that held it.  A preview has written nothing: the
+        database still shows the old name at that address, and reading only the
+        database would count a refusal the run does not make (round 269).
+        """
+        import copy
+        import ida_name
+        import pyclassinformer.pci_port as pci_port
+        document = copy.deepcopy(self.document)
+        animal = [row for row in document["vftables"] if row["class"] == "Animal"][0]
+        # the second slot wants the name the first slot's function holds now
+        animal["methods"][1]["name"] = "Old::name"
+        img, result = target_of(harness.SI_CLASSES)
+        column = [col for col in result.values() if col.name == "Animal"][0]
+        self.assertTrue(ida_name.set_name(column.vfeas[0], "Old::name",
+                                          ida_name.SN_NOWARN))
+        self.assertTrue(ida_name.set_name(column.vfeas[1], "Old::other",
+                                          ida_name.SN_NOWARN))
+        options = pci_port.port_options(force=True)
+        preview, said = harness.capture_stdout(
+            pci_port.apply_document, document, result,
+            options=options, dry_run=True)
+        self.assertEqual(0, preview.get("taken", 0), said)
+        self.assertEqual(preview["renamed"], 4, said)
+        written, said = harness.capture_stdout(
+            pci_port.apply_document, document, result, options=options)
+        self.assertEqual(preview, written, said)
+        import ida_funcs
+        self.assertEqual("Old::name", ida_funcs.get_func_name(column.vfeas[1]))
+
+    def test_two_addresses_are_one_item_when_they_are_one_function(self):
+        """``_same_item()``: a name belongs to an item, not to an address.
+
+        A vftable slot may point past the start of a function chunk
+        (``get_func_flags()`` takes any address in one, funcs.hpp:881), so the
+        address that holds a name and the address a slot names can be two
+        addresses of one function -- and then the name is the slot's own and not
+        another item's.  Two addresses outside any function are two items even
+        when they are equal only by accident, which is why the equality is asked
+        first (round 269).
+        """
+        import pyclassinformer.pci_port as pci_port
+        img, result = target_of(harness.SI_CLASSES)
+        column = [col for col in result.values() if col.name == "Dog"][0]
+        first, second = column.vfeas[0], column.vfeas[1]
+        self.assertTrue(pci_port._same_item(first, first))
+        self.assertFalse(pci_port._same_item(first, second))
+        # an address inside the function is the same item as its start
+        import ida_funcs
+        start = ida_funcs.get_func_start(first)
+        self.assertTrue(pci_port._same_item(first, start + 1))
+        self.assertFalse(pci_port._same_item(first, start + 0x1000))
+
+    def test_an_ida_that_raises_when_asked_whose_a_name_is(self):
+        """``get_name_ea()`` is an SDK call like any other and can raise.
+
+        A raise is "cannot tell", not "free": the tool goes on and asks IDA to
+        write, which is what it did before round 269 and what the counters then
+        say -- ``failed``, with the sentence about the name IDA refused.  A
+        silent ``taken`` for an answer nobody got would be a refusal invented by
+        this side of the call.
+        """
+        import copy
+        import ida_name
+        import pyclassinformer.pci_port as pci_port
+        document = copy.deepcopy(self.document)
+        dog = [row for row in document["vftables"] if row["class"] == "Dog"][0]
+        dog["methods"][1]["name"] = dog["methods"][0]["name"]
+        img, result = target_of(harness.SI_CLASSES)
+        saved = ida_name.get_name_ea
+
+        def refusing(_ea, _name):
+            raise RuntimeError("no name table")
+
+        ida_name.get_name_ea = refusing
+        try:
+            counters, said = harness.capture_stdout(
+                pci_port.apply_document, document, result)
+        finally:
+            ida_name.get_name_ea = saved
+        self.assertNotIn("taken", counters)
+        self.assertEqual(1, counters["failed"], said)
+        self.assertIn("IDA refused the name", said)
+
     def test_a_dry_run_does_not_promise_to_replace_an_analysts_name(self):
         """An analyst's name at the address stays; the preview says ``kept``.
 
@@ -3362,7 +3491,11 @@ class TestApplying(unittest.TestCase):
         variations with a numerical suffix like '_123'" (name.hpp:81) -- a name
         nobody asked for is worse than no name, which is this tool's own rule, so
         the flag is not passed and the duplicate keeps its own name and says so
-        with its address.
+        with its address.  Round 269 made it a *refusal* rather than a failure:
+        `get_name_ea()` (name.hpp:288) answers which item holds the name, so the
+        tool knows before it asks, and its own counter (`taken`) says the name is
+        another item's -- the run and its preview count the same thing now, and
+        the sentence names both addresses.
         """
         import ida_name
         import pyclassinformer.pci_port as pci_port
@@ -3379,12 +3512,14 @@ class TestApplying(unittest.TestCase):
                         ida_funcs.get_func_name(dog.vfeas[0]))
         self.assertEqual([ida_funcs.get_func_name(ea) for ea in dog.vfeas[1:]],
                          ["Dog::fetch"])
-        self.assertEqual(counters["failed"], 1)
+        self.assertEqual(counters["taken"], 1)
+        self.assertNotIn("failed", counters)
         # the four slots: two renamed, the one I named by hand is "kept", and
-        # the duplicate is the failure (not a "_1" that would look renamed)
+        # the duplicate is refused before IDA is asked (not a "_1" that would
+        # look renamed)
         self.assertEqual((counters["renamed"], counters["kept"]), (2, 1))
-        self.assertIn("IDA refused the name Dog::speak for the function at "
-                      "{:#x}".format(dog.vfeas[0]), out)
+        self.assertIn("the name Dog::speak is already the name of the item at "
+                      "{:#x}".format(animal.vfeas[0]), out)
         # the address that held the name still holds it
         self.assertEqual(ida_funcs.get_func_name(animal.vfeas[0]), "Dog::speak")
 
@@ -5400,7 +5535,7 @@ class TestTheArgumentsThePortTakes(unittest.TestCase):
         """``flagged=None`` is the dry run of a caller that keeps no set.
 
         The run's preview passes the set that makes one function one flag
-        (``pci_port.py:2261-2265``); a caller that passes none gets every
+        (``pci_port.py:2315-2319``); a caller that passes none gets every
         question counted, and that half had never run (round 265).
         """
         import ida_funcs
