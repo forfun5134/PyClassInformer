@@ -1309,12 +1309,21 @@ class RTTIBaseClassArray(RTTIStruc):
             #: the entries under this hop are the next ``nb_cbs`` of the array,
             #: which is depth first
             below = bases[position + 1:position + 1 + (getattr(entry, "nb_cbs", 0) or 0)]
-            inner = sorted(mdisp for mdisp in
-                           (getattr(item, "mdisp", 0) for item in below
-                            if getattr(item, "pdisp", -1) < 0)
-                           if mdisp in offsets and mdisp > 0)
-            spot = inner[0] if inner else None
-            if spot is None:
+            inner = [getattr(item, "mdisp", 0) for item in below
+                     if getattr(item, "pdisp", -1) < 0]
+            if inner:
+                #: the subobject starts where its first base does, and the hop's
+                #: own vftable is the vftable *there* -- which the subobject need
+                #: not have: a base with no virtual method of its own sits at the
+                #: start and declares no vftable, so the hop has none and the
+                #: vftables inside it belong to the bases that declare them
+                #: (``V2 : A, B`` with ``A`` empty, round 278)
+                start = min(inner)
+                spot = start if start in offsets and start > 0 else None
+            else:
+                #: a hop whose subobject the array does not describe at all (a
+                #: class with nothing under its virtual base): the first vftable
+                #: no entry has claimed, in the order the class lays them out
                 spot = next((offset for offset in offsets[1:]
                              if offset not in claimed), None)
             answer.append(spot)
@@ -1363,7 +1372,17 @@ class RTTIBaseClassArray(RTTIStruc):
                 break
 
         # for SI and MI
-        if len(col_offs) <= 1 or not found:
+        if len(col_offs) <= 1:
+            # one vftable holds every base class of the class -- as long as the
+            # vftable is the class's own, at offset 0.  A class whose first base
+            # has no vftable of its own has its only vftable at that base's
+            # offset instead, and then a path belongs to it only if it sits
+            # there: the empty base before it is in none (round 278)
+            spot = sorted(col_offs)[0] if col_offs else 0
+            if not spot or any(getattr(bcd, "mdisp", 0) == spot for bcd in curr_path):
+                return curr_off
+            return -1
+        if not found:
             return curr_off
 
         offsets = sorted(col_offs)

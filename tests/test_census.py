@@ -134,7 +134,7 @@ class TestThisRepository(unittest.TestCase):
     def test_the_walk_finds_the_package(self):
         found = census.literals(ROOT)
         self.assertGreater(len(found), 100)
-        self.assertEqual(134, len(found))
+        self.assertEqual(133, len(found))
         self.assertEqual(34, len(set(v for _f, _l, v, _r, _s in found)))
 
     def test_a_note_is_written_for_a_literal_that_is_here(self):

@@ -531,11 +531,6 @@ ACCOUNTED.update({
         "The SDK's own ``is_64bit`` is exactly this test -- ``return bitness_ "
         "== 2`` (segment.hpp:232) -- so the 2 is the header's numbering "
         "(0=16bit, 1=32bit, 2=64bit, :228-232) and not a count of bytes.",
-    ("literals", "pyclassinformer/pci_utils.py", "utils.get_col_bases",
-     "len(col_offs) < 2"):
-        "One vftable means single inheritance with one subobject: every path "
-        "of the base-class array is that one base's, which is why it is "
-        "appended before the ``mdisp`` test can speak.",
     ("literals", "pyclassinformer/qtutils.py", "_import_qt",
      "ida_sdk_version() < 920"):
         "IDA 9.2 is where PySide6 arrived, so it decides which binding is "
@@ -1569,19 +1564,19 @@ BRANCH_ANSWERS = {
         "database", "A type descriptor shorter than four bytes: "
         "`fallback_type_name()` answers nothing for a name too short to strip "
         "(§9.4) and the shortest real mangled name is longer than that."),
-    ("pyclassinformer/msvc_rtti.py", 1413, 1416): (
+    ("pyclassinformer/msvc_rtti.py", 1432, 1435): (
         "call", "`reported=None` is the default for a caller outside the parse: "
         "the parse passes the run's set (`:2074`)."),
-    ("pyclassinformer/msvc_rtti.py", 1512, 1522): (
+    ("pyclassinformer/msvc_rtti.py", 1531, 1541): (
         "database", "The unwind loop with nothing to pop: a base class array "
         "whose `nb_cbs` counts disagree, which is a damaged array."),
-    ("pyclassinformer/msvc_rtti.py", 2101, 2103): (
+    ("pyclassinformer/msvc_rtti.py", 2120, 2122): (
         "database", "A locator with no type descriptor (`col.td is None`): the "
         "parse drops such a candidate."),
-    ("pyclassinformer/msvc_rtti.py", 2103, 2099): (
+    ("pyclassinformer/msvc_rtti.py", 2122, 2118): (
         "database", "A locator with no hierarchy descriptor, for the same "
         "reason."),
-    ("pyclassinformer/msvc_rtti.py", 2112, 2108): (
+    ("pyclassinformer/msvc_rtti.py", 2131, 2127): (
         "database", "A base class descriptor whose type descriptor was "
         "rejected: the parse drops it, so it never reaches the eas table."),
     ("pyclassinformer/pci_annotate.py", 418, -393): (

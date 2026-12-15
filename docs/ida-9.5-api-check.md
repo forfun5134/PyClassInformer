@@ -2456,7 +2456,7 @@ them was a wrong *explanation* rather than a wrong call.
     | 5 | the hierarchy the database's types know | a PDB that brings types | ``test_inheritance`` | 4.1-4.4 |
     | 6 | the result list (columns, rows, double-click jump, right-click menu) | the run opens ``[PyClassInformer] N vftables`` | ``test_ui.TestChooser`` and the list tests | 6.1, 6.5, 9.31 |
     | 7 | the Output dump, the summary, the verbose dump | ``rtti``, ``summary``, ``verbose`` | ``test_report`` (125) | 8.1-8.6, 8.10-8.11 |
-    | 8 | comments on the vftables, the ctors/dtors and the structures | ``annotate`` | ``test_annotation`` (115) | 2.3, 8.13, 9.9-9.10, 9.35 |
+    | 8 | comments on the vftables, the ctors/dtors and the structures | ``annotate`` | ``test_annotation`` (116) | 2.3, 8.13, 9.9-9.10, 9.35 |
     | 9 | renaming the virtual methods and the possible ctors/dtors | ``rnvm``, ``rncd`` | ``test_ui.TestMethodClassifier`` | 6.8, 9.4, 9.26-9.28 |
     | 10 | the class folders of *Functions*/*Names*, and the tree window | ``exana``, ``mvvm``, ``mvcd`` | ``test_ui`` (the folder and tree classes) | 6.2-6.3, 6.6-6.7 |
     | 11 | library classes: the ``FUNC_LIB`` flag and the colours | automatic | ``test_utils``, ``test_colors``, ``lib_classes.json``'s own rules test | 5.7-5.8, 9.14, 9.34, 9.37 |
@@ -3897,9 +3897,9 @@ them was a wrong *explanation* rather than a wrong call.
       added later is covered the day it is added), and asks for the name where
       the document put it: an attribute of that module, or a method of a class
       the module defines -- the document writes ``pci_chooser.OnPopup()`` for a
-      method, which is where a reader would look for it.  It is 160 names over 16
+      method, which is where a reader would look for it.  It is 161 names over 16
       modules today (16 in the README, 88 in this document, 3 in
-      `docs/real-ida-checks.md`, 53 in `docs/inventory.md`), and the failure
+      `docs/real-ida-checks.md`, 54 in `docs/inventory.md`), and the failure
       names the line:
       "ida-9.5-api-check.md:1610 names pyclassinformer.run(), which
       pyclassinformer/pyclassinformer.py does not have".  Those five numbers are
@@ -4487,7 +4487,7 @@ them was a wrong *explanation* rather than a wrong call.
      | `bodies` | 12: three callback bodies of the tree, eight constant properties of the symbol-only stand-in, and the chooser's `OnInit()` |
      | `parameters` | 16: the arguments IDA's own interfaces hand over (dirtree, the action handlers, the form, the plugmod), and the stand-in's two signatures |
      | `comments` | 17 `#` comments that use the words an admission is made with -- eight are admissions (round 233 added the one above the warning for the functions no class owns, round 272 two in the port file's row: a list whose end check raised may run into the next structure, and the two addresses a whole list does not have), seven are the report saying a list may be long, two matched a placeholder or a plain fact (round 194 added `might`, `i think` and `sometimes` to the words) |
-     | `literals` | 19: eight integer default arguments and eleven integers a comparison holds something to -- the boundary a `len()` is compared with, the width of a member, the bitness of a segment (round 196 added the second shape; it found no unaccounted number, only unaccounted *classes* of them) |
+     | `literals` | 18: eight integer default arguments and ten integers a comparison holds something to -- the boundary a `len()` is compared with, the width of a member, the bitness of a segment (round 196 added the second shape; it found no unaccounted number, only unaccounted *classes* of them) |
      | `strings` | 9 string literals compared in two places or more: the vocabulary of `library_state()`, `entries_not_drawn()`, the port's verdicts |
      | `reach` | 52 definitions no line of the package reads: 20 `chooser_t` callbacks, 3 dirtree callbacks, 4 `activate()`, 2 UI hooks, 7 protocol methods, 16 seams a test is the only caller of |
 
@@ -4498,7 +4498,7 @@ them was a wrong *explanation* rather than a wrong call.
 
      ```text
        ? pyclassinformer/qtutils.py get_qver -- not on the list
-     inventory: 125 findings, 124 accounted, 1 unaccounted, 0 stale, ...
+     inventory: 124 findings, 123 accounted, 1 unaccounted, 0 stale, ...
      ```
 
      That line is the round's control: a `pass` body added to the tree in a
@@ -7645,7 +7645,7 @@ Round 161 took the last ones the model can still reach: the menu the teardown
 deletes (`ida_compat.py:655`) and the detach/attach pair that puts an entry back
 into a menu (`:834`, `:839`), the four attribute copies of `copy_udm()`
 (`pci_utils.py:134`, `:145`), and the parser's own three -- the member-type pass
-of `prepare()` (`msvc_rtti.py:1916`), the offsets `parse()` asks a locator for
+of `prepare()` (`msvc_rtti.py:1935`), the offsets `parse()` asks a locator for
 (`:1942`) and the typed addresses `reapply_structs()` asks the database for
 (`:2014`).  None of them changed a line of the plugin either; what changed is
 that the fallback each one chooses is now a test, including the one that is

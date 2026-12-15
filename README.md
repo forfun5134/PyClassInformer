@@ -602,6 +602,23 @@ builds the shape; since the array of a class is parsed once per vftable, each
 copy carries the class's own list of offsets (`RTTIBaseClassArray.col_offs`),
 which is what an annotation made without the parse result needs.
 
+The start of a subobject is not always a vftable.
+
+```cpp
+struct A { };
+struct B { virtual void b(); };
+struct V2 : A, B { };
+```
+
+`A` sits where `V2`'s subobject begins and `B`'s vftable comes behind it, so the
+subobject has no vftable of its own and `V2`'s only one sits at `+8`: the hop's own vftable is the vftable at the *smallest* offset of its
+contents, and a hop that starts on a base with no virtual method has none -- `B`
+keeps the one it declares. That also decides the other rows: a class's single
+vftable holds all of its paths only while it is the class's own, at offset 0, so a
+class whose only vftable is a base's keeps the paths that sit there. Until round 278
+the hop took the first vftable its contents claimed, and both rows of such a class
+were named after the wrong one. `harness.VI_EMPTY_BASE_CLASSES` builds the shape.
+
 Two details keep the comments useful instead of noisy:
 
 - the CRT's pure call stub (`_purecall`) belongs to every abstract class, so it

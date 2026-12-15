@@ -118,7 +118,7 @@ CASES = (
     Case("the base-class array's stride", "the RVA is four bytes",
          [("pyclassinformer/msvc_rtti.py", 1224, "self.size = 4 * nb_classes",
            "self.size = 8 * nb_classes"),
-          ("pyclassinformer/msvc_rtti.py", 1420, "bcdoff = ea + i * 4",
+          ("pyclassinformer/msvc_rtti.py", 1439, "bcdoff = ea + i * 4",
            "bcdoff = ea + i * 8"),
           ("pyclassinformer/pci_utils.py", 742, "off = 4", "off = 8")],
          ["test_rtti", "test_utils", "test_report"]),
@@ -127,9 +127,9 @@ CASES = (
     Case("`pci_utils.py:588`", "the alignment mask",
          [("pyclassinformer/pci_utils.py", 588, "return (colptr & 3) == 0",
            "return (colptr & 7) == 0"),
-          ("pyclassinformer/msvc_rtti.py", 1424, "(bcdea & 3) != 0",
+          ("pyclassinformer/msvc_rtti.py", 1443, "(bcdea & 3) != 0",
            "(bcdea & 7) != 0"),
-          ("pyclassinformer/msvc_rtti.py", 2040, "(colea & 3) == 0",
+          ("pyclassinformer/msvc_rtti.py", 2059, "(colea & 3) == 0",
            "(colea & 7) == 0")],
          ["test_utils", "test_rtti"]),
     # 10 -- the bit-to-byte unit, at all four sites that convert
@@ -170,7 +170,7 @@ CASES = (
     # 15 -- the cosmetic rule above a class's dump: the row says no test reads
     # it, so this one must survive too
     Case("the rule above a class's dump", "the 78-column rule",
-         [("pyclassinformer/msvc_rtti.py", 2405, '"=" * 78', '"=" * 60')],
+         [("pyclassinformer/msvc_rtti.py", 2424, '"=" * 78', '"=" * 60')],
          ["test_ui", "test_report"], expect="survives",
          why="the width is cosmetic and no reader depends on it"),
     # 16 -- the Qt binding boundary

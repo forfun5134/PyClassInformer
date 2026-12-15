@@ -445,3 +445,21 @@ VI_MULTI_CLASSES = [
          {"offset": 24, "methods": ["D::a"]},
          {"offset": 32, "methods": ["D::b"]}]},
 ]
+
+#: A virtual base whose **subobject starts with a base that has no vftable**:
+#: ``V2 : A, B`` where ``A`` declares nothing at all, inside ``D : virtual V2``.
+#: ``A`` sits where ``V2``'s subobject starts (``+0x10``) and has no vftable, so
+#: the only vftable of the subobject is ``B``'s at ``+0x18`` -- and ``V2`` has
+#: none of its own.  Round 278: the table of the hops gave that vftable to
+#: ``V2``, because the hop took the first vftable its contents *claimed* instead
+#: of asking whether its subobject starts with one, so the row read ``V2`` with
+#: the hierarchy of both bases and ``V2: A, B`` beside it.
+VI_EMPTY_BASE_CLASSES = [
+    {"name": "A", "bases": [], "vftables": []},
+    {"name": "B", "bases": [], "vftables": [{"offset": 0, "methods": ["B::b"]}]},
+    {"name": "V2", "bases": ["A", "B"], "vftables": [
+        {"offset": 8, "methods": ["V2::b"]}]},
+    {"name": "D", "bases": [("V2", 0, 8, 0, 16)], "chd_flags": 0x02, "vftables": [
+        {"offset": 0, "methods": ["D::d"]},
+        {"offset": 24, "methods": ["D::b"]}]},
+]
