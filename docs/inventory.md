@@ -78,6 +78,7 @@ tests name the SDK line, or the rule the code states itself.
 | `msvc_rtti.RTTIBaseClassArray.vi_offsets()` and `fix_offset_final()` | A **class that declares no virtual method of its own** lost the path of its only vftable.  ``struct V { virtual void v(); }; struct D : virtual V { };`` has no vftable at 0 -- its object starts with the vbtable -- so the one vftable it has, at ``+0x8``, is the one ``V``'s subobject starts with (``M : D`` is the same object under a plain base).  ``fix_offset_final()`` read a class's single vftable as the class's own and asked the array for an entry that states ``+0x8``: no entry does, a virtual base never states its own offset.  The path ``D -> V`` was refused, so the row at ``+0x8`` kept none at all: the dump's title, the list's ``Hierarchy`` cell and ``Owner``, the CSV's ``Owner``, the JSON's ``owner``, the tree's row and the comment all named ``D``, and the parse printed its "Dispatching class hierarchy paths" warning for the array (round 280; every single-vftable fixture before it was a class with a vftable at 0) | A class whose only vftable is a **virtual base's** has no vftable of its own at 0, so the array's hops decide whether a path belongs to that vftable -- the same ``vi_offsets()`` answer the multi-vftable rule uses -- and the candidates for a hop are every vftable but offset 0, because the class has none there | ``vi_offsets()`` reads the hops' spots from all the vftables instead of the ones after the first, and ``fix_offset_final()`` falls through to the hops when the single-vftable check finds no entry stating the offset.  Nine of the fifteen tests fail without it, and the parse's warning is gone |
 | `msvc_rtti.RTTIBaseClassArray.fix_offset_final()` | A **class whose virtual bases hold its only vftables** reported one base's path on the other base's row.  ``struct V1 { virtual void v1(); }; struct V2 { virtual void v2(); }; struct D : virtual V1, virtual V2 { };`` declares no virtual method of its own, so ``D``'s object starts with the vbtable: ``V1``'s subobject -- with its vftable -- at ``+0x8`` and ``V2``'s at ``+0x10``, and the class has no vftable at 0 at all.  The rule that a class's own vftable carries every path of the class read the *lowest* vftable as that one, so the row at ``+0x8`` carried the path of ``V2`` as well: its ``Hierarchy Order`` listed two paths, its ``Hierarchy`` cell read ``V1: V2`` -- a base class ``V1`` does not have -- and the comment, the CSV's ``Owner``, the JSON's ``owner``, the tree's row and the dump's title agreed with both (round 281; every class with two vftables before it had one at 0) | The vftable at **offset 0** is the complete object's and carries every path of the class; a class that has none there has no vftable of its own, so every vftable it has belongs to a virtual base and the array's hops decide which path sits on it -- the same answer the hops give for a class that does have one at 0 | ``fix_offset_final()`` asks ``col.offset`` instead of the lowest offset of the class, so a vftable that is not at 0 is never taken for the complete object's.  Five of the fourteen tests fail without it |
 | `msvc_rtti.RTTIBaseClassArray.fix_offset_final()` | A **plain base that has a virtual base of its own** lost its row.  ``struct W { virtual void w(); }; struct B1 { virtual void b1(); }; struct B2 : virtual W { virtual void b2(); }; struct D : B1, B2 { };`` states ``B2`` at ``+0x10`` -- ``B2``'s own vftable sits there -- and ``W`` at ``+0x20``, so ``D`` has three vftables.  Only the *leaf* of a path was asked where it sits, and ``B2`` is the entry in the middle of ``D -> B2 -> W``, so the row at ``+0x10`` kept no path: its ``Hierarchy`` cell, ``Owner`` in the list, the CSV and the JSON, the tree's row and the comment all named ``D``, and the parse printed its "Dispatching class hierarchy paths" warning while the array states exactly where that vftable is (round 282) | A base that states its own offset -- ``pdisp`` -1, ``mdisp`` the row's offset -- carries the vftable there whether it is the leaf of the path or an entry in the middle of it; a base that states *another* offset carries nothing, and a base that states none joins the virtual base it lives under only when the path crosses one | ``fix_offset_final()`` asks every entry of the path for its offset before the leaf and hop rules, and the leaf's fallback to the hop's spot now applies only to a leaf that states no offset of its own -- ``V2 : A, B`` keeps the path of ``B`` off ``V2``'s vftable.  Seven of the fourteen tests fail without it |
+| `msvc_rtti.RTTIBaseClassArray.fix_offset_final()` | A class with **a virtual base and plain ones at once** left a base out of its own row.  ``struct V { virtual void v(); }; struct B1 { virtual void b1(); }; struct B2 { virtual void b2(); }; struct D : virtual V, B1, B2 { };`` lays the plain bases out first -- ``B1``'s subobject takes the vftable at 0, ``B2``'s its own at ``+0x8`` -- and the virtual base last, at ``+0x10``, while its array entry comes first as a hop.  The rule that a path crossing no hop stays on its own subobject's vftable was answered *before* the rule that the vftable at 0 is the complete object's, so ``B2``'s path never reached the row at 0: the list's ``Hierarchy`` cell of the class's own row read ``D: V, B1``, ``Hierarchy Order`` listed two paths, and the dump's hierarchy line agreed, while the array states ``B2`` at ``+0x8`` (round 283) | A path that crosses no hop belongs to the vftable of its own subobject **and** to the class's own at 0, which carries every path of the class -- but only when the class has a virtual base at all: without one, each path is on its own subobject's vftable and the complete object has no row of its own beyond the first subobject's | ``fix_offset_final()`` asks the complete-object rule before the plain-path one, guarded by ``virtual_bases()`` so that ``D : L, R`` -- a diamond of plain bases -- keeps each path where it sits.  Six of the twenty-one tests fail without it, and ``TestAVirtualBase``'s ``M : B1, virtual V1`` case had pinned the old answer, ``M: V1``, which is now ``M: B1, V1`` |
 
 The mock divergence is the one that mattered beyond the test: `constants` in
 `tools/sdk_check.py` compared integers and skipped every other uppercase name of
@@ -1958,6 +1959,40 @@ added moved every ``msvc_rtti.py`` citation below them by thirteen -- 26 in
 ``docs/real-ida-checks.md``, six in the tests -- and the pins of
 ``tools/bounds_check.py``, ``tools/rows_check.py`` and
 ``tools/inventory_check.py`` followed them.
+Round 283 asked it of a class with a **virtual base and plain ones at once**.
+``struct V { virtual void v(); }; struct B1 { virtual void b1(); }; struct B2 {
+virtual void b2(); }; struct D : virtual V, B1, B2 { };`` lays the plain bases
+out first -- ``B1``'s subobject takes the vftable at 0 and ``B2``'s its own at
+``+0x8`` -- and the virtual base last, at ``+0x10``, while its entry of the
+array comes first, as a hop.  The rule that a path crossing no hop stays on its
+own subobject's vftable was answered *before* the rule that the vftable at 0 is
+the complete object's, so ``B2``'s path never reached the row at 0: the list's
+``Hierarchy`` cell of the class's own row read ``D: V, B1``, ``Hierarchy
+Order`` listed two paths where the array states three, and the dump's
+hierarchy line agreed with both.
+
+The rule now: the complete-object row is asked first, and only a class that has
+a virtual base has one -- without a virtual base each path is on the vftable of
+its own subobject, which is what ``D : L, R`` (a diamond of plain bases) keeps.
+The ``M : B1, virtual V1`` case of ``TestAVirtualBase`` had pinned the old
+answer, ``M: V1``; it is ``M: B1, V1`` now, and that one line is the defect in
+its smallest form.
+
+``harness.VI_AND_PLAIN_CLASSES`` is the fixture -- a virtual base and two plain
+ones, in both widths -- and six of the twenty-one tests fail without the rule.
+
+The numbers: 2641 tests became **2653**; the checks that read the sources see
+**4701 calls, 0 wrong**, **1084 templates, 992 countable and all filled, 92
+the walk cannot count** and **279 names over 17 modules, 677 calls, 26
+probes, 0 missing**; the package is **6229** statements with none unexecuted
+and **2562** branches, of which **24** are half-taken (13 database, 5 guard,
+3 call, 3 ida); §5's **133** literals in **34** values stand, the **143** rows
+(**33** cited, **8** probed) are one more than last round's, the **151**
+sentences stand at **107** quoted whole and **10** skeletons, the three lists
+cite **102** lines -- **87** of them this repository's and 15 the SDK's -- and
+the five documents hold **1155** rows in **109** tables.  The rule moved no
+line: it is the same seven lines of comment and the same two of code, so no
+citation below it moved.
 
 ## 8. What the gate now holds
 
