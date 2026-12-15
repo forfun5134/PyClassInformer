@@ -373,6 +373,30 @@ class TestTheHierarchyColumnOnAVirtualBaseInsideAVirtualBase(
                                 0x20: ("W", "W at +0x20")})
 
 
+class TestTheHierarchyColumnOnAClassWithNoVftableOfItsOwn(
+        TestTheHierarchyColumnAndComment):
+    """The same three invariants where the class's only vftable is a base's.
+
+    ``harness.VI_NO_OWN_VFTABLE_CLASSES``: ``struct V { virtual void v(); };
+    struct D : virtual V { };`` -- ``D`` declares no virtual method of its own,
+    so its one vftable, at +0x8, is the one ``V``'s subobject starts with, and
+    ``M : D`` answers the same for the row at +0x8.  Until round 280 neither row
+    kept a path: the column read ``D``/``M`` and the comment ``D at +0x8``, so
+    the two agreed on naming the complete object for a vftable that is a base's.
+    """
+
+    classes = harness.VI_NO_OWN_VFTABLE_CLASSES
+
+    def test_the_row_of_the_virtual_base(self):
+        rows = {}
+        for vtable, col in self.result.items():
+            if col.name in ("D", "M"):
+                rows[col.name] = (self.report.hierarchy_summary(col, self.result),
+                                  self.ann.subobject_name(col))
+        self.assertEqual(rows, {"D": ("V", "V at +0x8"),
+                                "M": ("V", "V at +0x8")})
+
+
 class TestOneCopyOfTheWording(unittest.TestCase):
     """No surface may grow its own copy of a shared fact again."""
 

@@ -472,6 +472,21 @@ VI_EMPTY_BASE_CLASSES = [
 #: parser asked only the *deepest* hop of a path where its vftable was, so
 #: ``V2``'s row kept no path at all, was filed under ``D`` and the parser warned
 #: that it was dispatching paths it could not place.
+#: A class that declares **no virtual method of its own**, so the only vftable
+#: it has is the one its virtual base's subobject starts with: ``struct V {
+#: virtual void v(); }; struct D : virtual V { };`` puts ``D``'s vbtable at 0 and
+#: ``V`` at ``+8``, and ``D``'s single vftable -- at ``+8`` -- is for ``V``'s
+#: subobject.  ``M : D`` is the same object one level down (both classes declare
+#: nothing).  Round 280: the parser read that vftable as the class's own, looked
+#: for an entry that states ``+8``, found none -- a virtual base never states its
+#: offset -- and left the row with no path at all.
+VI_NO_OWN_VFTABLE_CLASSES = [
+    {"name": "V", "bases": [], "vftables": [{"offset": 0, "methods": ["V::v"]}]},
+    {"name": "D", "bases": [("V", 0, 0, 0, 8)], "chd_flags": 0x02, "vftables": [
+        {"offset": 8, "methods": ["D::v"]}]},
+    {"name": "M", "bases": ["D"], "vftables": [{"offset": 8, "methods": ["M::v"]}]},
+]
+
 VI_NESTED_CLASSES = [
     {"name": "W", "bases": [], "vftables": [{"offset": 0, "methods": ["W::w"]}]},
     {"name": "V2", "bases": [("W", 0, 8, 0, 16)], "chd_flags": 0x02, "vftables": [
