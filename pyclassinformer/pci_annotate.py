@@ -136,7 +136,7 @@ def hierarchy_names(col, unique=True):
     return names
 
 
-def _subobject_owner(path, offset):
+def _subobject_owner(path, offset, paths=None):
     """The class of the subobject at ``offset``: the shallowest entry that sits there.
 
     A path runs from the complete object down to the deepest base, and the
@@ -151,10 +151,28 @@ def _subobject_owner(path, offset):
 
     A *virtual* base is the case where no entry names the offset at all: MSVC
     keeps its displacement in the vbtable, so its ``mdisp`` stays 0 however deep
-    in the object it sits.  The path still ends at it -- the hop is the last
-    entry -- so the last entry is the base that owns the vftable there
-    (``D +0x18`` is ``V2``'s in ``harness.VI_CLASSES``, round 275).
+    in the object it sits.  The path ends at it while it is a leaf -- the hop is
+    the last entry -- and there the last entry is the base that owns the vftable
+    (``D +0x18`` is ``V2``'s in ``harness.VI_CLASSES``, round 275).  A virtual
+    base with a base class of its own is the other case: ``V2 : P`` ends the path
+    at ``P``, and ``P``'s ``mdisp`` *is* ``V2``'s offset, so the shallowest-entry
+    rule below answers the base inside the base (round 276, see the comment).
     """
+    # A virtual base names no offset at all, and the entry that *does* name the
+    # offset can be a base inside it: ``V2 : P`` in ``D : virtual V2`` lists
+    # ``P`` with ``mdisp`` == ``V2``'s offset, so the shallowest-entry rule
+    # below answers ``P`` about a vftable that is ``V2``'s.  The class whose
+    # subobject starts at the offset is ``V2`` -- the deepest hop of the path,
+    # whose own vftable is the first of the class that carries a path through it
+    # (the class's own vftable at 0 carries them all).  Round 276.
+    virtual = [bcd for bcd in path[1:] if getattr(bcd, "pdisp", -1) >= 0]
+    if virtual and paths:
+        deepest = virtual[-1]
+        starts = [start for start in sorted(paths)
+                  if start > 0 and any(bcd is deepest
+                                       for item in paths[start] for bcd in item)]
+        if starts and offset == starts[0]:
+            return deepest.name
     for bcd in path[1:]:
         if getattr(bcd, "mdisp", None) == offset:
             return bcd.name
@@ -175,7 +193,7 @@ def subobject_name(col):
     except Exception:
         pass
     if paths and paths[0]:
-        name = _subobject_owner(paths[0], offset)
+        name = _subobject_owner(paths[0], offset, getattr(col, "paths", None))
     return "{} at +{:#x}".format(name, offset)
 
 

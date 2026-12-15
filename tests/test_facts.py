@@ -269,6 +269,31 @@ class TestTheHierarchyColumnOnAVirtualBase(TestTheHierarchyColumnAndComment):
         self.assertEqual(rows[("M", 0x18)], ("V1", "V1 at +0x18"))
 
 
+class TestTheHierarchyColumnOnABaseInsideAVirtualBase(
+        TestTheHierarchyColumnAndComment):
+    """The same three invariants where a virtual base has a base of its own.
+
+    ``harness.VI_INNER_CLASSES``: ``V2 : P`` in ``D : virtual V1, virtual V2``.
+    ``V2``'s own entry says ``mdisp 0`` and ``P``'s says 24, so the only entry
+    of the array that names the offset of the second subobject is a class that
+    is not the subobject's.  Until round 276 the vftable at +0x18 kept no path
+    at all -- the column read ``D`` where the comment said ``D at +0x18`` and
+    neither of them was the base the dump, the CSV, the JSON and the tree name.
+    """
+
+    classes = harness.VI_INNER_CLASSES
+
+    def test_the_three_rows_of_the_object(self):
+        rows = {}
+        for vtable, col in self.result.items():
+            if col.name == "D":
+                rows[col.offset] = (self.report.hierarchy_summary(col, self.result),
+                                    self.ann.subobject_name(col))
+        self.assertEqual(rows[0], ("D: V1, V2, P", ""))
+        self.assertEqual(rows[0x10], ("V1", "V1 at +0x10"))
+        self.assertEqual(rows[0x18], ("V2: P", "V2 at +0x18"))
+
+
 class TestOneCopyOfTheWording(unittest.TestCase):
     """No surface may grow its own copy of a shared fact again."""
 

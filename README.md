@@ -575,6 +575,16 @@ all) while the vftable of the second base was named after the first.
 `harness.VI_CLASSES` builds that layout, in the shape MSVC gives it on x64, so
 the image tests cover it as well as the unit tests of the offset logic.
 
+A path does not always end *at* the virtual base: a virtual base may have a base
+class of its own (`V2 : P` in `D : virtual V1, virtual V2`), and then the last
+entry of the path is a plain class whose `mdisp` is `V2`'s offset -- the only
+place that offset appears in the array, because `V2`'s own entry says 0.  The
+subobject at `+0x18` is `V2`'s all the same: `vi_hop()` looks for the deepest
+entry of the path that has a hop, and the comment, the list's `Hierarchy` cell,
+the CSV's `Owner`, the JSON's `owner` and the tree's row name `V2`.  Until round
+276 the last entry decided it, so the vftable of `V2` kept no hierarchy at all,
+its row read `D`, and the path of `V2` was filed under `V1`.
+
 Two details keep the comments useful instead of noisy:
 
 - the CRT's pure call stub (`_purecall`) belongs to every abstract class, so it

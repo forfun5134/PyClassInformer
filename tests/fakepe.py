@@ -368,20 +368,28 @@ class RTTIImage(object):
         the vbtable of the object, so it has no offset of its own (``pdisp`` is
         where the vbptr sits, ``vdisp`` the slot in the table) and the builder
         cannot work either out -- the class dictionary names both.
+
+        A fifth item, ``at``, is where that subobject really sits -- the offset
+        MSVC will never write into a virtual base's own entry.  The bases
+        *inside* it are at ``at`` plus their own displacement (round 276:
+        ``V2 : P`` in ``D : virtual V2`` lists ``P`` at the offset of ``V2``,
+        which the dictionary has to state because ``V2``'s entry says 0).
         """
         direct = list(cls.get("bases", []))
         for index, item in enumerate(direct):
             if isinstance(item, tuple):
-                base, mdisp, pdisp, vdisp = item
+                base, mdisp, pdisp, vdisp = item[:4]
+                at = item[4] if len(item) > 4 else mdisp
             else:
                 base, pdisp, vdisp = item, -1, 0
                 # the subobject offset of a direct base: a single base is at 0,
                 # and several are the poly subobjects this builder assumes
                 mdisp = self.poly_size * index if len(direct) > 1 else 0
+                at = mdisp
             below = list(self._walk(table.get(base, {"name": base}), table))
             yield (base, mdisp, pdisp, vdisp, len(below))
             for name, below_offset, below_pdisp, below_vdisp, contained in below:
-                yield (name, mdisp + below_offset, below_pdisp, below_vdisp,
+                yield (name, at + below_offset, below_pdisp, below_vdisp,
                        contained)
 
     # ------------------------------------------------------------------
