@@ -422,6 +422,31 @@ class TestTheHierarchyColumnOnAClassWithNoVftableAtZero(
                                 0x10: ("V2", "V2 at +0x10")})
 
 
+class TestTheHierarchyColumnOnAPlainBaseWithAVirtualBase(
+        TestTheHierarchyColumnAndComment):
+    """The same three invariants where a plain base has a virtual base.
+
+    ``harness.MI_VIRTUAL_BASE_CLASSES``: ``D : B1, B2`` where ``B2 : virtual
+    W``.  The array states ``B2`` at +0x10 and ``W`` at +0x20, so the vftable at
+    +0x10 is B2's own and its column is the hierarchy under it, ``B2: W``.
+    Until round 282 only the leaf of a path was asked for its offset, so that
+    row read ``D`` in the column while the comment (``D at +0x10``) agreed with
+    it and the parse warned that its paths list was empty.
+    """
+
+    classes = harness.MI_VIRTUAL_BASE_CLASSES
+
+    def test_the_three_rows_of_the_object(self):
+        rows = {}
+        for vtable, col in self.result.items():
+            if col.name == "D":
+                rows[col.offset] = (self.report.hierarchy_summary(col, self.result),
+                                    self.ann.subobject_name(col))
+        self.assertEqual(rows, {0: ("D: B1, B2, W", ""),
+                                0x10: ("B2: W", "B2 at +0x10"),
+                                0x20: ("W", "W at +0x20")})
+
+
 class TestOneCopyOfTheWording(unittest.TestCase):
     """No surface may grow its own copy of a shared fact again."""
 

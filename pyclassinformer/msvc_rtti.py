@@ -1470,18 +1470,31 @@ class RTTIBaseClassArray(RTTIStruc):
         if not col.offset:
             return col.offset
 
-        # where the vftable of this path belongs: the offset the array states
-        # for the leaf, or the one the virtual base it lives under owns
+        #: a base that states its own offset carries the vftable there, and
+        #: it need not be the leaf of the path: ``D : B1, B2`` where ``B2 :
+        #: virtual W`` states ``B2`` at +0x10 and ``W`` at +0x20, so the
+        #: vftable at +0x10 is B2's own -- the paths through it are the
+        #: hierarchy under B2, which is the row at +0x10 (round 282); until
+        #: then only the leaf was asked and the row kept no path at all
+        for bcd in curr_path:
+            if bcd.pdisp < 0 and bcd.mdisp == col.offset:
+                return col.offset
+
+        # where the vftable of this path belongs: the one the virtual base it
+        # lives under owns
         hop, hops = self.vi_hop(col, curr_path)
         spots = self.vi_offsets(col, offsets)
         leaf = curr_path[-1]
         if getattr(leaf, "pdisp", -1) < 0:
-            # a base inside a virtual base states its own offset (round 276);
-            # a base of it that has no vftable of its own joins the vftable of
-            # the virtual base it starts in
-            if leaf.mdisp in offsets and leaf.mdisp > 0:
-                spot = leaf.mdisp
-            else:
+            #: a base with no vftable of its own sits where the virtual base it
+            #: lives under starts, so it joins that base's vftable (round 278)
+            #: -- and *only* such a base does: one that states an offset of its
+            #: own sits there and nowhere else, so ``V2 : A, B`` keeps the path
+            #: of ``B`` off ``V2``'s vftable at ``+0x18`` (round 282).  Until
+            #: then the leaf's ``mdisp`` was read only when it was one of the
+            #: offsets, and otherwise the hop's spot was taken for it
+            spot = None
+            if not getattr(leaf, "mdisp", 0):
                 spot = spots[hop] if hop < len(spots) else None
             if spot is not None and col.offset == spot:
                 return col.offset
