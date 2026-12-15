@@ -29,9 +29,9 @@ offline suite can settle them.
 | `mc_tree.mc_tree_t.OnInsertLine()` (`mc_tree.py:473`), `OnDeleteLine()` (`:486`) | "User asked to insert an element" (`py_kernwin_choose.py:333`) and "User deleted an element" (`:342`), answered `(changed, selection)` (`plugins/idapython/examples/ui/tabular_views/custom/choose.py:105-119`) | The rows are the parsed methods and the next parse decides what is there; the chooser sets no `CH_CAN_INS`/`CH_CAN_DEL`, so IDA does not offer the keys.  The answer is the documented "as it was": `(Choose.NOTHING_CHANGED, sel)` |
 | `mc_tree.mc_tree_t.OnEditLine()` (`mc_tree.py:494`) | F2 on a cell, because the chooser sets `CH_RENAME_IS_EDIT` ("triggering a 'edit/rename' (i.e., F2 shortcut) on a cell, should call the edit() callback for the corresponding row", `kernwin.hpp:3251`) | This one *is* reachable, and it changes nothing: a name of this tree comes from the binary.  The answer is the same documented pair, not `None` |
 | `mc_tree.mc_tree_t.OnRefresh()` (`mc_tree.py:526`) | "The chooser needs to be refreshed." (`py_kernwin_choose.py:387`), not fired: nothing in the plugin asks | `None` is the SDK's own answer -- `return None # call standard refresh` (`choose.py:121-123` of the same example) -- and the rows are built once, in `__init__()` |
-| `SymbolVftable`'s constant properties -- `flags`, `flag_names`, `nb_bases`, `bca_skipped`, `bcaea`, `bases`, `paths`, `get_paths_by_offset` and `get_hierarchy_order` (`msvc_rtti.py:1705-1740`) | nothing: this is the "vftable of which only a symbol knows the class (no RTTI for it)" object, and the list, the reports and the comments have to render it next to a real locator | Every one of them answers "not there": `flags`/`flag_names` `""`, `nb_bases` `0`, `bases` `[]`, `paths` `{}`, `bcaea` `BADADDR`.  They exist so that one renderer handles both kinds of row -- `has_rtti = False` (`:1669`) is what tells the surfaces to skip the RTTI lines -- and `SymbolVftable`'s docstring (`:1650-1662`) says so above them |
+| `SymbolVftable`'s constant properties -- `flags`, `flag_names`, `nb_bases`, `bca_skipped`, `bcaea`, `bases`, `paths`, `get_paths_by_offset` and `get_hierarchy_order` (`msvc_rtti.py:1731-1766`) | nothing: this is the "vftable of which only a symbol knows the class (no RTTI for it)" object, and the list, the reports and the comments have to render it next to a real locator | Every one of them answers "not there": `flags`/`flag_names` `""`, `nb_bases` `0`, `bases` `[]`, `paths` `{}`, `bcaea` `BADADDR`.  They exist so that one renderer handles both kinds of row -- `has_rtti = False` (`:1669`) is what tells the surfaces to skip the RTTI lines -- and `SymbolVftable`'s docstring (`:1650-1662`) says so above them |
 | `pci_chooser_t.OnInit()` (`pci_chooser.py:336`) | "Initialize the chooser and populate it." -- and "This callback is optional" (`py_kernwin_choose.py:284-289`) | `True` is what both of the SDK's examples return (`examples/ui/tabular_views/custom/choose.py:80-82`, `func_chooser.py:31-35`); the rows of this list are built in `__init__()`, so there is nothing left to populate |
-| `msvc_rtti.RTTIStruc.get_members()` (`msvc_rtti.py:995`) | nothing: it is the model's own abstract classmethod, not a callback of IDA's | the base class of the RTTI structures answers `raise NotImplementedError`, and every structure that inherits it has a layout of its own (`CHD_MEMBERS`, `BCD_MEMBERS` and the rest); `tests/test_rtti.py` walks the subclasses and names them, so a sixth class without `get_members()` fails the suite before the base's `raise` could ever be reached |
+| `msvc_rtti.RTTIStruc.get_members()` (`msvc_rtti.py:1021`) | nothing: it is the model's own abstract classmethod, not a callback of IDA's | the base class of the RTTI structures answers `raise NotImplementedError`, and every structure that inherits it has a layout of its own (`CHD_MEMBERS`, `BCD_MEMBERS` and the rest); `tests/test_rtti.py` walks the subclasses and names them, so a sixth class without `get_members()` fails the suite before the base's `raise` could ever be reached |
 
 The twelve bodies §9.1 finds doing nothing are all in this table: the eight
 properties of the symbol-only stand-in (one row), `get_attrs()`, `unlink_inode()`,
@@ -64,6 +64,7 @@ tests name the SDK line, or the rule the code states itself.
 | `pci_port.MAX_NAME_LENGTH` | compared with `len(name)`, a count of *characters*, while `MAXNAMELEN` bounds a `char` array: a 300-character Chinese name is 900 bytes and no `char[512]` holds it | `MAXNAMELEN` 512 "with the trailing zero" (`name.hpp:26`) | `name_too_long()`, and the refusal sentence says bytes |
 | `pci_port.document_problem()` / `document_from_report()` version | both took any `int` as a version, so `"format_version": true` passed as version 1 -- `True == 1` and `True > FORMAT_VERSION` is false.  The row numbers are guarded with `isinstance(..., bool)` for exactly this reason, "a flag is not an address"; the version was not | `FORMAT_VERSION` is a number this module writes and compares (`pci_port.py`, `pci_report.py`) | `is_a_version()`, and `test_port_file_checks` |
 | `ida_compat.apply_member_types()` | it ended with `_save_tinfo(tif, info.name); return True`: the answer of the save was dropped, so a type IDA refused to keep read like a kept one (round 195) | `set_named_type()` answers a `tinfo_code_t` (`typeinf.hpp:4073`), and `_save_tinfo()` already turns that into a bool | it returns what the save answered, and `test_ida_compat.py` `test_a_save_that_is_refused_is_what_the_answer_says` makes the save refuse.  Every caller ignores the answer on purpose: no offset, name or report depends on how a structure is rendered, which is what the docstring promises |
+| `msvc_rtti.hierarchy_from_types()` and the JSON's `hierarchy_from_types` | the base class *names* of a class type were printed as the type holds them, and a type can hold one name twice: the note, the dump and the JSON said `Dog -> Animal -> Animal -> Beast` -- a chain that visits one class twice -- while the port file had dropped the repeat since the names it composed were matched against a vftable -- and the tree agreed only because the folder refuses a second entry of one name -- so one run gave four accounts and two answers (round 271; the row of §10 that said a repeated base name was a shape the corpus did not have is what found it) | `base_class_names()` answers one name per base class *member*, and the offsets the members carry are dropped when the names are taken, so the repeat says nothing the sentence can show | `base_names_once()`, which the note, the dump and the comment (`hierarchy_from_types()`), the JSON and the tree all pass the names through; `col.type_bases` is the record and keeps what the type holds |
 | `pyclassinformer.run_pci()`'s fallbacks | nine `getattr(config, "name", <default>)` calls, and one of them -- `annotate` -- defaulted to `False` while `pci_config.annotate` is `True`: a caller handing the function a plain object got no comments, and nothing said why (round 196) | the option's own default is written once, in the `pci_config` class (`pci_config.py:82-145`), which is what `pci_config()` builds and what the dialog shows | the fallback is `True`, and `tests/test_hygiene.py` `TestTheOptionFallbacks` compares every fallback in the package with the class: a second answer to "what is it when nobody says" now fails the suite |
 
 The mock divergence is the one that mattered beyond the test: `constants` in
@@ -80,7 +81,7 @@ number to that the model gives something else to, with the line that has it
 | Name | Why it was dead | How it was found |
 | --- | --- | --- |
 | `pci_utils.utils.get_refs_to_by_type_name()` | zero references in the package, the plugin and the tests; the type-system question it asked is `ida_compat.get_struct_tid()`'s | call-graph walk |
-| `msvc_rtti.RTTIBaseClassDescriptor.short_flags` | zero references; `flags_to_short()` is still the CHD's own line (`msvc_rtti.py:1127`) and a test's | call-graph walk |
+| `msvc_rtti.RTTIBaseClassDescriptor.short_flags` | zero references; `flags_to_short()` is still the CHD's own line (`msvc_rtti.py:1153`) and a test's | call-graph walk |
 | `ida_compat.IS_IDA_95_OR_LATER` | read by nothing but the test that asserted its value; the flag it describes is asked of the module itself (`XREF_EXACT = getattr(...)`, `ida_compat.py:214`) | call-graph walk |
 | `pci_utils.ida_9_or_later` (round 162) | the same shape: a snapshot of a version that the code asks the module for | call-graph walk |
 | `rtti_parser.run(icon)` (round 166) | the icon is read by the chooser and the tree, which `run_pci()` passes it to itself; no line of `run()` ever read it | the parameter walk of §9 |
@@ -88,7 +89,7 @@ number to that the model gives something else to, with the line that has it
 | `pci_report._addr(ea, u)` (round 166) | `hex()` writes the same number for both pointer widths, and no caller passed `u` | the parameter walk of §9 |
 | `lib_classes_checker.does_class_match_regex_ptns(name, ptns)` (round 166) | the patterns are compiled once in `__init__()`; `ptns` was the former per-call API's argument | the parameter walk of §9 |
 | the `try`/`except` around `data.decode("utf-8", "replace")` in `RTTITypeDescriptor.__init__()` (round 169) | `bytes.decode()` with `errors="replace"` cannot raise on the bytes -- only a bad encoding *name* would, and the name is a literal -- so the handler was unreachable, and the coverage walk said so (it was one of the 15) | the "never entered" walk of §7 and the `except` census of `tests/test_inventory_check.py`'s sibling, `tests/test_silent_handlers.py` |
-| `msvc_rtti.RTTICompleteObjectLocator.get_refeas()` (round 191) | zero references -- not in the package, not in a test, not in a document; a COL's own `refeas` is read by `rtti_parser.get_refeas()` (``msvc_rtti.py:1861``) and by `method_classifier.get_ref_funcs()`, and both are answerable | the "no measured line" walk of §7 -- and it is the walk's lesson: the call-graph walk cannot see it, because `RTTIStruc.get_refeas` has the same name and that walk matches bare names |
+| `msvc_rtti.RTTICompleteObjectLocator.get_refeas()` (round 191) | zero references -- not in the package, not in a test, not in a document; a COL's own `refeas` is read by `rtti_parser.get_refeas()` (``msvc_rtti.py:1887``) and by `method_classifier.get_ref_funcs()`, and both are answerable | the "no measured line" walk of §7 -- and it is the walk's lesson: the call-graph walk cannot see it, because `RTTIStruc.get_refeas` has the same name and that walk matches bare names |
 
 Removing the three of this round took 13 lines with them and shifted every
 citation below them; the `file.py:NNN` citations in the docs were moved by the
@@ -172,14 +173,14 @@ the plugin do.  The column says what happens *at* the bound.
 | `0x4000` | `msvc_rtti.MAX_BASE_CLASSES` (`:69`) | the `numBaseClasses` of a hierarchy | the hierarchy is refused with the count in the warning ("16385 entries") and the class is reported without bases | `test_rtti.py` `TestTheHierarchyCount` (this round -- the bound had no test and no mention in the docs); round 226: `test_the_count_at_the_bound_is_accepted` holds the upper end, exactly `0x4000` |
 | `100` | `qtutils.get_widget(max_try=100)` (`:85`), `get_qmain_window()` (`:106`) | how many parents are walked up a widget | the walk ends and the caller gets `None`, which "the widget is not there" already means | `test_qtutils.py` drives the walk with `max_try=1/2/3`; round 227: `test_qtutils.py` `test_the_main_window_walk_has_its_own_limit` drives the *second* copy of the default, `get_qmain_window()`'s, through a chain of fifty |
 | `"1.1"` | `pci_report.PLUGIN_VERSION` (`:71`) | not a bound: the version written into every report and port file, printed by the load's identity line (`pyclassinformer_plugin._version()`, `pyclassinformer_plugin.py:179-186`), and (round 183) the `version` of `ida-plugin.json` | -- | `test_report.py`; the manifest is compared with the constant by `test_hygiene.py` `TestTheManifest` (round 184: this row named a `get_version` the plugin never had) |
-| `4` | the base-class array's stride (`msvc_rtti.py:1210`, `:1323`) and the COL `offset` fallback (`pci_utils.py:742`) | the size of an **RVA**: a base-class-array entry is a 4-byte relative address in both bitnesses -- that is why the stride is 4 and not `u.PTR_SIZE` -- and `RTTICompleteObjectLocator::offset` is 4 bytes into the struct | an 8-byte stride on x64 would read the array two entries at a time and invent base classes that are not there | `test_rtti.py:531` -- a class with two vftables answers `[0, 8]`, which is the stride of two 4-byte entries seen through `u.x64`; round 227: `test_rtti.py` `test_the_base_class_array_is_four_bytes_a_base_class` holds the *size* the structure is applied with (`4 * nb_classes`), which the map `collect_struct_eas()` builds was never compared with -- moving this 4 alone left every test green |
-| `3` | `pci_utils.py:588` (`(colptr & 3) == 0`), `msvc_rtti.py:1327` (`parse_bca()`), `:1939` (`parse()`) | the two low bits an address the parser accepts must not have: a vftable's `pmeta` pointer, the COL of a vftable and a base-class descriptor all point at a 4-byte-aligned structure, and an RVA that lands anywhere else is a mis-read, not a candidate | a candidate whose address is not dword aligned is refused, not read | `test_utils.py:447-453` (`is_vtable()` refuses the COL pointer and the next slot); round 225: `test_utils.py` `test_the_alignment_mask_is_the_two_low_bits` is the one that holds *which* mask -- a locator pointer ending in `4` is still one, ending in `2` or `1` is not -- because moving `& 3` to `& 7` left the older test green (a pointer ending in `2` fails both).  The two inlined copies in the parser can only be exercised negatively, a locator that moved four bytes cannot be read, and both of them do go red |
+| `4` | the base-class array's stride (`msvc_rtti.py:1236`, `:1349`) and the COL `offset` fallback (`pci_utils.py:742`) | the size of an **RVA**: a base-class-array entry is a 4-byte relative address in both bitnesses -- that is why the stride is 4 and not `u.PTR_SIZE` -- and `RTTICompleteObjectLocator::offset` is 4 bytes into the struct | an 8-byte stride on x64 would read the array two entries at a time and invent base classes that are not there | `test_rtti.py:531` -- a class with two vftables answers `[0, 8]`, which is the stride of two 4-byte entries seen through `u.x64`; round 227: `test_rtti.py` `test_the_base_class_array_is_four_bytes_a_base_class` holds the *size* the structure is applied with (`4 * nb_classes`), which the map `collect_struct_eas()` builds was never compared with -- moving this 4 alone left every test green |
+| `3` | `pci_utils.py:588` (`(colptr & 3) == 0`), `msvc_rtti.py:1353` (`parse_bca()`), `:1965` (`parse()`) | the two low bits an address the parser accepts must not have: a vftable's `pmeta` pointer, the COL of a vftable and a base-class descriptor all point at a 4-byte-aligned structure, and an RVA that lands anywhere else is a mis-read, not a candidate | a candidate whose address is not dword aligned is refused, not read | `test_utils.py:447-453` (`is_vtable()` refuses the COL pointer and the next slot); round 225: `test_utils.py` `test_the_alignment_mask_is_the_two_low_bits` is the one that holds *which* mask -- a locator pointer ending in `4` is still one, ending in `2` or `1` is not -- because moving `& 3` to `& 7` left the older test green (a pointer ending in `2` fails both).  The two inlined copies in the parser can only be exercised negatively, a locator that moved four bytes cannot be read, and both of them do go red |
 | `8` | the bit-to-byte unit of a member offset: `ida_compat.py:342` (`base_class_names()`), `:1056-1057` (`_create_struct_typeinf()`), `:1118` (`_existing_struct_matches()`), `pci_utils.py:629` (`get_moff_by_name()`) | not a bound: a member offset in the type system is a **bit** count (`typeinf.hpp:5468`, "member offset in bits"; `:3731` says the same of the `udm_t` a hook is handed), so the byte offset this code wants is that number over `8` | -- a fact of the type system, and the compiler's own unit: a wrong 8 would put every member of an `RTTI*` structure on another byte, and the parser reads those four dwords to decide what a vftable is | `test_utils.py` `test_a_member_offset_comes_from_soff_or_from_bits` drives both paths (`member_t.soff`, which is already bytes, and the `udm_t.offset` fallback) |
 | `100`, `10` | `ida_compat.get_ida_version()` (`ida_compat.py:174`) | the two decimal digits of `IDA_SDK_VERSION`, which the header writes as one number: `950` is IDA 9.5 (`pro.h:36`) | the major is `ver // 100` and the minor `(ver % 100) // 10`, so 950 answers ``(9, 5)`` and 240 answers ``(2, 4)``; the kernel-version string is the fallback for a build whose SDK number is not there | `test_ida_compat.py:59` compares the tuple for five versions, including the two-digit minor the division is for |
 | the nine column widths | the tree's column list (`mc_tree.py:34-44`) | presentation: the width of each column of the Method Classifier's tree | nothing -- a width is the chooser's layout, and no reader depends on it; the *types* of the nine columns are the `chcol()` calls beside them, which round 194 resolved once for both choosers | no test reads a width (a test that did would freeze a layout IDA is free to change); `test_ui` reads the titles, which is what a caller sees -- round 225 moved `EA`'s width from 15 to 14 and every test stayed green, which is what this cell claims |
 | `0xffffffff`, `0x80000000` | `pci_utils.to_signed32()` (`pci_utils.py:592-593`) | not a bound: an RVA is a **signed** 32-bit offset from the image base, so a value with the high bit set is a negative displacement | without the sign extension every such reference would land past 4 GB and be dropped | `test_utils.py` `to_signed32(0x80000000) == -0x80000000` |
 | `5` | `MAX_WARNINGS` in two modules (`pci_port.py:244`, `method_classifier.py:214`) | how many failures of one kind a run *prints*, before the rest is a count | the rest is said once as "and N more" (`pci_port.py:2624`, `method_classifier.py:555-564`); nothing is hidden | `test_port.py:2335` counts the lines it prints; `test_ui.py:3301` drives the classifier's counter -- and round 227: that test derived every figure from `mc.MAX_WARNINGS`, so the classifier's copy of the 5 was the one site nothing compared with a number; the test now says 5, 8 and "and 3 more" itself |
-| `78` | the rule above a class's dump (`msvc_rtti.py:2307`, `:2309`, `:2326`) | presentation: three copies of one width, in the tree dump's header | nothing -- the width is cosmetic and no reader depends on it | no test reads it (a test that did would freeze a cosmetic choice) -- round 225 moved the `78` to `60` and every test stayed green |
+| `78` | the rule above a class's dump (`msvc_rtti.py:2333`, `:2335`, `:2352`) | presentation: three copies of one width, in the tree dump's header | nothing -- the width is cosmetic and no reader depends on it | no test reads it (a test that did would freeze a cosmetic choice) -- round 225 moved the `78` to `60` and every test stayed green |
 | `920` | `qtutils._import_qt()` (`qtutils.py:60`) | not a bound: IDA **9.2** is the version that began shipping PySide6, so it decides which binding is tried first | the other binding is still tried as a fallback, so a wrong guess costs one failed import | `test_qtutils.py:124` (`(919, "pyqt5")`, `(920, "pyside6")`) |
 | `128` | `qtutils.dark_mode_checker_t._is_dark_mode(threshold=128)` (`qtutils.py:285`) | the luminance below which every channel of a widget's background counts as dark | a widget at exactly `0x808080` is *not* dark (`:298`); the caller may pass its own threshold | `test_qtutils.py:289-301` (black, white, each primary, `0x7f7f7f`, `0x808080`) |
 | `0xffffff`, `>> 16`, `& 0xff` | `qtutils.py:294-297` | not a bound: the byte order of a Qt `QRgb` (`0xAARRGGBB`, alpha dropped) | -- a fact of Qt's packing, quoted in the method's docstring (`:285-291`) | the same `test_qtutils.py` cases: a wrong byte order would call red dark and blue light |
@@ -366,11 +367,11 @@ prove, because the other side of the call is IDA:
 | `get_chooser_rows(GCRF_ALL)` on 9.3 (the comment at `get_func_colors.py:55-57` says "may crash") | the call is guarded and its answer is used only when the kernel gives rows | real IDA, row 9.37, on 9.3 and on 9.5 |
 | the dock-position workaround (`pyclassinformer.py:148-153`) | a second `set_dock_pos()` after the first, because the first sometimes lands wrong | real IDA, row 9.68 |
 | `"IDA 9.5 ships Qt 6.12"` | the claim was removed from the comment: the SDK does not say which Qt, and the plugin does not depend on it | nothing -- the sentence is gone |
-| "may be this is a bug on IDA" (`msvc_rtti.py:1948`, `:1982`) -- IDA accepts a structure type and does not apply it | the parse waits for the analysis, applies the structs again, waits again, and reports nothing | real IDA, row 9.89: a run after the types were deleted is where the second pass shows |
+| "may be this is a bug on IDA" (`msvc_rtti.py:1974`, `:2008`) -- IDA accepts a structure type and does not apply it | the parse waits for the analysis, applies the structs again, waits again, and reports nothing | real IDA, row 9.89: a run after the types were deleted is where the second pass shows |
 | the class a method is filed under (`method_classifier.py:474`, `:364`, `:386`) | the class is the one the vftable's locator names -- `class_name = col.name` at `:474`, not the folder the file sits in (round 233: a name read from a path entry can belong to a base subobject) -- and a function that writes several vftables is named after the most derived of them (`:364`), a base of it being a *class* rather than a short name (round 240: the entry `class_bases()` keeps is the base's whole name, so two instances are two chains and a function that writes both is not one class's).  The name the prefix is written from is `class_prefix()` at `:386`: the short name (`Box<int>` becomes `Box`) while one class carries it, and the whole name when two classes of the database share the short one, because then it is not one class's (round 236 -- the folder was always the whole name, so the database held the same class under two).  One name per class: the candidates that cannot take it are counted and said once (round 234).  A name the parser cannot read keeps its name, and `name_kind()` decides whether a name is IDA's at all, and the prefix beside it is the fallback for a database that cannot answer (`:275`; round 266 made that guess one list, `ida_compat.AUTO_NAME_PREFIXES`, shared with the port).  No "longest prefix" is chosen anywhere: this row said one was chosen until round 209, and the census of the package finds no such code | real IDA, row 9.90: whether the class a function landed in, on a real database, is the right one -- a binary where the symbols of two classes share a prefix is the case that shows it |
 | the characters in the name of a template instance | `class_prefix()` writes the whole class name when two classes of the database share the short one (`method_classifier.py:386`, round 236), so a name can hold `<`, `>` and the `::` of a nested template argument; the model accepts them (`tests/mock_ida/ida_name.py`), `rename_func()` writes with `SN_NOWARN` -- not `SN_NOCHECK` -- reads the name back expecting it unchanged, and counts a refusal as `name_refused` | real IDA, row 9.93: what `ida_name.is_ident()` and `set_name()` answer for `Box<int>::possible_ctor_or_dtor`, and for a nested `Box<std::pair<int, int> >`, in a database whose `ida.cfg` is the user's.  The port tool asks the same question of the same function before it writes a composed name (`name_ida_can_keep()`, round 238), so one answer settles both |
 | `get_chooser_rows()`'s second parameter (`get_func_colors.py:38`, `:50`, `:59`) | the **caption** `"Functions"` is passed, and both SDK entry points take a caption -- `get_chooser_rows(out, const char *chooser_caption, what)` (`kernwin.hpp:7462`) and `get_chooser_obj(const char *chooser_caption)` (`:7438`); no line of the package calls `get_chooser_obj()` at all, so the object form this row described for twenty rounds was never the code (round 209, `test_colors.py`) | real IDA, row 9.92: whether the caption form answers rows on a live 9.5, and what `GCRF_ALL` does there |
-| a complete object locator whose fields cannot be read (`msvc_rtti.py:1486-1494`) | every field is defaulted before the read and the `tdea` check after it refuses `BADADDR`, so a half-read locator is not reported; `test_rtti` now makes the read raise, and the class is gone from the report with nothing printed (round 184 -- the handler used to be the one no test entered) | real IDA, row 9.91: whether a live IDA hands back a half-read locator, and what its six dwords are |
+| a complete object locator whose fields cannot be read (`msvc_rtti.py:1512-1520`) | every field is defaulted before the read and the `tdea` check after it refuses `BADADDR`, so a half-read locator is not reported; `test_rtti` now makes the read raise, and the class is gone from the report with nothing printed (round 184 -- the handler used to be the one no test entered) | real IDA, row 9.91: whether a live IDA hands back a half-read locator, and what its six dwords are |
 
 Everything in this table is also on the list of questions in §7 of
 [`docs/ida-9.5-api-check.md`](/docs/ida-9.5-api-check.md); this file only says
@@ -1213,14 +1214,75 @@ committed, because a test that rewrites the package to see whether another test
 notices is a test that can edit the repository it is guarding.
 
 The numbers: 2460 tests became **2468**, in a module of its own; the checks that
-read the sources see **4454 calls, 0 wrong**, **1068 templates, 976 countable and
+read the sources see **4476 calls, 0 wrong**, **1068 templates, 976 countable and
 all filled, 92 the walk cannot count** and **279 names over 17 modules, 677
-calls, 26 probes, 0 missing**; nothing in the package or the plugin changed, so
-the **6068** statements with none unexecuted, the **2464** branches with **30**
-half-taken, §10's **30** arcs, §5's **134** literals in **34** values, the
-**141** rows (**32** cited, **8** probed), the **112** quoted phrases, the
-model's **122** functions and **615** names and the citation count **1669** all
-stand, and the five documents hold **1145** rows in **109** tables.
+calls, 26 probes, 0 missing**; the **6076** statements with none unexecuted, the
+**2468** branches with **25** half-taken, §10's **25** arcs, §5's **134**
+literals in **34** values, the **141** rows (**32** cited, **8** probed), the
+**112** quoted phrases, the model's **122** functions and **615** names and the
+citation count **1658** all stand, and the five documents hold **1142** rows in
+**109** tables.
+
+Round 271 took the section below at its word.  §10 says its ``database`` rows --
+*"a file whose shape the corpus does not have"* -- are a fixture a later round
+could build, and `tests/test_the_missing_shapes.py` builds four of them, each of
+which takes the arc it was written for: a database whose first segment is not the
+code one (a ``.rdata`` merged below ``.text``, where "the first segment" and "the
+segment that says CODE" are two different answers, and a plugin that took the
+first would report nothing on an ordinary binary); a base class descriptor whose
+hierarchy pointer was zeroed (the base keeps its name, the one field that is
+missing is missing, and the locator is commented anyway); a class type that lists
+one base name twice; and a vftable IDA only names ``off_...`` with no locator
+pointer in front of it, which the tree names ``vtable__Dog``.  Five arcs were
+taken by the four -- the fourth took two, the ``eas`` table's walk over the same
+damaged descriptor and the tree's naming of the row -- so §10 falls from **30** to
+**25** (14 ``database``, 5 ``guard``, 3 ``call``, 3 ``ida``).
+
+The third shape is where the round found something.  `base_names_from_types()`
+answers the base class *names* of a class type, and a type can hold one name
+twice -- two base class members of one name, which is what a flattened or a
+hand-written structure looks like.  The note of the parse, the dump and the JSON
+printed the list as it came: ``Dog -> Animal -> Animal -> Beast``, a chain that
+visits one class twice, which is not a hierarchy any class has.  The port file
+said ``Dog -> Animal -> Beast``, because the names it composed were matched
+against a vftable and it had dropped the repeat since round 238 -- and the tree
+was right only by accident, the folder refusing a second entry of one name
+without a word.  One run, four accounts, two answers (and a fifth that agreed for
+a reason it did not have), and the surfaces a reader trusts first were the wrong
+ones.  `base_names_once()` is the rule now -- no empty name, no
+repeat, in the order the type gives them -- and the four surfaces that show the
+names pass through it: the note, the dump and the vftable comment (through
+`hierarchy_from_types()`), the JSON's ``hierarchy_from_types``, and the tree's
+one row per base.  `col.type_bases` is *the record* and keeps what the type
+holds, so the fix was not to edit the record until the sentence agreed with it;
+the port's own dedupe stays, and the arc it guards is one of the five this round
+took.
+
+The helper went into the module the documents cite most, and moving lines in it
+moves every citation of them: `msvc_rtti.py` grew by 26 lines at line 798, and
+the round re-anchored 57 of the 71 citations of that file in the three documents
+(39 of the 50 in this one, 15 of the 18 in the API document, all 3 of the rows of
+`docs/real-ida-checks.md`), 6 rows of `tools/bounds_check.py`, 9 keys of
+`BRANCH_ANSWERS` and the three `PINS` of `tools/rows_check.py`, with a map from
+the old file to the new one rather than by hand.  Each gate that holds one of
+those reddened before it was green -- `census` on three literals whose §5 rows
+cited the line the literal used to be on, `rows_check` on a `PINS` and on a bare
+line reference inside a §6 cell, `hygiene` on a scale whose row had moved, `test_docs`
+on a citation that landed on a blank line -- which is the section's point: the
+bookkeeping is checked, so it can move.
+
+The numbers: 2468 tests became **2481**; the checks that read the sources see
+**4476 calls, 0 wrong**, the same **1068 templates, 976 countable and all
+filled, 92 the walk cannot count** and **279 names over 17 modules, 677 calls, 26
+probes, 0 missing**; the package is **6076** statements with none unexecuted and
+**2468** branches, of which **25** are half-taken (each a row of §10 with a
+reason); §10's rows fall to **25**, §5's **134** literals in **34** values stand,
+the **141** rows (**32** cited, **8** probed) stand, the **112** quoted phrases
+stand, the model is **122** functions and **615** names, and the citation count
+falls to **1658** (1084 naming a symbol their module exports, 125 the comment for
+a parameter, **449** pointing into code) -- eleven fewer into code, because the
+rows of §10 that were taken each cited a line of the package and are gone from
+the table.  The five documents hold **1142** rows in **109** tables.
 
 ## 8. What the gate now holds
 
@@ -1369,7 +1431,7 @@ at `:279`, its `get_strlit()` at `:484` for `:518` and its `get_strlen()` at `:5
 for `:558`
 -- a module that grew under its own citations -- and `mc_tree.MAX_FOLDER_NAME`
 was cited at the line that *compares* with it rather than the line that gives it
-240; §1's `has_rtti = False` was cited at `msvc_rtti.py:1665`, which is `LIBLIB = 1`
+240; §1's `has_rtti = False` was cited at `msvc_rtti.py:1691`, which is `LIBLIB = 1`
 (the line is `:1669`), and its `SymbolVftable` docstring at a range that had slipped
 above the class; §5's `sanitize_name()` range ended eleven lines past the end of
 the function, its export-version row cited `remember_export()` at `pci_config.py:270` when
@@ -2161,7 +2223,7 @@ function that writes several vftables is named after the most derived of them
 (`:331`), and since round 234 the candidates that cannot take the one name are
 counted and said once.  §6 row 6 says all three now, and the rows about
 `GCRF_ALL` (`get_func_colors.py:55-57`) and a half-read locator
-(`msvc_rtti.py:1486-1494`) point at the lines that actually hold the claim.
+(`msvc_rtti.py:1512-1520`) point at the lines that actually hold the claim.
 
 The numbers: 2182 tests became **2193** (eleven: the shorthand, the header, the
 range, a pin that holds, a citation nothing pins, a pin that no longer holds, a
@@ -2752,7 +2814,7 @@ path names a different vftable, and a preview of a plan carrying a
 `hierarchy_text` comment (`{'vftables': 1, 'unmatched': 0, 'hierarchy': 1}`):
 six tests in `test_rtti.py` and `test_port.py`, and six lines leave the table.
 
-The seventh was not an input at all: `msvc_rtti.py:1060` was `if not mangled:
+The seventh was not an input at all: `msvc_rtti.py:1086` was `if not mangled:
 return`, and `mangled` is the decode of what `u.get_strlit()` answered.  That
 reader answers `None` -- never `b""` -- for an empty string, which the new
 empty-name test asserts, so the branch could not be entered and the line was
@@ -3660,14 +3722,14 @@ round; they are the script's, not a reader's.
 | ``my_dirspec_t.get_attrs`` | ``mc_tree.py:142`` | A folder is a class name and a row is a method name, so the answer is the empty ``qstring`` the SDK declares (dirtree.hpp:146). |
 | ``my_dirspec_t.unlink_inode`` | ``mc_tree.py:155`` | The SDK's own body marks the parameter unused -- ``{ qnotused(inode); }`` (dirtree.hpp:156) -- and this dirspec owns no resource: an inode *is* its position in ``inodes``. |
 | ``mc_tree_t.OnRefresh`` | ``mc_tree.py:526`` | ``None`` is the SDK's own answer -- ``return None # call standard refresh`` (choose.py:121-123) -- and the rows are built once, in ``__init__()``. |
-| ``SymbolVftable.flags`` | ``msvc_rtti.py:1705`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
-| ``SymbolVftable.flag_names`` | ``msvc_rtti.py:1709`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
-| ``SymbolVftable.nb_bases`` | ``msvc_rtti.py:1713`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
-| ``SymbolVftable.bca_skipped`` | ``msvc_rtti.py:1717`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
-| ``SymbolVftable.bases`` | ``msvc_rtti.py:1726`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
-| ``SymbolVftable.paths`` | ``msvc_rtti.py:1730`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
-| ``SymbolVftable.get_paths_by_offset`` | ``msvc_rtti.py:1737`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
-| ``SymbolVftable.get_hierarchy_order`` | ``msvc_rtti.py:1740`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
+| ``SymbolVftable.flags`` | ``msvc_rtti.py:1731`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
+| ``SymbolVftable.flag_names`` | ``msvc_rtti.py:1735`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
+| ``SymbolVftable.nb_bases`` | ``msvc_rtti.py:1739`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
+| ``SymbolVftable.bca_skipped`` | ``msvc_rtti.py:1743`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
+| ``SymbolVftable.bases`` | ``msvc_rtti.py:1752`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
+| ``SymbolVftable.paths`` | ``msvc_rtti.py:1756`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
+| ``SymbolVftable.get_paths_by_offset`` | ``msvc_rtti.py:1763`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
+| ``SymbolVftable.get_hierarchy_order`` | ``msvc_rtti.py:1766`` | A vftable that only a symbol names has no RTTI to read, so every property of the stand-in answers "not there" and one renderer handles both kinds of row (``has_rtti = False`` is what tells the surfaces to skip the RTTI lines). |
 | ``pci_chooser_t.OnInit`` | ``pci_chooser.py:336`` | The SDK's own example returns ``True`` from ``OnInit()`` (examples/ui/tabular_views/custom/choose.py:80-82): the callback is optional and this list is complete as soon as it is built. |
 
 ### 9.2 The parameters nobody reads
@@ -3678,8 +3740,8 @@ round; they are the script's, not a reader's.
 | ``my_dirspec_t.get_attrs`` ``inode`` | ``mc_tree.py:142`` | The dirtree API passes the inode (dirtree.hpp:146); the attributes of a folder do not depend on which entry is asked about. |
 | ``my_dirspec_t.unlink_inode`` ``inode`` | ``mc_tree.py:155`` | The dirtree API passes the inode (dirtree.hpp:156); nothing is freed here, so which one it is cannot matter. |
 | ``mc_tree_t.OnRefresh`` ``sel`` | ``mc_tree.py:526`` | The chooser API passes the selection (py_kernwin_choose.py:385) and this list is rebuilt from the parse, not from the selection. |
-| ``SymbolVftable.get_paths_by_offset`` ``offset`` | ``msvc_rtti.py:1737`` | The real locator reads the offset; a vftable that only a symbol names has no base class array to read it from, and the signature is the one the renderers call. |
-| ``SymbolVftable.get_owner_name`` ``vftables`` | ``msvc_rtti.py:1743`` | The real locator is handed the vftable list to choose from; here the symbol already names the owning class, so there is nothing to choose. |
+| ``SymbolVftable.get_paths_by_offset`` ``offset`` | ``msvc_rtti.py:1763`` | The real locator reads the offset; a vftable that only a symbol names has no base class array to read it from, and the signature is the one the renderers call. |
+| ``SymbolVftable.get_owner_name`` ``vftables`` | ``msvc_rtti.py:1769`` | The real locator is handed the vftable list to choose from; here the symbol already names the owning class, so there is nothing to choose. |
 | ``filter_action_t.activate`` ``ctx`` | ``pci_chooser.py:57`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
 | ``filter_action_t.update`` ``ctx`` | ``pci_chooser.py:66`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
 | ``export_action_t.activate`` ``ctx`` | ``pci_chooser.py:115`` | ``action_handler_t.activate()``/``update()`` are handed the context of the widget the action was invoked from (kernwin.hpp:5030, :5042); none of these actions asks the widget anything, so the context is not read. |
@@ -3701,10 +3763,10 @@ round; they are the script's, not a reader's.
 | ``a name here would be a`` | ``method_classifier.py:571`` | A name is a guess when no class owns the function: a function that writes the vftables of two classes where neither is a base of the other is not a constructor of either, so no name is written and the run counts the ones it left alone (round 233, `test_ui.py` builds both cases). |
 | ``the count above may be *long*:`` | ``msvc_rtti.py:243`` | The slot count of a vftable whose end the walk could not find may be long; the count is not hidden -- ``walk_stopped`` and ``structure_check_failed`` travel with the row and say so. |
 | ``vftable ends, so the slots of`` | ``msvc_rtti.py:244`` | The same admission in its second line: the slots of the next structure may be in the list, which is what the report says. |
-| ``Sometimes, mdisp value is not included`` | ``msvc_rtti.py:1217`` | The vftable's COL offset and the base class array's `mdisp` disagree for single inheritance and for multiple inheritance with one vftable; ``fix_offset()`` states both cases and reads the offset from the array, which is what a class with virtual bases shows in a real binary.  Row 9.90 is where a real database settles it. |
-| ``sometimes, a class has two or`` | ``msvc_rtti.py:1279`` | The same disagreement at the other end: a class with two vftables and virtual inheritance can have one path at two locator offsets, and the code keeps the path on both vftables rather than dropping the second.  A synthetic image cannot build that (it needs virtual inheritance *and* two vftables on one COL), so this sentence is the documentation and row 9.90 the measurement. |
-| ``XXXXX::xxx (0,-1,0) -> XXXXX::yyy (0,4,4)`` | ``msvc_rtti.py:1282`` | ``xxx``/``yyy`` are placeholders in an example of two subobject offsets, not an admission: XXX matched a name here. |
-| ``may be this is a bug`` | ``msvc_rtti.py:1982`` | IDA accepts a structure type and does not apply it: the parse waits, applies the structs again and reports nothing, and row 9.89 is where a real run says which of the two passes is refused. |
+| ``Sometimes, mdisp value is not included`` | ``msvc_rtti.py:1243`` | The vftable's COL offset and the base class array's `mdisp` disagree for single inheritance and for multiple inheritance with one vftable; ``fix_offset()`` states both cases and reads the offset from the array, which is what a class with virtual bases shows in a real binary.  Row 9.90 is where a real database settles it. |
+| ``sometimes, a class has two or`` | ``msvc_rtti.py:1305`` | The same disagreement at the other end: a class with two vftables and virtual inheritance can have one path at two locator offsets, and the code keeps the path on both vftables rather than dropping the second.  A synthetic image cannot build that (it needs virtual inheritance *and* two vftables on one COL), so this sentence is the documentation and row 9.90 the measurement. |
+| ``XXXXX::xxx (0,-1,0) -> XXXXX::yyy (0,4,4)`` | ``msvc_rtti.py:1308`` | ``xxx``/``yyy`` are placeholders in an example of two subobject offsets, not an admission: XXX matched a name here. |
+| ``may be this is a bug`` | ``msvc_rtti.py:2008`` | IDA accepts a structure type and does not apply it: the parse waits, applies the structs again and reports nothing, and row 9.89 is where a real run says which of the two passes is refused. |
 | ``window shows, which may be a`` | ``pci_chooser.py:274`` | The list may show a subset of the rows after a filter; that is what the filter does, and the chooser's own size callback answers the filtered count. |
 | ``what a name this tool composes`` | ``pci_port.py:579`` | "May be made of" is the set a name this tool composes is allowed to use (``is_identifier()``), not a doubt about it. |
 | ``may belong to the next structure.`` | ``pci_port.py:1306`` | "A vftable's slots may belong to the next structure" is a fact about a vftable whose end the walk could not find, and the row carries ``walk_stopped`` for it. |
@@ -3718,7 +3780,7 @@ round; they are the script's, not a reader's.
 | Finding | Where | Why it is the right answer |
 | --- | --- | --- |
 | ``_create_struct_typeinf`` ``msize == 4`` | ``ida_compat.py:1058`` | A 4-byte member is an ``int`` and a wider one a ``__int64``: ``msize`` comes from the same table ``compute_layout()`` reads, so the 4 is a reading of that table and not a second decision. |
-| ``fallback_type_name`` ``len(s) > 3`` | ``msvc_rtti.py:926`` | The shortest mangled name that still has one: ``?A`` (the kind) plus a character, so ``.?AVX`` is the first worth stripping and anything shorter is left as it is rather than turned into an empty name. |
+| ``fallback_type_name`` ``len(s) > 3`` | ``msvc_rtti.py:952`` | The shortest mangled name that still has one: ``?A`` (the kind) plus a character, so ``.?AVX`` is the first worth stripping and anything shorter is left as it is rather than turned into an empty name. |
 | ``slot_signature`` ``len(signature) > 3`` | ``pci_port.py:799`` | ``@Z`` is the terminator alone and says nothing about the method, while the shortest real signature (``@UEAAXXZ``) is eight: the 3 is the boundary the comment above the line explains, and the empty answer means "cannot tell". |
 | ``describe_unmatched`` ``argument limit`` | ``pci_port.py:1982`` | How many unmatched names one sentence lists; at the bound the line says how many are left out (``and N more``). |
 | ``format_counters`` ``len(entry) > 2`` | ``pci_port.py:2662`` | A counter row is ``(key, singular, many)``: three parts is the shape this module writes, and a two-part row has one spelling for both counts rather than a missing one. |
@@ -3775,7 +3837,7 @@ round; they are the script's, not a reader's.
 | ``mc_tree_t.OnSelectionChange`` | ``mc_tree.py:506`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
 | ``mc_tree_t.OnRefresh`` | ``mc_tree.py:526`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
 | ``mc_tree_t.OnGetDirTree`` | ``mc_tree.py:536`` | The ``chooser_t`` callback of that name: IDA calls it, no line of this code does (py_kernwin_choose.py:281-418 is the class of them), and the tests call the same methods to hold the answers they give. |
-| ``find_symbol_vftables`` | ``msvc_rtti.py:875`` | The seam `test_symbols` drives the whole PDB-only path through: a vftable that only a symbol names has no RTTI to find it by. |
+| ``find_symbol_vftables`` | ``msvc_rtti.py:901`` | The seam `test_symbols` drives the whole PDB-only path through: a vftable that only a symbol names has no RTTI to find it by. |
 | ``filter_action_t.activate`` | ``pci_chooser.py:57`` | ``action_handler_t.activate()`` is called by IDA when the action is invoked (kernwin.hpp:5030), and the context it is handed is the one the table above says is not read. |
 | ``export_action_t.activate`` | ``pci_chooser.py:115`` | ``action_handler_t.activate()`` is called by IDA when the action is invoked (kernwin.hpp:5030), and the context it is handed is the one the table above says is not read. |
 | ``pci_chooser_t.get_hierarychy`` | ``pci_chooser.py:327`` | One of the two helpers that carry their historical spelling so that a caller written against an older release still works; `test_backwards_compatible_helpers` covers both. |
@@ -3882,20 +3944,20 @@ a line another path did execute is a condition that only ever went one way.
 | `get_func_colors.py` | 0 | 0 | 0 |
 | `ida_compat.py` | 0 | 1 | 0 |
 | `lib_classes_checker.py` | 0 | 0 | 0 |
-| `mc_tree.py` | 0 | 1 | 0 |
+| `mc_tree.py` | 0 | 0 | 0 |
 | `method_classifier.py` | 0 | 0 | 0 |
-| `msvc_rtti.py` | 0 | 11 | 0 |
+| `msvc_rtti.py` | 0 | 9 | 0 |
 | `pci_annotate.py` | 0 | 3 | 0 |
 | `pci_chooser.py` | 0 | 1 | 0 |
 | `pci_config.py` | 0 | 0 | 0 |
 | `pci_config_form.py` | 0 | 1 | 0 |
-| `pci_port.py` | 0 | 5 | 0 |
+| `pci_port.py` | 0 | 4 | 0 |
 | `pci_report.py` | 0 | 0 | 0 |
-| `pci_utils.py` | 0 | 4 | 0 |
+| `pci_utils.py` | 0 | 3 | 0 |
 | `pyclassinformer.py` | 0 | 0 | 0 |
 | `qtutils.py` | 0 | 0 | 0 |
 | `pyclassinformer_plugin.py` | 0 | 3 | 0 |
-| **total** | **0** | **30** | **0** |
+| **total** | **0** | **25** | **0** |
 
 <!-- branches:end -->
 
@@ -3908,8 +3970,8 @@ build:
 | `ida_compat.py:859` | a detach that worked and an attach that did not |
 | `ida_compat.py:965` | the structure a second parse deletes |
 | `ida_compat.py:1122` | a structure of the same name that does *not* match, which is why it is deleted rather than reused |
-| `msvc_rtti.py:2131` | `CHD_VIRTINH`: a class with a virtual base |
-| `msvc_rtti.py:2133` | `CHD_AMBIGUOUS`: a base reachable twice |
+| `msvc_rtti.py:2157` | `CHD_VIRTINH`: a class with a virtual base |
+| `msvc_rtti.py:2159` | `CHD_AMBIGUOUS`: a base reachable twice |
 | `pci_utils.py:136` | an attribute `udm_t` will not take |
 | `pci_utils.py:169` | `get_udt_details()` saying no after `find_udm()` named the index |
 | `pci_utils.py:173` | the copy of the member the kernel did not fill in |
@@ -3960,36 +4022,31 @@ section used to name has no member left -- and the section named it first.
 | Where | The line | The way not taken | Kind | What would take it |
 | --- | --- | --- | --- | --- |
 | `pyclassinformer/ida_compat.py:723` | `if registered:` | the arc to `:728` | guard | `registered` cannot be False here: the call at `:688` and the retry at `:710` are the only two places that set it, and `:713` returns for a False either of them leaves. |
-| `pyclassinformer/mc_tree.py:309` | `if col_ptr_ea != ida_idaapi.BADADDR:` | the arc to `:311` | database | A vftable whose IDA name is auto-generated and whose RTTI pointer the database does not have: every fixture either names the vftable or builds the locator beside it (`:308`). |
-| `pyclassinformer/msvc_rtti.py:659` | `if reason in reasons:` | the arc to `:657` | guard | `symbol_vftables_skipped()` writes one of two reasons and no third (`:2397`, `:2405`), so the loop cannot meet one it does not count; the `or "no reason recorded"` at `:667` is for a reason a later round adds. |
+| `pyclassinformer/msvc_rtti.py:659` | `if reason in reasons:` | the arc to `:657` | guard | `symbol_vftables_skipped()` writes one of two reasons and no third (`:2423`, `:2431`), so the loop cannot meet one it does not count; the `or "no reason recorded"` at `:667` is for a reason a later round adds. |
 | `pyclassinformer/msvc_rtti.py:747` | `if reason in counts:` | the arc to `:743` | guard | `truncated_slots` is written with `no_code` or `limit` and no other word (`pci_utils.py:333-337`). |
-| `pyclassinformer/msvc_rtti.py:1072` | `if fallback:` | the arc to `:1075` | database | A type descriptor shorter than four bytes: `fallback_type_name()` answers nothing for a name too short to strip (§9.4) and the shortest real mangled name is longer than that. |
-| `pyclassinformer/msvc_rtti.py:1316` | `if reported is not None:` | the arc to `:1319` | call | `reported=None` is the default for a caller outside the parse: the parse passes the run's set (`:1975`). |
-| `pyclassinformer/msvc_rtti.py:1338` | `if bcd.chdea != ida_idaapi.BADADDR:` | the arc to `:1343` | database | A base class descriptor with no class hierarchy descriptor pointer; every BCD the fixtures build has one. |
-| `pyclassinformer/msvc_rtti.py:1405` | `if self.is_path_added(path, offset, vi_offs, col):` | the arc to `:1412` | database | A path the walk refuses because it was already added: virtual inheritance with two paths to one locator offset. |
-| `pyclassinformer/msvc_rtti.py:1415` | `if curr_path and n_processed.get(curr_path[-1].nb_cbs, 0) == curr_path[-1].nb_cbs:` | the arc to `:1425` | database | The unwind loop with nothing to pop: a base class array whose `nb_cbs` counts disagree, which is a damaged array. |
-| `pyclassinformer/msvc_rtti.py:2003` | `if col.td is not None:` | the arc to `:2005` | database | A locator with no type descriptor (`col.td is None`): the parse drops such a candidate. |
-| `pyclassinformer/msvc_rtti.py:2005` | `if col.chd is not None:` | the arc to `:2001` | database | A locator with no hierarchy descriptor, for the same reason. |
-| `pyclassinformer/msvc_rtti.py:2012` | `if bcd.chdea != ida_idaapi.BADADDR:` | the arc to `:2014` | database | A base class descriptor with no CHD pointer. |
-| `pyclassinformer/msvc_rtti.py:2014` | `if bcd.td is not None:` | the arc to `:2010` | database | A base class descriptor whose type descriptor was rejected: the parse drops it, so it never reaches the eas table. |
+| `pyclassinformer/msvc_rtti.py:1098` | `if fallback:` | the arc to `:1101` | database | A type descriptor shorter than four bytes: `fallback_type_name()` answers nothing for a name too short to strip (§9.4) and the shortest real mangled name is longer than that. |
+| `pyclassinformer/msvc_rtti.py:1342` | `if reported is not None:` | the arc to `:1345` | call | `reported=None` is the default for a caller outside the parse: the parse passes the run's set (`:1975`). |
+| `pyclassinformer/msvc_rtti.py:1431` | `if self.is_path_added(path, offset, vi_offs, col):` | the arc to `:1438` | database | A path the walk refuses because it was already added: virtual inheritance with two paths to one locator offset. |
+| `pyclassinformer/msvc_rtti.py:1441` | `if curr_path and n_processed.get(curr_path[-1].nb_cbs, 0) == curr_path[-1].nb_cbs:` | the arc to `:1451` | database | The unwind loop with nothing to pop: a base class array whose `nb_cbs` counts disagree, which is a damaged array. |
+| `pyclassinformer/msvc_rtti.py:2029` | `if col.td is not None:` | the arc to `:2031` | database | A locator with no type descriptor (`col.td is None`): the parse drops such a candidate. |
+| `pyclassinformer/msvc_rtti.py:2031` | `if col.chd is not None:` | the arc to `:2027` | database | A locator with no hierarchy descriptor, for the same reason. |
+| `pyclassinformer/msvc_rtti.py:2040` | `if bcd.td is not None:` | the arc to `:2036` | database | A base class descriptor whose type descriptor was rejected: the parse drops it, so it never reaches the eas table. |
 | `pyclassinformer/pci_annotate.py:366` | `if col.tdea != ida_idaapi.BADADDR:` | the end of the function | database | A locator whose type descriptor pointer is `BADADDR`: the parse reports no such candidate. |
 | `pyclassinformer/pci_annotate.py:393` | `if col.chdea != ida_idaapi.BADADDR:` | the arc to `:411` | database | A hierarchy descriptor that is there and whose address is `BADADDR`. |
 | `pyclassinformer/pci_annotate.py:401` | `if col.bcaea != ida_idaapi.BADADDR:` | the arc to `:403` | database | A hierarchy descriptor without a base class array, in one the parser accepted. |
 | `pyclassinformer/pci_chooser.py:236` | `if what in known:` | the arc to `:235` | guard | `POPUP_PORT_ORDER` and `PORT_ACTIONS` hold the same three entries, and since round 265 a test says so; a drift fails the suite before the menu can lose an entry. |
 | `pyclassinformer/pci_config_form.py:107` | `if self.opened_with is not None:` | the arc to `:101` | guard | `opened_with` is filled at `:64` before the only caller of this method (`OnFormChange`) can reach it. |
-| `pyclassinformer/pci_port.py:874` | `if name and name not in names:` | the arc to `:873` | database | A type system whose base list holds an empty or a repeated name (`type_bases`). |
 | `pyclassinformer/pci_port.py:1161` | `if name and name not in names:` | the arc to `:1159` | database | A port file whose hierarchy entry has no class name -- a damaged file, which `document_problem()` refuses before this walk reads it. |
 | `pyclassinformer/pci_port.py:1163` | `if names:` | the arc to `:1156` | database | A path whose every entry has no class name. |
 | `pyclassinformer/pci_port.py:1686` | `if mangled and mangled != tname:` | the arc to `:1695` | database | A vftable whose mangled name is empty or is its own class name: a vftable only a symbol names has no type descriptor name. |
 | `pyclassinformer/pci_port.py:1806` | `if u is None:` | the arc to `:1808` | call | `plan(document, result, u=None)`: every caller in the package passes the run's `utils`. |
-| `pyclassinformer/pci_utils.py:453` | `if seg and ida_compat.as_text(seg.sclass) == "CODE":` | the arc to `:451` | database | A database whose first segment is not the code one: every fixture starts with `.text`. |
 | `pyclassinformer/pci_utils.py:487` | `if rl is None:` | the arc to `:489` | call | `valid_ptr(ea, rl)`: no line of the package passes `rl`. |
 | `pyclassinformer/pci_utils.py:680` | `if same_td or same_chd:` | the arc to `:671` | database | A vftable among `vftables` that shares neither descriptor with this one, in the path that has no descriptors at all. |
 | `pyclassinformer/pci_utils.py:693` | `if other is not None:` | the arc to `:691` | database | An address two xref lists share that no locator of the result sits at. |
 | `pyclassinformer_plugin.py:235` | `if answer is not None:` | the arc to `:239` | ida | A session where `create_menu()` recorded no answer: the name is written at `:828` only when the menu was made. |
 | `pyclassinformer_plugin.py:641` | `for _attempt in range(attempts):` | the arc to `:659` | ida | A session whose repair shrinks the missing list on every pass and never empties it: the loop then ends on its count and not on its break. |
 | `pyclassinformer_plugin.py:1035` | `if g_plugmod_flag:` | the arc to `:1037` | ida | An IDA 7.4 -- no `PLUGIN_MULTI` -- whose `init()` runs: the suite reloads the module without the flag in one test and does not load it there. |
-| **30** | | | 19 database, 5 guard, 3 call, 3 ida | |
+| **25** | | | 14 database, 5 guard, 3 call, 3 ida | |
 
 <!-- branch-rows:end -->
 

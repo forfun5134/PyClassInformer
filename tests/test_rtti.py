@@ -371,7 +371,7 @@ class TestTheStructuresThatRaise(unittest.TestCase):
     ``create_struct()`` is called through :mod:`pyclassinformer.ida_compat`, and
     an *exception* there is not the ``False`` of the rows above: the parser falls
     back to a layout computed from the member list and keeps going
-    (``msvc_rtti.py:1009-1016``).  Nothing tested that sentence, so nothing would
+    (``msvc_rtti.py:1035-1042``).  Nothing tested that sentence, so nothing would
     have noticed it going away.
     """
 
@@ -743,7 +743,7 @@ class TestNames(unittest.TestCase):
 
         The two-at-sign spelling is the whole-name case and was tested; the one
         at sign is what a name written by hand or cut by a database occasionally
-        has, and the branch that drops it (`msvc_rtti.py:930-931`) had never run.
+        has, and the branch that drops it (`msvc_rtti.py:956-957`) had never run.
         """
         import pyclassinformer.msvc_rtti as msvc_rtti
         self.assertEqual(msvc_rtti.fallback_type_name("?AVDog@"), "Dog")
@@ -975,7 +975,7 @@ class TestTheTwoOtherKindsOfInheritance(unittest.TestCase):
 
     `CHD_MULTINH` is the one the fixtures had: a class with two vftables.  The
     other two bits of the hierarchy descriptor -- ``CHD_VIRTINH`` (0x02) and
-    ``CHD_AMBIGUOUS`` (0x04) -- are read at `msvc_rtti.py:2161-2164` and counted
+    ``CHD_AMBIGUOUS`` (0x04) -- are read at `msvc_rtti.py:2187-2190` and counted
     into the summary's ``virtual_inheritance``/``ambiguous_inheritance``, and no
     run had ever set either: the body of both ``if``s was the half of the branch
     the coverage never took.  A class whose hierarchy says so now builds, and the
@@ -1516,7 +1516,7 @@ class TestTheParsersOwnFallbacks(unittest.TestCase):
         import pyclassinformer.ida_compat as ida_compat
         import pyclassinformer.msvc_rtti as msvc_rtti
         #: The pass that raises is the *second* one, the one that fixes the
-        #: member types up (``msvc_rtti.py:1831-1835``); the first pass
+        #: member types up (``msvc_rtti.py:1857-1861``); the first pass
         #: registers the structures with ``create_struct()``, which applies the
         #: member types itself and therefore raises too -- leaving the
         #: "layout only" fallback whose ``tid`` is ``BADADDR``.  Registering

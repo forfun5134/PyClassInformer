@@ -1229,7 +1229,7 @@ def listed_citations(root=None):
                     if files:
                         source = files[-1]
                     elif match.group("file"):
-                        #: ``(`msvc_rtti.py:1705-1740`)`` -- the file is inside the
+                        #: ``(`msvc_rtti.py:1731-1766`)`` -- the file is inside the
                         #: citation, and the next row's `:1669` belongs to it too
                         source = match.group("file")
                     else:
@@ -1558,43 +1558,34 @@ BRANCH_ANSWERS = {
         "guard", "`registered` cannot be False here: the call at `:688` and the "
         "retry at `:710` are the only two places that set it, and `:713` "
         "returns for a False either of them leaves."),
-    ("pyclassinformer/mc_tree.py", 309, 311): (
-        "database", "A vftable whose IDA name is auto-generated and whose RTTI "
-        "pointer the database does not have: every fixture either names the "
-        "vftable or builds the locator beside it (`:308`)."),
     ("pyclassinformer/msvc_rtti.py", 659, 657): (
         "guard", "`symbol_vftables_skipped()` writes one of two reasons and no "
-        "third (`:2397`, `:2405`), so the loop cannot meet one it does not "
+        "third (`:2423`, `:2431`), so the loop cannot meet one it does not "
         "count; the `or \"no reason recorded\"` at `:667` is for a reason a "
         "later round adds."),
     ("pyclassinformer/msvc_rtti.py", 747, 743): (
         "guard", "`truncated_slots` is written with `no_code` or `limit` and no "
         "other word (`pci_utils.py:333-337`)."),
-    ("pyclassinformer/msvc_rtti.py", 1072, 1075): (
+    ("pyclassinformer/msvc_rtti.py", 1098, 1101): (
         "database", "A type descriptor shorter than four bytes: "
         "`fallback_type_name()` answers nothing for a name too short to strip "
         "(§9.4) and the shortest real mangled name is longer than that."),
-    ("pyclassinformer/msvc_rtti.py", 1316, 1319): (
+    ("pyclassinformer/msvc_rtti.py", 1342, 1345): (
         "call", "`reported=None` is the default for a caller outside the parse: "
         "the parse passes the run's set (`:1975`)."),
-    ("pyclassinformer/msvc_rtti.py", 1338, 1343): (
-        "database", "A base class descriptor with no class hierarchy descriptor "
-        "pointer; every BCD the fixtures build has one."),
-    ("pyclassinformer/msvc_rtti.py", 1405, 1412): (
+    ("pyclassinformer/msvc_rtti.py", 1431, 1438): (
         "database", "A path the walk refuses because it was already added: "
         "virtual inheritance with two paths to one locator offset."),
-    ("pyclassinformer/msvc_rtti.py", 1415, 1425): (
+    ("pyclassinformer/msvc_rtti.py", 1441, 1451): (
         "database", "The unwind loop with nothing to pop: a base class array "
         "whose `nb_cbs` counts disagree, which is a damaged array."),
-    ("pyclassinformer/msvc_rtti.py", 2003, 2005): (
+    ("pyclassinformer/msvc_rtti.py", 2029, 2031): (
         "database", "A locator with no type descriptor (`col.td is None`): the "
         "parse drops such a candidate."),
-    ("pyclassinformer/msvc_rtti.py", 2005, 2001): (
+    ("pyclassinformer/msvc_rtti.py", 2031, 2027): (
         "database", "A locator with no hierarchy descriptor, for the same "
         "reason."),
-    ("pyclassinformer/msvc_rtti.py", 2012, 2014): (
-        "database", "A base class descriptor with no CHD pointer."),
-    ("pyclassinformer/msvc_rtti.py", 2014, 2010): (
+    ("pyclassinformer/msvc_rtti.py", 2040, 2036): (
         "database", "A base class descriptor whose type descriptor was "
         "rejected: the parse drops it, so it never reaches the eas table."),
     ("pyclassinformer/pci_annotate.py", 366, -341): (
@@ -1613,9 +1604,6 @@ BRANCH_ANSWERS = {
     ("pyclassinformer/pci_config_form.py", 107, 101): (
         "guard", "`opened_with` is filled at `:64` before the only caller of "
         "this method (`OnFormChange`) can reach it."),
-    ("pyclassinformer/pci_port.py", 874, 873): (
-        "database", "A type system whose base list holds an empty or a repeated "
-        "name (`type_bases`)."),
     ("pyclassinformer/pci_port.py", 1161, 1159): (
         "database", "A port file whose hierarchy entry has no class name -- a "
         "damaged file, which `document_problem()` refuses before this walk "
@@ -1628,9 +1616,6 @@ BRANCH_ANSWERS = {
     ("pyclassinformer/pci_port.py", 1806, 1808): (
         "call", "`plan(document, result, u=None)`: every caller in the package "
         "passes the run's `utils`."),
-    ("pyclassinformer/pci_utils.py", 453, 451): (
-        "database", "A database whose first segment is not the code one: every "
-        "fixture starts with `.text`."),
     ("pyclassinformer/pci_utils.py", 487, 489): (
         "call", "`valid_ptr(ea, rl)`: no line of the package passes `rl`."),
     ("pyclassinformer/pci_utils.py", 680, 671): (

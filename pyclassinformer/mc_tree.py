@@ -363,7 +363,7 @@ class mc_tree_t(ida_kernwin.Choose):
                         lib=is_lib)
             # base classes that only the type information knows (a PDB): they
             # have no address of their own, so the row has none either
-            for base in getattr(col, "type_bases", ()):
+            for base in msvc_rtti.type_base_names(col):
                 self.add_item(dp, ida_idaapi.BADADDR,
                               "base class from types: {}".format(base), lib=is_lib)
 

@@ -370,7 +370,7 @@ def vftable_to_dict(col, vtable, data, u=None):
         "hierarchy": [],
         # the base classes taken from the type information (a PDB) when the
         # binary has no hierarchy to read; always there, empty when unused
-        "hierarchy_from_types": list(getattr(col, "type_bases", ())),
+        "hierarchy_from_types": msvc_rtti.type_base_names(col),
     }
 
     if col.chd is not None:

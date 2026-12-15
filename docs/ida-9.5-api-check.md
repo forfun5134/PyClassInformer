@@ -56,7 +56,7 @@ they print with the block below them *and* with the numbers the table quotes:
 | `signatures` | every callable the mock defines (272) against the Python signatures of `apidoc/`+`pywraps/`+`python/`, and against the signature the same function is documented with under another module's name (§4.37): a different number of *required* arguments, then different parameter names; since round 216 also against the C++ the binding is generated from -- a `pywraps/py_*.hpp` wrapper a `swig/*.i` renames, the module header's own declaration, or (round 217) the body of the class the key names, `ida_typeinf.tinfo_t.get_size` against `size_t get_size() const;`; then every module-level function it defines (121) against the three places a name can be: the export list, a header, the module's Python source | **0 with a different required count** (the three round 207 found, `Form`'s three, are fixed; and the two round 216 found, `apply_tinfo()`/`parse_decls()`, are fixed too), 1 with different parameter names (a hint: `create_struct`'s third), 3 are SWIG `*args` (not comparable), **45 compared directly**, **18 through their `idc` name** (§4.37) and **128 with the C++ declaration** (1 a `pywraps/` wrapper, 76 a header, 51 a method of the class its key names), 1 accepting fewer arguments than the SDK (the model's `Choose` takes 5 of the 15), **78 not resolvable, and 0 of them unclassified** (round 223 asked the 41 "names neither the Python layer nor a header mentions" what each one was: **3** the SDK exports by name and no header or Python file states a signature -- `ida_kernwin.UI_Hooks.hook`, `.unhook` and `chooser_row_info_vec_t.size`, which the export list has, the same list the `surface` row trusts, so the two checks no longer disagree about one name; **36** the model's own, of which **35** by one of three rules -- a `MOCK_` knob, a name with a leading `_`, a member of `_StdDirtree` -- and **1** named one by one, `udt_type_data_t.append`; **36** Python protocol methods; **3** a name that belongs elsewhere -- no longer "63 documented only for another module", of which 33 were `__init__` matched against `qfile_t.__init__`); **every one of the 122 module-level functions exists** (107 in the export list, 15 only in the Python source, §4.36); since round 207 the classes of `pywraps/` are read too, which is what put the model's own `Form` next to the SDK's (§162) |
 | `arguments` | every parameter the model declares and never reads (63, in 39 functions) against the §4.30 list of decisions | **0 unaccounted** (§4.30) -- the round-70 sweep found most of them, round 71's `idc.set_member_type()` signature (§4.31) and round 77's `gtn_flags` (§4.37) added six, and round 90's `jumpto()` (§49) took two off the list by reading them |
 | `coverage` | every IDAPython name the plugin calls (89) against the *documentation*: is it named anywhere? | **0 unnamed** (§4.28) -- it was 24 before this round, and the two the widened sweep found (`detach_action_from_toolbar`, `unregister_timer`) are named in §58 |
-| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1669 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **1084 name a symbol their module exports**, 125 are the comment for the parameter the sentence names, 460 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **112 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
+| `citations` | every `file.hpp:NNN` citation in `docs/`, `pyclassinformer/`, `pyclassinformer_plugin.py` and `tests/` (1658 of them) against the cited line | **0 hard errors** (no such file, line past the end, a range that runs past the end), **0 at a blank or brace line**; of the header citations **1084 name a symbol their module exports**, 125 are the comment for the parameter the sentence names, 449 point into code (a pywrap or the Python layer, which documents behaviour and not a name); **0** that name nothing (the eight that did were fixed in round 72, §4.32), and **112 quoted phrases, all of them in the file they cite** (§4.34), with **0 worth a look** -- the `\\\\param menupath` line of `create_menu()` used to be the one, and it is counted under the parameter comments above now that the check reads the comment a citation points at (round 121 found the row still said 1) |
 | `form` | the options dialog's format string, compiled by the SDK's own `pywraps/py_kernwin_askform.py` -- imported under the mock `ida_*` modules -- against the string the mock's model of `CompileEx()` writes for the same text | **the two agree character for character** (§4.97); the SDK's string gives every field its own id (15 of 15), one `%/` and no colon in a label -- the three things round 149's text broke |
 | `controls` | the mock's two group controls (a radio group and a checkbox group) against the SDK's own classes in `pywraps/py_kernwin_askform.py`: six writes, and what each group, each item and the group's integer answer after every one of them | **the two answer the same** (§4.99) -- which they did not: a radio item kept a flag of its own in the mock, so `alldata.selected = False` was an answer the SDK does not have, and the dialog opened on "All data sections" for every run |
 | `answers` | every `ida_xxx.name(...)`/`idc.name(...)` call of a function whose header documents what it returns, every `alias.name(...)` call of this repository's own modules whose function returns a value at all, and every `self.method()`/`cls.method()` a class makes of its own methods, written as the whole of an expression statement -- an answer nobody reads -- against the three lists of decisions, `UNREAD`, `UNREAD_LOCAL` and `UNREAD_METHOD`: what the plugin does when an answer is ``False`` must be either visible in the code or written down | **31 dropped answers of IDA's over 7 calls, 17 of the package's own over 9 functions and 13 of its methods over 2, all 18 keys with a reason, 0 without** (§158, §159, §160): `add_func()` twice (the effect is the answer: `get_func_start()` says whether the function is there), the toolbar pair (cosmetic, item 47), the teardown's `unregister_action()`/`detach_action_from_menu()`/`unregister_timer()`, and `msg()` -- whose header documents the number of bytes it wrote, which is not an answer at all; of the package's own, `apply_struct()` (the answers are kept in `_UNTYPED`), `apply_member_types()` (cosmetic by its own docstring), `ensure_dir()`, `show_pci_chooser_t()` (the window keeps the reference), `pci_config.save()` and `remember_export()` (both print their own warning), `pci_report.export()` and `export_last()` (the sentence is inside them) and `run_pci()` (a compatibility path); of the methods, `mc_tree_t.add_item()` -- its two answers each print one line per answer and per database -- and `pci_plugin_t.make_the_menu()` -- the answer is recorded in `_MENU_ANSWER` and said when the menu is refused; an entry whose call starts reading its answer fails the check, in all three lists, so none of them can outlive its reason |
@@ -85,7 +85,7 @@ coverage: 89 IDAPython names are called, 89 of them are named in the documentati
 answers: 31 dropped answers of IDA's over 7 calls, 17 of the package's own over 9 functions and 13 of its methods over 2; 18 of the 18 keys have a reason, 0 do not; 0 entries no longer apply
 signatures: 272 callables in the model: 45 compared with a documented signature, 18 compared with the same function documented under another module's name, 128 compared with the C++ declaration that generates the binding (1 of them a `pywraps/` wrapper a `swig/*.i` renames, 51 a method of the class its key names), 0 of the declared and 0 of the documented with a different number of required arguments, 1 with different parameter names, 1 accepting fewer arguments than the SDK, 3 are SWIG `*args`, 78 not resolvable (3 the SDK exports by name and no header or Python file gives a signature, 36 the model's own (35 by one of three rules, 1 named one by one), 36 Python protocol methods, 3 a name that belongs elsewhere), and 0 of them unclassified
 signatures: of the 122 module-level functions the model defines, 107 are in the export list, 15 only in the SDK's Python source, 0 nowhere
-citations: 1669 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 1084 name a symbol their module exports, 125 are the comment for the parameter the sentence names, 460 point into code (behaviour, not a name); 112 quoted phrases, 112 of them in the cited file; 0 worth a look
+citations: 1658 resolved, 0 hard errors, 0 at a blank/brace line; of the header citations 1084 name a symbol their module exports, 125 are the comment for the parameter the sentence names, 449 point into code (behaviour, not a name); 112 quoted phrases, 112 of them in the cited file; 0 worth a look
 form: 15 fields, 15 with an id of their own, 1 '%/', the model agrees with the SDK
 controls: 6 steps, 0 the mock and the SDK answer differently
 overrides: 12 classes derive from an IDA class; 48 of their 80 methods are the base's, 32 their own (28 named elsewhere, 2 a protocol, 2 on the list, 0 neither); 0 names that differ only by case; 7 pure virtuals of 3 C++ bases, 0 not implemented; 15 class attributes, 5 of them fields the kernel reads, 0 of the 42 own names unexplained; 8 of the base's are constructors and 40 are compared with a shape (31 a Python signature, 7 the C++ declaration, 2 the SDK's own examples), 0 differently shaped, 0 with no shape
@@ -2392,7 +2392,7 @@ them was a wrong *explanation* rather than a wrong call.
       ``:842``), the note of a session without ``ida_dirtree``
       (``pci_config.py:142``), the three folder sentences
       (``method_classifier.py:168``, ``:179`` and ``:388``), and the two
-      structure failures (``msvc_rtti.py:984`` and ``:1922``).  Coverage went
+      structure failures (``msvc_rtti.py:1010`` and ``:1922``).  Coverage went
       from 374 missed statements to 355 at 5381, still 93 % of the whole.
 
     What the walk cannot see, and what round 122 found: the three sentences of
@@ -2418,7 +2418,7 @@ them was a wrong *explanation* rather than a wrong call.
       ``pci_port.py:1376`` and ``:2013`` -- ``grep`` finds their text in ``tests/``,
       and ``:1138`` / ``:2013`` are spelled out in the port tests;
     * **two** are quoted by nothing and can only be reached with a crafted
-      binary: ``msvc_rtti.py:1406`` (a base class array whose paths list is empty
+      binary: ``msvc_rtti.py:1432`` (a base class array whose paths list is empty
       for an offset) and ``pci_utils.py:533`` (a class name longer than the 8192
       bytes ``get_strlit()`` reads).  Both are warnings about a damaged input, so
       the input has to be damaged to reach them -- recorded here instead of
@@ -4605,7 +4605,7 @@ them was a wrong *explanation* rather than a wrong call.
      | `method_classifier.py:17` -- no `dirtree_t.find_entry()` (7.6) | `tree_categorize` is `False`, held the same way with the method deleted from the mock's class |
      | `pyclassinformer_plugin.py:1149` -- a teardown step raises | the other four steps still run and the menu still goes away |
      | `pyclassinformer_plugin.py:1154` -- `free_custom_icon()` refuses | nothing is reported, and the teardown finishes |
-     | `msvc_rtti.py:1056` -- `data.decode("utf-8", "replace")` raises | **removed**: `bytes.decode()` with `errors="replace"` cannot fail on the bytes, only on a bad encoding *name*, and the name is a literal |
+     | `msvc_rtti.py:1082` -- `data.decode("utf-8", "replace")` raises | **removed**: `bytes.decode()` with `errors="replace"` cannot fail on the bytes, only on a bad encoding *name*, and the name is a literal |
 
      The last row is the reason this item is about a *walk* and not about a
      reader: a `try` around a call that cannot fail reads as care, and nothing
@@ -5452,7 +5452,7 @@ them was a wrong *explanation* rather than a wrong call.
      has to work on a database it did not build.
 
 144. **Twelve citations that pointed at nothing (round 192).**  A document that
-     writes ``msvc_rtti.py:1127`` is more precise than one that writes "the flag
+     writes ``msvc_rtti.py:1153`` is more precise than one that writes "the flag
      helper", and that precision is what makes a stale one worse than none: a
      reader who goes there finds a blank line and stops trusting the rest.  The
      repository wrote **264** such citations -- over seventeen files, in the
@@ -7117,8 +7117,8 @@ them was a wrong *explanation* rather than a wrong call.
      | --- | --- |
      | `ida_compat.py:1008` | hands in a member kind the legacy backend does not write |
      | `msvc_rtti.py:461` | a demangler that answers for `??_7Dog@@6B@` |
-     | `msvc_rtti.py:961` | a `func_name()` that cannot name the address at all |
-     | `msvc_rtti.py:1564` | a `get_name()` that answers `None` |
+     | `msvc_rtti.py:987` | a `func_name()` that cannot name the address at all |
+     | `msvc_rtti.py:1590` | a `get_name()` that answers `None` |
      | `pci_port.py:2363` | a `func_start()` that raises |
 
      **`second` was dead code, and it was removed**, with a test standing where
@@ -7155,15 +7155,15 @@ them was a wrong *explanation* rather than a wrong call.
 
      | The line | The database the test writes | The test |
      | --- | --- | --- |
-     | `msvc_rtti.py:1047` | a type descriptor whose name member is not in the structure's layout at all (`offsets = {}`) | the name cannot be read |
-     | `msvc_rtti.py:1064` | a name that is `hello`, not `?AVDog@@` | the name demangles to nothing |
-     | `msvc_rtti.py:1507` | a locator whose type descriptor has no name, so the parse reports the *other* vftable of the image | a locator that is not one |
-     | `msvc_rtti.py:1900` | a range of eight bytes, one pointer and no more | `rtti_parser.parse()` says `{}` |
-     | `msvc_rtti.py:1295` | a base class array whose path names a different vftable | the path is new, so nothing is compared |
+     | `msvc_rtti.py:1073` | a type descriptor whose name member is not in the structure's layout at all (`offsets = {}`) | the name cannot be read |
+     | `msvc_rtti.py:1090` | a name that is `hello`, not `?AVDog@@` | the name demangles to nothing |
+     | `msvc_rtti.py:1533` | a locator whose type descriptor has no name, so the parse reports the *other* vftable of the image | a locator that is not one |
+     | `msvc_rtti.py:1926` | a range of eight bytes, one pointer and no more | `rtti_parser.parse()` says `{}` |
+     | `msvc_rtti.py:1321` | a base class array whose path names a different vftable | the path is new, so nothing is compared |
      | `pci_port.py:2615` | a plan with a `hierarchy_text` comment, previewed with `dry_run=True` | the counter says `1` |
 
      **The seventh was not an input but dead code, and it was removed.**
-     `msvc_rtti.py:1060` was `if not mangled: return`, and `mangled` is
+     `msvc_rtti.py:1086` was `if not mangled: return`, and `mangled` is
      `data.decode(...)` where `data` came from `u.get_strlit()`.  That reader
      answers `None` for an empty string -- the model's `get_strlit()` does it in
      one place, and the empty-name test above holds it there -- so `data` is
@@ -7606,9 +7606,9 @@ Round 158 took the rest of what a `raise` can reach: the string and byte reads o
 `get_strlit()` (`pci_utils.py:530`, `:561`), the offset fallback of
 `get_col_offs_by_cols()` (`:691`), the grouping of `get_cols_by_col()`
 (`:649`, `:661`), the type system behind `base_names_from_types()`
-(`msvc_rtti.py:410`, `:416`), `rva()`, `demangle_rtti_name()`, `func_name()`,
+(`msvc_rtti.py:410`, `:442`), `rva()`, `demangle_rtti_name()`, `func_name()`,
 `class_name_from_vftable_symbol()`, `symbol_vftables()` and `in_ranges()`
-(`msvc_rtti.py:167`, `:905`, `:952`, `:458`, `:849`, `:871`), the annotation's
+(`msvc_rtti.py:167`, `:931`, `:978`, `:458`, `:875`, `:897`), the annotation's
 own walks (`pci_annotate.py:424`, `:448`, `:478`), the port's comment write
 (`pci_port.py:2068`), the list's export entry (`pci_chooser.py:137`), the menu
 walk (`qtutils.py:156`), the colours (`get_func_colors.py:148`, `:150`, `:159`,
@@ -7619,7 +7619,7 @@ Round 159 took the questions the model *answers* instead of failing:
 `_type_exists()` (`ida_compat.py:1094`), the two reads of
 `_existing_struct_matches()` (`:1114`, `:1125`), the three behind
 `get_struct_tid()` (`:1345`, `:1351`, `:1359`), the key `RTTIStruc.ensure_registered()` caches on
-(`msvc_rtti.py:1000`) and the hierarchy descriptor's own read (`:1120`).  Only
+(`msvc_rtti.py:1026`) and the hierarchy descriptor's own read (`:1120`).  Only
 the last one behaves differently: the descriptor now records why it could not be
 read, so the warning says `could not be read (OSError: ...)` where it used to
 say `ignored (unknown reason)`.  The legacy backend's two refusals
@@ -7641,7 +7641,7 @@ Round 161 took the last ones the model can still reach: the menu the teardown
 deletes (`ida_compat.py:655`) and the detach/attach pair that puts an entry back
 into a menu (`:834`, `:839`), the four attribute copies of `copy_udm()`
 (`pci_utils.py:134`, `:145`), and the parser's own three -- the member-type pass
-of `prepare()` (`msvc_rtti.py:1828`), the offsets `parse()` asks a locator for
+of `prepare()` (`msvc_rtti.py:1854`), the offsets `parse()` asks a locator for
 (`:1942`) and the typed addresses `reapply_structs()` asks the database for
 (`:2014`).  None of them changed a line of the plugin either; what changed is
 that the fallback each one chooses is now a test, including the one that is
@@ -7665,7 +7665,7 @@ model gets a line that a reader can check.
 
 What is left in that group is not reachable from the model at all: the three
 `qtutils._menus` handlers that need a real Qt, the two `__init__` reads of the
-type descriptor and the locator (`msvc_rtti.py:1056`, `:1492`), whose guarded
+type descriptor and the locator (`msvc_rtti.py:1108`, `:1518`), whose guarded
 calls cannot raise in the model at all, and the teardown's own two
 (`pyclassinformer_plugin.py:1148`, the per-step guard, and `:1153`, the icon it
 frees), which stay silent on purpose: the UI may already be gone, and nothing
