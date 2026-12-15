@@ -417,6 +417,41 @@ class TestAVirtualBase(AnnotationBase):
                       "M: B1, V1; subobject: V1 at +0x18)", texts)
 
 
+class TestABaseClassInsideAVirtualBase(AnnotationBase):
+    """``V2 : P`` in ``D : virtual V1, virtual V2``: the base *inside* the base.
+
+    The path of the second vftable is ``D -> V2 -> P``, and ``P`` -- a plain
+    entry whose ``mdisp`` is ``V2``'s offset, the only place that offset appears
+    in the array -- is the last entry of it.  The comment named the vftable
+    after ``P`` (round 276, by the shallowest-entry rule of round 274) while the
+    dump, the Hierarchy column, the CSV's ``Owner``, the JSON's ``owner`` and
+    the tree's row give it to ``V2``, whose subobject starts there.
+    """
+
+    classes = harness.VI_INNER_CLASSES
+
+    def texts(self):
+        return self.comments() + self.func_comments()
+
+    def test_the_comment_names_the_virtual_base_and_not_the_base_inside_it(self):
+        self.ann.annotate(self.result)
+        texts = self.texts()
+        self.assertIn("[PyClassInformer] vftable of D (1 virtual method; "
+                      "D: V1, V2, P; subobject: V1 at +0x10)", texts)
+        self.assertIn("[PyClassInformer] vftable of D (1 virtual method; "
+                      "D: V1, V2, P; subobject: V2 at +0x18)", texts)
+        for text in texts:
+            self.assertNotIn("subobject: P at +0x18", text)
+
+    def test_the_virtual_base_is_one_hop_of_the_path(self):
+        self.ann.annotate(self.result)
+        self.assertIn("[PyClassInformer] base class V2 of D (mdisp 0, pdisp 8, "
+                      "vdisp 4, 1 contained)", self.texts())
+        # ``P`` is a plain entry, and the array does state *its* offset
+        self.assertIn("[PyClassInformer] base class P of D (mdisp 24, pdisp -1, "
+                      "vdisp 0)", self.texts())
+
+
 def both_subobject_vftables(img):
     """Make a many-inheritance constructor reference both of its vftables.
 
@@ -1260,6 +1295,66 @@ class TestTheNamesItCouldNotRead(unittest.TestCase):
             offset = 0
 
         self.assertEqual(pci_annotate.subobject_name(Main()), "")
+
+    def test_the_base_inside_a_virtual_base_does_not_own_its_vftable(self):
+        """``V2 : P``: ``P``'s ``mdisp`` is ``V2``'s offset, and ``P`` is not the row.
+
+        The offset of a virtual base is nowhere in the array, so the only entry
+        that names the vftable's offset can be a base *inside* it.  The class
+        whose subobject starts there is the virtual base -- the first offset of
+        the class that carries a path through it -- and it is the row every
+        other surface writes (round 276).
+        """
+        import types
+        import pyclassinformer.pci_annotate as pci_annotate
+
+        def bcd(name, mdisp=0, pdisp=-1):
+            return types.SimpleNamespace(name=name, mdisp=mdisp, pdisp=pdisp)
+
+        d, v2, p = bcd("D"), bcd("V2", pdisp=8), bcd("P", mdisp=24)
+        path = [d, v2, p]
+        paths = {0: [[d, bcd("V1", pdisp=8)], path], 16: [[d, bcd("V1", pdisp=8)]],
+                 24: [path]}
+
+        class Locator(object):
+            name = "D"
+            offset = 24
+
+            def get_paths_by_offset(self):
+                return [path]
+
+        locator = Locator()
+        locator.paths = paths
+        self.assertEqual(pci_annotate.subobject_name(locator), "V2 at +0x18")
+
+    def test_a_base_inside_a_virtual_base_at_a_later_offset_keeps_its_name(self):
+        """``V2 : A, B``: the vftable at ``V2``'s offset is ``V2``'s, ``B``'s is later.
+
+        The virtual base's own subobject is the *first* vftable the class
+        carries a path through; a base inside it that has a vftable of its own
+        sits at a later offset, and there the entry that names the offset is the
+        answer.
+        """
+        import types
+        import pyclassinformer.pci_annotate as pci_annotate
+
+        def bcd(name, mdisp=0, pdisp=-1):
+            return types.SimpleNamespace(name=name, mdisp=mdisp, pdisp=pdisp)
+
+        d, v2, b = bcd("D"), bcd("V2", pdisp=8), bcd("B", mdisp=32)
+        through = [d, v2, b]
+        paths = {0: [through], 24: [[d, v2, bcd("A", mdisp=24)]], 32: [through]}
+
+        class Locator(object):
+            name = "D"
+            offset = 32
+
+            def get_paths_by_offset(self):
+                return [through]
+
+        locator = Locator()
+        locator.paths = paths
+        self.assertEqual(pci_annotate.subobject_name(locator), "B at +0x20")
 
 
 class TestACommentWhenTheStructuresWillNotAnswer(unittest.TestCase):

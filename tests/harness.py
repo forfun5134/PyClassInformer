@@ -402,3 +402,24 @@ DIAMOND_CLASSES = [
         {"offset": 0, "methods": ["D::top", "D::left"]},
         {"offset": 8, "methods": ["D::right"]}]},
 ]
+
+#: A base class *inside* a virtual base: ``V2 : P``, and ``D : virtual V1,
+#: virtual V2``.  The array of ``D`` lists ``V2`` with ``pdisp`` 8 and ``vdisp``
+#: 4 as before, and ``P`` -- a plain entry, reached through ``V2`` -- at
+#: ``+0x18``, which is where ``V2``'s subobject sits: a virtual base's own
+#: entry never says (``mdisp`` stays 0), so the dictionary states it as the
+#: fifth item of the tuple, and the builder cannot write this shape without it
+#: (round 276).  ``D`` has the vftable of ``P``'s subobject at ``+0x18``, which
+#: is ``V2``'s vftable -- the two classes share it, as MSVC does for a virtual
+#: base that is not the most-derived class of its own subobject.
+VI_INNER_CLASSES = [
+    {"name": "P", "bases": [], "vftables": [{"offset": 0, "methods": ["P::p"]}]},
+    {"name": "V1", "bases": [], "vftables": [{"offset": 0, "methods": ["V1::v1"]}]},
+    {"name": "V2", "bases": ["P"], "vftables": [
+        {"offset": 0, "methods": ["V2::p", "V2::v2"]}]},
+    {"name": "D", "bases": [("V1", 0, 8, 0, 16), ("V2", 0, 8, 4, 24)],
+     "chd_flags": 0x02, "vftables": [
+         {"offset": 0, "methods": ["D::d"]},
+         {"offset": 16, "methods": ["D::v1"]},
+         {"offset": 24, "methods": ["D::v2"]}]},
+]

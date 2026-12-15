@@ -1241,21 +1241,32 @@ class RTTIBaseClassArray(RTTIStruc):
         # for other cases such as SI and MI with a single vftable
         return sorted(col_offs)[0] if col_offs else curr_off
 
-    def vi_hop(self, col, bcd):
-        """``(n, k)``: ``bcd`` is the n-th of the ``k`` virtual bases of its array.
+    def vi_hop(self, col, path):
+        """``(n, k)``: the virtual base of ``path`` is the n-th of the ``k``.
 
         MSVC lays the virtual bases out at the end of the object, in the order
         the base class array lists them, and each of them carries ``pdisp >= 0``
         in that array -- one hop per virtual base.
+
+        The *last* entry of the path was taken until round 276, which is the
+        virtual base itself only while it is a leaf.  ``V2 : P`` inside
+        ``D : virtual V1, virtual V2`` ends at ``P`` -- a plain entry, whose
+        ``mdisp`` is ``V2``'s offset -- and the subobject that reaches the
+        vbtable is ``V2``, the deepest hop of the path.
         """
         bca = getattr(getattr(col, "chd", None), "bca", None)
         hops = [entry for entry in (getattr(bca, "bases", None) or [])
                 if getattr(entry, "pdisp", -1) >= 0]
+        target = None
+        for entry in path:
+            if getattr(entry, "pdisp", -1) >= 0:
+                target = entry
         for index, entry in enumerate(hops):
             # a path holds the entries of this array, so the instance is enough;
             # the address is compared too for a path built from another array
-            if entry is bcd or (getattr(entry, "ea", None) is not None
-                                and getattr(entry, "ea", None) == getattr(bcd, "ea", None)):
+            if entry is target or (target is not None
+                                   and getattr(entry, "ea", None) is not None
+                                   and getattr(entry, "ea", None) == getattr(target, "ea", None)):
                 return index, len(hops)
         return 0, len(hops)
 
@@ -1286,6 +1297,11 @@ class RTTIBaseClassArray(RTTIStruc):
         base of the object, and the vftable of that base subobject.  The array
         says which one is which, so the order the vftables are scanned in cannot
         change the answer.
+
+        The virtual base of a path is the *deepest* entry with a hop, not the
+        last one: ``V2 : P`` inside ``D : virtual V1, virtual V2`` ends at ``P``,
+        and the subobject that owns the vftable at ``+0x18`` is ``V2`` (round
+        276).
         """
         # get first VI class
         found = False
@@ -1307,7 +1323,7 @@ class RTTIBaseClassArray(RTTIStruc):
         # the vftable of the virtual base's own subobject: the n-th virtual base
         # of the array sits in the n-th of the last vftables, because MSVC lays
         # the virtual bases out at the end of the object
-        hop, hops = self.vi_hop(col, curr_path[-1])
+        hop, hops = self.vi_hop(col, curr_path)
         slot = len(offsets) - (hops or 1) + hop
         if 1 <= slot < len(offsets) and col.offset == offsets[slot]:
             return col.offset
