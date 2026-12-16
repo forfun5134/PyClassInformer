@@ -473,6 +473,30 @@ class TestTheHierarchyColumnOnAClassWithAVirtualBaseAndPlainOnes(
                                 0x10: ("V", "V at +0x10")})
 
 
+class TestTheHierarchyColumnOnASharedVirtualBase(
+        TestTheHierarchyColumnAndComment):
+    """The same three invariants where two bases share one virtual base.
+
+    ``harness.VI_SHARED_CLASSES``: ``D : B1, B2`` where both derive from ``W``
+    virtually.  ``W`` is one subobject, listed once in the array, and each row
+    of ``D`` names the subobject it starts with -- ``D``, ``B2`` and ``W``.
+    Until round 284 the builder wrote ``W`` twice, so the only fixture of this
+    shape was an array no compiler writes.
+    """
+
+    classes = harness.VI_SHARED_CLASSES
+
+    def test_the_three_rows_of_the_object(self):
+        rows = {}
+        for vtable, col in self.result.items():
+            if col.name == "D":
+                rows[col.offset] = (self.report.hierarchy_summary(col, self.result),
+                                    self.ann.subobject_name(col))
+        self.assertEqual(rows, {0: ("D: B1, W, B2", ""),
+                                0x8: ("B2", "B2 at +0x8"),
+                                0x10: ("W", "W at +0x10")})
+
+
 class TestOneCopyOfTheWording(unittest.TestCase):
     """No surface may grow its own copy of a shared fact again."""
 

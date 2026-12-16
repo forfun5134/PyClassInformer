@@ -354,11 +354,68 @@ class RTTIImage(object):
         entry's own hierarchy holds, which is what MSVC writes into
         ``numContainedBases``: the base class array of a class is the class's
         whole hierarchy, not its direct bases.
+
+        A virtual base is a *single* subobject of the complete object, so it is
+        listed once however many of the class's bases derive from it -- MSVC
+        writes the array of ``D : B1, B2`` where both derive from ``W``
+        virtually as ``D, B1, W, B2``.  The walk expands each base's own
+        hierarchy, so ``W`` came out twice and the only fixture of a shared
+        virtual base was a shape no compiler writes (round 284).
         """
-        layout = [(cls["name"], 0, -1, 0, 0)]
-        bases = list(self._walk(cls, table))
-        layout[0] = (cls["name"], 0, -1, 0, len(bases))
+        bases = self._listed_once(cls["name"], list(self._walk(cls, table)))
+        layout = [(cls["name"], 0, -1, 0, len(bases))]
         return layout + bases
+
+    #: the shape a base class array may be read into: an entry and its children
+    def _subtree(self, flat, index):
+        """``(node, next index)``: the entry at ``index`` and what it contains."""
+        name, mdisp, pdisp, vdisp, contained = flat[index]
+        children = []
+        next_index = index + 1
+        end = index + 1 + contained
+        while next_index < end:
+            child, next_index = self._subtree(flat, next_index)
+            children.append(child)
+        return {"entry": (name, mdisp, pdisp, vdisp),
+                "children": children}, next_index
+
+    def _without_repeats(self, node, seen):
+        """``node`` with every later copy of a virtual base dropped."""
+        name, _mdisp, pdisp, _vdisp = node["entry"]
+        if pdisp >= 0:
+            if name in seen:
+                return None
+            seen.add(name)
+        children = []
+        for child in node["children"]:
+            kept = self._without_repeats(child, seen)
+            if kept is not None:
+                children.append(kept)
+        return {"entry": node["entry"], "children": children}
+
+    def _flatten(self, node):
+        """The node as the array lines again, ``contained`` counted over what is left."""
+        entries = []
+        for child in node["children"]:
+            entries.extend(self._flatten(child))
+        return [node["entry"] + (len(entries),)] + entries
+
+    def _listed_once(self, name, flat):
+        """``flat`` with a virtual base kept only where it first appears.
+
+        ``flat`` is the class's bases, so the class itself is put back on top
+        before the walk is read as a tree.  The counts are the point:
+        ``numContainedBases`` is what the parser uses to unwind a path, so a
+        count left one too high would put the next base of the class inside the
+        previous one.
+        """
+        children = []
+        index = 0
+        while index < len(flat):
+            child, index = self._subtree(flat, index)
+            children.append(child)
+        root = {"entry": (name, 0, -1, 0), "children": children}
+        return self._flatten(self._without_repeats(root, set()))[1:]
 
     def _walk(self, cls, table):
         """The entries of the bases of ``cls``, depth first, with their offsets.

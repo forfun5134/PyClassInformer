@@ -79,6 +79,7 @@ tests name the SDK line, or the rule the code states itself.
 | `msvc_rtti.RTTIBaseClassArray.fix_offset_final()` | A **class whose virtual bases hold its only vftables** reported one base's path on the other base's row.  ``struct V1 { virtual void v1(); }; struct V2 { virtual void v2(); }; struct D : virtual V1, virtual V2 { };`` declares no virtual method of its own, so ``D``'s object starts with the vbtable: ``V1``'s subobject -- with its vftable -- at ``+0x8`` and ``V2``'s at ``+0x10``, and the class has no vftable at 0 at all.  The rule that a class's own vftable carries every path of the class read the *lowest* vftable as that one, so the row at ``+0x8`` carried the path of ``V2`` as well: its ``Hierarchy Order`` listed two paths, its ``Hierarchy`` cell read ``V1: V2`` -- a base class ``V1`` does not have -- and the comment, the CSV's ``Owner``, the JSON's ``owner``, the tree's row and the dump's title agreed with both (round 281; every class with two vftables before it had one at 0) | The vftable at **offset 0** is the complete object's and carries every path of the class; a class that has none there has no vftable of its own, so every vftable it has belongs to a virtual base and the array's hops decide which path sits on it -- the same answer the hops give for a class that does have one at 0 | ``fix_offset_final()`` asks ``col.offset`` instead of the lowest offset of the class, so a vftable that is not at 0 is never taken for the complete object's.  Five of the fourteen tests fail without it |
 | `msvc_rtti.RTTIBaseClassArray.fix_offset_final()` | A **plain base that has a virtual base of its own** lost its row.  ``struct W { virtual void w(); }; struct B1 { virtual void b1(); }; struct B2 : virtual W { virtual void b2(); }; struct D : B1, B2 { };`` states ``B2`` at ``+0x10`` -- ``B2``'s own vftable sits there -- and ``W`` at ``+0x20``, so ``D`` has three vftables.  Only the *leaf* of a path was asked where it sits, and ``B2`` is the entry in the middle of ``D -> B2 -> W``, so the row at ``+0x10`` kept no path: its ``Hierarchy`` cell, ``Owner`` in the list, the CSV and the JSON, the tree's row and the comment all named ``D``, and the parse printed its "Dispatching class hierarchy paths" warning while the array states exactly where that vftable is (round 282) | A base that states its own offset -- ``pdisp`` -1, ``mdisp`` the row's offset -- carries the vftable there whether it is the leaf of the path or an entry in the middle of it; a base that states *another* offset carries nothing, and a base that states none joins the virtual base it lives under only when the path crosses one | ``fix_offset_final()`` asks every entry of the path for its offset before the leaf and hop rules, and the leaf's fallback to the hop's spot now applies only to a leaf that states no offset of its own -- ``V2 : A, B`` keeps the path of ``B`` off ``V2``'s vftable.  Seven of the fourteen tests fail without it |
 | `msvc_rtti.RTTIBaseClassArray.fix_offset_final()` | A class with **a virtual base and plain ones at once** left a base out of its own row.  ``struct V { virtual void v(); }; struct B1 { virtual void b1(); }; struct B2 { virtual void b2(); }; struct D : virtual V, B1, B2 { };`` lays the plain bases out first -- ``B1``'s subobject takes the vftable at 0, ``B2``'s its own at ``+0x8`` -- and the virtual base last, at ``+0x10``, while its array entry comes first as a hop.  The rule that a path crossing no hop stays on its own subobject's vftable was answered *before* the rule that the vftable at 0 is the complete object's, so ``B2``'s path never reached the row at 0: the list's ``Hierarchy`` cell of the class's own row read ``D: V, B1``, ``Hierarchy Order`` listed two paths, and the dump's hierarchy line agreed, while the array states ``B2`` at ``+0x8`` (round 283) | A path that crosses no hop belongs to the vftable of its own subobject **and** to the class's own at 0, which carries every path of the class -- but only when the class has a virtual base at all: without one, each path is on its own subobject's vftable and the complete object has no row of its own beyond the first subobject's | ``fix_offset_final()`` asks the complete-object rule before the plain-path one, guarded by ``virtual_bases()`` so that ``D : L, R`` -- a diamond of plain bases -- keeps each path where it sits.  Six of the twenty-one tests fail without it, and ``TestAVirtualBase``'s ``M : B1, virtual V1`` case had pinned the old answer, ``M: V1``, which is now ``M: B1, V1`` |
+| `fakepe.RTTIImage._layout()` (the model) | The fixture of a **virtual base shared by two bases** was a shape no compiler writes.  ``struct W { virtual void w(); }; struct B1 : virtual W { virtual void b1(); }; struct B2 : virtual W { virtual void b2(); }; struct D : B1, B2 { };`` has **one** ``W`` subobject, so MSVC writes ``D, B1, W, B2`` into the array of ``D``; the builder expanded each base's own hierarchy and wrote ``W`` twice, with the second entry at an offset no vftable of ``D`` sits at.  Every round that asked what a virtual base does in a class with several vftables had to fake the array by leaving the base out of one of the two classes, and the double entry was invisible only because no fixture asked for it (round 284) | A virtual base is a single subobject of the complete object, so it is listed once however many of the class's bases derive from it -- and ``numContainedBases`` counts the entries that are left, because the parser unwinds a path with it | ``_layout()`` reads the walk it made as a tree, keeps the first entry of each virtual base, recomputes the count of every entry and flattens it again (``_subtree()``, ``_without_repeats()``, ``_flatten()``, ``_listed_once()``); the dropping is per class, so ``B1`` and ``B2`` keep their own ``W``.  Five of the seven tests of ``VI_SHARED_CLASSES`` fail without it |
 
 The mock divergence is the one that mattered beyond the test: `constants` in
 `tools/sdk_check.py` compared integers and skipped every other uppercase name of
@@ -1993,6 +1994,36 @@ cite **102** lines -- **87** of them this repository's and 15 the SDK's -- and
 the five documents hold **1155** rows in **109** tables.  The rule moved no
 line: it is the same seven lines of comment and the same two of code, so no
 citation below it moved.
+Round 284 looked at the **model** instead of the code.  ``struct W { virtual void
+w(); }; struct B1 : virtual W { virtual void b1(); }; struct B2 : virtual W {
+virtual void b2(); }; struct D : B1, B2 { };`` is the commonest shape virtual
+inheritance is used for, and ``W`` is *one* subobject of ``D``: MSVC writes
+``D, B1, W, B2`` into the array of ``D``.  ``fakepe`` expanded each base's own
+hierarchy, so it wrote ``W`` twice, the second time at an offset no vftable of
+``D`` sits at -- and every round that asked what a virtual base does in a class
+with several vftables had to fake the array by leaving the base out of one of
+the two classes.
+
+The walk is now read as a tree, the first entry of each virtual base is kept,
+the count of what each entry contains is recomputed and the tree is flattened
+again: ``numContainedBases`` is what the parser unwinds a path with, so a count
+left one too high would put the next base of the class inside the previous one.
+The dropping is per class, so ``B1`` and ``B2`` keep their own ``W``.
+
+``harness.VI_SHARED_CLASSES`` is the fixture, and five of its seven tests fail
+without the model change.  Nothing in the package moved this round, so every
+citation and every pin of the code's lines stayed where it was.
+
+The numbers: 2653 tests became **2664**; the checks that read the sources see
+**4717 calls, 0 wrong**, **1085 templates, 993 countable and all filled, 92
+the walk cannot count** and **279 names over 17 modules, 677 calls, 26
+probes, 0 missing**; the package is **6229** statements with none unexecuted
+and **2562** branches, of which **24** are half-taken (13 database, 5 guard,
+3 call, 3 ida); §5's **133** literals in **34** values stand, the **144** rows
+(**33** cited, **8** probed) are one more than last round's, the **151**
+sentences stand at **107** quoted whole and **10** skeletons, the three lists
+cite **102** lines -- **87** of them this repository's and 15 the SDK's -- and
+the five documents hold **1157** rows in **109** tables.
 
 ## 8. What the gate now holds
 

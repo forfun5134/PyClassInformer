@@ -2068,7 +2068,7 @@ Which feature is proven by what is written down in one table: the sixteen
 features, the entry point of each, the tests behind it and the section of
 `docs/real-ida-checks.md` that would prove it on a real IDA are item **66** of
 `docs/ida-9.5-api-check.md`. Its last column is a list of questions, not of
-answers: of the 143 rows there, the ones rounds 114-118 answered are
+answers: of the 144 rows there, the ones rounds 114-118 answered are
 9.70-9.78, row 9.79 is the one round 121 added, 9.80 asks what a real IDA
 names a function it makes at an empty slot (round 133), 9.81 asks what
 `mkdir()` answers for a folder that is already there (round 135), 9.82 asks
@@ -2085,7 +2085,8 @@ what a live IDA hands back for a locator whose bytes cannot be read (round
 `get_chooser_obj()` answered (round 189), and 9.94 asks which base the array
 states at each vftable of a class whose plain base has a virtual base of its
 own (round 282).  9.95 asks whether the class's own row names every base
-when a virtual base and plain ones meet in one class (round 283).  The two
+when a virtual base and plain ones meet in one class (round 283).  9.96 asks what a compiler writes when two
+bases share one virtual base (round 284).  The two
 files that list these questions are held in agreement by
 `python3 tools/rows_check.py check`: the rows are contiguous and appear once,
 every `row N.M` the docs, the tests and the tools name exists in the checklist,
