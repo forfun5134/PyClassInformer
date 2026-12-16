@@ -534,6 +534,28 @@ VI_AND_PLAIN_CLASSES = [
          {"offset": 16, "methods": ["D::v"]}]},
 ]
 
+#: A virtual base **shared by two bases**: ``struct W { virtual void w(); };
+#: struct B1 : virtual W { virtual void b1(); }; struct B2 : virtual W {
+#: virtual void b2(); }; struct D : B1, B2 { };``.  ``W`` is one subobject of
+#: ``D``, so its entry of the array appears once -- ``D, B1, W, B2`` -- while
+#: each of the two bases derives from it: the array a compiler writes, and the
+#: one the builder could not build until round 284 (it expanded both bases'
+#: hierarchies and wrote ``W`` twice).  ``D`` keeps ``B1``'s subobject at 0,
+#: ``B2``'s at ``+0x8`` and the shared ``W`` at ``+0x10``.
+VI_SHARED_CLASSES = [
+    {"name": "W", "bases": [], "vftables": [{"offset": 0, "methods": ["W::w"]}]},
+    {"name": "B1", "bases": [("W", 16, 8, 0, 16)], "chd_flags": 0x02,
+     "vftables": [{"offset": 0, "methods": ["B1::b1"]},
+                  {"offset": 16, "methods": ["B1::w"]}]},
+    {"name": "B2", "bases": [("W", 16, 8, 0, 16)], "chd_flags": 0x02,
+     "vftables": [{"offset": 0, "methods": ["B2::b2"]},
+                  {"offset": 16, "methods": ["B2::w"]}]},
+    {"name": "D", "bases": [("B1", 0, -1, 0), ("B2", 8, -1, 0)], "chd_flags": 0x02,
+     "vftables": [{"offset": 0, "methods": ["D::b1"]},
+                  {"offset": 8, "methods": ["D::b2"]},
+                  {"offset": 16, "methods": ["D::w"]}]},
+]
+
 VI_ONLY_VIRTUAL_VFTABLES_CLASSES = [
     {"name": "V1", "bases": [], "vftables": [{"offset": 0, "methods": ["V1::v1"]}]},
     {"name": "V2", "bases": [], "vftables": [{"offset": 0, "methods": ["V2::v2"]}]},

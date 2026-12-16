@@ -1651,5 +1651,92 @@ class TestAClassThatHasAVirtualBaseAndPlainOnes(unittest.TestCase):
                          ["D: V, B1, B2", "B2", "V"])
 
 
+class TestAVirtualBaseSharedByTwoBases(unittest.TestCase):
+    """``D : B1, B2`` where **both** derive from ``W`` virtually.
+
+    ``harness.VI_SHARED_CLASSES``: ``W`` is one subobject of ``D``, so the
+    array lists it once -- ``D, B1, W, B2`` -- while both bases derive from it.
+    The builder could not write that array until round 284: it expanded each
+    base's own hierarchy, so ``W`` came out twice and the only fixture of a
+    shared virtual base was a shape no compiler writes.
+    """
+
+    def setUp(self):
+        self.img, self.expected = harness.build(harness.VI_SHARED_CLASSES, x64=True)
+        self.result, self.output = harness.capture_stdout(harness.parse, self.img)
+        import pyclassinformer.msvc_rtti as msvc_rtti
+        import pyclassinformer.pci_annotate as pci_annotate
+        import pyclassinformer.pci_report as pci_report
+        self.msvc_rtti = msvc_rtti
+        self.ann = pci_annotate
+        self.report = pci_report
+
+    def rows(self, name):
+        return sorted([col for col in self.result.values() if col.name == name],
+                      key=lambda col: col.offset)
+
+    def test_the_shared_base_is_listed_once(self):
+        """The array, and the count of what each entry contains."""
+        primary = self.rows("D")[0]
+        self.assertEqual([(b.name, b.nb_cbs) for b in primary.bases],
+                         [("D", 3), ("B1", 1), ("W", 0), ("B2", 0)])
+        self.assertEqual(primary.nb_bases, 4)
+
+    def test_each_base_keeps_its_own_hierarchy(self):
+        """The dropping is per class: ``B1`` and ``B2`` still derive from ``W``."""
+        for name in ("B1", "B2"):
+            primary = self.rows(name)[0]
+            self.assertEqual([(b.name, b.nb_cbs) for b in primary.bases],
+                             [(name, 1), ("W", 0)])
+            self.assertEqual(self.report.hierarchy_summary(primary, self.result),
+                             "{}: W".format(name))
+
+    def test_the_three_rows_of_the_object(self):
+        self.assertEqual([col.offset for col in self.rows("D")], [0, 0x8, 0x10])
+        self.assertEqual([col.get_owner_name(self.result) for col in self.rows("D")],
+                         ["D", "B2", "W"])
+        self.assertEqual([self.ann.subobject_name(col) for col in self.rows("D")],
+                         ["", "B2 at +0x8", "W at +0x10"])
+        self.assertEqual([self.report.hierarchy_summary(col, self.result)
+                          for col in self.rows("D")], ["D: B1, W, B2", "B2", "W"])
+
+    def test_each_row_carries_the_path_that_reaches_it(self):
+        primary, plain, virtual = self.rows("D")
+        self.assertEqual(primary.get_hierarchy_order(),
+                         "D (0,-1,0) -> B1 (0,-1,0) -> W (16,8,0), "
+                         "D (0,-1,0) -> B2 (8,-1,0)")
+        self.assertEqual(plain.get_hierarchy_order(), "D (0,-1,0) -> B2 (8,-1,0)")
+        self.assertEqual(virtual.get_hierarchy_order(),
+                         "D (0,-1,0) -> B1 (0,-1,0) -> W (16,8,0)")
+        self.assertNotIn("paths list", self.output)
+
+    def test_the_tree_names_each_row_after_its_subobject(self):
+        import pyclassinformer.mc_tree as mc_tree
+        import pyclassinformer.method_classifier as method_classifier
+        paths = method_classifier.get_base_classes(self.result)
+        tree = mc_tree.show_mc_tree_t(self.result, paths)
+        names = [name for folder, name in tree.dirspec.inodes if name.startswith("vtable__D")]
+        self.assertEqual(sorted(names), ["vtable__D", "vtable__D for B2 (+0x8)",
+                                         "vtable__D for W (+0x10)"])
+
+    def test_the_fixture_writes_one_entry_for_the_shared_base(self):
+        """The numbers above come from the image, not from the test."""
+        info = self.expected["classes"]["D"]
+        self.assertEqual(len(info["bcds"]), 4)
+        self.assertEqual([self.img.img.read_uint(ea + 8, 4) for ea in info["bcds"]],
+                         [0, 0, 16, 8])
+        self.assertEqual([self.img.img.read_uint(ea + 12, 4) for ea in info["bcds"]],
+                         [0xFFFFFFFF, 0xFFFFFFFF, 8, 0xFFFFFFFF])
+
+    def test_the_other_width_answers_the_same(self):
+        img, _expected = harness.build(harness.VI_SHARED_CLASSES, x64=False)
+        result = harness.quiet(harness.parse, img)
+        rows = sorted([col for col in result.values() if col.name == "D"],
+                      key=lambda col: col.offset)
+        self.assertEqual([col.get_owner_name(result) for col in rows], ["D", "B2", "W"])
+        self.assertEqual([self.report.hierarchy_summary(col, result) for col in rows],
+                         ["D: B1, W, B2", "B2", "W"])
+
+
 if __name__ == "__main__":
     unittest.main()
