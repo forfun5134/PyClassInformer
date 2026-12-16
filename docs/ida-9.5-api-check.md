@@ -2392,7 +2392,7 @@ them was a wrong *explanation* rather than a wrong call.
       ``:842``), the note of a session without ``ida_dirtree``
       (``pci_config.py:142``), the three folder sentences
       (``method_classifier.py:168``, ``:179`` and ``:388``), and the two
-      structure failures (``msvc_rtti.py:998`` and ``:1914``).  Coverage went
+      structure failures (``msvc_rtti.py:998`` and ``:1946``).  Coverage went
       from 374 missed statements to 355 at 5381, still 93 % of the whole.
 
     What the walk cannot see, and what round 122 found: the three sentences of
@@ -2696,7 +2696,7 @@ them was a wrong *explanation* rather than a wrong call.
 
     On this tree, verbatim::
 
-        sentences: 151 in 15 files: 107 quoted whole, 27 partly, 17 with no twelve letters in a test (10 of them skeletons)
+        sentences: 152 in 15 files: 108 quoted whole, 27 partly, 17 with no twelve letters in a test (10 of them skeletons)
 
     The 27 *partly* sentences are printed one per line with the window that is
     in a test (``'ParsingtheRT'``, ``'thiscannotbe'``, ...), so a reader can see
@@ -7122,7 +7122,7 @@ them was a wrong *explanation* rather than a wrong call.
      | `ida_compat.py:1008` | hands in a member kind the legacy backend does not write |
      | `msvc_rtti.py:449` | a demangler that answers for `??_7Dog@@6B@` |
      | `msvc_rtti.py:975` | a `func_name()` that cannot name the address at all |
-     | `msvc_rtti.py:1689` | a `get_name()` that answers `None` |
+     | `msvc_rtti.py:1721` | a `get_name()` that answers `None` |
      | `pci_port.py:2401` | a `func_start()` that raises |
 
      **`second` was dead code, and it was removed**, with a test standing where
@@ -7161,8 +7161,8 @@ them was a wrong *explanation* rather than a wrong call.
      | --- | --- | --- |
      | `msvc_rtti.py:1061` | a type descriptor whose name member is not in the structure's layout at all (`offsets = {}`) | the name cannot be read |
      | `msvc_rtti.py:1078` | a name that is `hello`, not `?AVDog@@` | the name demangles to nothing |
-     | `msvc_rtti.py:1695` | a locator whose type descriptor has no name, so the parse reports the *other* vftable of the image | a locator that is not one |
-     | `msvc_rtti.py:2020` | a range of eight bytes, one pointer and no more | `rtti_parser.parse()` says `{}` |
+     | `msvc_rtti.py:1727` | a locator whose type descriptor has no name, so the parse reports the *other* vftable of the image | a locator that is not one |
+     | `msvc_rtti.py:2052` | a range of eight bytes, one pointer and no more | `rtti_parser.parse()` says `{}` |
      | `msvc_rtti.py:1381` | a base class array whose path names a different vftable | the path is new, so nothing is compared |
      | `pci_port.py:2653` | a plan with a `hierarchy_text` comment, previewed with `dry_run=True` | the counter says `1` |
 
@@ -7645,7 +7645,7 @@ Round 161 took the last ones the model can still reach: the menu the teardown
 deletes (`ida_compat.py:655`) and the detach/attach pair that puts an entry back
 into a menu (`:834`, `:839`), the four attribute copies of `copy_udm()`
 (`pci_utils.py:134`, `:145`), and the parser's own three -- the member-type pass
-of `prepare()` (`msvc_rtti.py:2040`), the offsets `parse()` asks a locator for
+of `prepare()` (`msvc_rtti.py:2072`), the offsets `parse()` asks a locator for
 (`:1942`) and the typed addresses `reapply_structs()` asks the database for
 (`:2014`).  None of them changed a line of the plugin either; what changed is
 that the fallback each one chooses is now a test, including the one that is

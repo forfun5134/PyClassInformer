@@ -129,7 +129,7 @@ CASES = (
            "return (colptr & 7) == 0"),
           ("pyclassinformer/msvc_rtti.py", 1548, "(bcdea & 3) != 0",
            "(bcdea & 7) != 0"),
-          ("pyclassinformer/msvc_rtti.py", 2164, "(colea & 3) == 0",
+          ("pyclassinformer/msvc_rtti.py", 2196, "(colea & 3) == 0",
            "(colea & 7) == 0")],
          ["test_utils", "test_rtti"]),
     # 10 -- the bit-to-byte unit, at all four sites that convert
@@ -170,7 +170,7 @@ CASES = (
     # 15 -- the cosmetic rule above a class's dump: the row says no test reads
     # it, so this one must survive too
     Case("the rule above a class's dump", "the 78-column rule",
-         [("pyclassinformer/msvc_rtti.py", 2529, '"=" * 78', '"=" * 60')],
+         [("pyclassinformer/msvc_rtti.py", 2561, '"=" * 78', '"=" * 60')],
          ["test_ui", "test_report"], expect="survives",
          why="the width is cosmetic and no reader depends on it"),
     # 16 -- the Qt binding boundary

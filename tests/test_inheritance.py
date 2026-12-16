@@ -7,6 +7,7 @@ chained, diamond and (since round 275) virtual inheritance, where a virtual
 base has no offset of its own and is reached through the vbtable hop instead.
 """
 
+import copy
 import os
 import sys
 import types
@@ -1736,6 +1737,119 @@ class TestAVirtualBaseSharedByTwoBases(unittest.TestCase):
         self.assertEqual([col.get_owner_name(result) for col in rows], ["D", "B2", "W"])
         self.assertEqual([self.report.hierarchy_summary(col, result) for col in rows],
                          ["D: B1, W, B2", "B2", "W"])
+
+
+class TestAnArrayWhoseCountsDisagree(unittest.TestCase):
+    """``D : B1, B2`` where the counts of the base class array disagree.
+
+    ``harness.VI_SHARED_CLASSES`` with one ``numContainedBases`` patched: ``D``
+    claims one nested entry where the array holds three.  MSVC writes counts
+    that add up, so such an array is damaged -- and until round 285 it took the
+    whole hierarchy of the class with it.  The unwind that closes a path kept
+    one counter per *count* instead of one per entry: ``D`` and ``B1`` of this
+    array both claim 1, so popping ``B1`` deleted ``D``'s counter and the update
+    of the new tail raised ``KeyError``.  ``parse_bca`` is a generator that the
+    parse runs under one ``except``, so every vftable of ``D`` came back with no
+    paths at all and the row said only "parsing the class hierarchy of D at
+    0x... failed (1)".
+
+    The counters belong to the entries now.  An entry that the array gives more
+    entries than its own count claims is reported once per array; a count that is
+    too large, or zero for the class itself, is not a contradiction the unwind
+    can see -- the paths are then read from the array as it stands, which is what
+    the tests below pin down.
+    """
+
+    def build(self, bad_counts, x64=True):
+        """``VI_SHARED_CLASSES`` with ``D``'s counts patched, parsed."""
+        classes = copy.deepcopy(harness.VI_SHARED_CLASSES)
+        for cls in classes:
+            if cls["name"] == "D":
+                cls["bad_counts"] = bad_counts
+        img, expected = harness.build(classes, x64=x64)
+        result, output = harness.capture_stdout(harness.parse, img)
+        return img, expected, result, output
+
+    def rows(self, result, name="D"):
+        return sorted([col for col in result.values() if col.name == name],
+                      key=lambda col: col.offset)
+
+    def cells(self, result):
+        import pyclassinformer.pci_report as pci_report
+        return [pci_report.hierarchy_summary(col, result)
+                for col in self.rows(result)]
+
+    def test_a_count_that_is_too_small_keeps_the_hierarchy(self):
+        """The defect: the class used to lose every path it had."""
+        _img, _expected, result, output = self.build({0: 1})
+        rows = self.rows(result)
+        self.assertEqual([col.offset for col in rows], [0, 0x8, 0x10])
+        self.assertEqual([col.get_owner_name(result) for col in rows],
+                         ["D", "B2", "W"])
+        self.assertEqual(self.cells(result), ["D: B1, W, B2", "B2", "W"])
+        # the array is read as it stands: the count that is too small does not
+        # move a base class, so the paths are the ones of the undamaged array
+        self.assertEqual([col.get_hierarchy_order() for col in rows], [
+            "D (0,-1,0) -> B1 (0,-1,0) -> W (16,8,0), D (0,-1,0) -> B2 (8,-1,0)",
+            "D (0,-1,0) -> B2 (8,-1,0)",
+            "D (0,-1,0) -> B1 (0,-1,0) -> W (16,8,0)"])
+        self.assertNotIn("failed", output)
+        self.assertNotIn("paths list", output)
+
+    def test_the_damaged_counts_are_reported_once(self):
+        """One line names the entry, the array and the count it claims."""
+        _img, _expected, _result, output = self.build({0: 1})
+        lines = [line for line in output.splitlines()
+                 if "RTTIBaseClassArray" in line]
+        self.assertEqual(len(lines), 1, output)
+        self.assertIn("the numContainedBases of D in the RTTIBaseClassArray at 0x140003148 is 1", lines[0])
+        self.assertIn("the array gives it more entries than that", lines[0])
+        self.assertIn("read from the array as it stands", lines[0])
+
+    def test_a_count_that_is_too_large_is_read_as_it_stands(self):
+        """The other direction: nothing contradicts the unwind, nothing is said.
+
+        ``D`` claims five entries and the array holds three.  No entry is given
+        more than it claims, so the paths are the ones of a whole array and the
+        parse needs no word about it (the array is what the class has).
+        """
+        _img, _expected, result, output = self.build({0: 5})
+        self.assertEqual([col.get_owner_name(result) for col in self.rows(result)],
+                         ["D", "B2", "W"])
+        self.assertEqual(self.cells(result), ["D: B1, W, B2", "B2", "W"])
+        self.assertNotIn("numContainedBases", output)
+
+    def test_a_count_that_moves_a_base_under_another_is_not_a_contradiction(self):
+        """``B1`` claims two entries: the array then reads as one that adds up.
+
+        ``D`` claims three entries below it and gets ``B1``, ``W`` and ``B2``, and
+        ``B1`` claims the two that follow it, so the counts of this array do add
+        up -- as the hierarchy ``D``: ``B1``: ``W``, ``B2``.  The paths follow the
+        array and no warning is printed, because nothing in it is damaged enough
+        to say so.
+        """
+        _img, _expected, result, output = self.build({1: 2})
+        rows = self.rows(result)
+        self.assertEqual(rows[1].get_hierarchy_order(),
+                         "D (0,-1,0) -> B1 (0,-1,0) -> B2 (8,-1,0)")
+        self.assertEqual(rows[2].get_hierarchy_order(),
+                         "D (0,-1,0) -> B1 (0,-1,0) -> W (16,8,0)")
+        self.assertNotIn("numContainedBases", output)
+
+    def test_the_fixture_writes_the_damaged_count(self):
+        """The numbers above come from the image, not from the test."""
+        img, expected, _result, _output = self.build({0: 1})
+        bcds = expected["classes"]["D"]["bcds"]
+        self.assertEqual([img.img.read_uint(ea + 4, 4) for ea in bcds],
+                         [1, 1, 0, 0])
+
+    def test_the_other_width_answers_the_same(self):
+        _img, _expected, result, output = self.build({0: 1}, x64=False)
+        self.assertEqual([col.get_owner_name(result) for col in self.rows(result)],
+                         ["D", "B2", "W"])
+        self.assertEqual(self.cells(result), ["D: B1, W, B2", "B2", "W"])
+        self.assertEqual(len([line for line in output.splitlines()
+                              if "RTTIBaseClassArray" in line]), 1)
 
 
 if __name__ == "__main__":
