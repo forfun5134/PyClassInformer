@@ -1603,13 +1603,27 @@ class RTTIBaseClassArray(RTTIStruc):
         # parse hierarchy
         result_paths = {}
         curr_path = []
-        n_processed = {}
+        #: how many entries of the array each entry *of the path* has accounted
+        #: for so far: one counter per path entry, kept in step with
+        #: ``curr_path``.  The counter belongs to the entry and not to its
+        #: ``numContainedBases``: a dictionary keyed by the count gave an
+        #: ancestor and one of its bases the same counter, so popping the base
+        #: deleted the ancestor's counter too and the update below raised
+        #: ``KeyError`` -- the whole hierarchy of the class was then lost and the
+        #: row said "parsing the class hierarchy of D at 0x... failed (1)"
+        #: (round 285).  Only an array whose counts disagree has two entries with
+        #: the same count on one path, which is why the guard around the pop was
+        #: not enough (round 283)
+        processed = []
+        #: the first entry met whose count claims fewer entries than the array
+        #: gives it, as ``(name, claimed)``: MSVC writes a count that adds up, so
+        #: such an array is damaged and the paths below are read as it stands
+        disagreement = None
         curr_off = 0
         for i, bcd in enumerate(self.bases):
-            n_processed[bcd.nb_cbs] = 0
-
-            # add BCD to the current path
+            # add BCD to the current path, with nothing accounted for under it
             curr_path.append(bcd)
+            processed.append(0)
             curr_depth = len(curr_path) - 1
 
             # update the offset for paths of base classes
@@ -1633,17 +1647,22 @@ class RTTIBaseClassArray(RTTIStruc):
                 while True:
                     # compare the number of bases to be processed in the current path with the number processed so far.
                     # if they are matched, the base class must have been processed. So remove it.
-                    if curr_path and n_processed.get(curr_path[-1].nb_cbs, 0) == curr_path[-1].nb_cbs:
-                        # pop the record of the last bcd from the n_processed. and pop the last bcd itself from the current path.
-                        del n_processed[curr_path[-1].nb_cbs]
+                    if curr_path and processed[-1] == curr_path[-1].nb_cbs:
+                        # forget the counter of the base that is done with, and pop the base itself.
                         prev_bcd = curr_path.pop()
+                        processed.pop()
 
                         # set the number processed so far to the new tail.
-                        if len(curr_path) > 0:
-                            n_processed[curr_path[-1].nb_cbs] += prev_bcd.nb_cbs + 1
+                        if processed:
+                            processed[-1] += prev_bcd.nb_cbs + 1
+                            if processed[-1] > curr_path[-1].nb_cbs and disagreement is None:
+                                # more entries under this base than its own count
+                                # claims: the counts of this array do not add up
+                                disagreement = (curr_path[-1].name,
+                                                curr_path[-1].nb_cbs)
 
                     # quit the loop if finished, or no need to unwind for next bcd.
-                    if len(curr_path) == 0 or (len(curr_path) > 0 and n_processed[curr_path[-1].nb_cbs] != curr_path[-1].nb_cbs):
+                    if not curr_path or processed[-1] != curr_path[-1].nb_cbs:
                         break
 
             yield bcd, curr_depth
@@ -1656,6 +1675,19 @@ class RTTIBaseClassArray(RTTIStruc):
         #: virtual base's own vftable from the ones inside it (`vi_offsets()`);
         #: the array is parsed once per vftable, so each holds its class's list
         self.col_offs = sorted(col_offs)
+
+        # an entry that the array gave more entries than its own count claims:
+        # MSVC writes counts that add up, so this array is damaged.  Said once per
+        # array, like the three warnings above, because a class with several
+        # vftables parses its one array once per vftable
+        if disagreement is not None and first_time:
+            print("[PyClassInformer] Warning: the numContainedBases of {} in the "
+                  "RTTIBaseClassArray at {:#x} is {}, but the array gives it more "
+                  "entries than that, so the counts of this array are damaged and "
+                  "the hierarchy paths of {} are read from the array as it stands; "
+                  "a base class may be under the wrong one.".format(
+                      disagreement[0], ea, disagreement[1],
+                      self.bases[0].name if self.bases else col.name))
 
         if self.bases and (col.offset not in self.paths or not self.paths[col.offset]):
             print("[PyClassInformer] Warning: Dispatching class hierarchy paths of the BCA at {:#x} "

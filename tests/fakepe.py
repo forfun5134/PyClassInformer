@@ -259,6 +259,14 @@ class RTTIImage(object):
                 img.write_uint(bcd_ea + 20, 0x40, 4)                     # attributes (HASPCHD)
                 img.write_uint(bcd_ea + 24, self.rva(info["chd"]), 4)    # pClassDescriptor
 
+            # a damaged count: the entry claims a number of nested entries that
+            # the array does not hold ("bad_counts"), which is what a patched or
+            # a half-relocated base class array looks like.  An ancestor and one
+            # of its bases can then carry the same count, which no array MSVC
+            # writes does
+            for index, value in sorted((cls.get("bad_counts") or {}).items()):
+                img.write_uint(info["bcds"][index] + 4, value, 4)
+
         # ---- vftables -------------------------------------------------
         for cls in classes:
             name = cls["name"]

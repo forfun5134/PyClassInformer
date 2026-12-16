@@ -153,7 +153,7 @@ with every test still green. Round 119 walked the syntax tree for the **112**
 ``print()``/``msg()`` sentences of the plugin and the modules under
 ``pyclassinformer/``, split each at the values it fills in, and asked which one a
 test names: 78 before, 89 then.  The walk is ``tools/sentences.py`` now, and it
-states the numbers: **151** sentences in **15** files, **107** quoted whole,
+states the numbers: **152** sentences in **15** files, **108** quoted whole,
 **27** partly, and **17** with no twelve letters in a test (**10** of them
 format skeletons with no words of their own -- "%s", "Done", "Canceled").
 ``docs/ida-9.5-api-check.md`` item 69 names each one it cannot quote whole and
@@ -2068,7 +2068,7 @@ Which feature is proven by what is written down in one table: the sixteen
 features, the entry point of each, the tests behind it and the section of
 `docs/real-ida-checks.md` that would prove it on a real IDA are item **66** of
 `docs/ida-9.5-api-check.md`. Its last column is a list of questions, not of
-answers: of the 144 rows there, the ones rounds 114-118 answered are
+answers: of the 145 rows there, the ones rounds 114-118 answered are
 9.70-9.78, row 9.79 is the one round 121 added, 9.80 asks what a real IDA
 names a function it makes at an empty slot (round 133), 9.81 asks what
 `mkdir()` answers for a folder that is already there (round 135), 9.82 asks
@@ -2086,7 +2086,8 @@ what a live IDA hands back for a locator whose bytes cannot be read (round
 states at each vftable of a class whose plain base has a virtual base of its
 own (round 282).  9.95 asks whether the class's own row names every base
 when a virtual base and plain ones meet in one class (round 283).  9.96 asks what a compiler writes when two
-bases share one virtual base (round 284).  The two
+bases share one virtual base (round 284).  9.97 asks what a class keeps when the
+counts of its base class array do not add up (round 285).  The two
 files that list these questions are held in agreement by
 `python3 tools/rows_check.py check`: the rows are contiguous and appear once,
 every `row N.M` the docs, the tests and the tools name exists in the checklist,

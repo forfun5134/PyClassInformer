@@ -1567,16 +1567,20 @@ BRANCH_ANSWERS = {
     ("pyclassinformer/msvc_rtti.py", 1537, 1540): (
         "call", "`reported=None` is the default for a caller outside the parse: "
         "the parse passes the run's set (`:2074`)."),
-    ("pyclassinformer/msvc_rtti.py", 1636, 1646): (
-        "database", "The unwind loop with nothing to pop: a base class array "
-        "whose `nb_cbs` counts disagree, which is a damaged array."),
-    ("pyclassinformer/msvc_rtti.py", 2225, 2227): (
+    ("pyclassinformer/msvc_rtti.py", 1650, 1665): (
+        "guard", "A path whose tail has not accounted for its own count yet: "
+        "the loop only comes back to this line when `:1665` found the two equal, "
+        "so the pop is always owed.  Until round 285 the counters were keyed by "
+        "the count, and an array whose counts disagreed could come back here with "
+        "an ancestor and a base sharing one counter -- that is the `KeyError` the "
+        "counters per entry removed."),
+    ("pyclassinformer/msvc_rtti.py", 2257, 2259): (
         "database", "A locator with no type descriptor (`col.td is None`): the "
         "parse drops such a candidate."),
-    ("pyclassinformer/msvc_rtti.py", 2227, 2223): (
+    ("pyclassinformer/msvc_rtti.py", 2259, 2255): (
         "database", "A locator with no hierarchy descriptor, for the same "
         "reason."),
-    ("pyclassinformer/msvc_rtti.py", 2236, 2232): (
+    ("pyclassinformer/msvc_rtti.py", 2268, 2264): (
         "database", "A base class descriptor whose type descriptor was "
         "rejected: the parse drops it, so it never reaches the eas table."),
     ("pyclassinformer/pci_annotate.py", 441, -416): (
